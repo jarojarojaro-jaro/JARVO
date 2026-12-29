@@ -56,6 +56,7 @@ import json
 import math
 import os
 import shutil
+import socketserver
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -505,6 +506,16 @@ def aliasy(o: dict) -> dict[str, Path]:
     return {}
 
 
+class _Serwer(http.server.ThreadingHTTPServer):
+    """Miejsce dla wszystkich połączeń, które Chrome i kilka stron naraz otworzą w jednej chwili (przy domyślnych pięciu
+    Windows i macOS odrzucają resztę i klatka powstaje bez części plików), i bez pytania DNS o nazwę komputera."""
+    request_queue_size = 128
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def serve(root: Path, lib: bool = False, alias: dict[str, Path] | None = None) -> http.server.ThreadingHTTPServer:
     """Serwer plików `root` na 127.0.0.1 (losowy port). `lib`: /_lib/ = wspólne node_modules narzędzi i nasze moduły;
     `alias`: prefiks ścieżki URL → katalog spoza `root` (zamiast dowiązań, których Windows bez uprawnień nie tworzy)."""
@@ -515,7 +526,7 @@ def serve(root: Path, lib: bool = False, alias: dict[str, Path] | None = None) -
                                            "aliasy": alias or {}})
     else:
         handler = type("_Alias", (_Quiet,), {"aliasy": alias}) if alias else _Quiet
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(handler, directory=str(root)))
+    httpd = _Serwer(("127.0.0.1", 0), functools.partial(handler, directory=str(root)))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd
 

@@ -15,6 +15,10 @@ obrazy przeliczone na JPEG w jakości --jakosc, gdy wychodzi mniej, bez zmiany l
 tam, gdzie już jest (obraz Jarva: mniejszy PDF), pandoc (Word, ODT, Markdown, HTML, EPUB, RTF), Chromium (HTML → PDF
 i SVG → PNG, bez sieci), LibreOffice (Excel, PowerPoint, stare .doc/.xls/.ppt: w obrazie dodatek `office`, natywnie
 LibreOffice zainstalowany na tym komputerze).
+Bez dodatków, kodem obok skryptu (`_konw_*.py`): napisy SRT, VTT i ASS, modele GLB → STL i OBJ, PSD i PSB, zdjęcia →
+PDF. SVG (resvg), strony PDF (PDFium), czcionki (fontTools) i siatki Draco: biblioteki z venvu `konwerter`, który
+w instalacji natywnej pobiera się sam z sumami przy pierwszej takiej zamianie (vendor/natywne.yaml), o ile nie ma ich
+już inny program instalacji.
 Trasa: najtańsza przez najwyżej 3 kroki (np. DOCX → HTML → PDF, XLSX → PDF → PNG).
 Natywnie (docs/NATYWNIE.md E04, E07, E09): programy z instalacji Jarva pełną ścieżką z PATH procesów Jarva (pandoc,
 qpdf, exiftool, ffmpeg; Chromium z CHROME_PATH), na Windows bez okna konsoli. Venv narzędzi floty ma Pillow,
@@ -33,21 +37,27 @@ jest sprawdzany (coś zostało = błąd, nie plik); bez -o wynik obok: <nazwa>-b
 (exiftool + qpdf przepisuje plik, więc stare wersje metadanych nie zostają w środku) oraz DOCX, XLSX, PPTX, ODT, ODS,
 ODP (właściwości dokumentu: autor, firma, program, szablon, daty, historia zmian, własne pola; treść bez zmian).
 Komentarze i śledzone zmiany z nazwiskami to treść: skrypt je wskazuje (`uwagi`), ale nie usuwa.
-Wynik: JSON {pliki, trasa, rozmiar_przed, rozmiar_po, sek}; kod 1 = błąd z opisem po polsku.
+Wynik trafia na miejsce dopiero gotowy i sprawdzony; uszkodzone wejście, nieudana kontrola, limit czasu i przerwanie
+nie zostawiają pliku ani programu w tle.
+Wynik: JSON {pliki, trasa, rozmiar_przed, rozmiar_po, sek}; kod 1 = błąd z opisem w języku właściciela.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import functools
 import heapq
 import http.server
+import importlib
 import importlib.util
 import io
 import json
 import os
 import re
 import shutil
+import socketserver
+import struct
 import subprocess
 import sys
 import tempfile
@@ -59,11 +69,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
-WINDOWS = os.name == "nt"
-# programy bez okna konsoli: konwerter działa też w procesie panelu, który na Windows nie ma konsoli (każdy
-# program konsolowy otworzyłby wtedy własne okno)
-BEZ_OKNA = getattr(subprocess, "CREATE_NO_WINDOW", 0) if WINDOWS else 0
-# venv OCR (JARVO_OCR_PYTHON) dla stron PDF, gdy nie ma pypdfium2 w tym procesie
+if (_TU := str(Path(__file__).resolve().parent)) not in sys.path:      # `python -I` nie dodaje katalogu skryptu
+    sys.path.insert(0, _TU)
+import _konw_bryly as bryly  # noqa: E402
+import _konw_napisy as napisy  # noqa: E402
+import _skrypt  # noqa: E402
+from _konw_blad import Blad, Nie  # noqa: E402
+from _skrypt import WINDOWS, dw  # noqa: E402
 
 # --------------------------------------------------------------------------- formaty
 
@@ -111,22 +123,29 @@ FORMATY: dict[str, tuple[str, str, str]] = {
     "pptx": ("prezentacja", "PPTX", "PowerPoint"),
     "ppt": ("prezentacja", "PPT", "stary PowerPoint"),
     "odp": ("prezentacja", "ODP", "LibreOffice"),
+    "srt": ("napisy", "SRT", "napisy do filmu"),
+    "vtt": ("napisy", "VTT", "napisy na strony"),
+    "ass": ("napisy", "ASS", "napisy ze stylem"),
+    "glb": ("model", "GLB", "model 3D"),
+    "stl": ("model", "STL", "druk 3D"),
+    "obj": ("model", "OBJ", "programy 3D"),
+    "ttf": ("czcionka", "TTF", "czcionka w programach"),
+    "otf": ("czcionka", "OTF", "czcionka w programach"),
+    "woff2": ("czcionka", "WOFF2", "czcionka na strony"),
+    "woff": ("czcionka", "WOFF", "czcionka na stare strony"),
 }
 ALIASY = {"jpeg": "jpg", "jpe": "jpg", "jfif": "jpg", "tif": "tiff", "heif": "heic", "htm": "html",
-          "markdown": "md", "m4v": "mp4", "text": "txt", "oga": "ogg"}
-GRUPY = ("obraz", "wideo", "audio", "pdf", "dokument", "tekst", "arkusz", "prezentacja")
+          "markdown": "md", "m4v": "mp4", "text": "txt", "oga": "ogg", "psb": "psd"}
+GRUPY = ("obraz", "wideo", "audio", "pdf", "dokument", "tekst", "arkusz", "prezentacja", "napisy", "model", "czcionka")
 PRZEJSCIOWE = {"html", "pdf", "png", "docx"}   # formaty pośrednie tras wielokrokowych
 TYLKO_PIERWSZY = {("pdf", "txt")}   # tekst z PDF tylko z prawdziwego PDF (z obrazu wyszedłby pusty)
 MAX_KROKOW = 3
 MAX_STRON = 200          # PDF → obrazy bez --strony
+OSTATNIA_STRONA = 100_000    # koniec zakresu `--strony 5-9999999`, gdy liczby stron w PDF nie da się odczytać
 WIDEO = {"mp4", "mov", "webm", "mkv", "avi"}
 AUDIO = {"mp3", "wav", "m4a", "aac", "ogg", "opus", "flac"}
 # bez miejsca, telefonu, dat, tytułów i rozdziałów; bitexact: bez dopisku „Lavf…” (obrót obrazu zostaje: to nie metadane)
 FF_BEZ_METADANYCH = ["-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact"]
-
-
-class Blad(Exception):
-    """Błąd konwersji z opisem dla człowieka."""
 
 
 def norm(fmt: str) -> str:
@@ -137,7 +156,8 @@ def norm(fmt: str) -> str:
 def format_pliku(p: Path) -> str:
     f = norm(p.suffix)
     if f not in FORMATY:
-        raise Blad(f"Nie znam formatu „{p.suffix or p.name}”. Formaty: python3 konwertuj.py --formaty")
+        raise Blad(dw(f"Nie znam formatu „{p.suffix or p.name}”. Formaty: python3 konwertuj.py --formaty",
+                      f"Unknown format “{p.suffix or p.name}”. Formats: python3 konwertuj.py --formaty"))
     return f
 
 
@@ -168,7 +188,8 @@ def parse_rozmiar(s: str | None) -> tuple | None:
         return ("proc", min(100.0, float(m[1].replace(",", "."))))
     if m := re.fullmatch(r"(\d{1,5})x(\d{1,5})", t):
         return ("pole", int(m[1]), int(m[2]))
-    raise Blad(f"Zły --rozmiar „{s}”: 1080 (dłuższy bok), 720p (krótszy bok), 50% albo 1920x1080.")
+    raise Blad(dw(f"Zły --rozmiar „{s}”: 1080 (dłuższy bok), 720p (krótszy bok), 50% albo 1920x1080.",
+                  f"Wrong --rozmiar “{s}”: use 1080 (longer side), 720p (shorter side), 50% or 1920x1080."))
 
 
 def nowy_rozmiar(w: int, h: int, spec: tuple | None) -> tuple[int, int]:
@@ -226,10 +247,8 @@ def _argv(cmd: list) -> list[str]:
 
 
 def _proc(cmd: list, timeout: float | None = None, **kw) -> subprocess.CompletedProcess:
-    """Program z przechwyconym wyjściem w UTF-8, bez wejścia i bez okna konsoli (Windows)."""
-    kw.setdefault("stdin", subprocess.DEVNULL)
-    return subprocess.run(_argv(cmd), capture_output=True, text=True, encoding="utf-8", errors="replace",
-                          timeout=timeout, creationflags=BEZ_OKNA, **kw)
+    """Program z przechwyconym wyjściem w UTF-8, bez okna konsoli (Windows); po limicie kończy się razem z potomkami."""
+    return _skrypt.uruchom(_argv(cmd), timeout, text=True, encoding="utf-8", errors="replace", **kw)
 
 
 def _run(cmd: list, silnik: str, timeout: int, cwd: Path | None = None,
@@ -237,16 +256,17 @@ def _run(cmd: list, silnik: str, timeout: int, cwd: Path | None = None,
     """Program silnika; kod spoza `ok` (qpdf: 3 = ostrzeżenia, plik jest dobry) = Blad z ostatnimi liniami wyjścia.
     `wejscie`: tekst na wejście programu (UTF-8)."""
     try:
-        r = (_proc(cmd, timeout=timeout, cwd=cwd) if wejscie is None
-             else _proc(cmd, timeout=timeout, cwd=cwd, input=wejscie, stdin=None))
+        r = _proc(cmd, timeout=timeout, cwd=cwd, input=wejscie)
     except subprocess.TimeoutExpired:
-        raise Blad(f"{silnik}: przekroczony czas ({timeout // 60} min)") from None
+        raise Blad(dw(f"{silnik}: przekroczony czas ({timeout // 60} min)",
+                      f"{silnik}: timed out ({timeout // 60} min)")) from None
     except OSError as exc:
-        raise Blad(f"{silnik}: nie da się uruchomić ({exc})") from None
+        raise Blad(dw(f"{silnik}: nie da się uruchomić ({exc})", f"{silnik}: cannot be started ({exc})")) from None
     if r.returncode not in ok:
         lines = [x for x in (r.stderr or r.stdout or "").strip().splitlines() if x.strip()]
         tail = "\n".join(dict.fromkeys(lines[:4] + lines[-4:]))
-        raise Blad(f"{silnik} zakończył się błędem ({r.returncode}):\n{tail}")
+        raise Blad(dw(f"{silnik} zakończył się błędem ({r.returncode}):\n{tail}",
+                      f"{silnik} failed ({r.returncode}):\n{tail}"))
     return r
 
 
@@ -274,7 +294,8 @@ def chromium() -> str | None:
 def brak_chrome() -> str:
     """Jedno zdanie bez Google Chrome: JARVO_CHROME_BRAK ze środowiska Jarva (z poleceniem instalacji)."""
     return (os.environ.get("JARVO_CHROME_BRAK")
-            or "Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.")
+            or dw("Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.",
+                  "Google Chrome is missing: install it from https://www.google.com/chrome."))
 
 
 # przestrzenie nazw użytkownika, bez których piaskownica Chromium nie ruszy (chrome-headless-shell nie ma programu
@@ -412,26 +433,40 @@ def wolna_sciezka(p: Path) -> Path:
 
 
 def strony_lista(spec: str | None, liczba: int | None) -> list[int] | None:
-    """„1-3,5,8-” → [1, 2, 3, 5, 8, …]; None = wszystkie."""
+    """„1-3,5,8-” → [1, 2, 3, 5, 8, …]; None = wszystkie. Zakres kończy się na ostatniej stronie."""
     if not spec:
         return None
+
+    def numer(cyfry: str) -> int:
+        return int(cyfry) if len(cyfry) < 10 else 10 ** 9
     out: list[int] = []
     for part in str(spec).replace(" ", "").split(","):
         if not part:
             continue
         m = re.fullmatch(r"(\d+)(?:-(\d*))?", part)
         if not m:
-            raise Blad(f"Złe --strony „{spec}”: np. 1-3,5 albo 4-")
-        a = int(m[1])
-        b = a if m[2] is None else (int(m[2]) if m[2] else max(a, liczba or a))
+            raise Blad(dw(f"Złe --strony „{spec}”: np. 1-3,5 albo 4-", f"Wrong --strony “{spec}”: e.g. 1-3,5 or 4-"))
+        a = numer(m[1])
+        b = a if m[2] is None else (numer(m[2]) if m[2] else max(a, liczba or a))
         if a < 1 or b < a:
-            raise Blad(f"Złe --strony „{part}”: od 1, koniec nie przed początkiem")
-        out.extend(range(a, b + 1))
-    if liczba:
-        out = [x for x in out if x <= liczba]
-        if not out:
-            raise Blad(f"PDF ma {liczba} stron: --strony {spec} nie wybiera żadnej")
+            raise Blad(dw(f"Złe --strony „{part}”: od 1, koniec nie przed początkiem",
+                          f"Wrong --strony “{part}”: from 1, the end not before the start"))
+        out.extend(range(a, min(b, liczba or max(a, OSTATNIA_STRONA)) + 1))
+    if liczba and not out:
+        raise Blad(dw(f"PDF ma {liczba} stron: --strony {spec} nie wybiera żadnej",
+                      f"The PDF has {liczba} pages: --strony {spec} selects none"))
     return sorted(dict.fromkeys(out))
+
+
+def _zakresy(strony: list[int]) -> str:
+    """[2, 3, 4, 9] → „2-4,9”."""
+    out: list[list[int]] = []
+    for n in strony:
+        if out and n == out[-1][1] + 1:
+            out[-1][1] = n
+        else:
+            out.append([n, n])
+    return ",".join(str(a) if a == b else f"{a},{b}" if b == a + 1 else f"{a}-{b}" for a, b in out)
 
 
 def liczba_stron(pdf: Path) -> int | None:
@@ -502,23 +537,74 @@ class Pillow(Silnik):
         return [dst]
 
 
-def _klatki(src: Path, na: str, spec: tuple | None):
-    from PIL import Image, ImageOps, ImageSequence
+# czym Pillow zgłasza zepsuty plik: zależy od formatu i miejsca uszkodzenia
+BLEDY_OBRAZU = (OSError, ValueError, SyntaxError, EOFError, IndexError, KeyError, TypeError, struct.error, zlib.error)
+
+
+@contextlib.contextmanager
+def _odczyt_obrazu(src: Path):
+    """Zepsuty obraz → Blad z powodem zamiast śladu stosu."""
+    from PIL import Image, UnidentifiedImageError
+    try:
+        yield
+    except Blad as exc:
+        raise type(exc)(f"{src.name}: {exc}") from None
+    except UnidentifiedImageError:
+        raise Blad(dw(f"{src.name}: to nie jest obraz, który da się odczytać (plik uszkodzony albo ze złą końcówką)",
+                      f"{src.name}: this is not a readable image (damaged file or wrong extension)")) from None
+    except (Image.DecompressionBombError, MemoryError):
+        raise Blad(dw(f"{src.name}: obraz jest za duży", f"{src.name}: the image is too large")) from None
+    except BLEDY_OBRAZU as exc:
+        raise Blad(dw(f"{src.name}: obraz jest uszkodzony albo ucięty ({exc})",
+                      f"{src.name}: the image is damaged or truncated ({exc})")) from None
+
+
+def _caly_png(p: Path) -> bool:
+    """PNG ma wszystkie części aż do IEND (Pillow czyta też plik bez końca)."""
+    with open(p, "rb") as f:
+        f.seek(8)
+        while len(naglowek := f.read(8)) == 8:
+            if naglowek[4:] == b"IEND":
+                return True
+            f.seek(int.from_bytes(naglowek[:4], "big") + 4, os.SEEK_CUR)
+    return False
+
+
+def _otworz_obraz(src: Path):
+    from PIL import Image
+    import _konw_psd as psd
+    if psd.jest_psd(src):
+        return psd.czytaj(src)
     im = Image.open(src)
-    anim = getattr(im, "is_animated", False) and na in ANIMOWANE
-    zrodla = [f.copy() for f in ImageSequence.Iterator(im)] if anim else [im]
-    czasy = []
-    klatki = []
-    for f in zrodla:
-        czasy.append(f.info.get("duration", im.info.get("duration", 100)))
-        f = ImageOps.exif_transpose(f) or f
-        w, h = nowy_rozmiar(f.width, f.height, spec)
-        if (w, h) != f.size:
-            if f.mode == "P":
-                f = f.convert("RGBA")
-            f = f.resize((w, h), Image.LANCZOS)
-        klatki.append(f)
-    return im, klatki, czasy, anim
+    if im.format == "PNG" and not _caly_png(src):
+        raise Blad(dw("obraz jest ucięty", "the image is truncated"))
+    return im
+
+
+def _klatki(src: Path, na: str, spec: tuple | None):
+    """(info źródła, klatki, czasy, czy animacja). Klatki są bez opisów i EXIF źródła: Pillow sam przepisałby część
+    z nich do wyniku (komentarz JPG i GIF, XMP i IPTC w TIFF)."""
+    from PIL import Image, ImageOps, ImageSequence
+    with _odczyt_obrazu(src):
+        im = _otworz_obraz(src)
+        info = dict(im.info)
+        anim = getattr(im, "is_animated", False) and na in ANIMOWANE
+        zrodla = [f.copy() for f in ImageSequence.Iterator(im)] if anim else [im]
+        czasy = []
+        klatki = []
+        for f in zrodla:
+            czasy.append(f.info.get("duration", info.get("duration", 100)))
+            f = ImageOps.exif_transpose(f)              # zawsze kopia, więc bez znaczników pliku źródłowego
+            if f.mode.startswith("I;16"):               # 16-bitowa szarość: Pillow obciąłby ją do bieli
+                f = f.point(lambda v: v * (1 / 256)).convert("L")
+            w, h = nowy_rozmiar(f.width, f.height, spec)
+            if (w, h) != f.size:
+                if f.mode == "P":
+                    f = f.convert("RGBA")
+                f = f.resize((w, h), Image.LANCZOS)
+            f.info = {k: v for k, v in f.info.items() if k in ("transparency", "background")}
+            klatki.append(f)
+    return info, klatki, czasy, anim
 
 
 def _tryb(f, na: str):
@@ -541,12 +627,13 @@ def _tryb(f, na: str):
 def zapisz_obraz(src: Path, dst: Path, na: str, opt: Opcje) -> None:
     from PIL import Image
     spec = parse_rozmiar(opt.rozmiar)
-    im, klatki, czasy, anim = _klatki(src, na, spec)
+    info, klatki, czasy, anim = _klatki(src, na, spec)
     klatki = [_tryb(f, na) for f in klatki]
     q = opt.jakosc or 85
     kw: dict = {}
-    icc = im.info.get("icc_profile")
-    if icc and na in ICC:
+    icc = info.get("icc_profile")
+    # profil CMYK albo szarości nie opisuje kolorów wyniku, który jest w RGB
+    if icc and na in ICC and icc[16:20] == (b"GRAY" if klatki[0].mode in ("L", "LA") else b"RGB "):
         kw["icc_profile"] = icc
     if na == "jpg":
         kw.update(quality=q, optimize=True, progressive=True)
@@ -566,19 +653,47 @@ def zapisz_obraz(src: Path, dst: Path, na: str, opt: Opcje) -> None:
         klatki = [kwadrat]
         kw.update(sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256) if s <= bok] or [(bok, bok)])
     if anim and len(klatki) > 1:
-        kw.update(save_all=True, append_images=klatki[1:], duration=czasy, loop=im.info.get("loop", 0))
+        kw.update(save_all=True, append_images=klatki[1:], duration=czasy, loop=info.get("loop", 0))
         if na == "gif":
             kw.update(disposal=2)
-    klatki[0].save(dst, PIL_NAZWY[na], **kw)
+    try:
+        klatki[0].save(dst, PIL_NAZWY[na], **kw)
+        _sprawdz_obraz(dst, None if na == "ico" else klatki[0].size)
+    except BLEDY_OBRAZU as exc:
+        raise Blad(dw(f"Nie udało się zapisać obrazu jako {FORMATY[na][1]} ({exc})",
+                      f"Could not save the image as {FORMATY[na][1]} ({exc})")) from None
+
+
+def _sprawdz_obraz(p: Path, wymiary: tuple[int, int] | None) -> None:
+    """Zapisany obraz da się odczytać i ma swoje wymiary."""
+    from PIL import Image
+    with Image.open(p) as im:
+        im.load()
+        if wymiary and im.size != wymiary:
+            raise ValueError(dw("wynik ma inne wymiary", "the result has different dimensions"))
 
 
 def obrazy_do_pdf(srcs: list[Path], dst: Path, opt: Opcje) -> None:
-    spec = parse_rozmiar(opt.rozmiar)
-    strony = []
-    for s in srcs:
-        _, klatki, _, _ = _klatki(s, "pdf", spec)
-        strony.append(_tryb(klatki[0], "pdf"))
-    strony[0].save(dst, "PDF", save_all=True, append_images=strony[1:], resolution=float(opt.dpi))
+    import _konw_pdf as pdf
+    pdf.zapisz((_strona_pdf(s, opt) for s in srcs), dst, float(opt.dpi))
+
+
+def _strona_pdf(src: Path, opt: Opcje):
+    """Zdjęcie JPG bez --rozmiar i --jakosc wchodzi do PDF bez ponownej kompresji."""
+    import _konw_pdf as pdf
+    if not opt.zmienia():
+        with _odczyt_obrazu(src):
+            im = _otworz_obraz(src)
+            if im.format == "JPEG":
+                im.load()                               # ucięte zdjęcie to błąd, a nie strona z szarym dołem
+                obrot = im.getexif().get(0x0112, 1)
+                if s := pdf.strona_z_jpg(src.read_bytes(), im.info.get("icc_profile"), obrot):
+                    return s
+    info, klatki, _, _ = _klatki(src, "pdf", parse_rozmiar(opt.rozmiar))
+    f = _tryb(klatki[0], "pdf")
+    if f.mode not in ("RGB", "L"):
+        f = f.convert("RGB")
+    return pdf.strona_z_obrazu(f, info.get("icc_profile"), opt.jakosc)
 
 
 class FFmpeg(Silnik):
@@ -643,7 +758,8 @@ class FFmpeg(Silnik):
         wej += FF_BEZ_METADANYCH
         if na in AUDIO:
             if info.get("ok") and a is None:
-                raise Blad("Ten plik nie ma dźwięku: nie ma czego zapisać jako audio.")
+                raise Blad(dw("Ten plik nie ma dźwięku: nie ma czego zapisać jako audio.",
+                              "This file has no sound: there is nothing to save as audio."))
             return [[*wej, "-vn", "-map", "0:a:0", *self._audio(na, opt.jakosc), str(dst)]]
         if na == "gif":
             fps = 12
@@ -692,6 +808,8 @@ class FFmpeg(Silnik):
         return ["-c:a", "aac", "-b:a", f"{kbps or 192}k"]          # m4a, aac
 
     def zamien(self, src, dst, z, na, opt, tmp):
+        if z == "svg":
+            sprawdz_svg(src)
         cmds = self.polecenia(src, dst, z, na, opt, self._probe(src) if z != "svg" else {})
         for i, cmd in enumerate(cmds):
             try:
@@ -701,6 +819,8 @@ class FFmpeg(Silnik):
                 dst.unlink(missing_ok=True)
                 if i == len(cmds) - 1:
                     raise
+        if z == "svg":
+            _niepusty_png(dst)
         return [dst]
 
 
@@ -718,7 +838,8 @@ def _hdr_vf(v: dict | None) -> str:
 def _strony_do_wyniku(pary: list[tuple[int, Path]], dst: Path) -> list[Path]:
     """Obrazy stron (numer strony, plik) → dst (jedna strona) albo dst-03.png… z numerem strony w nazwie."""
     if not pary:
-        raise Blad("Nie powstała żadna strona (PDF uszkodzony albo zaszyfrowany?).")
+        raise Blad(dw("Nie powstała żadna strona (PDF uszkodzony albo zaszyfrowany?).",
+                      "No page was created (is the PDF damaged or encrypted?)."))
     if len(pary) == 1:
         shutil.move(str(pary[0][1]), dst)
         return [dst]
@@ -758,13 +879,160 @@ def _ten_python(sciezka: str) -> bool:
 
 def python_pdfium() -> str | None:
     """Python ze stronami PDF: "" = ten proces (pypdfium2 jest tutaj), ścieżka = Python venvu OCR (JARVO_OCR_PYTHON),
-    None = nie ma czym."""
+    a bez niego gotowego venvu konwertera; None = nie ma czym."""
     if _pdfium_tutaj():
         return ""
     k = os.environ.get("JARVO_OCR_PYTHON")
     if k and os.path.isfile(k) and not _ten_python(k):
         return k
-    return None
+    return python_konwertera()
+
+
+# --- venv `konwerter` (vendor/natywne.yaml, `kiedy: przy-uzyciu`): resvg, PDFium z Pillow, fontTools z Brotli i DracoPy
+# dla instalacji bez dodatków. Pierwsza zamiana, która go potrzebuje, instaluje go z locka z sumami (jak silnik CAD).
+
+def _przy_uzyciu():
+    """(moduł jarvo/przy_uzyciu.py aktywnej wersji Jarva, układ katalogów) w instalacji natywnej, inaczej (None, None).
+    Pakiet jarvo bierzemy z kodu instalacji (JARVO_REPO albo current.json), nigdy z katalogu bieżącego (jak cad.py)."""
+    korzen = os.environ.get("JARVO_ROOT")
+    if not korzen:
+        return None, None
+    try:
+        app = json.loads((Path(korzen) / "program" / "current.json").read_text(encoding="utf-8-sig")).get("app")
+    except (OSError, ValueError, AttributeError):
+        return None, None
+    app = os.environ.get("JARVO_REPO") or app
+    pakiet = Path(app or "") / "jarvo"
+    if not os.path.isabs(app or "") or not (pakiet / "przy_uzyciu.py").is_file():
+        return None, None
+    if "jarvo" not in sys.modules:
+        spec = importlib.util.spec_from_file_location("jarvo", pakiet / "__init__.py",
+                                                      submodule_search_locations=[str(pakiet)])
+        modul = importlib.util.module_from_spec(spec)
+        sys.modules["jarvo"] = modul
+        spec.loader.exec_module(modul)
+    pu = importlib.import_module("jarvo.przy_uzyciu")
+    return pu, pu.uklad({"JARVO_ROOT": korzen})
+
+
+def python_konwertera(instaluj: bool = False) -> str | None:
+    """Python venvu konwertera; z `instaluj` pierwsze użycie pobiera go teraz. None = nie ma i nie wolno instalować."""
+    pu, u = _przy_uzyciu()
+    if pu is None:
+        k = os.environ.get("JARVO_KONWERTER_PYTHON")
+        return k if k and os.path.isfile(k) else None
+    if gotowy := pu.gotowy_venv(u, "konwerter"):
+        return gotowy["python"]
+    if not instaluj:
+        return None
+    try:
+        return pu.venv(u, "konwerter", log=lambda t: print(t, file=sys.stderr, flush=True))["python"]
+    except pu.BladPrzyUzyciu as exc:
+        raise Blad(dw(f"Biblioteki konwertera: {exc}", f"Converter libraries: {exc}")) from None
+
+
+@functools.lru_cache(maxsize=1)
+def _pobierze_sie() -> bool:
+    """Czy venv konwertera da się zainstalować przy pierwszym użyciu (instalacja natywna z manifestem, który go ma)."""
+    pu, u = _przy_uzyciu()
+    if pu is None:
+        return False
+    try:
+        pu.opis_venvu(u, "konwerter")
+        return True
+    except (RuntimeError, OSError):         # BladPrzyUzyciu, nieznana platforma
+        return False
+
+
+def _biblioteka(modul: str, flaga: str, zadanie: dict) -> dict:
+    """Zadanie z _konw_biblioteki.py tutaj, gdy ten Python ma bibliotekę, inaczej w venvie konwertera."""
+    if _jest_modul(modul):
+        return POMOCNICY[flaga][0](zadanie)
+    py = python_konwertera(instaluj=True)
+    if py is None:
+        raise Blad(dw(f"Brakuje biblioteki {modul} (venv konwertera z instalacji Jarva).",
+                      f"The {modul} library is missing (it comes with the Jarvo installation)."))
+    wynik = _zadanie_w(py, flaga, zadanie, modul, "venvu konwertera")
+    if wynik.get("blad"):
+        raise Blad(wynik["blad"])
+    return wynik
+
+
+def _draco(dane: bytes, atrybuty: dict[str, int], limit: int) -> tuple[dict, bytes]:
+    """Dekoder Draco dla _konw_bryly.py: {nazwa: (typ tablicy, surowe dane)} i trójkąty uint32."""
+    with tempfile.TemporaryDirectory(prefix="konwertuj-draco-", ignore_cleanup_errors=True) as t:
+        wejscie = Path(t) / "siatka.drc"
+        wejscie.write_bytes(dane)
+        w = _biblioteka("DracoPy", "--draco-zadanie",
+                        {"dane": str(wejscie), "atrybuty": atrybuty, "limit": limit, "katalog": t})
+        return ({n: (typ, Path(p).read_bytes()) for n, (typ, p) in w["atrybuty"].items()},
+                Path(w["trojkaty"]).read_bytes())
+
+
+class Wbudowany(Silnik):
+    """Napisy i modele 3D: kod obok skryptu, bez programów i bibliotek z zewnątrz (siatka Draco: _draco)."""
+    nazwa = "wbudowany"
+
+    def krawedzie(self):
+        return [*((a, b, 0.8) for a in napisy.FORMATY for b in napisy.FORMATY if a != b),
+                ("glb", "stl", 0.8), ("glb", "obj", 0.8)]
+
+    def zamien(self, src, dst, z, na, opt, tmp):
+        dane = src.read_bytes()
+        try:
+            if not dane:
+                raise Blad(dw("plik jest pusty", "the file is empty"))
+            dst.write_bytes(napisy.zamien(dane, na) if z in napisy.FORMATY else bryly.zamien(dane, na, _draco))
+        except Blad as exc:
+            raise type(exc)(f"{src.name}: {exc}") from None
+        return [dst]
+
+
+class Czcionki(Silnik):
+    nazwa = "czcionki"
+
+    def dostepny(self) -> bool:
+        return _jest_modul("fontTools", "brotli") or python_konwertera() is not None or _pobierze_sie()
+
+    def krawedzie(self):
+        return [(a, b, 1.0) for a, b in (("ttf", "woff2"), ("otf", "woff2"), ("woff", "woff2"), ("woff", "ttf"),
+                                         ("woff", "otf"), ("woff2", "ttf"), ("woff2", "otf"))]
+
+    def zamien(self, src, dst, z, na, opt, tmp):
+        try:
+            # brotli, a nie fontTools: sam fontTools (np. z innego venvu) WOFF2 nie otworzy ani nie zapisze
+            _biblioteka("brotli", "--czcionka-zadanie", {"czcionka": os.path.abspath(src),
+                                                         "wyjscie": os.path.abspath(dst), "na": na})
+        except Blad as exc:
+            raise Blad(f"{src.name}: {exc}") from None
+        return [dst]
+
+
+class Resvg(Silnik):
+    """SVG → PNG bez Chrome i bez FFmpeg z librsvg, tak samo na każdym systemie."""
+    nazwa = "resvg"
+
+    def dostepny(self) -> bool:
+        return self._gotowy() or _pobierze_sie()
+
+    @staticmethod
+    def _gotowy() -> bool:
+        return _jest_modul("resvg_py") or python_konwertera() is not None
+
+    def krawedzie(self):
+        # niepobrany dopiero wtedy, gdy nie ma innego silnika
+        return [("svg", "png", 0.8 if self._gotowy() else 1.4)]
+
+    def zamien(self, src, dst, z, na, opt, tmp):
+        sprawdz_svg(src)
+        w, h = wymiary_zrzutu(src, opt)
+        try:
+            _biblioteka("resvg_py", "--svg-zadanie", {"svg": os.path.abspath(src), "wyjscie": os.path.abspath(dst),
+                                                      "w": w, "h": h})
+        except Blad as exc:
+            raise Blad(f"{src.name}: {exc}") from None
+        _niepusty_png(dst)
+        return [dst]
 
 
 def _zapisz_strone(bitmapa, cel: Path, na: str, jakosc: int) -> None:
@@ -788,8 +1056,40 @@ def _zapisz_strone(bitmapa, cel: Path, na: str, jakosc: int) -> None:
     ok, dane = cv2.imencode(".jpg" if na == "jpg" else ".png", tab,
                             [cv2.IMWRITE_JPEG_QUALITY, jakosc] if na == "jpg" else [])
     if not ok:
-        raise Blad(f"Nie zapiszę strony jako {na.upper()}.")
+        raise Blad(dw(f"Nie zapiszę strony jako {na.upper()}.", f"Cannot save the page as {na.upper()}."))
     cel.write_bytes(dane.tobytes())
+
+
+def _uciety_pdf(p: Path) -> bool:
+    """PDFium odtwarza spis uciętego pliku, ale stronom brakuje wtedy zdjęć albo tekstu: lepszy powód niż biała kartka."""
+    with open(p, "rb") as f:
+        if b"%PDF-" not in f.read(1024):
+            return False                                # to nie ucięty PDF, tylko inny plik: powie to PDFium
+        f.seek(max(0, os.path.getsize(p) - 4096))
+        return b"startxref" not in f.read()
+
+
+MAX_STRONA_PDF = 1e7        # punktów (3,5 km): więcej to uszkodzony zapis, a nie plan
+_LICZBA_PDF = rb"[+-]?(?:\d+\.?\d*|\.\d+)"
+_ROZMIAR_PDF = re.compile(rb"/MediaBox\s*\[\s*" + rb"\s+".join([b"(" + _LICZBA_PDF + b")"] * 4) + rb"\s*\]")
+
+
+def _strona_bez_rozmiaru(strona, sciezka: str) -> bool:
+    """PDFium stronie o zerowym albo nieskończonym rozmiarze daje po cichu format Letter, czyli pustą kartkę."""
+    def zly(ramka) -> bool:
+        w, h = abs(ramka[2] - ramka[0]), abs(ramka[3] - ramka[1])
+        return not (0 < w < MAX_STRONA_PDF and 0 < h < MAX_STRONA_PDF)
+    w, h = strona.get_size()
+    if zly((0, 0, w, h)):
+        return True
+    if (w, h) != (612.0, 792.0):
+        return False
+    ramka = strona.get_mediabox(fallback_ok=False)
+    if ramka is not None:
+        return zly(ramka)
+    # rozmiar odziedziczony po drzewie stron, którego PDFium nie pokazuje: zły, gdy każdy w pliku jest zły
+    ramki = [[float(x) for x in m.groups()] for m in _ROZMIAR_PDF.finditer(Path(sciezka).read_bytes())]
+    return bool(ramki) and all(map(zly, ramki))
 
 
 def wykonaj_pdfium(z: dict) -> dict:
@@ -797,14 +1097,20 @@ def wykonaj_pdfium(z: dict) -> dict:
     tekst: "wyjscie"; strony: "katalog", "na" (png|jpg), "dpi", "jakosc"}. Wynik {"liczba", "pliki": [[nr, plik]…]}
     albo {"blad": opis po polsku}."""
     import pypdfium2 as pdfium
+    if _uciety_pdf(Path(z["pdf"])):
+        return {"blad": dw("PDF jest ucięty: brakuje końca pliku.",
+                           "The PDF is truncated: the end of the file is missing.")}
     try:
         doc = pdfium.PdfDocument(z["pdf"])          # pypdfium2 5 otwiera też ścieżki z polskimi znakami (Windows)
     except pdfium.PdfiumError as exc:
         if "password" in str(exc).lower():
-            return {"blad": "PDF jest zabezpieczony hasłem: zdejmij zabezpieczenie i spróbuj jeszcze raz."}
-        return {"blad": f"Nie otworzę PDF (uszkodzony albo to nie PDF): {exc}"}
+            return {"blad": _haslo_pdf()}
+        return {"blad": dw(f"Nie otworzę PDF (uszkodzony albo to nie PDF): {exc}",
+                           f"Cannot open the PDF (damaged or not a PDF): {exc}")}
     try:
         liczba = len(doc)
+        if not liczba:
+            return {"blad": dw("PDF nie ma ani jednej strony.", "The PDF has no pages.")}
         try:
             lista = strony_lista(z.get("strony"), liczba)
         except Blad as exc:
@@ -820,16 +1126,19 @@ def wykonaj_pdfium(z: dict) -> dict:
             Path(z["wyjscie"]).write_text("\n\n".join(teksty) + "\n", encoding="utf-8")
             return {"liczba": liczba, "pliki": [[0, z["wyjscie"]]]}
         if lista is None and liczba > MAX_STRON:
-            return {"blad": f"PDF ma {liczba} stron: wybierz strony (--strony 1-20)."}
+            return {"blad": _za_duzo_stron(liczba)}
         doc.init_forms()                            # pola formularzy jak w czytniku (przed pierwszą stroną)
         dpi = max(36.0, min(600.0, float(z.get("dpi") or 150)))
         jakosc = int(z.get("jakosc") or 90)
         katalog, na, pliki = Path(z["katalog"]), z["na"], []
         for nr in lista or range(1, liczba + 1):
             strona = doc[nr - 1]
+            if _strona_bez_rozmiaru(strona, z["pdf"]):
+                return {"blad": dw(f"Strona {nr} w PDF ma błędny rozmiar.", f"Page {nr} in the PDF has an invalid size.")}
             w, h = strona.get_size()
             skala = min(dpi / 72.0, (MAX_PIKSELI / max(w * h, 1.0)) ** 0.5)
-            bitmapa = strona.render(scale=skala, may_draw_forms=True)
+            # PDFium zaokrągla w górę: bez tego ułamka zdjęcie 96 px z PDF wracałoby jako 97 px
+            bitmapa = strona.render(scale=skala * (1 - 1e-6), may_draw_forms=True)
             cel = katalog / f"s-{nr:04d}.{na}"
             _zapisz_strone(bitmapa, cel, na, jakosc)
             bitmapa.close()
@@ -840,18 +1149,29 @@ def wykonaj_pdfium(z: dict) -> dict:
         doc.close()
 
 
+def _haslo_pdf() -> str:
+    return dw("PDF jest zabezpieczony hasłem: zdejmij zabezpieczenie i spróbuj jeszcze raz.",
+              "The PDF is password-protected: remove the protection and try again.")
+
+
+def _za_duzo_stron(liczba: int) -> str:
+    return dw(f"PDF ma {liczba} stron: wybierz strony (--strony 1-20).",
+              f"The PDF has {liczba} pages: choose pages (--strony 1-20).")
+
+
 def _zadanie_w(py: str, flaga: str, zadanie: dict, silnik: str, venv: str) -> dict:
     """Ten skrypt w Pythonie `py` z flagą pomocnika (--pdfium-zadanie, --pikepdf-zadanie): zadanie JSON na wejściu,
     wynik JSON w ostatniej linii wyjścia, -I -X utf8 (bez PYTHONPATH, wyjście w UTF-8 także na Windows), bez okna
     konsoli. Blad z opisem, gdy pomocnik nie ruszy albo padnie bez opisu."""
     try:
-        r = subprocess.run([py, "-I", "-X", "utf8", os.path.abspath(__file__), flaga],
-                           input=json.dumps(zadanie, ensure_ascii=False), capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=CZAS_ZADANIA, creationflags=BEZ_OKNA)
+        r = _proc([py, "-I", "-X", "utf8", os.path.abspath(__file__), flaga], timeout=CZAS_ZADANIA,
+                  input=json.dumps(zadanie, ensure_ascii=False))
     except subprocess.TimeoutExpired:
-        raise Blad(f"{silnik}: przekroczony czas ({CZAS_ZADANIA // 60} min)") from None
+        raise Blad(dw(f"{silnik}: przekroczony czas ({CZAS_ZADANIA // 60} min)",
+                      f"{silnik}: timed out ({CZAS_ZADANIA // 60} min)")) from None
     except OSError as exc:
-        raise Blad(f"{silnik}: nie da się uruchomić Pythona {venv} ({exc})") from None
+        raise Blad(dw(f"{silnik}: nie da się uruchomić Pythona {venv} ({exc})",
+                      f"{silnik}: its Python cannot be started ({exc})")) from None
     linie = (r.stdout or "").strip().splitlines()
     try:
         wynik = json.loads(linie[-1]) if linie else {}
@@ -859,8 +1179,9 @@ def _zadanie_w(py: str, flaga: str, zadanie: dict, silnik: str, venv: str) -> di
         wynik = {}
     wynik = wynik if isinstance(wynik, dict) else {}
     if r.returncode != 0 and not wynik.get("blad"):
-        ogon = [x for x in (r.stderr or "").strip().splitlines() if x.strip()][-4:]
-        raise Blad(f"{silnik} zakończył się błędem ({r.returncode}):\n" + "\n".join(ogon))
+        ogon = "\n".join([x for x in (r.stderr or "").strip().splitlines() if x.strip()][-4:])
+        raise Blad(dw(f"{silnik} zakończył się błędem ({r.returncode}):\n{ogon}",
+                      f"{silnik} failed ({r.returncode}):\n{ogon}"))
     return wynik
 
 
@@ -869,10 +1190,14 @@ def _pdfium(zadanie: dict) -> dict:
     da."""
     py = python_pdfium()
     if py is None:
-        raise Blad("Strony i tekst z PDF czyta PDFium (pypdfium2 z venvu OCR instalacji Jarva), a tu go nie ma. "
-                   "Lekka instalacja Jarva: doinstaluj `jarvo dodatki ocr`.")
+        py = python_konwertera(instaluj=True)
+    if py is None:
+        raise Blad(dw("Strony i tekst z PDF czyta PDFium (pypdfium2 z venvu OCR instalacji Jarva), a tu go nie ma. "
+                      "Lekka instalacja Jarva: doinstaluj `jarvo dodatki ocr`.",
+                      "PDF pages and text are read by PDFium (pypdfium2 from the Jarvo installation), which is missing "
+                      "here. Light installation: add it with `jarvo dodatki ocr`."))
     wynik = wykonaj_pdfium(zadanie) if py == "" else _zadanie_w(py, "--pdfium-zadanie", zadanie, "PDFium",
-                                                                "venvu OCR")
+                                                                "z PDFium")
     if wynik.get("blad"):
         raise Blad(wynik["blad"])
     return wynik
@@ -882,7 +1207,7 @@ class Pdfium(Silnik):
     nazwa = "pdfium"
 
     def dostepny(self) -> bool:
-        return python_pdfium() is not None
+        return python_pdfium() is not None or _pobierze_sie()
 
     def krawedzie(self):
         return [("pdf", "png", 1.0), ("pdf", "jpg", 1.0), ("pdf", "txt", 1.0)]
@@ -987,16 +1312,15 @@ def wykonaj_pikepdf(z: dict) -> dict:
         return {"blad": str(exc)}
     except Exception as exc:          # pikepdf.PasswordError, PdfError: opis po polsku zamiast śladu
         if "password" in type(exc).__name__.lower() or "password" in str(exc).lower():
-            return {"blad": "PDF jest zabezpieczony hasłem: zdejmij zabezpieczenie i spróbuj jeszcze raz."}
-        return {"blad": f"pikepdf: nie zmniejszę tego PDF ({exc})"}
+            return {"blad": _haslo_pdf()}
+        return {"blad": dw(f"pikepdf: nie zmniejszę tego PDF ({exc})", f"pikepdf: cannot make this PDF smaller ({exc})")}
 
 
 @functools.lru_cache(maxsize=4)
 def _ma_pikepdf(py: str) -> bool:
     """Czy Python `py` importuje pikepdf i Pillow (raz na proces: Konwerter panelu pyta przy każdej trasie)."""
     try:
-        return subprocess.run([py, "-I", "-c", "import pikepdf, PIL"], capture_output=True, timeout=60,
-                              stdin=subprocess.DEVNULL, creationflags=BEZ_OKNA).returncode == 0
+        return _proc([py, "-I", "-c", "import pikepdf, PIL"], timeout=60).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
 
@@ -1025,8 +1349,10 @@ class Pikepdf(Silnik):
     def zamien(self, src, dst, z, na, opt, tmp):
         py = python_pikepdf()
         if py is None:
-            raise Blad("Mniejszy PDF z przeliczonymi obrazami robi pikepdf (venv narzędzi Jarva), a tu go nie ma. "
-                       "Lekka instalacja Jarva: doinstaluj `jarvo dodatki narzedzia`.")
+            raise Blad(dw("Mniejszy PDF z przeliczonymi obrazami robi pikepdf (venv narzędzi Jarva), a tu go nie ma. "
+                          "Lekka instalacja Jarva: doinstaluj `jarvo dodatki narzedzia`.",
+                          "A smaller PDF is made by pikepdf (Jarvo's tools), which is missing here. Light installation: "
+                          "add it with `jarvo dodatki narzedzia`."))
         zadanie = {"pdf": os.path.abspath(src), "wyjscie": os.path.abspath(dst), "jakosc": opt.jakosc}
         wynik = wykonaj_pikepdf(zadanie) if py == "" else _zadanie_w(py, "--pikepdf-zadanie", zadanie, "pikepdf",
                                                                      "venvu narzędzi")
@@ -1060,16 +1386,17 @@ class Ghostscript(Silnik):
         liczba = liczba_stron(src)
         lista = strony_lista(opt.strony, liczba)
         if lista is None and liczba and liczba > MAX_STRON:
-            raise Blad(f"PDF ma {liczba} stron: wybierz strony (--strony 1-20).")
+            raise Blad(_za_duzo_stron(liczba))
         dev = ["-sDEVICE=png16m"] if na == "png" else ["-sDEVICE=jpeg", f"-dJPEGQ={opt.jakosc or 90}"]
         wyj = tmp / f"gs-{dst.stem}"
         wyj.mkdir(exist_ok=True)
         _run([*gs, *dev, f"-r{max(36, min(600, opt.dpi))}", "-dTextAlphaBits=4", "-dGraphicsAlphaBits=4",
-              *([f"-sPageList={','.join(map(str, lista))}"] if lista else []),
+              *([f"-sPageList={_zakresy(lista)}"] if lista else []),
               f"-sOutputFile={wyj / ('s-%04d.' + na)}", str(src)], "Ghostscript", 1800)
         pliki = sorted(wyj.glob(f"s-*.{na}"))
         if not pliki:
-            raise Blad("Ghostscript nie utworzył stron (PDF uszkodzony albo zaszyfrowany?).")
+            raise Blad(dw("Ghostscript nie utworzył stron (PDF uszkodzony albo zaszyfrowany?).",
+                          "Ghostscript did not create any pages (is the PDF damaged or encrypted?)."))
         numery = lista if lista and len(lista) == len(pliki) else list(range(1, len(pliki) + 1))
         return _strony_do_wyniku(list(zip(numery, pliki)), dst)
 
@@ -1176,6 +1503,16 @@ class _Zasoby(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+class _Serwer(http.server.ThreadingHTTPServer):
+    """Lokalny serwer dla Chrome: miejsce dla wszystkich połączeń, które otworzy naraz (przy domyślnych pięciu Windows
+    i macOS odrzucają resztę i strona drukuje się bez części plików), i bez pytania DNS o nazwę komputera przy starcie."""
+    request_queue_size = 128
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 # SVG → PNG w Chromium (docs/NATYWNIE.md E09: FFmpeg z macOS, Martin Riedl, nie ma librsvg): SVG jako <img>, więc bez
 # skryptów i bez zasobów spoza pliku (tryb statyczny przeglądarki), zrzut okna w wymiarach SVG
 SVG_JEDNOSTKI = {"": 1.0, "px": 1.0, "pt": 4 / 3, "pc": 16.0, "mm": 96 / 25.4, "cm": 96 / 2.54, "in": 96.0,
@@ -1205,7 +1542,7 @@ def rozmiar_svg(src: Path) -> tuple[float, float]:
         poczatek = f.read(1 << 16).decode("utf-8", "replace")
     m = _SVG_KORZEN.search(poczatek)
     if not m:
-        raise Blad(f"{src.name}: to nie wygląda na SVG (brak znacznika <svg>).")
+        raise _nie_svg(src)
     atr = {k.lower(): a if a or not b else b for k, a, b in _ATRYBUT.findall(m[1])}
     w, h = _dlugosc_svg(atr.get("width")), _dlugosc_svg(atr.get("height"))
     vb = [float(x) for x in re.split(r"[\s,]+", atr.get("viewbox", "").strip())
@@ -1220,6 +1557,52 @@ def rozmiar_svg(src: Path) -> tuple[float, float]:
             return h * proporcja, h
         return vb[2], vb[3]
     return w or SVG_DOMYSLNY[0], h or SVG_DOMYSLNY[1]
+
+
+def _nie_svg(src: Path) -> Blad:
+    return Blad(dw(f"{src.name}: to nie wygląda na SVG (brak znacznika <svg>).",
+                   f"{src.name}: this does not look like an SVG (no <svg> tag)."))
+
+
+def sprawdz_svg(src: Path, przegladarka: bool = False) -> None:
+    """Powód, dla którego z SVG wyszedłby pusty albo niepełny obraz: uszkodzony XML, obrazek spoza pliku, podpisy
+    w HTML (te rysuje tylko `przegladarka`, więc dla innych silników Nie)."""
+    import xml.etree.ElementTree as ET
+    try:
+        korzen = ET.parse(src).getroot()
+    except (ET.ParseError, ValueError, LookupError) as exc:
+        raise Blad(dw(f"{src.name}: SVG jest uszkodzony ({exc}).", f"{src.name}: the SVG is damaged ({exc}).")) from None
+    if _lokalna(korzen.tag) != "svg":
+        raise _nie_svg(src)
+    for el in korzen.iter():
+        nazwa = _lokalna(el.tag)
+        # foreignObject z requiredExtensions (Illustrator) ma obok zwykłą wersję rysunku
+        if nazwa == "foreignObject" and not przegladarka and "requiredExtensions" not in el.attrib:
+            raise Nie(dw(f"{src.name}: SVG ma w środku kawałek strony HTML (foreignObject), który narysuje tylko "
+                         "przeglądarka.", f"{src.name}: the SVG contains a piece of an HTML page (foreignObject), which "
+                         "only a browser can draw."))
+        if nazwa in ("image", "feImage", "use"):
+            adres = next((v.strip() for k, v in el.attrib.items() if _lokalna(k) == "href"), "")
+            if adres and not adres.startswith(("#", "data:")):
+                raise Blad(dw(f"{src.name}: SVG pokazuje obrazek z innego pliku albo z internetu ({_tekst(adres)}): "
+                              "wstaw go do środka SVG.", f"{src.name}: the SVG shows an image from another file or the "
+                              f"internet ({_tekst(adres)}): embed it in the SVG."))
+
+
+def _niepusty_png(p: Path) -> None:
+    """Całkiem przezroczysty wynik to nie obraz, tylko SVG, którego nie dało się narysować."""
+    if not _jest_modul("PIL"):
+        return
+    from PIL import Image
+    try:
+        with Image.open(p) as im:
+            pusty = "A" in im.getbands() and im.getchannel("A").getextrema()[1] == 0
+    except BLEDY_OBRAZU as exc:
+        raise Blad(dw(f"Obraz z tego SVG jest nieczytelny ({exc}).",
+                      f"The image made from this SVG is unreadable ({exc}).")) from None
+    if pusty:
+        p.unlink()
+        raise Blad(dw("Z tego SVG wyszedł pusty obraz.", "This SVG produced an empty image."))
 
 
 def wymiary_zrzutu(src: Path, opt: Opcje) -> tuple[int, int]:
@@ -1274,7 +1657,7 @@ class Chromium(Silnik):
         """`wykonaj(adres, bez)` ze stroną z lokalnego serwera (tylko `korzenie`). Linux, na którym piaskownica jednak
         nie ruszyła (np. przestrzenie nazw wyłączone inaczej, niż widzi bez_piaskownicy): drugi raz bez niej."""
         handler = type("H", (_Zasoby,), {"strona": strona, "korzenie": korzenie})
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        srv = _Serwer(("127.0.0.1", 0), handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         bez = bez_piaskownicy()
         try:
@@ -1291,6 +1674,7 @@ class Chromium(Silnik):
             srv.server_close()
 
     def _svg(self, src: Path, dst: Path, opt: Opcje, tmp: Path) -> list[Path]:
+        sprawdz_svg(src, przegladarka=True)
         w, h = wymiary_zrzutu(src, opt)
         strona = tmp / f"svg-{dst.stem}.html"
         strona.write_text('<!doctype html><meta charset="utf-8"><style>html,body{margin:0;padding:0;'
@@ -1300,7 +1684,8 @@ class Chromium(Silnik):
                          lambda adres, bez: self._zrzut(dst, adres, bez, w, h))
         if _poczatek(dst, 8) != PNG:
             dst.unlink(missing_ok=True)
-            raise Blad("Chromium nie utworzył PNG z tego SVG.")
+            raise Blad(dw("Chromium nie utworzył PNG z tego SVG.", "Chromium did not create a PNG from this SVG."))
+        _niepusty_png(dst)
         return [dst]
 
     def zamien(self, src, dst, z, na, opt, tmp):
@@ -1309,7 +1694,7 @@ class Chromium(Silnik):
         korzenie = tuple(dict.fromkeys(x.resolve() for x in (src.parent, opt.zasoby or src.parent)))
         self._z_serwerem(src.resolve(), korzenie, lambda adres, bez: self._drukuj(dst, adres, bez))
         if not dst.exists() or dst.stat().st_size == 0:
-            raise Blad("Chromium nie utworzył PDF.")
+            raise Blad(dw("Chromium nie utworzył PDF.", "Chromium did not create a PDF."))
         return [dst]
 
 
@@ -1338,14 +1723,15 @@ class LibreOffice(Silnik):
               "--convert-to", LO_FILTR.get(na, na), "--outdir", str(wyj), str(src)], "LibreOffice", 600)
         gotowe = wyj / f"{src.stem}.{na}"
         if not gotowe.exists():
-            raise Blad(f"LibreOffice nie utworzył {na.upper()} z {src.name}.")
+            raise Blad(dw(f"LibreOffice nie utworzył {na.upper()} z {src.name}.",
+                          f"LibreOffice did not create {na.upper()} from {src.name}."))
         shutil.move(str(gotowe), dst)
         return [dst]
 
 
 # kolejność rozstrzyga tylko remis kosztów (pierwszy wygrywa)
-SILNIKI: list[Silnik] = [Pillow(), FFmpeg(), Pdfium(), Pikepdf(), Ghostscript(), Qpdf(), Pandoc(), Chromium(),
-                         LibreOffice()]
+SILNIKI: list[Silnik] = [Wbudowany(), Pillow(), FFmpeg(), Resvg(), Czcionki(), Pdfium(), Pikepdf(), Ghostscript(), Qpdf(),
+                         Pandoc(), Chromium(), LibreOffice()]
 
 
 # --------------------------------------------------------------------------- trasy
@@ -1411,23 +1797,30 @@ def trasa(z: str, na: str, opt: Opcje | None = None) -> list[tuple[str, str, str
 def rada_libreoffice() -> str:
     """Skąd wziąć LibreOffice (dokończenie zdania „… wymagają LibreOffice: ”)."""
     if any((p := program(n)) and ze_snapa(p) for n in ("soffice", "libreoffice")):
-        return ("ten ze snapa nie widzi plików Jarva (piaskownica snapa), więc zainstaluj LibreOffice z pakietów "
-                "systemu (np. apt install libreoffice) albo z libreoffice.org.")
-    return ("zainstaluj go na tym komputerze zwykłym instalatorem z libreoffice.org; Jarvo znajdzie go sam "
-            "(Program Files, Aplikacje, pakiet systemu albo /opt), bez żadnych ustawień.")
+        return dw("ten ze snapa nie widzi plików Jarva (piaskownica snapa), więc zainstaluj LibreOffice z pakietów "
+                  "systemu (np. apt install libreoffice) albo z libreoffice.org.",
+                  "the snap version cannot see Jarvo's files (snap sandbox), so install LibreOffice from system packages "
+                  "(e.g. apt install libreoffice) or from libreoffice.org.")
+    return dw("zainstaluj go na tym komputerze zwykłym instalatorem z libreoffice.org; Jarvo znajdzie go sam "
+              "(Program Files, Aplikacje, pakiet systemu albo /opt), bez żadnych ustawień.",
+              "install it on this computer with the regular installer from libreoffice.org; Jarvo will find it on its own "
+              "(Program Files, Applications, a system package or /opt), no settings needed.")
 
 
 def podpowiedz(z: str, na: str) -> str:
     if (na in LO_ARKUSZ | LO_SLAJDY | {"doc"} or z in LO_ARKUSZ | LO_SLAJDY | {"doc"}) and not soffice():
-        return f" Arkusze, prezentacje i stare pliki Office wymagają LibreOffice: {rada_libreoffice()}"
+        return dw(" Arkusze, prezentacje i stare pliki Office wymagają LibreOffice: ",
+                  " Spreadsheets, presentations and old Office files need LibreOffice: ") + rada_libreoffice()
     if z == "pdf" and FORMATY[na][0] in ("dokument", "tekst", "arkusz", "prezentacja"):
-        return (" Z PDF nie zrobisz Worda ani arkusza: sam tekst daje --na txt (skan bez tekstu: skill odczyt-ekranu, "
-                "ocr.py).")
+        return dw(" Z PDF nie zrobisz Worda ani arkusza: sam tekst daje --na txt (skan bez tekstu: skill odczyt-ekranu, "
+                  "ocr.py).", " A PDF cannot become a Word file or a spreadsheet: --na txt gives plain text (a scan "
+                  "without text: skill odczyt-ekranu, ocr.py).")
     if FORMATY[z][0] in ("wideo", "audio") and FORMATY[na][0] in ("obraz", "pdf", "dokument", "tekst"):
-        return " Z filmu i dźwięku da się zrobić tylko inny film, GIF albo dźwięk."
+        return dw(" Z filmu i dźwięku da się zrobić tylko inny film, GIF albo dźwięk.",
+                  " Video and sound can only become another video, a GIF or sound.")
     # dopiero teraz przeglądarka: film → PDF nie uda się także z Chrome, więc rada instalacji Chrome by myliła
     if chromium() is None and (na == "pdf" or (z == "svg" and na == "png")):
-        return f" Druk do PDF i SVG przez przeglądarkę: {brak_chrome()}"
+        return dw(" Druk do PDF i SVG przez przeglądarkę: ", " Printing to PDF and SVG through the browser: ") + brak_chrome()
     return ""
 
 
@@ -1447,28 +1840,78 @@ def _baza(p: Path) -> str:
     return re.sub(r"^krok\d+-\d+-", "", p.stem)
 
 
+def _krok(z: str, na: str, sil: str, src: Path, dst: Path, opt: Opcje, tmp: Path) -> tuple[list[Path], str]:
+    """Jeden krok trasy: pliki wyniku i silnik, który je zrobił. Gdy silnik mówi, że tej odmiany pliku nie umie (Nie),
+    próbuje następny, który ma tę zamianę."""
+    inne = sorted((koszt, i, s) for i, (b, koszt, s) in enumerate(_graf().get(z, [])) if b == na and s != sil)
+    powod = None
+    for s in (sil, *(s for *_, s in inne)):
+        try:
+            return silnik(s).zamien(src, dst, z, na, opt, tmp), s
+        except Nie as exc:
+            powod = powod or exc
+    raise Blad(str(powod) + (f" {brak_chrome()}" if z == "svg" and chromium() is None else ""))
+
+
+def _poloz(gotowy: Path, cel: Path) -> None:
+    """Gotowy plik na miejsce jednym ruchem: przerwane kopiowanie na inny dysk nie zostawia pół pliku pod nazwą wyniku."""
+    try:
+        os.replace(gotowy, cel)
+        return
+    except OSError:                         # inny dysk niż katalog tymczasowy
+        pass
+    czesc = cel.with_name(f".{cel.name}.{os.getpid()}.czesc")
+    try:
+        shutil.copyfile(gotowy, czesc)
+        os.replace(czesc, cel)
+    finally:
+        czesc.unlink(missing_ok=True)
+
+
+def _oddaj(gotowe: list[Path], out: Path) -> list[Path]:
+    """Sprawdzone pliki z katalogu roboczego pod nazwy wyniku: wszystkie albo żaden."""
+    wyniki: list[Path] = []
+    try:
+        for p in gotowe:
+            q = out if len(gotowe) == 1 else wolna_sciezka(out.with_name(f"{_baza(p)}{out.suffix}"))
+            _poloz(p, q)
+            wyniki.append(q)
+    except BaseException as exc:
+        for q in wyniki:
+            q.unlink(missing_ok=True)
+        if isinstance(exc, OSError):
+            raise Blad(dw(f"Nie zapiszę wyniku w {out.parent}: {exc.strerror or exc}",
+                          f"Cannot save the result in {out.parent}: {exc.strerror or exc}")) from None
+        raise
+    return wyniki
+
+
 def konwertuj(src: Path, na: str, dst: Path | None = None, katalog: Path | None = None,
               opt: Opcje | None = None) -> dict:
     """Jeden plik → format `na`. Zwraca {wejscie, na, trasa, pliki, rozmiar_przed, rozmiar_po, sek}."""
     t0 = time.monotonic()
     src = Path(src)
     if not src.is_file():
-        raise Blad(f"Nie ma pliku: {src}")
+        raise _nie_ma(src)
     opt = opt or Opcje()
     if opt.zasoby is None:
         opt.zasoby = src.parent
     z, na = format_pliku(src), norm(na)
     if na not in FORMATY:
-        raise Blad(f"Nie znam formatu „{na}”. Formaty: python3 konwertuj.py --formaty")
+        raise Blad(dw(f"Nie znam formatu „{na}”. Formaty: python3 konwertuj.py --formaty",
+                      f"Unknown format “{na}”. Formats: python3 konwertuj.py --formaty"))
     parse_rozmiar(opt.rozmiar)
     kroki = trasa(z, na, opt)
     if not kroki:
         if z == na:
-            raise Blad(f"Plik już jest w formacie {FORMATY[na][1]}. Żeby go zmniejszyć, podaj --rozmiar albo --jakosc.")
-        raise Blad(f"Nie umiem zamienić {FORMATY[z][1]} na {FORMATY[na][1]}.{podpowiedz(z, na)}")
+            raise Blad(dw(f"Plik już jest w formacie {FORMATY[na][1]}. Żeby go zmniejszyć, podaj --rozmiar albo --jakosc.",
+                          f"The file is already in {FORMATY[na][1]} format. To make it smaller, give --rozmiar (size) or "
+                          "--jakosc (quality)."))
+        raise Blad(dw(f"Nie umiem zamienić {FORMATY[z][1]} na {FORMATY[na][1]}.",
+                      f"Cannot convert {FORMATY[z][1]} to {FORMATY[na][1]}.") + podpowiedz(z, na))
     out = cel_sciezka(src, na, Path(dst) if dst else None, Path(katalog) if katalog else None)
     if out.resolve() == src.resolve():
-        raise Blad("Wynik nadpisałby plik źródłowy: podaj inną nazwę (-o).")
+        raise _nadpisalby()
     out.parent.mkdir(parents=True, exist_ok=True)
     # ignore_cleanup_errors: na Windows proces potomny (Chromium, soffice.bin) bywa przez chwilę jeszcze przy pliku
     with tempfile.TemporaryDirectory(prefix="konwertuj-", ignore_cleanup_errors=True) as t:
@@ -1478,22 +1921,53 @@ def konwertuj(src: Path, na: str, dst: Path | None = None, katalog: Path | None 
             nastepne = []
             for nr, plik in enumerate(biezace):   # strony PDF idą dalej każda osobno, z numerem w nazwie
                 baza = out.stem if i == 0 else _baza(plik)
-                nastepne.extend(silnik(sil).zamien(plik, tmp / f"krok{i}-{nr}-{baza}.{b}", a, b, opt, tmp))
+                nowe, sil = _krok(a, b, sil, plik, tmp / f"krok{i}-{nr}-{baza}.{b}", opt, tmp)
+                nastepne.extend(nowe)
+            kroki[i] = (a, b, sil)
             biezace = nastepne
-        wyniki = []
-        for p in biezace:
-            q = out if len(biezace) == 1 else wolna_sciezka(out.with_name(f"{_baza(p)}{out.suffix}"))
-            shutil.move(str(p), q)
-            wyniki.append(q)
-    if FORMATY[z][0] in ("obraz", "wideo", "audio"):
-        _dopilnuj(wyniki)
+        if FORMATY[z][0] in ("obraz", "wideo", "audio"):
+            _dopilnuj(biezace)                    # przed oddaniem: plik z metadanymi nie trafia na miejsce ani na chwilę
+        obrazki = _obrazki_obok(biezace[0], out) if na in ("html", "md") else None
+        try:
+            wyniki = _oddaj(biezace, out)
+        except BaseException:
+            if obrazki:
+                shutil.rmtree(obrazki, ignore_errors=True)
+            raise
     przed, po = src.stat().st_size, _rozmiar(wyniki)
     wynik = {"wejscie": src.as_posix(), "na": na, "trasa": [f"{a}→{b} ({s})" for a, b, s in kroki],   # „/” też na Windows
              "pliki": [p.as_posix() for p in wyniki], "rozmiar_przed": przed, "rozmiar_po": po,
              "sek": round(time.monotonic() - t0, 2)}
+    if obrazki:
+        wynik["obrazki"] = obrazki.as_posix()
     if z == na and po >= przed:
-        wynik["uwaga"] = "wynik nie jest mniejszy od oryginału: zostaw oryginał"
+        wynik["uwaga"] = dw("wynik nie jest mniejszy od oryginału: zostaw oryginał",
+                            "the result is not smaller than the original: keep the original")
     return wynik
+
+
+def _obrazki_obok(p: Path, out: Path) -> Path | None:
+    """Obrazki wypakowane z dokumentu (pandoc: `<wynik>-media` w katalogu roboczym) obok wyniku, a adresy w nim na
+    nową nazwę katalogu. None, gdy dokument ich nie ma."""
+    stare = p.with_name(f"{p.stem}-media")
+    if not stare.is_dir():
+        return None
+    nowe = wolna_sciezka(out.with_name(f"{out.stem}-media"))
+    t = p.read_text(encoding="utf-8")
+    for nazwa in (stare.name, quote(stare.name)):
+        t = t.replace(f"{nazwa}/", f"{quote(nowe.name)}/")
+    p.write_text(t, encoding="utf-8")
+    shutil.copytree(stare, nowe)
+    return nowe
+
+
+def _nie_ma(p: Path) -> Blad:
+    return Blad(dw(f"Nie ma pliku: {p}", f"No such file: {p}"))
+
+
+def _nadpisalby() -> Blad:
+    return Blad(dw("Wynik nadpisałby plik źródłowy: podaj inną nazwę (-o).",
+                   "The result would overwrite the source file: give another name (-o)."))
 
 
 def polacz(srcs: list[Path], dst: Path, opt: Opcje | None = None) -> dict:
@@ -1502,20 +1976,22 @@ def polacz(srcs: list[Path], dst: Path, opt: Opcje | None = None) -> dict:
     opt = opt or Opcje()
     srcs = [Path(s) for s in srcs]
     if len(srcs) < 2:
-        raise Blad("Do łączenia potrzeba co najmniej dwóch plików.")
+        raise Blad(dw("Do łączenia potrzeba co najmniej dwóch plików.", "Joining needs at least two files."))
     for s in srcs:
         if not s.is_file():
-            raise Blad(f"Nie ma pliku: {s}")
+            raise _nie_ma(s)
     dst = wolna_sciezka(Path(dst).with_suffix(".pdf"))
     dst.parent.mkdir(parents=True, exist_ok=True)
     formaty = [format_pliku(s) for s in srcs]
     pil = silnik("pillow")
-    if all(f in pil._formaty[0] for f in formaty) and pil.dostepny():
-        obrazy_do_pdf(srcs, dst, opt)
-    else:
-        if not program("qpdf"):
-            raise Blad("Łączenie PDF wymaga qpdf (jest w instalacji Jarva).")
-        with tempfile.TemporaryDirectory(prefix="polacz-", ignore_cleanup_errors=True) as t:
+    with tempfile.TemporaryDirectory(prefix="polacz-", ignore_cleanup_errors=True) as t:
+        razem = Path(t) / "razem.pdf"
+        if all(f in pil._formaty[0] for f in formaty) and pil.dostepny():
+            obrazy_do_pdf(srcs, razem, opt)
+        else:
+            if not program("qpdf"):
+                raise Blad(dw("Łączenie PDF wymaga qpdf (jest w instalacji Jarva).",
+                              "Joining PDFs needs qpdf (it comes with the Jarvo installation)."))
             czesci = []
             for i, (s, f) in enumerate(zip(srcs, formaty)):
                 if f == "pdf":
@@ -1523,8 +1999,9 @@ def polacz(srcs: list[Path], dst: Path, opt: Opcje | None = None) -> dict:
                     continue
                 r = konwertuj(s, "pdf", dst=Path(t) / f"{i:03d}.pdf", opt=Opcje(dpi=opt.dpi, zasoby=s.parent))
                 czesci.extend(Path(p) for p in r["pliki"])
-            _run(["qpdf", "--empty", "--pages", *(os.path.abspath(c) for c in czesci), "--", os.path.abspath(dst)],
+            _run(["qpdf", "--empty", "--pages", *(os.path.abspath(c) for c in czesci), "--", str(razem)],
                  "qpdf", 600, ok=(0, 3))
+        _oddaj([razem], dst)
     return {"wejscie": [s.as_posix() for s in srcs], "na": "pdf", "trasa": ["połączenie w jeden PDF"], "pliki": [dst.as_posix()],
             "rozmiar_przed": _rozmiar(srcs), "rozmiar_po": _rozmiar([dst]), "sek": round(time.monotonic() - t0, 2)}
 
@@ -1533,7 +2010,7 @@ def cele(src_fmt: str) -> list[dict]:
     """Na co można zamienić format: [{format, grupa, nazwa, opis, kroki, trasa}] pogrupowane jak FORMATY."""
     z = norm(src_fmt)
     if z not in FORMATY:
-        raise Blad(f"Nie znam formatu „{src_fmt}”.")
+        raise Blad(dw(f"Nie znam formatu „{src_fmt}”.", f"Unknown format “{src_fmt}”."))
     t = trasy(z)
     kolej = list(FORMATY)
     out = []
@@ -1555,7 +2032,8 @@ def formaty() -> dict:
     wyj = {b for kr in g.values() for b, _, _ in kr}
     return {"silniki": {s.nazwa: s.dostepny() for s in SILNIKI},
             "python": Path(sys.executable).as_posix(),
-            "pomocnicy": {"pdfium": _gdzie(python_pdfium()), "pikepdf": _gdzie(python_pikepdf())},
+            "pomocnicy": {"pdfium": _gdzie(python_pdfium()), "pikepdf": _gdzie(python_pikepdf()),
+                          "konwerter": _gdzie(python_konwertera())},
             "formaty": [{"format": f, "grupa": g_, "nazwa": n, "opis": o, "odczyt": f in wej, "zapis": f in wyj}
                         for f, (g_, n, o) in FORMATY.items()],
             "rozszerzenia": sorted({*FORMATY, *ALIASY})}
@@ -1616,7 +2094,7 @@ def _exiftool(argumenty: list, timeout: int = 600) -> subprocess.CompletedProces
     Z wejścia czyta UTF-8 na każdym systemie, bez pliku tymczasowego (jego ścieżka też mogłaby mieć polskie znaki)."""
     argumenty = [str(a) for a in argumenty]
     if any("\n" in a or "\r" in a for a in argumenty):
-        raise Blad("exiftool: nazwa pliku ze znakiem końca linii")
+        raise Blad(dw("exiftool: nazwa pliku ze znakiem końca linii", "exiftool: a file name with a line break"))
     return _run(["exiftool", "-@", "-"], "exiftool", timeout,
                 wejscie="\n".join(["-charset", "filename=utf8", *argumenty]) + "\n")
 
@@ -1626,13 +2104,19 @@ def _exiftool_json(p: Path) -> dict:
     try:
         dane = json.loads(r.stdout or "[]")
     except ValueError:
-        raise Blad("exiftool: nieczytelny wynik") from None
+        raise Blad(dw("exiftool: nieczytelny wynik", "exiftool: unreadable result")) from None
     return dane[0] if dane else {}
 
 
 # --- dokumenty Office i LibreOffice: właściwości w XML wewnątrz ZIP-a (bez exiftoola i bez dodatkowych paczek)
-OOXML_META = ("docProps/core.xml", "docProps/app.xml", "docProps/custom.xml")
-ODF_META = ("meta.xml",)
+CZESCI_META = ("docProps/core.xml", "docProps/app.xml", "docProps/custom.xml", "meta.xml")
+# OOXML wskazuje właściwości typem w [Content_Types].xml i relacją w _rels/.rels, a trzyma je gdziekolwiek: programy na
+# .NET w package/services/metadata/core-properties/<losowe>.psmdcp
+TYPY_META = {"application/vnd.openxmlformats-package.core-properties+xml": "docProps/core.xml",
+             "application/vnd.openxmlformats-officedocument.extended-properties+xml": "docProps/app.xml",
+             "application/vnd.openxmlformats-officedocument.custom-properties+xml": "docProps/custom.xml"}
+RELACJE_META = {"core-properties": "docProps/core.xml", "extended-properties": "docProps/app.xml",
+                "custom-properties": "docProps/custom.xml"}
 MAX_XML = 8 << 20   # część z właściwościami większa niż 8 MB to nie dokument, tylko pułapka
 NAZWY_XML = {"creator": "Creator", "lastModifiedBy": "LastModifiedBy", "created": "CreateDate",
              "modified": "ModifyDate", "revision": "RevisionNumber", "lastPrinted": "LastPrinted",
@@ -1675,11 +2159,37 @@ def _czytaj_xml(z: zipfile.ZipFile, nazwa: str):
     except KeyError:
         return None
     if info.file_size > MAX_XML:
-        raise Blad(f"{nazwa} w dokumencie ma {info.file_size >> 20} MB: to nie wygląda na zwykły dokument.")
+        raise Blad(dw(f"{nazwa} w dokumencie ma {info.file_size >> 20} MB: to nie wygląda na zwykły dokument.",
+                      f"{nazwa} in the document has {info.file_size >> 20} MB: this does not look like an ordinary "
+                      "document."))
     try:
         return ET.fromstring(z.read(info))
-    except ET.ParseError:
-        raise Blad(f"Uszkodzony dokument: nieczytelny {nazwa}.") from None
+    except (ET.ParseError, ValueError, LookupError):
+        raise Blad(dw(f"Uszkodzony dokument: nieczytelny {nazwa}.",
+                      f"Damaged document: unreadable {nazwa}.")) from None
+
+
+def _czesci_meta(z: zipfile.ZipFile) -> dict[str, str]:
+    """{nazwa części w pakiecie: jej odpowiednik z CZESCI_META} dla wszystkich części z właściwościami dokumentu."""
+    typy, relacje = _czytaj_xml(z, "[Content_Types].xml"), _czytaj_xml(z, "_rels/.rels")
+    czesci: dict[str, str | None] = {}
+    rozszerzenia: dict[str, str | None] = {}
+    for el in typy if typy is not None else ():
+        rodzaj = TYPY_META.get(el.get("ContentType", "").lower())
+        if _lokalna(el.tag) == "Override":
+            czesci[el.get("PartName", "").lstrip("/").lower()] = rodzaj
+        elif _lokalna(el.tag) == "Default":
+            rozszerzenia[el.get("Extension", "").lower()] = rodzaj
+    for el in relacje if relacje is not None else ():
+        if rodzaj := RELACJE_META.get(el.get("Type", "").rpartition("/")[2]):
+            czesci[unquote(el.get("Target", "")).lstrip("./").lower()] = rodzaj
+    stale = {c.lower(): c for c in CZESCI_META}
+    wynik = {}
+    for nazwa in dict.fromkeys(z.namelist()):
+        n = nazwa.lower()                                   # nazwy części w OOXML nie rozróżniają wielkości liter
+        if rodzaj := stale.get(n) or czesci.get(n, rozszerzenia.get(n.rpartition(".")[2] if "." in n else "")):
+            wynik[nazwa] = rodzaj
+    return dict(sorted(wynik.items(), key=lambda x: CZESCI_META.index(x[1])))
 
 
 def _pakiet_json(p: Path) -> dict:
@@ -1687,11 +2197,9 @@ def _pakiet_json(p: Path) -> dict:
     tagi: dict = {}
     try:
         with zipfile.ZipFile(p) as z:
-            for nazwa in (*OOXML_META, *ODF_META):
+            for nazwa, rodzaj in _czesci_meta(z).items():
                 root = _czytaj_xml(z, nazwa)
-                if root is None:
-                    continue
-                if nazwa == "meta.xml":
+                if rodzaj == "meta.xml":
                     root = next((x for x in root if _lokalna(x.tag) == "meta"), root)
                 for el in root:
                     loc = _lokalna(el.tag)
@@ -1706,9 +2214,17 @@ def _pakiet_json(p: Path) -> dict:
                         tagi[f"XML:{NAZWY_XML.get(loc, loc[:1].upper() + loc[1:])}"] = el.text.strip()
             if z.comment:
                 tagi["ZIP:Comment"] = z.comment.decode("utf-8", "replace")
-    except (zipfile.BadZipFile, zlib.error, EOFError, OSError) as exc:
-        raise Blad(f"Uszkodzony dokument ({p.name}): {exc}") from None
+    except BLEDY_ZIP as exc:
+        raise _uszkodzony_dokument(p, exc) from None
     return tagi
+
+
+# RuntimeError: część zaszyfrowana hasłem, NotImplementedError: nieznana kompresja
+BLEDY_ZIP = (zipfile.BadZipFile, zlib.error, EOFError, OSError, RuntimeError)
+
+
+def _uszkodzony_dokument(p: Path, exc: Exception) -> Blad:
+    return Blad(dw(f"Uszkodzony dokument ({p.name}): {exc}", f"Damaged document ({p.name}): {exc}"))
 
 
 def _uwagi_tresci(p: Path) -> list[str]:
@@ -1727,7 +2243,7 @@ def _uwagi_tresci(p: Path) -> list[str]:
                                 out.append(opis)
                                 break
                             ogon = blok[-64:]
-    except (zipfile.BadZipFile, zlib.error, EOFError, OSError):
+    except BLEDY_ZIP:
         return []
     kolejnosc = [o for *_, o in TRESC_Z_NAZWISKAMI]
     return sorted(out, key=kolejnosc.index)
@@ -1805,10 +2321,11 @@ def metadane(src: Path) -> dict:
     """Co plik mówi o człowieku: {plik, format, wrazliwe: {miejsce: {opis, wartosc, wpisy}, …}, czysty}."""
     src = Path(src)
     if not src.is_file():
-        raise Blad(f"Nie ma pliku: {src}")
+        raise _nie_ma(src)
     z = format_pliku(src)
     if z not in PAKIETY and not program("exiftool"):
-        raise Blad("Odczyt metadanych wymaga exiftool (jest w instalacji Jarva).")
+        raise Blad(dw("Odczyt metadanych wymaga exiftool (jest w instalacji Jarva).",
+                      "Reading metadata needs exiftool (it comes with the Jarvo installation)."))
     w = _opisz(_odczyt(src))
     wynik = {"plik": src.as_posix(), "format": z, "wrazliwe": w, "czysty": not w}
     if z in PAKIETY and (u := _uwagi_tresci(src)):
@@ -1847,12 +2364,14 @@ def _wyczysc_pakiet(src: Path, dst: Path) -> None:
     (kolejność i kompresja wpisów zostają, więc ODF z „mimetype” na początku dalej się otwiera)."""
     try:
         with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w") as zout:
+            czesci = _czesci_meta(zin)
             for info in zin.infolist():
                 nowa = zipfile.ZipInfo(info.filename, date_time=(1980, 1, 1, 0, 0, 0))
                 nowa.compress_type, nowa.external_attr = info.compress_type, info.external_attr
-                if info.filename in PUSTE_XML:
-                    zout.writestr(nowa, PUSTE_XML[info.filename])
-                elif info.filename == "meta.xml":
+                rodzaj = czesci.get(info.filename)
+                if rodzaj in PUSTE_XML:
+                    zout.writestr(nowa, PUSTE_XML[rodzaj])
+                elif rodzaj == "meta.xml":
                     stary = zin.read(info)[:4096]
                     v = re.search(rb'office:version="([0-9.]+)"', stary)
                     zout.writestr(nowa, '<?xml version="1.0" encoding="UTF-8"?>\n<office:document-meta xmlns:office='
@@ -1861,8 +2380,8 @@ def _wyczysc_pakiet(src: Path, dst: Path) -> None:
                 else:
                     with zin.open(info) as f, zout.open(nowa, "w") as g:
                         shutil.copyfileobj(f, g, 1 << 20)
-    except (zipfile.BadZipFile, zlib.error, EOFError, OSError) as exc:
-        raise Blad(f"Uszkodzony dokument ({src.name}): {exc}") from None
+    except BLEDY_ZIP as exc:
+        raise _uszkodzony_dokument(src, exc) from None
 
 
 def _sprawdz(p: Path) -> dict:
@@ -1871,8 +2390,9 @@ def _sprawdz(p: Path) -> dict:
     zostalo = _opisz(tagi)
     if zostalo:
         p.unlink(missing_ok=True)
-        raise Blad("Nie udało się usunąć wszystkiego (" + ", ".join(v["opis"] for v in zostalo.values())
-                   + "). Pliku nie oddaję.")
+        opisy = ", ".join(v["opis"] for v in zostalo.values())
+        raise Blad(dw(f"Nie udało się usunąć wszystkiego ({opisy}). Pliku nie oddaję.",
+                      f"Not everything could be removed ({opisy}). No file is returned."))
     return tagi
 
 
@@ -1882,35 +2402,42 @@ def usun_metadane(src: Path, dst: Path | None = None, katalog: Path | None = Non
     t0 = time.monotonic()
     src = Path(src)
     if not src.is_file():
-        raise Blad(f"Nie ma pliku: {src}")
+        raise _nie_ma(src)
     z = format_pliku(src)
     if z not in FOTO_META | WIDEO | AUDIO | DOKUMENTY_META:
         stary = {"doc": "DOCX", "xls": "XLSX", "ppt": "PPTX"}.get(z)
-        raise Blad(f"Metadane usuwam ze zdjęć (JPG, PNG, WebP, HEIC, AVIF, TIFF, GIF), filmów, dźwięku, PDF "
-                   f"i dokumentów (DOCX, XLSX, PPTX, ODT, ODS, ODP), nie z {FORMATY[z][1]}."
-                   + (f" Zamień go najpierw na {stary} (--na {stary.lower()})." if stary else ""))
+        raise Blad(dw(f"Metadane usuwam ze zdjęć (JPG, PNG, WebP, HEIC, AVIF, TIFF, GIF), filmów, dźwięku, PDF "
+                      f"i dokumentów (DOCX, XLSX, PPTX, ODT, ODS, ODP), nie z {FORMATY[z][1]}.",
+                      f"Metadata can be removed from photos (JPG, PNG, WebP, HEIC, AVIF, TIFF, GIF), videos, sound, PDF "
+                      f"and documents (DOCX, XLSX, PPTX, ODT, ODS, ODP), not from {FORMATY[z][1]}.")
+                   + (dw(f" Zamień go najpierw na {stary} (--na {stary.lower()}).",
+                         f" Convert it to {stary} first (--na {stary.lower()}).") if stary else ""))
     if z not in PAKIETY and not program("exiftool"):
-        raise Blad("Usuwanie metadanych wymaga exiftool (jest w instalacji Jarva).")
+        raise Blad(dw("Usuwanie metadanych wymaga exiftool (jest w instalacji Jarva).",
+                      "Removing metadata needs exiftool (it comes with the Jarvo installation)."))
     if z in WIDEO | AUDIO and not program("ffmpeg"):
-        raise Blad("Film i dźwięk czyści FFmpeg (jest w instalacji Jarva).")
+        raise Blad(dw("Film i dźwięk czyści FFmpeg (jest w instalacji Jarva).",
+                      "Video and sound are cleaned by FFmpeg (it comes with the Jarvo installation)."))
     if z == "pdf":
         if not program("qpdf"):
-            raise Blad("PDF czyści qpdf (jest w instalacji Jarva).")
+            raise Blad(dw("PDF czyści qpdf (jest w instalacji Jarva).",
+                          "PDFs are cleaned by qpdf (it comes with the Jarvo installation)."))
         if _proc(["qpdf", "--is-encrypted", os.path.abspath(src)], timeout=120).returncode == 0:
-            raise Blad("PDF jest zabezpieczony hasłem albo blokadą edycji: zdejmij zabezpieczenie i spróbuj jeszcze raz.")
+            raise Blad(dw("PDF jest zabezpieczony hasłem albo blokadą edycji: zdejmij zabezpieczenie i spróbuj jeszcze raz.",
+                          "The PDF is protected with a password or against editing: remove the protection and try again."))
     if dst or katalog:
         out = cel_sciezka(src, z, Path(dst) if dst else None, Path(katalog) if katalog else None)
     else:
         out = wolna_sciezka(src.with_name(f"{src.stem}-bez-metadanych.{z}"))
     if out.resolve() == src.resolve():
-        raise Blad("Wynik nadpisałby plik źródłowy: podaj inną nazwę (-o).")
+        raise _nadpisalby()
     out.parent.mkdir(parents=True, exist_ok=True)
     przed = _odczyt(src)
     with tempfile.TemporaryDirectory(prefix="metadane-", ignore_cleanup_errors=True) as t:
         tmp = Path(t) / f"czysty.{z}"
         _wyczysc(src, tmp, z)
         po = _sprawdz(tmp)
-        shutil.move(str(tmp), out)
+        _oddaj([tmp], out)
     usuniete = _opisz(przed)
     silnik_ = ("exiftool" if z in FOTO_META else "exiftool + qpdf" if z == "pdf" else "Jarvo (XML w pliku)"
                if z in PAKIETY else "FFmpeg")
@@ -1919,15 +2446,37 @@ def usun_metadane(src: Path, dst: Path | None = None, katalog: Path | None = Non
              "rozmiar_przed": src.stat().st_size, "rozmiar_po": out.stat().st_size,
              "sek": round(time.monotonic() - t0, 2)}
     if not usuniete and not wynik["wpisow_usunietych"]:
-        wynik["uwaga"] = "w pliku nie było metadanych do usunięcia"
+        wynik["uwaga"] = dw("w pliku nie było metadanych do usunięcia", "the file had no metadata to remove")
     if z in PAKIETY and (u := _uwagi_tresci(out)):
-        wynik["uwagi"] = [f"zostało w treści: {x} (usuń je w edytorze, jeśli plik idzie do kogoś)" for x in u]
+        wynik["uwagi"] = [dw(f"zostało w treści: {x} (usuń je w edytorze, jeśli plik idzie do kogoś)",
+                             f"left in the content: {x} (remove it in an editor if the file goes to someone)") for x in u]
     return wynik
 
 
+# opisy, które FFmpeg sam wpisuje do pudełka filmu: nic nie mówią o człowieku
+ZWYKLE_OPISY = {"major_brand", "minor_version", "compatible_brands", "encoder", "handler_name", "vendor_id", "language",
+                "duration"}
+
+
+def _opisy_filmu(p: Path) -> list[str]:
+    """Nazwy opisów filmu albo dźwięku według ffprobe (kontrola tam, gdzie nie ma exiftoola)."""
+    if not program("ffprobe"):
+        return []
+    r = _run(["ffprobe", "-v", "error", "-show_entries", "format_tags:stream_tags:chapter_tags", "-of", "json", str(p)],
+             "FFprobe", 300)
+    d = json.loads(r.stdout or "{}")
+    czesci = [d.get("format") or {}, *(d.get("streams") or []), *(d.get("chapters") or [])]
+    return sorted({k for c in czesci for k in c.get("tags") or {} if k.lower() not in ZWYKLE_OPISY})
+
+
 def _dopilnuj(pliki: list[Path]) -> None:
-    """Zamiana zdjęcia, filmu albo dźwięku: wynik bez wrażliwych metadanych, nawet gdy biblioteka coś przepisała."""
+    """Zamiana zdjęcia, filmu albo dźwięku: wynik bez wrażliwych metadanych, nawet gdy biblioteka coś przepisała.
+    Bez exiftoola (lekka instalacja) zdjęcie ma tylko to, co zapisał zapisz_obraz, a film sprawdza ffprobe."""
     if not program("exiftool"):
+        for p in pliki:
+            if norm(p.suffix) in WIDEO | AUDIO and (zostalo := ", ".join(_opisy_filmu(p))):
+                raise Blad(dw(f"W wyniku zostały opisy z oryginału ({zostalo}). Pliku nie oddaję.",
+                              f"Descriptions from the original are left in the result ({zostalo}). No file is returned."))
         return
     for p in pliki:
         f = norm(p.suffix)
@@ -1958,7 +2507,17 @@ def python_z_pillow() -> str | None:
     return None
 
 
-POMOCNICY = ("--pdfium-zadanie", "--pikepdf-zadanie")     # zadania JSON w Pythonie venvu (_zadanie_w)
+def _z_biblioteki(nazwa: str):
+    """Funkcja _konw_biblioteki.py, ładowana dopiero przy zadaniu."""
+    return lambda zadanie: getattr(importlib.import_module("_konw_biblioteki"), nazwa)(zadanie)
+
+
+# zadania JSON w Pythonie venvu (_zadanie_w): flaga → (funkcja, nazwa w komunikacie)
+POMOCNICY = {"--pdfium-zadanie": (lambda z: wykonaj_pdfium(z), "PDFium"),
+             "--pikepdf-zadanie": (lambda z: wykonaj_pikepdf(z), "pikepdf"),
+             "--svg-zadanie": (_z_biblioteki("svg"), "resvg"),
+             "--czcionka-zadanie": (_z_biblioteki("czcionka"), "fontTools"),
+             "--draco-zadanie": (_z_biblioteki("draco"), "Draco")}
 
 
 def _do_pythona_z_pillow(argv: list[str]) -> None:
@@ -1978,9 +2537,9 @@ def _do_pythona_z_pillow(argv: list[str]) -> None:
 
 
 def _main_zadanie(flaga: str) -> int:
-    """Pomocnik w Pythonie venvu (--pdfium-zadanie: venv OCR z pypdfium2, --pikepdf-zadanie: venv narzędzi
-    z pikepdf): zadanie JSON z wejścia, wynik JSON w ostatniej linii wyjścia."""
-    wykonaj, silnik_ = (wykonaj_pdfium, "PDFium") if flaga == "--pdfium-zadanie" else (wykonaj_pikepdf, "pikepdf")
+    """Pomocnik w Pythonie venvu (--pdfium-zadanie: venv OCR z pypdfium2, --pikepdf-zadanie: venv narzędzi z pikepdf,
+    reszta: venv konwertera): zadanie JSON z wejścia, wynik JSON w ostatniej linii wyjścia."""
+    wykonaj, silnik_ = POMOCNICY[flaga]
     try:
         wynik = wykonaj(json.loads(sys.stdin.read()))
     except Blad as exc:
@@ -2029,10 +2588,10 @@ def main(argv: list[str] | None = None) -> int:
             dump(formaty())
             return 0
         if args.jakosc is not None and not 1 <= args.jakosc <= 100:
-            raise Blad("--jakosc od 1 do 100")
+            raise Blad(dw("--jakosc od 1 do 100", "--jakosc (quality) from 1 to 100"))
         pliki = _pliki(args.pliki, args.rekursywnie)
         if not pliki:
-            ap.error("podaj plik (albo --formaty)")
+            ap.error(dw("podaj plik (albo --formaty)", "give a file (or --formaty)"))
         if args.cele:
             dump({"plik": pliki[0].as_posix(), "format": format_pliku(pliki[0]), "cele": cele(format_pliku(pliki[0]))})
             return 0
@@ -2041,9 +2600,12 @@ def main(argv: list[str] | None = None) -> int:
             dump(m[0] if len(m) == 1 else m)
             return 0
         if args.usun_metadane and (args.na or args.polacz):
-            raise Blad("--usun-metadane zostawia format: bez --na i --polacz (zamiana na inny format też je usuwa).")
+            raise Blad(dw("--usun-metadane zostawia format: bez --na i --polacz (zamiana na inny format też je usuwa).",
+                          "--usun-metadane keeps the format: use it without --na and --polacz (converting to another "
+                          "format removes metadata too)."))
         if not args.na and not args.polacz and not args.usun_metadane:
-            ap.error("podaj --na <format> (albo --cele, --polacz, --metadane, --usun-metadane)")
+            ap.error(dw("podaj --na <format> (albo --cele, --polacz, --metadane, --usun-metadane)",
+                        "give --na <format> (or --cele, --polacz, --metadane, --usun-metadane)"))
         opt = Opcje(jakosc=args.jakosc, rozmiar=args.rozmiar, strony=args.strony, dpi=args.dpi)
         if args.polacz:
             dst = Path(args.wyjscie) if args.wyjscie else wolna_sciezka(
@@ -2051,7 +2613,8 @@ def main(argv: list[str] | None = None) -> int:
             dump(polacz(pliki, dst, opt))
             return 0
         if args.wyjscie and len(pliki) > 1:
-            raise Blad("-o tylko dla jednego pliku; dla wielu użyj --katalog.")
+            raise Blad(dw("-o tylko dla jednego pliku; dla wielu użyj --katalog.",
+                          "-o is for a single file; for many files use --katalog."))
         wyniki, bledy = [], []
         for p in pliki:
             try:
@@ -2070,5 +2633,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    _skrypt.konczy_po_sygnale()
     _do_pythona_z_pillow(sys.argv[1:])
     sys.exit(main())

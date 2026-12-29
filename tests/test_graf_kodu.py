@@ -33,10 +33,25 @@ def test_refuses_binary_with_wrong_checksum(monkeypatch, tmp_path):
         info = tarfile.TarInfo("codebase-memory-mcp")
         info.size = len(data)
         tar.addfile(info, io.BytesIO(data))
+    monkeypatch.setattr(gk.sys, "platform", "linux")
     monkeypatch.setattr(gk.urllib.request, "urlopen", lambda url, timeout=0: io.BytesIO(buf.getvalue()))
     with pytest.raises(SystemExit, match="SHA-256"):
         gk.binary()
     assert not (tmp_path / gk.VERSION / "codebase-memory-mcp").exists()      # nic nie zostało zainstalowane
+
+
+@pytest.mark.parametrize("system", ["darwin", "win32"])
+def test_poza_linuksem_odmowa_przed_pobraniem(monkeypatch, tmp_path, system):
+    """macOS i Windows: powód w obu językach od razu, bez pobierania 41 MB i bez śladu na dysku (także gdy silnik tam
+    leży, np. po starszej wersji)."""
+    monkeypatch.setenv("JARVO_GRAF_KODU", str(tmp_path / "graf"))
+    monkeypatch.setattr(gk.sys, "platform", system)
+    monkeypatch.setattr(gk.urllib.request, "urlopen", lambda *a, **k: pytest.fail("pobiera silnik"))
+    for polecenie in (["indeks", str(tmp_path)], ["kto-wola", str(tmp_path / "nie-ma"), "f"], ["surowo", "list_projects"]):
+        with pytest.raises(SystemExit) as e:
+            gk.main(polecenie)
+        assert "tylko na Linuksie" in str(e.value) and "Linux only" in str(e.value)
+    assert not (tmp_path / "graf").exists()
 
 
 def test_ambiguous_name_lists_qualified_names(monkeypatch, tmp_path):

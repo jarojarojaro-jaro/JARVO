@@ -41,8 +41,11 @@ import time
 import unicodedata
 from pathlib import Path
 
-WINDOWS = os.name == "nt"
-BEZ_OKNA = getattr(subprocess, "CREATE_NO_WINDOW", 0) if WINDOWS else 0   # programy bez okna konsoli (Windows)
+if (_TU := str(Path(__file__).resolve().parent)) not in sys.path:      # `python -I` nie dodaje katalogu skryptu
+    sys.path.insert(0, _TU)
+import _skrypt  # noqa: E402
+from _skrypt import dw  # noqa: E402
+
 # modele i venv OCR z jarvo/srodowisko.py (JARVO_OCR_PYTHON, INDRA_OCR_MODEL_DIR)
 FILMY = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".gif"}
 MAKS_STRON = 50
@@ -56,13 +59,17 @@ class Blad(Exception):
 
 def _proc(cmd: list, timeout: float, **kw) -> subprocess.CompletedProcess:
     """Program z przechwyconym wyjściem, bez okna konsoli; goła nazwa → pełna ścieżka z PATH (CreateProcess na
-    Windows szukałby jej najpierw w katalogu Pythona i w System32)."""
+    Windows szukałby jej najpierw w katalogu Pythona i w System32). Po limicie kończy się razem z potomkami."""
     cmd = [str(x) for x in cmd]
     if cmd and not os.path.dirname(cmd[0]):
         cmd[0] = shutil.which(cmd[0]) or cmd[0]
-    if "input" not in kw:
-        kw["stdin"] = subprocess.DEVNULL
-    return subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=BEZ_OKNA, **kw)
+    try:
+        return _skrypt.uruchom(cmd, timeout, **kw)
+    except subprocess.TimeoutExpired:
+        nazwa = Path(cmd[0]).name
+        raise Blad(dw(f"{nazwa}: przekroczony czas ({timeout:g} s)", f"{nazwa}: timed out ({timeout:g} s)")) from None
+    except OSError as e:
+        raise Blad(dw(f"{cmd[0]}: nie da się uruchomić ({e})", f"{cmd[0]}: cannot be started ({e})")) from None
 
 
 def _tekst(dane: bytes | str | None) -> str:
@@ -127,7 +134,7 @@ def jezyki_tesseracta(chce: str) -> str:
     """Z „pol+eng” zostają języki, które Tesseract tu ma (TESSDATA_PREFIX); nic z listy → pierwszy dostępny."""
     try:
         out = _tekst(_proc(["tesseract", "--list-langs"], timeout=30).stdout)
-    except (OSError, subprocess.TimeoutExpired):
+    except Blad:
         return chce
     sa = {x.strip() for x in out.splitlines()[1:] if x.strip()}
     jest = [j for j in chce.split("+") if j in sa]
@@ -167,21 +174,26 @@ def zakres_stron(spec: str | None, ile: int) -> list[int]:
         kaw = kaw.strip()
         m = re.fullmatch(r"(\d+)(?:-(\d*))?", kaw)
         if not m:
-            raise Blad(f"--strony: nie rozumiem „{kaw}” (przykład: 1-3,5)")
+            raise Blad(dw(f"--strony: nie rozumiem „{kaw}” (przykład: 1-3,5)",
+                          f"--strony: cannot read “{kaw}” (example: 1-3,5)"))
         a = int(m.group(1))
         b = a if m.group(2) is None else (int(m.group(2)) if m.group(2) else ile)
         wynik += [i - 1 for i in range(a, min(b, ile) + 1) if i >= 1]
+    if not wynik:
+        raise Blad(dw(f"--strony {spec}: PDF ma {ile} stron, ten wybór nie obejmuje żadnej",
+                      f"--strony {spec}: the PDF has {ile} pages and this selects none"))
     return sorted(set(wynik))
 
 
 def klatka(film: Path, czas: float, tmp: Path) -> Path:
     if not shutil.which("ffmpeg"):
-        raise Blad("klatka filmu wymaga ffmpeg")
+        raise Blad(dw("klatka filmu wymaga ffmpeg", "a video frame needs ffmpeg"))
     out = tmp / f"klatka-{czas:g}.png"
     r = _proc(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{czas}", "-i", str(film), "-frames:v", "1",
                str(out)], timeout=120)
     if r.returncode or not out.is_file():
-        raise Blad(f"nie wyjąłem klatki {czas:g} s z {film.name}: {_tekst(r.stderr).strip()[:200]}")
+        raise Blad(dw(f"nie wyjąłem klatki {czas:g} s z {film.name}: {_tekst(r.stderr).strip()[:200]}",
+                      f"could not take the frame at {czas:g} s from {film.name}: {_tekst(r.stderr).strip()[:200]}"))
     return out
 
 
@@ -213,7 +225,8 @@ def obrazy_pliku(plik: Path) -> list:
         jedna = cv2.imdecode(dane, cv2.IMREAD_GRAYSCALE)
         klatki = [jedna] if jedna is not None else []
     if not klatki:
-        raise Blad(f"{plik.name}: to nie jest PDF ani obraz, który da się odczytać")
+        raise Blad(dw(f"{plik.name}: to nie jest PDF ani obraz, który da się odczytać",
+                      f"{plik.name}: this is not a readable PDF or image"))
     return [np.ascontiguousarray(k) for k in klatki[:MAKS_STRON]]
 
 
@@ -234,12 +247,16 @@ def _strona_indry(conv, obraz):
 def czytaj_indra(plik: Path, strony: str | None, dpi: float, watki: int, wzory: bool) -> list[dict]:
     ind = _indra()
     if ind is None:
-        raise Blad("brak Indry OCR (venv OCR z instalacji Jarva: JARVO_OCR_PYTHON); "
-                   "lekka instalacja Jarva: doinstaluj `jarvo dodatki ocr`")
+        raise Blad(dw("brak Indry OCR (venv OCR z instalacji Jarva: JARVO_OCR_PYTHON); "
+                      "lekka instalacja Jarva: doinstaluj `jarvo dodatki ocr`",
+                      "Indra OCR is missing (OCR environment of the Jarvo installation: JARVO_OCR_PYTHON); "
+                      "light installation: add it with `jarvo dodatki ocr`"))
     md = katalog_modeli()
     if md is None:
-        raise Blad("brak modeli Indry (INDRA_OCR_MODEL_DIR); lekka instalacja "
-                   "Jarva: doinstaluj `jarvo dodatki ocr`")
+        raise Blad(dw("brak modeli Indry (INDRA_OCR_MODEL_DIR); lekka instalacja "
+                      "Jarva: doinstaluj `jarvo dodatki ocr`",
+                      "Indra models are missing (INDRA_OCR_MODEL_DIR); light installation: add them with "
+                      "`jarvo dodatki ocr`"))
     zablokuj_siec()
     bez_telemetrii()
     conv = ind.load(str(md), threads=watki, dpi=dpi, mode="auto", math=wzory)
@@ -258,7 +275,7 @@ def czytaj_indra(plik: Path, strony: str | None, dpi: float, watki: int, wzory: 
     wynik = []
     for i, p in pary:
         if p.source == "error":
-            raise Blad(f"strona {i + 1}: {p.note or 'błąd odczytu'}")
+            raise Blad(dw(f"strona {i + 1}: {p.note or 'błąd odczytu'}", f"page {i + 1}: {p.note or 'reading failed'}"))
         wynik.append({"strona": i + 1, "zrodlo": p.source, "obrot": p.rotation,
                       "linie": [_linia(ln.box, ln.text, ln.conf) for ln in p.lines],
                       "markdown": p.markdown})
@@ -295,8 +312,9 @@ def strony_pdf_pypdfium(plik: Path, strony: str | None, dpi: float) -> list[tupl
         doc = pdfium.PdfDocument(str(plik))
     except pdfium.PdfiumError as e:
         if "password" in str(e).lower():
-            raise Blad("PDF jest zabezpieczony hasłem: zdejmij zabezpieczenie i spróbuj jeszcze raz") from None
-        raise Blad(f"nie otworzę PDF {plik.name}: {e}") from None
+            raise Blad(dw("PDF jest zabezpieczony hasłem: zdejmij zabezpieczenie i spróbuj jeszcze raz",
+                          "the PDF is password-protected: remove the protection and try again")) from None
+        raise Blad(dw(f"nie otworzę PDF {plik.name}: {e}", f"cannot open the PDF {plik.name}: {e}")) from None
     try:
         out = []
         for i in zakres_stron(strony, len(doc)):
@@ -319,9 +337,10 @@ def strony_pdf_gs(plik: Path, strony: str | None, dpi: float, tmp: Path) -> list
     out = []
     for i in zakres_stron(strony, n):
         png = tmp / f"s{i + 1}.png"
-        _proc(["gs", "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=pnggray", f"-r{int(dpi)}",
-               f"-dFirstPage={i + 1}", f"-dLastPage={i + 1}", f"-sOutputFile={png}", str(plik)],
-              timeout=300, check=True)
+        r = _proc(["gs", "-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=pnggray", f"-r{int(dpi)}",
+                   f"-dFirstPage={i + 1}", f"-dLastPage={i + 1}", f"-sOutputFile={png}", str(plik)], timeout=300)
+        if r.returncode:
+            raise Blad(f"Ghostscript: {_tekst(r.stderr or r.stdout).strip()[:200]}")
         if png.is_file() and png.stat().st_size:
             out.append((i + 1, png.read_bytes()))
     return out
@@ -329,8 +348,10 @@ def strony_pdf_gs(plik: Path, strony: str | None, dpi: float, tmp: Path) -> list
 
 def czytaj_tesseract(plik: Path, strony: str | None, dpi: float, jezyk: str, tmp: Path) -> list[dict]:
     if not shutil.which("tesseract"):
-        raise Blad("brak Tesseracta (program tesseract z instalacji Jarva: bin-floty); lekka "
-                   "instalacja Jarva: doinstaluj `jarvo dodatki ocr`")
+        raise Blad(dw("brak Tesseracta (program tesseract z instalacji Jarva: bin-floty); lekka "
+                      "instalacja Jarva: doinstaluj `jarvo dodatki ocr`",
+                      "Tesseract is missing (the tesseract program of the Jarvo installation); light installation: "
+                      "add it with `jarvo dodatki ocr`"))
     obrazy: list[tuple[int, bytes]]
     rozdzielczosc: list[str] = []
     if _pdf(plik):
@@ -340,7 +361,8 @@ def czytaj_tesseract(plik: Path, strony: str | None, dpi: float, jezyk: str, tmp
         elif shutil.which("gs"):
             obrazy = strony_pdf_gs(plik, strony, dpi, tmp)
         else:
-            raise Blad("PDF przez Tesseract wymaga pypdfium2 (venv OCR z instalacji Jarva) albo Ghostscripta")
+            raise Blad(dw("PDF przez Tesseract wymaga pypdfium2 (venv OCR z instalacji Jarva) albo Ghostscripta",
+                          "a PDF through Tesseract needs pypdfium2 (the Jarvo installation) or Ghostscript"))
     else:
         obrazy = [(1, plik.read_bytes())]
     lang = jezyki_tesseracta(jezyk)
@@ -385,7 +407,7 @@ def _norm(s: str) -> tuple[str, list[int]]:
 def szukaj(strony: list[dict], fraza: str) -> list[dict]:
     cel, _ = _norm(fraza)
     if not cel:
-        raise Blad("--szukaj: pusty tekst")
+        raise Blad(dw("--szukaj: pusty tekst", "--szukaj: empty text"))
     trafienia = []
     for s in strony:
         for ln in s["linie"]:
@@ -406,7 +428,7 @@ def szukaj(strony: list[dict], fraza: str) -> list[dict]:
 
 def odczytaj(plik: Path, a: argparse.Namespace, tmp: Path) -> dict:
     if not plik.is_file():
-        raise Blad(f"nie ma pliku {plik}")
+        raise Blad(dw(f"nie ma pliku {plik}", f"no such file: {plik}"))
     zrodlo = plik
     if plik.suffix.lower() in FILMY:
         zrodlo = klatka(plik, a.czas or 0.0, tmp)
@@ -418,7 +440,8 @@ def odczytaj(plik: Path, a: argparse.Namespace, tmp: Path) -> dict:
         except Exception as e:  # noqa: BLE001  (każda awaria Indry → zapas, z powodem w uwagach)
             if a.silnik == "indra":
                 raise Blad(f"Indra OCR: {e}") from e
-            uwagi.append(f"Indra niedostępna ({str(e)[:160]}), czytał Tesseract")
+            uwagi.append(dw(f"Indra niedostępna ({str(e)[:160]}), czytał Tesseract",
+                            f"Indra unavailable ({str(e)[:160]}), Tesseract read it"))
     if strony is None:
         strony, silnik = czytaj_tesseract(zrodlo, a.strony, a.dpi, a.jezyk, tmp), "tesseract"
     r = {"plik": plik.as_posix(), "silnik": silnik, "sek": round(time.monotonic() - t0, 2), "strony": strony}
@@ -457,7 +480,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(r, ensure_ascii=False, indent=2))
             return 0 if (r["indra"] and r["modele"]) or r["tesseract"] else 1
         if not a.pliki:
-            raise Blad("podaj plik (zrzut ekranu, skan, zdjęcie, PDF albo film z --czas)")
+            raise Blad(dw("podaj plik (zrzut ekranu, skan, zdjęcie, PDF albo film z --czas)",
+                          "give a file (screenshot, scan, photo, PDF or a video with --czas)"))
         with tempfile.TemporaryDirectory(prefix="jarvo-ocr-") as t:
             wyniki = [odczytaj(p, a, Path(t)) for p in a.pliki]
         if a.szukaj is not None:
@@ -486,4 +510,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    _skrypt.konczy_po_sygnale()
     sys.exit(main())

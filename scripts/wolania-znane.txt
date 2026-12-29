@@ -373,6 +373,7 @@ get_active_message_watermark
 get_active_window
 get_all
 get_attribute
+get_attribute_by_unique_id
 get_auth_status
 get_by_role
 get_by_text
@@ -509,6 +510,7 @@ isspace
 issym
 isupper
 iter
+iter_unpack
 iteration
 iterdir
 itertext
@@ -728,6 +730,7 @@ strptime
 subn
 sum
 suppress
+svg_to_bytes
 symlink_to
 syspath_prepend
 take_along_axis

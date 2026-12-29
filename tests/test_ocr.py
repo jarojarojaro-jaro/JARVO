@@ -63,6 +63,9 @@ def test_zakres_stron():
     assert ocr.zakres_stron(None, 80) == list(range(ocr.MAKS_STRON))
     with pytest.raises(ocr.Blad):
         ocr.zakres_stron("pierwsza", 3)
+    assert ocr.zakres_stron("2-9999999999", 3) == [1, 2]                      # za duży zakres: do ostatniej strony
+    with pytest.raises(ocr.Blad, match="nie obejmuje żadnej"):
+        ocr.zakres_stron("7-9", 3)
 
 
 def test_tsv_tesseracta_sklada_slowa_w_linie():
@@ -218,8 +221,16 @@ def _python_ocr() -> str | None:
 def test_programy_pelna_sciezka_i_bez_okna(monkeypatch, tmp_path):
     wolane = []
     monkeypatch.setattr(ocr.shutil, "which", lambda n: str(tmp_path / f"{n}.exe"))
-    monkeypatch.setattr(ocr.subprocess, "run", lambda cmd, **k: wolane.append((cmd, k)) or
-                        subprocess.CompletedProcess(cmd, 0, b"List of available languages (3):\neng\nosd\npol\n", b""))
+
+    class Program:
+        returncode = 0
+
+        def __init__(self, cmd, **k):
+            wolane.append((cmd, k))
+
+        def communicate(self, _wejscie=None, timeout=None):
+            return b"List of available languages (3):\neng\nosd\npol\n", b""
+    monkeypatch.setattr(ocr.subprocess, "Popen", Program)
     assert ocr.jezyki_tesseracta("pol+eng+deu") == "pol+eng"
     cmd, kw = wolane[0]
     assert cmd == [str(tmp_path / "tesseract.exe"), "--list-langs"] and kw["stdin"] == subprocess.DEVNULL

@@ -1507,6 +1507,13 @@ venvy:
     bez: [sympy, mpmath, jedi, parso]
     pobranie_mb: {windows-x64: 215, windows-arm64: 215, macos-arm64: 207, linux-x64: 244, linux-arm64: 236}
     venv_mb: 597
+  konwerter:
+    python: python313
+    lock: infra/python/natywne/konwerter.lock
+    kiedy: przy-uzyciu
+    rola: "konwertuj.py bez dodatków: SVG (resvg-py 0.5.0), strony PDF (pypdfium2 5.14.0 z Pillow 13.0.0), czcionki WOFF2 (fontTools 4.67.0 z Brotli 1.2.1), siatki Draco (DracoPy 2.2.0 z numpy 2.5.4)"
+    pobranie_mb: {windows-x64: 34, windows-arm64: 34, macos-arm64: 29, linux-x64: 41, linux-arm64: 39}
+    venv_mb: 135
   manimgx:
     python: python313
     lock: infra/python/requirements-manimgx.txt

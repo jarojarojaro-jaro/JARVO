@@ -50,6 +50,10 @@ def home() -> Path:
 
 
 def arch() -> str:
+    """Architektura wydania silnika, który jest przypięty tylko dla Linuksa: gdzie indziej odmowa przed pobieraniem."""
+    if not sys.platform.startswith("linux"):
+        raise SystemExit("graf kodu działa na razie tylko na Linuksie; tutaj szukaj wywołań w plikach (rg, git grep). "
+                         "The code graph works on Linux only for now; search the files instead (rg, git grep).")
     m = platform.machine().lower()
     if m in ("x86_64", "amd64"):
         return "amd64"
@@ -167,6 +171,7 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("reszta", nargs=argparse.REMAINDER)
     a = ap.parse_args(argv)
 
+    arch()                                  # powód od razu, zanim zaczniemy szukać repo i pobierać silnik
     if a.cmd == "surowo":
         binary()
         print(run(["cli", a.narzedzie, *a.reszta]).stdout)

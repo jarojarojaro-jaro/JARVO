@@ -2073,6 +2073,22 @@
    },
    "torch_backend": "cpu"
   },
+  "konwerter": {
+   "python": "python313",
+   "lock": "infra/python/natywne/konwerter.lock",
+   "sha256": "0dc5299dd856ca45eb1d20b55d3f8035197cad87e9d9aca00837a7048d100cf6",
+   "paczek": 7,
+   "kiedy": "przy-uzyciu",
+   "bez": [],
+   "pobranie_mb": {
+    "windows-x64": 34,
+    "windows-arm64": 34,
+    "macos-arm64": 29,
+    "linux-x64": 41,
+    "linux-arm64": 39
+   },
+   "venv_mb": 135
+  },
   "lemo-wake": {
    "python": "python312",
    "lock": "infra/python/natywne/lemo-wake.lock",

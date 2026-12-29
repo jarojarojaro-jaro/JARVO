@@ -1,0 +1,9 @@
+# konwertuj.py bez dodatków: SVG (resvg), strony PDF (PDFium z Pillow), czcionki WOFF2 (fontTools z Brotli), siatki
+# Draco w modelach GLB (DracoPy, numpy). Wersje pypdfium2 i Pillow jak w narzedzia.in
+resvg-py==0.5.0
+pypdfium2==5.14.0
+pillow==13.0.0
+fonttools==4.67.0
+brotli==1.2.1
+dracopy==2.2.0
+numpy==2.5.4

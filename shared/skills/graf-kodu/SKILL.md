@@ -24,6 +24,8 @@ i bez tokenów modelu.
 - pierwsze wejście w nieznany projekt (`architektura`), przegląd diffu przed oddaniem (`wplyw`).
 
 ## Kiedy NIE używać
+- macOS i Windows: silnik jest przypięty tylko dla Linuksa, skrypt od razu to mówi. Szukaj wywołań w plikach (`rg`,
+  `git grep`),
 - mała strona albo skrypt, który piszesz od zera: zwykłe szukanie (`grep`, odczyt pliku) jest szybsze,
 - pytania o treść, dokumenty, markę: to nie jest baza wiedzy, tylko kod.
 

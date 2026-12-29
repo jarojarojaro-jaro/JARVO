@@ -640,6 +640,26 @@ zrodla:
     status: do-wdrozenia
     przejrzane: 16c3dd8249f56fa07ab4f1350bd73e7a20b95bb1
     notatka: "pillow-heif 1.5.0 (tag v1.5.0 = ten commit), kod BSD-3-Clause; koło jako całość GPL-2.0 (LICENSES_bundled.txt: x265 do zapisu HEIC, libheif i libde265 LGPL-3.0, libaom BSD-3-Clause; w kole Windows libheif 1.23.1, libde265 1.1.1, x265 4.2, choć spis w kole podaje starsze wersje). Przegląd 2026-10-25: ta sama wersja co w venvie Hermesa f97608f (Konwerter panelu); lemo-wake ma 1.8.0. W venvie narzędzi dla konwertuj.py (HEIC z iPhone'a). Pobieramy z PyPI bez zmian i nie redystrybuujemy (jak opencv na macOS). Sumy 54 plików w locku zgodne z JSON API PyPI, koła cp312 4 platform liczone strumieniowo; bez sieci w czasie działania."
+  resvg-py:
+    repo: https://github.com/baseplate-admin/resvg-py
+    status: czeka
+    przejrzane: 32480b13b1624497c9ac36ae654ecf3a48698c18
+    notatka: "resvg-py 0.5.0 (tag 0.5.0 = ten commit, PyPI 2026-08-24), MIT; resvg w Ruście w jednym module abi3. Venv `konwerter` przy pierwszym użyciu (infra/python/natywne/konwerter.lock): SVG → PNG w konwertuj.py. Sprawdzone 2026-12-29: koła na 4 platformy instalują się z sumami z locka, licencja w kole, kod Pythona bez połączeń; kod Rusta nieprzejrzany. Odwołania do plików i sieci odcina wcześniej konwertuj.py (sprawdz_svg), bo usvg sam czytałby obrazki z dysku. Nowsza 0.6.0 ma pięć dni, więc jej nie bierzemy. Nowa zależność: czeka na zgodę właściciela."
+  dracopy:
+    repo: https://github.com/seung-lab/DracoPy
+    status: czeka
+    przejrzane: e1fbba6fcf78029b327b1fc3d0c00f611ddeb7d3
+    notatka: "DracoPy 2.2.0 (tag 2.2.0 → ten commit, PyPI 2026-10-07), Apache-2.0 z Draco Google w środku. Venv `konwerter`: siatki Draco w modelach GLB (GLB → STL, OBJ), w osobnym procesie. Sprawdzone 2026-12-29: koła cp313 na 4 platformy, licencja w kole, kod Pythona bez połączeń; kod C++ nieprzejrzany. Nowa zależność: czeka na zgodę właściciela."
+  fonttools:
+    repo: https://github.com/fonttools/fonttools
+    status: czeka
+    przejrzane: 16f88cb09446ab617a1a788e48ae12e0f0ec5217
+    notatka: "fontTools 4.67.0 (tag 4.67.0 → ten commit), MIT. Ta sama wersja co w locku claude-seo (tam jako zależność); w venvie `konwerter` konwertuj.py zapisuje nią TTF i OTF jako WOFF2 i z powrotem. Kodu nie przeglądaliśmy. Bezpośrednie użycie czeka na zgodę właściciela."
+  brotli:
+    repo: https://github.com/google/brotli
+    status: czeka
+    przejrzane: db24a98aed38a16de78cc05ca15cdd8dc2a0d92d
+    notatka: "Brotli 1.2.1 (tag v1.2.1 = ten commit), MIT. Ta sama wersja co w lockach claude-seo i rembg; w venvie `konwerter` kompresja WOFF2 dla fontTools. Kodu nie przeglądaliśmy. Bezpośrednie użycie czeka na zgodę właściciela."
   pypdfium2:
     repo: https://github.com/pypdfium2-team/pypdfium2
     status: do-wdrozenia

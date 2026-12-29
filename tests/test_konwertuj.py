@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -537,6 +538,96 @@ def test_usun_metadane_bledy(monkeypatch, tmp_path):
         K.usun_metadane(tmp_path / "brak.jpg")
 
 
+def test_plik_trafia_na_miejsce_dopiero_po_kontroli(silniki, monkeypatch, tmp_path):
+    """Kontrola metadanych biegnie, zanim plik pojawi się u człowieka; nieudana nie zostawia go tam ani na chwilę."""
+    silniki(WSZYSTKIE)
+    src, cel = tmp_path / "IMG_1.heic", tmp_path / "wynik" / "IMG_1.jpg"
+    src.write_bytes(b"heic")
+    monkeypatch.setattr(K.silnik("pillow"), "zamien", lambda s, d, *x: (d.write_bytes(b"zdjecie z GPS"), [d])[1])
+    monkeypatch.setattr(K, "program", lambda n: f"/usr/bin/{n}")
+    monkeypatch.setattr(K, "_exiftool_json", lambda p: {"GPS:GPSLatitude": 50.06} if b"GPS" in p.read_bytes() else {})
+    widoczne = []
+
+    def czysc(a, b, z):
+        widoczne.append(cel.exists())
+        b.write_bytes(czyste[0])
+    monkeypatch.setattr(K, "_wyczysc", czysc)
+    czyste = [b"dalej GPS"]
+    with pytest.raises(K.Blad, match=r"Nie udało się usunąć wszystkiego \(miejsce \(GPS\)\)"):
+        K.konwertuj(src, "jpg", dst=cel)
+    assert not list(cel.parent.iterdir()) and widoczne == [False]
+    czyste[0] = b"czyste"
+    assert K.konwertuj(src, "jpg", dst=cel)["pliki"] == [cel.as_posix()]
+    assert cel.read_bytes() == b"czyste" and widoczne == [False, False]
+
+
+def test_kilka_stron_trafia_na_miejsce_razem_albo_wcale(monkeypatch, tmp_path):
+    robocze, out = tmp_path / "robocze", tmp_path / "wynik"
+    robocze.mkdir(), out.mkdir()
+    strony = [robocze / f"krok0-0-umowa-0{n}.png" for n in (1, 2, 3)]
+    for s in strony:
+        s.write_bytes(b"png")
+    prawdziwe = K._poloz
+
+    def dysk(gotowy, cel):
+        if gotowy == strony[2]:
+            raise OSError(28, "No space left on device")
+        prawdziwe(gotowy, cel)
+    monkeypatch.setattr(K, "_poloz", dysk)
+    with pytest.raises(K.Blad, match="No space left"):
+        K._oddaj(strony, out / "umowa.png")
+    assert not list(out.iterdir())
+
+
+def test_obrazki_z_dokumentu_leza_obok_wyniku_a_adresy_na_nie_wskazuja(silniki, monkeypatch, tmp_path):
+    """Pandoc wypakowuje obrazki z Worda do katalogu roboczego, który znika: idą obok wyniku razem z nim."""
+    silniki(WSZYSTKIE)
+    src, zajete = tmp_path / "umowa ż.docx", tmp_path / "umowa ż-media"
+    src.write_bytes(b"docx")
+    zajete.mkdir()
+
+    def pandoc(s, d, *_):
+        kat = d.with_name(f"{d.stem}-media")
+        kat.mkdir()
+        (kat / "logo.png").write_bytes(b"png")
+        d.write_text(f'<img src="{kat.name}/logo.png"><img src="{K.quote(kat.name)}/logo.png">', encoding="utf-8")
+        return [d]
+    monkeypatch.setattr(K.silnik("pandoc"), "zamien", pandoc)
+    r = K.konwertuj(src, "html")
+    adres = "umowa%20%C5%BC-media-2/logo.png"
+    assert Path(r["pliki"][0]).read_text(encoding="utf-8") == f'<img src="{adres}"><img src="{adres}">'
+    assert r["obrazki"].endswith("umowa ż-media-2") and (tmp_path / K.unquote(adres)).read_bytes() == b"png"
+    assert not list(zajete.iterdir())
+
+
+def test_wynik_na_innym_dysku_niz_katalog_tymczasowy(monkeypatch, tmp_path):
+    """/tmp bywa osobnym dyskiem: plik kopiuje się pod nazwą roboczą i dopiero cały dostaje swoją."""
+    gotowy, cel = tmp_path / "a.pdf", tmp_path / "wynik.pdf"
+    gotowy.write_bytes(b"pdf")
+    prawdziwe = os.replace
+
+    def replace(a, b):
+        if Path(a) == gotowy:
+            raise OSError(18, "Invalid cross-device link")
+        assert Path(a).read_bytes() == b"pdf" and not cel.exists()
+        prawdziwe(a, b)
+    monkeypatch.setattr(K.os, "replace", replace)
+    K._poloz(gotowy, cel)
+    assert cel.read_bytes() == b"pdf" and sorted(p.name for p in tmp_path.iterdir()) == ["a.pdf", "wynik.pdf"]
+
+
+def test_film_bez_exiftoola_sprawdza_ffprobe(monkeypatch, tmp_path):
+    p = tmp_path / "a.mp4"
+    p.write_bytes(b"mp4")
+    monkeypatch.setattr(K, "program", lambda n: None if n == "exiftool" else f"/usr/bin/{n}")
+    opisy = {"format": {"tags": {"major_brand": "isom", "encoder": "Lavf"}}, "streams": [{"tags": {"handler_name": "v"}}]}
+    monkeypatch.setattr(K, "_run", lambda *a, **k: subprocess.CompletedProcess([], 0, json.dumps(opisy), ""))
+    K._dopilnuj([p])
+    opisy["format"]["tags"]["location"] = "+50.0614+019.9366/"
+    with pytest.raises(K.Blad, match=r"zostały opisy z oryginału \(location\)"):
+        K._dopilnuj([p])
+
+
 def test_zamiana_filmu_i_dzwieku_bez_metadanych(silniki):
     silniki(WSZYSTKIE)
     ff = K.silnik("ffmpeg")
@@ -704,6 +795,39 @@ def test_pakiet_odczyt_kategorie_i_uwagi(tmp_path):
     assert m["uwagi"] == ["komentarze z nazwiskami autorów", "śledzone zmiany z nazwiskami autorów"]
 
 
+TYP_RDZENIA = "application/vnd.openxmlformats-package.core-properties+xml"
+
+
+@pytest.mark.parametrize("fmt", ["docx", "xlsx", "pptx"])
+@pytest.mark.parametrize("spis, relacja, czesc", [
+    (f'<Default Extension="psmdcp" ContentType="{TYP_RDZENIA}"/>', "", "package/services/metadata/core-properties/0a1b.psmdcp"),
+    (f'<Override PartName="/Package/Meta/Rdzen.XML" ContentType="{TYP_RDZENIA}"/>', "", "package/meta/rdzen.xml"),
+    ("", "package/meta/rdzen.xml", "package/meta/rdzen.xml"), ("", "", "docProps/core.xml")])
+def test_autor_w_nietypowym_miejscu_tez_schodzi(tmp_path, fmt, spis, relacja, czesc):
+    """Programy na .NET trzymają autora poza docProps: część wskazuje typ w [Content_Types].xml albo relacja."""
+    rdzen = ('\ufeff<?xml version="1.0" encoding="utf-8"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/'
+             'package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>Jan Kowalski'
+             '</dc:creator></cp:coreProperties>')
+    czesci = {
+        "[Content_Types].xml": '\ufeff<?xml version="1.0" encoding="utf-8"?><Types xmlns="http://schemas.openxmlformats.org/'
+                               f'package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/>{spis}</Types>',
+        "_rels/.rels": '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                       + (f'<Relationship Id="r1" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/'
+                          f'core-properties" Target="/{relacja}"/>' if relacja else "") + "</Relationships>",
+        "tresc/dokument.xml": "<dokument>umowa</dokument>", czesc: rdzen}
+    p = tmp_path / f"umowa.{fmt}"
+    with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
+        for nazwa, tresc in czesci.items():
+            z.writestr(nazwa, tresc)
+    assert K.metadane(p)["wrazliwe"]["osoba"]["wartosc"] == "Jan Kowalski"
+    r = K.usun_metadane(p)
+    assert r["usuniete"]["osoba"]["wartosc"] == "Jan Kowalski"
+    with zipfile.ZipFile(r["pliki"][0]) as z:
+        assert z.namelist() == list(czesci)
+        assert not any("Kowalski" in z.read(n).decode() for n in czesci)
+        assert z.read("tresc/dokument.xml").decode() == czesci["tresc/dokument.xml"]
+
+
 def test_pakiet_odt_meta(tmp_path):
     meta = ('<?xml version="1.0"?><office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
             'xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/" '
@@ -776,7 +900,7 @@ def test_pdf_zabezpieczony_haslem(monkeypatch, tmp_path):
     pdf = tmp_path / "umowa.pdf"
     pdf.write_bytes(b"%PDF")
     monkeypatch.setattr(K.shutil, "which", lambda n: f"/usr/bin/{n}")
-    monkeypatch.setattr(K.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0))
+    monkeypatch.setattr(K, "_proc", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0))
     with pytest.raises(K.Blad, match="zabezpieczony hasłem"):
         K.usun_metadane(pdf)
 
@@ -837,8 +961,16 @@ def test_programy_pelna_sciezka_bez_okna_i_w_utf8(monkeypatch, tmp_path):
     CREATE_NO_WINDOW (konwerter działa też w panelu bez konsoli), wyjście w UTF-8."""
     wolane = []
     monkeypatch.setattr(K.shutil, "which", lambda n: str(tmp_path / f"{n}.exe") if n == "qpdf" else None)
-    monkeypatch.setattr(K.subprocess, "run", lambda cmd, **k: wolane.append((cmd, k)) or
-                        subprocess.CompletedProcess(cmd, 3, "1\n", ""))
+
+    class Program:
+        returncode = 3
+
+        def __init__(self, cmd, **k):
+            wolane.append((cmd, k))
+
+        def communicate(self, _wejscie=None, timeout=None):
+            return "1\n", ""
+    monkeypatch.setattr(K.subprocess, "Popen", Program)
     assert K.liczba_stron(tmp_path / "a.pdf") == 1                       # qpdf: kod 3 = ostrzeżenia, wynik dobry
     cmd, kw = wolane[0]
     assert cmd[0] == str(tmp_path / "qpdf.exe") and kw["encoding"] == "utf-8" and kw["stdin"] == subprocess.DEVNULL
@@ -943,6 +1075,17 @@ def test_rozmiar_svg_z_atrybutow_i_viewbox(tmp_path):
     assert K.wymiary_zrzutu(tmp_path / "a.svg", K.Opcje(rozmiar="1080")) == (40, 20)   # nie powiększa
 
 
+def _png_1x1() -> bytes:
+    """Najmniejszy prawdziwy PNG: jeden szary piksel."""
+    import struct
+    import zlib
+
+    def czesc(nazwa: bytes, dane: bytes) -> bytes:
+        return struct.pack(">I", len(dane)) + nazwa + dane + struct.pack(">I", zlib.crc32(nazwa + dane))
+    return K.PNG + czesc(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 0, 0, 0, 0)) + czesc(b"IDAT", zlib.compress(b"\0\x80")) \
+        + czesc(b"IEND", b"")
+
+
 def test_svg_przez_chromium_polecenie_i_strona(monkeypatch, tmp_path):
     """Zrzut okna w wymiarach SVG, przezroczyste tło, bez sieci (martwe proxy), SVG jako <img> ze strony serwera."""
     monkeypatch.setattr(K, "chromium", lambda: "/x/chrome-headless-shell")
@@ -960,7 +1103,7 @@ def test_svg_przez_chromium_polecenie_i_strona(monkeypatch, tmp_path):
         with urllib.request.urlopen(obraz, timeout=10) as r:            # noqa: S310
             strony.append((r.headers["Content-Type"], r.read()))
         dst = Path(next(x for x in cmd if x.startswith("--screenshot=")).split("=", 1)[1])
-        dst.write_bytes(K.PNG + b"reszta")
+        dst.write_bytes(_png_1x1())
     monkeypatch.setattr(K, "_run", run)
     dst = tmp_path / "out" / "logo_ż.png"
     dst.parent.mkdir()
@@ -1072,9 +1215,11 @@ def test_main_pikepdf_zadanie_i_bledy_po_polsku(monkeypatch, capsys):
 def test_formaty_mowia_gdzie_biegna_pomocnicy(silniki, monkeypatch):
     silniki(WSZYSTKIE)
     monkeypatch.setattr(K, "python_pdfium", lambda: "")
+    monkeypatch.setattr(K, "python_konwertera", lambda: None)
     monkeypatch.setattr(K, "python_pikepdf", lambda: "C:/Jarvo/program/venvs/narzedzia/Scripts/python.exe")
     fm = K.formaty()
-    assert fm["pomocnicy"] == {"pdfium": "ten Python", "pikepdf": "C:/Jarvo/program/venvs/narzedzia/Scripts/python.exe"}
+    assert fm["pomocnicy"] == {"pdfium": "ten Python", "pikepdf": "C:/Jarvo/program/venvs/narzedzia/Scripts/python.exe",
+                               "konwerter": None}
     assert fm["python"] == Path(sys.executable).as_posix()
 
 
@@ -1144,6 +1289,8 @@ def test_python_pdfium_tutaj_venv_ocr_albo_brak(monkeypatch, tmp_path):
     ocr_py = tmp_path / "ocr" / ("python.exe" if os.name == "nt" else "python")
     ocr_py.parent.mkdir()
     ocr_py.write_bytes(b"")
+    monkeypatch.setattr(K, "python_konwertera", lambda: None)
+    monkeypatch.setattr(K, "_pobierze_sie", lambda: False)
     monkeypatch.setattr(K, "_pdfium_tutaj", lambda: True)
     assert K.python_pdfium() == ""                                       # pypdfium2 w tym Pythonie
     monkeypatch.setattr(K, "_pdfium_tutaj", lambda: False)
