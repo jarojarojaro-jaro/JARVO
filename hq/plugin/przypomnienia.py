@@ -79,11 +79,14 @@ def zadania(profil: Path) -> dict[str, dict]:
     """Zadania profilu po id: {nazwa, prompt, sesja, jezyk, jednorazowe, wlaczone, nadrabia, termin}. `sesja`: sesja
     rozmowy w panelu, w której zadanie powstało, albo None (rutyna z repo, inny kanał)."""
     try:
-        dane = json.loads((Path(profil) / "cron" / "jobs.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        dane = json.loads((Path(profil) / "cron" / "jobs.json").read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
         return {}
+    lista = dane.get("jobs") if isinstance(dane, dict) else dane
+    if not isinstance(lista, list):
+        raise ValueError("Nieczytelna lista przypomnień / Invalid reminders list")
     out = {}
-    for j in (dane.get("jobs") if isinstance(dane, dict) else dane) or []:
+    for j in lista:
         if not isinstance(j, dict) or not j.get("id"):
             continue
         harmonogram, zrodlo = j.get("schedule"), j.get("origin")
@@ -95,6 +98,8 @@ def zadania(profil: Path) -> dict[str, dict]:
             "sesja": str(zrodlo.get("chat_id") or "") or None if zrodlo.get("platform") == "api_server" else None,
             "jednorazowe": harmonogram.get("kind") == "once", "wlaczone": j.get("enabled") is not False,
             "nadrabia": j.get("catch_up") is True, "termin": _czas(harmonogram.get("run_at"))}
+    if lista and not out:
+        raise ValueError("Brak czytelnych przypomnień / No readable reminders")
     return out
 
 
@@ -124,7 +129,9 @@ def nic_nowego(tresc: str, nazwa: str, jezyk: str = "pl") -> dict | None:
     blad = _BLAD.match(tresc) if m else None
     if blad:
         return {"nazwa": nazwa, "tekst": blad[1].strip(), "blad": True}
-    return {"nazwa": nazwa, "tekst": zdanie("nic", jezyk), "blad": False}      # skrypt kazał nie budzić agenta
+    if "wakeAgent=false" in tresc:
+        return {"nazwa": nazwa, "tekst": zdanie("nic", jezyk), "blad": False}
+    return {"nazwa": nazwa, "tekst": zdanie("puste", jezyk, nazwa=nazwa), "blad": True}
 
 
 def _jest_raport(profil: Path, zadanie: str, od: float) -> bool:

@@ -201,8 +201,10 @@ def test_zalozenie_i_jeden_przebieg_na_prawdziwym_hermesie(tmp_path):
     am = load_script("scripts/atrapa_modelu.py", "jarvo_test_zprz_atrapa")
     serwer = am.Serwer(("127.0.0.1", 0), am.Obsluga)
     threading.Thread(target=serwer.serve_forever, daemon=True).start()
-    home = tmp_path / "home"
-    home.mkdir()
+    from test_przypomnienia import Swiat
+    panel = Swiat(tmp_path)
+    home = panel.profil
+    panel.db.ustaw_sesje(panel.boczna, "jarvo", "s-1")
     (home / "config.yaml").write_text(
         "platform_toolsets:\n  api_server: [file, terminal, cronjob]\n  cron: [file]\n"
         f"model: {{provider: custom, base_url: 'http://127.0.0.1:{serwer.server_port}/v1', default: atrapa}}\n",
@@ -281,6 +283,16 @@ print("koniec", pid)
         odpowiedz = zapisy[0].read_text(encoding="utf-8").rpartition("## Response\n")[2]
         assert "dziala-42" in odpowiedz
         assert json.loads(jobs.read_text(encoding="utf-8"))["jobs"][0]["state"] == "completed"
+        # Przerwanie między trwałym zapisem raportu a dostarczeniem go do wątku.
+        panel.archiwum.zbierz()
+        panel.restart()
+        panel.runda()
+        panel.restart()
+        panel.runda()
+        assert panel.teksty(panel.glowna) == []
+        assert panel.teksty(panel.boczna) == [odpowiedz.strip()]
+        assert panel.db.watek(panel.boczna)["nieprzeczytane"] == 1
     finally:
+        panel.db.zamknij()
         uruchom(koniec)
         serwer.shutdown()

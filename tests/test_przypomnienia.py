@@ -135,6 +135,26 @@ def test_wynik_wraca_raz_do_rozmowy_w_ktorej_powstal_takze_po_restarcie(s):
     assert blok[0]["pliki"][0].endswith("2026-12-23_20-00-00.md")
 
 
+@pytest.mark.parametrize('uszkodzone', ['{"jobs":', '{"jobs":null}', '{"jobs":[{}]}', '{"jobs":[{"id":"inne"},{}]}'])
+def test_blad_odczytu_zadan_nie_zmienia_rozmowy_i_nie_gubi_wyniku(s, uszkodzone):
+    (s.profil / 'cron' / 'jobs.json').write_text(uszkodzone, encoding='utf-8')
+    s.odpowiedz('123abc123abc', 'Delivery for side conversation')
+    s.runda()
+    assert s.teksty(s.glowna) == s.teksty(s.boczna) == []
+    s.zadania(zadanie('123abc123abc'))
+    s.restart()
+    s.runda()
+    s.runda()
+    assert s.teksty(s.glowna) == []
+    assert s.teksty(s.boczna) == ['Delivery for side conversation']
+
+
+def test_nierozpoznany_zapis_nie_potwierdza_wykonania():
+    for jezyk in ('pl', 'en'):
+        wynik = pr.nic_nowego('# Cron Job: Alarm\n\n## Prompt\n', 'Alarm', jezyk)
+        assert wynik['blad'] and pr.zdanie('nic', jezyk) not in wynik['tekst']
+
+
 def test_raport_zapisany_w_trakcie_tury_agenta_trafia_do_jego_kontekstu(s):
     s.zadania(zadanie("abcdef012345"))
     s.odpowiedz("abcdef012345", "Andre odpisał.")
