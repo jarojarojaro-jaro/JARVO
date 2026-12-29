@@ -36,9 +36,11 @@ trasa (scalanie.widok_kroku). Nieznany format = `blad`, nigdy wyjątek (rozmówc
 from __future__ import annotations
 
 import json
-import os
 import re
+import threading
+from functools import wraps
 from pathlib import Path
+from weakref import WeakValueDictionary
 
 WERSJE = (3,)
 SCHEMAT_WYMAGANY = {"session": ("type", "version", "id"), "wpis": ("type", "id")}
@@ -49,7 +51,7 @@ ZNACZNIK_ODDAJ = "[[oddaj]]"     # skończona sprawa oddana w trakcie tury (jarv
 # (9.12 właściciel trzy razy pytał o to samo, bo odpowiedzi na dopiski były schowane w krokach dwugodzinnej tury)
 WSTEP_DOPISKU = "Dopisek od właściciela w trakcie Twojej pracy:"
 WSTEP_AUTOMATU = "Wiadomość automatu w trakcie Twojej pracy, nie od właściciela:"
-_NAGLOWEK = re.compile(r"^\[(Telegram|Panel|[A-ZŁŚŻŹĆŃÓĘĄ][\w ]{0,20}) · ([^\]\n]*)wiadomość \d+/\d+\]\n", re.M)
+_NAGLOWEK = re.compile(r"^\[([\w][\w .-]{0,79}) · ([^\]\n]*)wiadomość \d+/\d+\]\n", re.M)
 _KLUCZ = re.compile(r"· #([A-Za-z0-9][A-Za-z0-9_-]{0,63}) · $")
 # dopisek skrzynki (jarvo/sesje_omp.py `prompt`) z treścią pobraną spod linków: to kontekst dla modelu, nie słowa
 # właściciela; 20.11 panel pokazywał go w dymku właściciela („wysłałem tylko link i mały dopisek”)
@@ -61,10 +63,28 @@ _LINKI = re.compile(r"\n\n" + re.escape(ZNACZNIK_LINKOW) + r"\n.*?(?=\n\(załąc
 # `jarvo oddaj` na pozycji polecenia (teksty_oddania) i otwarcie heredocu `<<EOF`, `<<-'EOF'`, `<< "EOF"`
 _ODDAJ = re.compile(r"jarvo[ \t]+oddaj(?![\w-])")
 _HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)([\w.-]+)\2")
+_KATALOG = threading.Lock()
+_BLOKADY = WeakValueDictionary()
 _PAMIEC: dict[str, dict] = {}
 _SZCZEGOLY: dict[tuple, dict] = {}            # gotowe kroki (z wynikiem): (plik, ino, wpis, wywołanie) → szczegóły
 SZCZEGOLY_PAMIEC = 64
 LINIA_MAKS = 8 * 1024 * 1024                    # dłuższa linia (wielki wynik) = szczegóły bez niej, nie cały plik w pamięci
+
+
+def _jedna_sesja(f):
+    """Oś, szczegóły i licznik dzielą offset. Czytanie innej rozmowy nie czeka na duży plik."""
+    @wraps(f)
+    def czytaj(plik=None, *args, **kwargs):
+        if plik is None:
+            return f(plik, *args, **kwargs)
+        klucz = str(plik)
+        with _KATALOG:
+            blokada = _BLOKADY.get(klucz)
+            if blokada is None:
+                _BLOKADY[klucz] = blokada = threading.Lock()
+        with blokada:
+            return f(plik, *args, **kwargs)
+    return czytaj
 
 
 def _tekst(tresc) -> str:
@@ -283,11 +303,14 @@ def _skrot(e: dict) -> dict | None:
             return None
         wynik = {"typ": "uzytkownik", "czas": czas, "zrodlo": bloki[0]["zrodlo"],
                  "tekst": "\n\n".join(b["tekst"] for b in bloki)}
-        if WSTEP_DOPISKU in surowy:
+        poczatek = surowy
+        if surowy.startswith("<system-notice>"):
+            poczatek = surowy.partition("</system-notice>")[2].lstrip()
+        if poczatek.startswith(WSTEP_DOPISKU):
             wynik["dopisek"] = True
-        # stoi w środku tury, a nie otwiera nowej: dopisek i wiadomość programu (limit konta, kompresja, zwiad)
-        if WSTEP_DOPISKU in surowy or WSTEP_AUTOMATU in surowy or all(
-                b["tekst"].startswith("(System") or b["zrodlo"] not in ("terminal", "telegram", "panel") for b in bloki):
+        # Zwykła partia programu otwiera turę. Tylko dopisek i sygnały systemu należą do poprzedniej.
+        if wynik.get("dopisek") or poczatek.startswith(WSTEP_AUTOMATU) or all(
+                b["tekst"].startswith("(System") or b["zrodlo"] == "limit" for b in bloki):
             wynik["w_srodku"] = True
         klucze = [b["klucz"] for b in bloki if b["klucz"]]
         if klucze:                                     # wiadomości panelu: odpowiedź należy do ich przebiegów
@@ -410,6 +433,7 @@ def _z_panelu(wpisy: dict, i: str | None) -> bool:
     return False
 
 
+@_jedna_sesja
 def odpowiedzi(plik: Path | str) -> int | None:
     """Licznik nieprzeczytanych rozmówcy omp: liczba odpowiedzi kończących turę w pliku (asystent z tekstem, bez
     wywołań narzędzi), z pominięciem tur z panelu (te liczy koniec przebiegu); None = pliku nie da się czytać.
@@ -457,6 +481,7 @@ def _roznica_ms(od, do) -> int | None:
     return ms if ms >= 0 else None
 
 
+@_jedna_sesja
 def szczegoly(plik: Path | str, wpis: str, wywolanie: str) -> dict | None:
     """Szczegóły kroku `wywolanie` z wpisu asystenta `wpis` (adres z osi: `wpis` i `id` kroku); None = nie ma takiego
     kroku w tym pliku albo pliku nie da się czytać. Wynik:
@@ -477,8 +502,10 @@ def szczegoly(plik: Path | str, wpis: str, wywolanie: str) -> dict | None:
     if p["blad"] or od is None:
         return None
     klucz = (str(plik), p["ino"], wpis, wywolanie)
-    if klucz in _SZCZEGOLY:
-        return _SZCZEGOLY[klucz]
+    with _KATALOG:
+        gotowe = _SZCZEGOLY.get(klucz)
+    if gotowe is not None:
+        return gotowe
     try:
         e = _linia(plik, od)
         if e is None or str(e.get("id")) != wpis:
@@ -524,9 +551,10 @@ def szczegoly(plik: Path | str, wpis: str, wywolanie: str) -> dict | None:
         czas = det.get("wallTimeMs")
         out["czas_ms"] = int(czas) if isinstance(czas, (int, float)) else _roznica_ms(e.get("timestamp"),
                                                                                       r.get("timestamp"))
-    if len(_SZCZEGOLY) >= SZCZEGOLY_PAMIEC:
-        _SZCZEGOLY.pop(next(iter(_SZCZEGOLY)))
-    _SZCZEGOLY[klucz] = out
+    with _KATALOG:
+        if len(_SZCZEGOLY) >= SZCZEGOLY_PAMIEC:
+            _SZCZEGOLY.pop(next(iter(_SZCZEGOLY)))
+        _SZCZEGOLY[klucz] = out
     return out
 
 
@@ -546,6 +574,7 @@ def bez_powtorki(tekst: str, oddane: list[str]) -> str:
     return reszta
 
 
+@_jedna_sesja
 def os_sesji(plik: Path | str | None, ostatnie: int = 200, obce=()) -> dict:
     # `obce`: lista wpisów z obce.jsonl (omp_sesje.obce_tury); wtedy n = 1000 × nr, wpis obcy 1000 × kotwica + 2 + k
     wynik = {"wpisy": [], "pelny": False, "sesja": None, "blad": None}
@@ -613,6 +642,7 @@ def os_sesji(plik: Path | str | None, ostatnie: int = 200, obce=()) -> dict:
     return {**wynik, "wpisy": wpisy[-ostatnie:], "pelny": bool(n.get("parentSession")), "sesja": n.get("id")}
 
 
+@_jedna_sesja
 def nr_liscia(plik: Path | str | None) -> int:
     """Numer ostatniego wpisu pliku sesji (kotwica obcej tury na osi); -1 = brak pliku albo wpisów."""
     if not plik:
@@ -624,13 +654,15 @@ def nr_liscia(plik: Path | str | None) -> int:
     return p["nr"].get(p["lisc"], -1) if p["lisc"] else -1
 
 
+@_jedna_sesja
 def zapomnij(plik: Path | str | None = None) -> None:
     """Czyści pamięć czytnika (testy, zmiana pliku sesji wpisu)."""
-    if plik is None:
-        _PAMIEC.clear()
-        _SZCZEGOLY.clear()
-    else:
-        _PAMIEC.pop(str(plik), None)
-        _PAMIEC.pop(os.fspath(plik), None)
-        for k in [k for k in _SZCZEGOLY if k[0] in (str(plik), os.fspath(plik))]:
-            _SZCZEGOLY.pop(k, None)
+    with _KATALOG:
+        if plik is None:
+            _PAMIEC.clear()
+            _SZCZEGOLY.clear()
+        else:
+            nazwa = str(plik)
+            _PAMIEC.pop(nazwa, None)
+            for k in [k for k in _SZCZEGOLY if k[0] == nazwa]:
+                del _SZCZEGOLY[k]

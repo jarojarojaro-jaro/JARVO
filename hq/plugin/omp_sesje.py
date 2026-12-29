@@ -1089,7 +1089,7 @@ def pomocnicy(w: Wpis) -> list[dict]:
 
 
 # ---------------------------------------------------------------- skrzynka: wysyłka, przebieg, ogon
-_AUTOMAT = re.compile(r"\s*\[([^\]\n]{1,80}?),?\s+nie (?:JARO|właściciel)\]", re.I)
+_AUTOMAT = re.compile(r"\s*\[([^\]\n]{1,80}?),?[ \t]+(?:nie (?:JARO|właściciel)|not (?:the )?owner)\]", re.I)
 
 
 def automat(tekst: str) -> str | None:
@@ -1118,13 +1118,59 @@ def prosba_przygotuj(w: Wpis, teraz: float | None = None) -> bool:
     return (time.time() if teraz is None else teraz) - kiedy < PRZYGOTUJ_WAZNE_S
 
 
+def od_konca(f):
+    """Niepuste wiersze JSONL od końca, z pamięcią proporcjonalną do pojedynczego wpisu."""
+    pozycja = f.seek(0, os.SEEK_END)
+    fragmenty = []
+    while pozycja:
+        ile = min(pozycja, 64 * 1024)
+        pozycja -= ile
+        f.seek(pozycja)
+        blok = f.read(ile)
+        koniec = len(blok)
+        while (i := blok.rfind(b"\n", 0, koniec)) >= 0:
+            fragmenty.append(blok[i + 1:koniec])
+            linia = b"".join(reversed(fragmenty))
+            fragmenty.clear()
+            if linia.strip():
+                yield linia
+            koniec = i
+        fragmenty.append(blok[:koniec])
+    linia = b"".join(reversed(fragmenty))
+    if linia.strip():
+        yield linia
+
+
 def uzywana_od(w: Wpis, okres: float, teraz: float | None = None) -> bool:
-    """Czy sesja odpowiadała w ostatnich `okres` sekundach: skrzynka odkłada każdą skończoną wiadomość do `zrobione/`.
-    Licznik tego nie powie, bo przepisuje go też proces, który wstał na zapas."""
-    try:
-        return w.skrzynka is not None and (time.time() if teraz is None else teraz) - w.zrobione.stat().st_mtime < okres
-    except OSError:
+    """Gotowość po rzeczywistej wiadomości, nie po samym utworzeniu skrzynki ani starcie omp."""
+    if w.skrzynka is None:
         return False
+    granica = (time.time() if teraz is None else teraz) - okres
+    try:
+        if w.zrobione.stat().st_mtime > granica:
+            with os.scandir(w.zrobione) as wpisy:
+                for e in wpisy:
+                    if e.name.endswith(".json") and e.is_file(follow_symlinks=False) and e.stat().st_mtime > granica:
+                        return True
+    except OSError:
+        pass
+    plik = plik_sesji(w)
+    try:
+        if plik and plik.stat().st_mtime > granica:
+            with plik.open("rb") as f:
+                for linia in od_konca(f):
+                    try:
+                        d = json.loads(linia)
+                    except ValueError:
+                        continue
+                    if not isinstance(d, dict) or d.get("type") != "message":
+                        continue
+                    m = d.get("message")
+                    if isinstance(m, dict) and m.get("role") in ("user", "assistant"):
+                        return _epoka(d.get("timestamp")) > granica
+    except OSError:
+        pass
+    return False
 
 
 def obudz_uzywana(w: Wpis) -> None:

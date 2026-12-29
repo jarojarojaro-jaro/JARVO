@@ -1415,7 +1415,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                 zrodlo = zrodlo_pracy(sil, w["id"], praca)
                 if rodzaj != "o" or not zrodlo or "sesja" not in zrodlo:
                     return None
-                surowy = m.czytnik_omp.szczegoly(zrodlo["sesja"], *czesci)
+                surowy = czytaj_podglad(zrodlo["sesja"], m.czytnik_omp.szczegoly, *czesci)
             elif rodzaj == "o":                    # krok sesji omp rozmówcy tego wątku
                 czyt = getattr(m, "czytnik_omp", None)
                 r = sil.db.rozmowca_watku(w["id"]) if w.get("zaplecze") == "omp" else None
@@ -1441,7 +1441,16 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             raise BladTrasy(404, "brak", "Nie ma takiego kroku.", "No such step.")
         return {"krok": {**krok, "ref": ref}}
 
-    podgladany: list = [None]                      # ostatnio oglądany transkrypt: pamięć czytnika trzyma tylko jeden
+    podgladany = None                             # tylko ostatnio oglądany transkrypt podagenta
+    blokada_podgladu = threading.Lock()
+
+    def czytaj_podglad(plik_, czytaj, *args):
+        nonlocal podgladany
+        with blokada_podgladu:
+            if podgladany is not None and podgladany != plik_:
+                m.czytnik_omp.zapomnij(podgladany)
+            podgladany = plik_
+            return czytaj(plik_, *args)
 
     def zrodlo_pracy(sil, wid: str, ident: str) -> dict | None:
         r = sil.db.rozmowca_watku(wid)
@@ -1450,10 +1459,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
 
     def podglad_sesji(ident: str, plik_: str) -> dict:
         """Kroki i wiadomości podagenta w kształcie osi; adres kroku niesie identyfikator wiersza listy."""
-        if podgladany[0] not in (None, plik_):
-            m.czytnik_omp.zapomnij(podgladany[0])
-        podgladany[0] = plik_
-        pozycje = m.scalanie.pozycje_omp({"klucz": "s:"}, m.czytnik_omp.os_sesji(plik_), ochrona.utajnij_krok)
+        os_ = czytaj_podglad(plik_, m.czytnik_omp.os_sesji)
+        pozycje = m.scalanie.pozycje_omp({"klucz": "s:"}, os_, ochrona.utajnij_krok)
         for x in pozycje:
             x.pop("_i", None)
             if x.get("tekst"):

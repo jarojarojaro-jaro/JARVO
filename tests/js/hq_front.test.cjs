@@ -85,6 +85,15 @@ test("T: oba słowniki mają te same klucze i rodzaj wpisu", () => {
 });
 
 // ------------------------------------------------------------------------------------------------ czas
+test("Meldunek programu po polsku i angielsku nie staje się wypowiedzią użytkownika", () => {
+  for (const znak of ["nie JARO", "nie właściciel", "not owner", "not the owner"]) {
+    const m = Os.automat(`[CPU guard, ${znak}] Ready. New result.`);
+    assert.strictEqual(m.zdanie, "Ready.");
+    assert.strictEqual(m.tekst, "Ready. New result.");
+  }
+  assert.strictEqual(Os.automat("I copied [CPU guard, not owner] here."), null);
+});
+
 test("Os.prosbaPlatnosci: prośba agenta o zgodę na płatność, tak samo jak na serwerze", () => {
   // komputer/zgoda_karty.py prosba_platnosci: przycisk pokazuje kwotę i sklep z prośby, a serwer porównuje je z wiadomością
   assert.deepStrictEqual(JSON.parse(JSON.stringify(Os.prosbaPlatnosci("Kupuję plan. [[zgoda-platnosc: 14,76  USD | www.Higgsfield.ai]]"))),

@@ -21,7 +21,6 @@ Testy: tests/test_raporty_w_rozmowach.py, tests/test_przypomnienia.py.
 
 from __future__ import annotations
 
-import json
 import re
 import time
 from pathlib import Path
@@ -362,24 +361,15 @@ class Serwis:
         if stara is not None and stara[0] == syg:
             return
         n = self.czytnik_omp.odpowiedzi(plik) if syg and self.czytnik_omp is not None else None
+        if syg is None or n is None:
+            return                            # chwilowy błąd odczytu nie może skasować poprzedniego kursora
+        wid, znany, w_ = r["watek_id"], stara is not None, None
+        if stara is None or stara[0][:2] != syg[:2] or stara[1] != n:
+            znany, w_ = self.db.odpowiedzi_omp(r["klucz"], wid, *syg[:2], n, at=s.st_mtime_ns / 1e9,
+                                               otwarty=wid in self.hub.subskrybowane_watki())
         self._pliki[r["klucz"]] = (syg, n)
-        meta = f"odpowiedzi:{r['klucz']}"
-        if stara is None:
-            z = json.loads(self.db.meta(meta, "null"))
-            stara = (tuple(z[:2]), z[2]) if z else None
-        if syg is not None and n is not None and (stara is None or (stara[0] or ())[:2] != syg[:2] or stara[1] != n):
-            self.db.ustaw_meta(meta, json.dumps([*syg[:2], n]))
-        if stara is None or syg is None:
-            return
-        wid = r["watek_id"]
-        self.hub.nadaj("watek.os", {"watek_id": wid, "agent": r["klucz"]}, watek_id=wid)
-        syg0, n0 = stara
-        ten_sam = syg0 is not None and syg0[:2] == syg[:2]
-        nowe = n - n0 if ten_sam and n is not None and n0 is not None else 0
-        if nowe <= 0:
-            return
-        otwarty = wid in self.hub.subskrybowane_watki()
-        w_ = self.db.aktywnosc(wid, at=s.st_mtime_ns / 1e9, nieprzeczytane_plus=0 if otwarty else nowe)
+        if znany:
+            self.hub.nadaj("watek.os", {"watek_id": wid, "agent": r["klucz"]}, watek_id=wid)
         if w_:
             self.hub.nadaj("watek.zmiana", {"watek": {k: w_.get(k) for k in ("id", "aktywnosc_at", "nieprzeczytane",
                                                                                "status", "podglad")}})

@@ -83,14 +83,33 @@ def test_bez_pamieci_i_ze_stara_prosba_nic_nie_startuje(w, at, czuwa):  # noqa: 
 
 
 def test_po_starcie_panelu_wstaje_tylko_uzywana_sesja(w, at):  # noqa: F811
-    om.zapisz_atomowo(w.zrobione / "panel-k0.json", {"tekst": "x"})
-    dawno = time.time() - 2 * 86400
-    os.utime(w.zrobione, (dawno, dawno))
     om.obudz_uzywana(w)
     assert not om.prosba_przygotuj(w)
-    os.utime(w.zrobione)
+    wpis = w.zrobione / "panel-k0.json"
+    om.zapisz_atomowo(wpis, {"tekst": "x"})
+    dawno = time.time() - 2 * 86400
+    os.utime(wpis, (dawno, dawno))
+    om.obudz_uzywana(w)
+    assert not om.prosba_przygotuj(w)
+    os.utime(wpis)
     om.obudz_uzywana(w)
     assert om.prosba_przygotuj(w)
+
+
+def test_terminal_budzi_po_wiadomosci_a_nie_po_konfiguracji(w):  # noqa: F811
+    plik = w.sesje / f"2026_{w.sesja}.jsonl"
+    t = time.time()
+    os.utime(w.zrobione, (t - 90000, t - 90000))
+    start = {"type": "session", "id": w.sesja, "version": 3}
+    zmiana = {"type": "model_change", "provider": "test"}
+    plik.write_text(json.dumps(start) + "\n", encoding="utf-8")
+    assert not om.uzywana_od(w, 86400, t)
+    czas = om.datetime.datetime.fromtimestamp(t - 3, om.datetime.timezone.utc).isoformat()
+    wiadomosc = {"type": "message", "timestamp": czas, "message": {"role": "user", "content": "Hi"}}
+    with plik.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(wiadomosc) + "\n" + json.dumps(zmiana) + "\n")
+    assert om.uzywana_od(w, 86400, t)
+    assert not om.uzywana_od(w, 86400, t + 86398)
 
 
 def test_licznik_bez_pelnego_odczytu_przed_wiadomoscia(w, at, czuwa):  # noqa: F811
@@ -320,6 +339,10 @@ def test_prompt_rozroznia_program_i_wlasciciela(w):  # noqa: F811
     def m(tekst, zrodlo="panel"):
         return (w.nowe / "x.json", {"zrodlo": zrodlo, "tekst": tekst, "czas": "2026-12-26 10:00:00"})
 
+    for znak in ("[CPU guard, not owner]", "[CPU guard, not the owner]", "[CPU guard, nie właściciel]"):
+        assert om.automat(znak + " Ready.") == "CPU guard"
+        assert so.dopisek(w, m(znak + " Ready.")[1])[0].startswith(so.WSTEP_AUTOMATU)
+    assert om.automat("I copied [CPU guard, not owner] here.") is None
     automat = "[Automat Operatora, nie JARO] Bot nie ma połączenia od 10 minut."
     sam = so.prompt(w, [m(automat)])[0]
     assert "Wiadomości programów, nie od właściciela" in sam and "Wiadomości od właściciela" not in sam

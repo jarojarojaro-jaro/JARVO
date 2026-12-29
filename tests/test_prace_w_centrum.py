@@ -127,4 +127,5 @@ def test_meldunek_programu_nie_wchodzi_do_tury_agenta_hermesa(c):
     automat = {**tak, "payload": {"prosba": "[Strażnik CPU serwera, nie właściciel] render trzyma 9 rdzeni."}}
     wchodzi = c.sil.rejestr._wchodzi_do_tury
     assert wchodzi(tak) and not wchodzi(automat) and wchodzi({**automat, "agent": "s:op"})
+    assert not wchodzi({**tak, "payload": {"prosba": "[CPU guard, not owner] Render uses 9 cores."}})
     assert not wchodzi({**tak, "zrodlo": "zlecenie"})

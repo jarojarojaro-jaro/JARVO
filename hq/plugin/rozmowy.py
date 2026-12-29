@@ -1241,6 +1241,20 @@ class Rozmowy:
         with self._tx() as c:
             self._zapisz_meta(c, klucz, wartosc)
 
+    def odpowiedzi_omp(self, klucz: str, wid: str, plik: str, ino: int, n: int, *, at: float,
+                       otwarty: bool) -> tuple[bool, dict | None]:
+        """Kursor i nieprzeczytane w jednej transakcji, także przy dwóch obserwatorach i restarcie."""
+        meta = f"odpowiedzi:{klucz}"
+        with self._tx() as c:
+            poprzedni = json.loads(self.meta(meta, "null"))
+            teraz = [plik, ino, n]
+            if poprzedni == teraz:
+                return True, None
+            nowe = n - poprzedni[2] if poprzedni and poprzedni[:2] == teraz[:2] else 0
+            self._zapisz_meta(c, meta, json.dumps(teraz))
+            watek = self.aktywnosc(wid, at=at, nieprzeczytane_plus=0 if otwarty else nowe) if nowe > 0 else None
+            return poprzedni is not None, watek
+
     def koniec_watku(self, wid: str) -> str:
         """Ostatni wpis rozmowy: po nim widać, czy od kliknięcia zgody na płatność coś w niej przybyło."""
         with self._odczyt() as c:

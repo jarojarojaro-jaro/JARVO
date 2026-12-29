@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
@@ -94,49 +96,77 @@ class Hub:
         return self.otwarte
 
 
-class Db:
-    def __init__(self):
-        self.nieprzeczytane = 0
-        self._meta = {}
-
-    def meta(self, klucz, domyslna=None):
-        return self._meta.get(klucz, domyslna)
-
-    def ustaw_meta(self, klucz, wartosc):
-        self._meta[klucz] = wartosc
-
-    def aktywnosc(self, wid, *, at, nieprzeczytane_plus=0, **_):
-        self.nieprzeczytane += nieprzeczytane_plus
-        return {"id": wid, "aktywnosc_at": at, "nieprzeczytane": self.nieprzeczytane}
+@pytest.fixture
+def db(tmp_path):
+    modul = load_script("hq/plugin/rozmowy.py", "jarvo_test_licznik_baza")
+    baza = modul.Rozmowy(tmp_path / "rozmowy.db")
+    baza.migruj()
+    try:
+        yield baza
+    finally:
+        baza.zamknij()
 
 
-def test_os_omp_tura_z_dwudziestoma_krokami_daje_jedna_nieprzeczytana(tmp_path):
+def test_rownolegla_os_i_licznik_nie_doliczaja_dwa_razy(tmp_path, monkeypatch):
     p = plik_sesji(tmp_path)
-    hub, db = Hub(), Db()
+    assert cz_omp.odpowiedzi(p) == 0
+    dopisz(p, msg("pyt", None, "user", TG), msg("odp", "pyt", "assistant", [{"type": "text", "text": "pierwsza"}]))
+    w_srodku, dalej = threading.Event(), threading.Event()
+    skrot = cz_omp._skrot
+
+    def zatrzymaj(wpis):
+        if wpis["id"] == "odp" and not w_srodku.is_set():
+            w_srodku.set()
+            assert dalej.wait(5)
+        return skrot(wpis)
+
+    monkeypatch.setattr(cz_omp, "_skrot", zatrzymaj)
+    with ThreadPoolExecutor(3) as pula:
+        licznik = pula.submit(cz_omp.odpowiedzi, str(p))
+        try:
+            assert w_srodku.wait(5)
+            os = pula.submit(cz_omp.os_sesji, p)
+            inny = tmp_path / "druga.jsonl"
+            dopisz(inny, {"type": "session", "version": 3, "id": "druga"})
+            assert pula.submit(cz_omp.odpowiedzi, inny).result(timeout=2) == 0
+            # Bez blokady oś kończy odczyt, zanim licznik doliczy ten sam wpis drugi raz.
+            from concurrent.futures import wait
+            wait([os], timeout=0.25)
+        finally:
+            dalej.set()
+        assert os.result()["wpisy"][-1]["tekst"] == "pierwsza"
+        assert licznik.result() == cz_omp.odpowiedzi(p) == 1
+    dopisz(p, msg("druga", "odp", "assistant", [{"type": "text", "text": "druga"}]))
+    assert cz_omp.odpowiedzi(p) == 2
+
+
+def test_os_omp_tura_z_dwudziestoma_krokami_daje_jedna_nieprzeczytana(tmp_path, db):
+    p = plik_sesji(tmp_path)
+    hub = Hub()
     s = rozmowcy.Serwis(db=db, agenci=None, hub=hub, dane=tmp_path,
                         omp=SimpleNamespace(plik_sesji=lambda w: p), czytnik_omp=cz_omp)
-    r = {"klucz": "s:op", "watek_id": "w1"}
+    r = {"klucz": "s:op", "watek_id": db.utworz_watek()["id"]}
     s._os_omp(r, None)                                      # pierwszy odczyt: tylko stan
     runda = lambda: s._os_omp(r, None)                      # noqa: E731  runda pętli po każdym wpisie
     lisc = tura(p, None, TG, "Dysk w porządku.", co_krok=runda)
-    assert db.nieprzeczytane == 1
+    assert db.watek(r["watek_id"])["nieprzeczytane"] == 1
     assert sum(t == "watek.os" for t, _ in hub.zdarzenia) > KROKI          # oś na żywo dalej po każdym kroku
     assert [d["watek"]["nieprzeczytane"] for t, d in hub.zdarzenia if t == "watek.zmiana"] == [1]
     tura(p, lisc, PANEL, "Gotowe.", co_krok=runda)
-    assert db.nieprzeczytane == 1                            # z panelu: koniec przebiegu, nie plik
+    assert db.watek(r["watek_id"])["nieprzeczytane"] == 1                            # z panelu: koniec przebiegu, nie plik
 
 
-def test_os_omp_nowy_plik_sesji_nie_liczy_calej_historii(tmp_path):
+def test_os_omp_nowy_plik_sesji_nie_liczy_calej_historii(tmp_path, db):
     p = plik_sesji(tmp_path)
     tura(p, None, TG, "stara")
-    db, cel = Db(), {"p": tmp_path / "brak.jsonl"}
+    cel = {"p": tmp_path / "brak.jsonl"}
     s = rozmowcy.Serwis(db=db, agenci=None, hub=Hub(), dane=tmp_path,
                         omp=SimpleNamespace(plik_sesji=lambda w: cel["p"]), czytnik_omp=cz_omp)
-    r = {"klucz": "s:op", "watek_id": "w1"}
+    r = {"klucz": "s:op", "watek_id": db.utworz_watek()["id"]}
     s._os_omp(r, None)
     cel["p"] = p
     s._os_omp(r, None)
-    assert db.nieprzeczytane == 0
+    assert db.watek(r["watek_id"])["nieprzeczytane"] == 0
 
 
 TELEGRAM = "[Telegram · 25.12 10:05 · wiadomość 1/1]\nco z plikiem?"
@@ -147,7 +177,10 @@ SYSTEM = "(System: limit konta zużyty w 90%) Zabezpiecz pracę."
 @pytest.mark.parametrize("urwana, nastepne, liczy", [
     (PANEL, ["z terminala"], 1), (PANEL, [TELEGRAM], 1), (PANEL, ["z terminala", SYSTEM], 1),
     (PANEL, ["z terminala", AUTOMAT], 1), (PANEL, [SYSTEM, "z terminala"], 1),
-    (PANEL, [SYSTEM], 0), (PANEL, [AUTOMAT], 0), (PANEL, ["DOPISEK"], 0),       # tę turę dalej liczy jej przebieg
+    (PANEL, [SYSTEM], 0), (PANEL, [AUTOMAT], 1), (PANEL, ["DOPISEK"], 0),
+    (PANEL, [cz_omp.WSTEP_AUTOMATU + "\n\n" + AUTOMAT], 0),
+    (PANEL, ["<system-notice>\nInterjection\n</system-notice>\n" + cz_omp.WSTEP_AUTOMATU + "\n\n" + AUTOMAT], 0),
+    (PANEL, ["z terminala: cytuję " + cz_omp.WSTEP_DOPISKU], 1),
     ("z terminala", [PANEL], 0), ("z terminala", [PANEL, SYSTEM], 0),
     ("z terminala", ["DOPISEK"], 1), (TELEGRAM, [SYSTEM], 1)])
 def test_licznik_po_urwanej_turze_patrzy_na_ostatnia_wiadomosc_wlasciciela(tmp_path, urwana, nastepne, liczy):
@@ -175,9 +208,48 @@ def test_tura_ktora_omp_zaczal_sam_po_turze_z_panelu(tmp_path):
     assert cz_omp.odpowiedzi(p) == 1
 
 
-def test_odpowiedz_przy_wylaczonym_panelu_liczy_sie_po_starcie(tmp_path):
-    p, db = plik_sesji(tmp_path), Db()
-    r = {"klucz": "s:op", "watek_id": "w1"}
+@pytest.mark.parametrize("zrodlo", ["ci-runner", "Strażnik pamięci serwera"])
+def test_automat_ma_wlasne_zrodlo_zamiast_terminala(zrodlo):
+    tekst = f"[{zrodlo} · op · 25.12 10:06 · wiadomość 1/1]\nReady"
+    assert cz_omp.bloki_obwiedni(tekst) == [{"zrodlo": zrodlo.lower(), "tekst": "Ready", "klucz": None}]
+
+
+@pytest.mark.parametrize("restart", [True, False])
+def test_licznik_mimo_awarii_zapisu_i_drugiego_obserwatora(tmp_path, db, restart):
+    p, wid = plik_sesji(tmp_path), db.utworz_watek()["id"]
+    r = {"klucz": "s:op", "watek_id": wid}
+
+    def serwis():
+        return rozmowcy.Serwis(db=db, agenci=None, hub=Hub(), dane=tmp_path,
+                               omp=SimpleNamespace(plik_sesji=lambda w: p), czytnik_omp=cz_omp)
+
+    a, b = serwis(), serwis()
+    a._os_omp(r, None)
+    b._os_omp(r, None)
+    lisc = tura(p, None, TG, "Pierwsza.")
+    with sqlite3.connect(db.sciezka) as c:
+        c.execute("CREATE TRIGGER przerwij BEFORE UPDATE OF nieprzeczytane ON watki "
+                  "BEGIN SELECT RAISE(ABORT, 'przerwanie'); END")
+        with pytest.raises(sqlite3.IntegrityError, match="przerwanie"):
+            a._os_omp(r, None)
+        c.execute("DROP TRIGGER przerwij")
+    assert db.watek(wid)["nieprzeczytane"] == 0
+    if restart:
+        a = serwis()
+    a._os_omp(r, None)
+    assert db.watek(wid)["nieprzeczytane"] == 1
+    b._os_omp(r, None)
+    assert db.watek(wid)["nieprzeczytane"] == 1
+    a.hub.otwarte.add(wid)
+    tura(p, lisc, TG, "Widoczna.")
+    a._os_omp(r, None)
+    b._os_omp(r, None)
+    assert db.watek(wid)["nieprzeczytane"] == 1
+
+
+def test_odpowiedz_przy_wylaczonym_panelu_liczy_sie_po_starcie(tmp_path, db):
+    p = plik_sesji(tmp_path)
+    r = {"klucz": "s:op", "watek_id": db.utworz_watek()["id"]}
 
     def serwis():
         return rozmowcy.Serwis(db=db, agenci=None, hub=Hub(), dane=tmp_path,
@@ -185,12 +257,12 @@ def test_odpowiedz_przy_wylaczonym_panelu_liczy_sie_po_starcie(tmp_path):
 
     lisc = tura(p, None, TG, "Pierwsza.")
     serwis()._os_omp(r, None)
-    assert db.nieprzeczytane == 0                            # historia sprzed pierwszego startu
+    assert db.watek(r["watek_id"])["nieprzeczytane"] == 0                            # historia sprzed pierwszego startu
     tura(p, lisc, TG, "Druga, panel nie działał.")
     s = serwis()
     s._os_omp(r, None)
     s._os_omp(r, None)
-    assert db.nieprzeczytane == 1
+    assert db.watek(r["watek_id"])["nieprzeczytane"] == 1
 
 
 # ----------------------------------------------------------------------------------------------- Hermes

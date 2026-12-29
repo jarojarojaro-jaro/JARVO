@@ -712,7 +712,7 @@ const Os = (() => {
   // „[Automat Operatora, nie JARO] …”, „[Strażnik CPU serwera, nie właściciel] …”: meldunek programu → { zdanie, tekst }
   // albo null; ten sam wzór ma omp_sesje.automat
   function automat(tekst) {
-    const m = /^\s*\[[^\]\n]{1,80}?,?\s+nie (?:JARO|właściciel)\]\s*/i.exec(tekst || "");
+    const m = /^\s*\[[^\]\n]{1,80}?,?[ \t]+(?:nie (?:JARO|właściciel)|not (?:the )?owner)\]\s*/i.exec(tekst || "");
     if (!m) return null;
     const t = tekst.slice(m[0].length).trim();
     return { zdanie: (/^.*?[.!?](?=\s|$)|^.*/.exec(t) || [""])[0], tekst: t };

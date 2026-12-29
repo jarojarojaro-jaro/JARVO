@@ -427,34 +427,11 @@ def podagenci_pracuja(w, teraz: float | None = None) -> bool:
     return False
 
 
-def _od_konca(f):
-    """Niepuste wiersze JSONL od końca, z pamięcią proporcjonalną do pojedynczego wpisu."""
-    pozycja = f.seek(0, os.SEEK_END)
-    fragmenty = []
-    while pozycja:
-        ile = min(pozycja, 64 * 1024)
-        pozycja -= ile
-        f.seek(pozycja)
-        blok = f.read(ile)
-        koniec = len(blok)
-        while (i := blok.rfind(b"\n", 0, koniec)) >= 0:
-            fragmenty.append(blok[i + 1:koniec])
-            linia = b"".join(reversed(fragmenty))
-            fragmenty.clear()
-            if linia.strip():
-                yield linia
-            koniec = i
-        fragmenty.append(blok[:koniec])
-    linia = b"".join(reversed(fragmenty))
-    if linia.strip():
-        yield linia
-
-
 def _podagent_w_trakcie(plik: str) -> bool:
     """Czy ostatni wpis transkryptu zostawia turę otwartą; koniec to odpowiedź bez narzędzia albo `session_exit`."""
     try:
         with open(plik, "rb") as f:
-            ostatni = next(_od_konca(f), b"")
+            ostatni = next(rdzen.od_konca(f), b"")
     except OSError:
         return False
     try:
@@ -2500,7 +2477,7 @@ def _oddanie_w_turze(skrzynka: Path, tekst: str) -> bool:
             tura = json.loads((skrzynka / "stan.json").read_text(encoding="utf-8")).get("tura") or {}
             with (skrzynka / "tura" / f"{tura['id']}.jsonl").open("rb") as f:
                 zakonczone = set()
-                for linia in _od_konca(f):
+                for linia in rdzen.od_konca(f):
                     if b'"oddaj"' not in linia and b'narzedzie_koniec' not in linia:
                         continue
                     try:

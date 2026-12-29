@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Odpowiedź w rozmowie Operatora i Kernela liczy się raz mimo równoległego podglądu i błędu zapisu, panel odróżnia angielskie meldunki od wiadomości właściciela, a po restarcie nie budzi pustej sesji.
+
 - Na Macu otwarcie rozmowy może przygotować sesję Operatora przed wysłaniem wiadomości, jeśli dostępne jest co najmniej 4 GiB i jedna czwarta pamięci.
 
 - Sesje odróżniają zakończone długie odpowiedzi od pracy, nie potwierdzają fragmentu cudzej wiadomości i po kolejnym przerwaniu zgłaszają niewykonany dopisek.
