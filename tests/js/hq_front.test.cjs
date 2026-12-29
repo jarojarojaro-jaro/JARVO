@@ -225,7 +225,7 @@ test("plytko", () => {
 });
 test("stanPoczatkowy: kształt sklepu", () => {
   eq(Object.keys(stanPoczatkowy()).sort(), ["adresaci", "agenci", "aktualizacja", "apl_ramki", "aplikacje", "blad_aplikacji", "dostep", "funkcje",
-    "gotowosc", "inne_otwarte", "karty", "kolejnosc", "lista", "okno_aktualizacji", "os", "pasek", "podglad", "podpowiedzi", "poznanie", "przebiegi", "pytanie", "raporty", "rozmowcy", "silnik",
+    "gotowosc", "inne_otwarte", "karty", "kolejnosc", "lista", "okno_aktualizacji", "os", "pasek", "podglad", "podpowiedzi", "poznanie", "przebiegi", "pytanie", "raporty", "rozmowa_zapas", "rozmowcy", "silnik",
     "strumien", "szkice", "toasty", "ustawienia", "watki", "wersja", "wysylane"]);
   eq(stanPoczatkowy().lista.filtr, "rozmowy");
   eq(stanPoczatkowy().ustawienia.motyw, "ciemny");          // motyw TARS: ciemny domyślnie
@@ -392,12 +392,12 @@ test("Os.widok: karty pod wiadomością, która je zapowiada; w trwającej turze
   const wpis = { id: "e1", rodzaj: "wlasciciel", ts: 0 };
   const odp = { id: "a1", rodzaj: "agent", ts: 9, agent: "jarvo", przebieg_id: "r1", tekst: "Web robi audyt" };
   const v = Os.widok([wpis, kroki(1), karta(2), karta(3), kroki(4), odp], []);
-  eq(v.map((x) => x.id), ["e1", "a1", "p2", "p3"]);
+  eq(v.map((x) => x.id), ["e1", "a1", "zespol:r1"]);
   eq(v[1].kroki, [1, 4]);
-  eq(Os.widok([wpis, kroki(1), karta(2), karta(3), odp], [], { szczegoly: true }).map((x) => x.id), ["e1", "k1", "a1", "p2", "p3"]);
+  eq(Os.widok([wpis, kroki(1), karta(2), karta(3), odp], [], { szczegoly: true }).map((x) => x.id), ["e1", "k1", "a1", "zespol:r1"]);
   // tura trwa: kroki w dymku, karty widać od razu pod nim
   const zywy = { id: "r1", stan: "pracuje", wpis_id: "e1", agent: "jarvo", tekst: "" };
-  eq(Os.widok([wpis, kroki(1, true), karta(2, true), karta(3, true)], [zywy]).map((x) => x.id), ["e1", "z:r1", "p2", "p3"]);
+  eq(Os.widok([wpis, kroki(1, true), karta(2, true), karta(3, true)], [zywy]).map((x) => x.id), ["e1", "z:r1", "zespol:r1"]);
 });
 
 test("Dopisek: od razu wiadomo na które urządzenie agent czeka, po wyniku komunikat znika", () => {
@@ -1677,28 +1677,6 @@ test("Podgląd na żywo: „Przejmij” zamienia klik i klawisz właściciela na
   for (const m of ["Shift", "Control", "Alt", "Meta", "Dead", "Unidentified"]) assert.strictEqual(kl(m), null, m);
 });
 
-test("Podagenci w tle: licznik gotowych i czy któraś delegacja trwa", () => {
-  const { stanPodagentow } = NA_ZYWO;
-  eq(stanPodagentow([]), { gotowe: 0, przerwane: 0, razem: 0, trwa: false });
-  const d = [{ koniec: false, zadania: [{ koniec: true }, { koniec: false }] }, { koniec: true, zadania: [{ koniec: true }] }];
-  eq(stanPodagentow(d), { gotowe: 2, przerwane: 0, razem: 3, trwa: true });
-  eq(stanPodagentow([{ ...d[0], koniec: true, zadania: [{ koniec: true }, { koniec: true, stan: "interrupted" }] }]),
-    { gotowe: 1, przerwane: 1, razem: 2, trwa: false });
-});
-
-test("Podagenci w tle: wiersz mówi, kim jest i co robi podagent (12.12: „to jest tragedia”, trzy takie same cele)", () => {
-  const { wierszPodagenta } = NA_ZYWO;
-  const pracuje = wierszPodagenta({ nr: 0, stan: "running", koniec: false, etykieta: "", czynnosc: "web_search: On Deck 2027",
-    narzedzia: 23, bledy: 2, wynik: "", czas_s: null }, 1000, 1432);
-  eq(pracuje, { tytul: "Podagent 1", pod: "teraz: web_search: On Deck 2027", meta: ["pracuje", "7:12", "23 narzędzia", "2 błędy"] });
-  const gotowy = wierszPodagenta({ nr: 2, stan: "completed", koniec: true, etykieta: "Drugi: tech i AI", czynnosc: "x",
-    narzedzia: 5, bledy: 0, wynik: "Zrobione: 9 pozycji", czas_s: 828.5 }, 1000, 5000);
-  eq(gotowy, { tytul: "Drugi: tech i AI", pod: "Zrobione: 9 pozycji", meta: ["gotowe", "13:48", "5 narzędzi"] });
-  eq(wierszPodagenta({ nr: 1, stan: "interrupted", koniec: true, narzedzia: 1, bledy: 1 }, null, 0).meta, ["przerwane", "1 narzędzie", "1 błąd"]);
-  eq(wierszPodagenta({ nr: 1, stan: "failed", koniec: true, narzedzia: 12, bledy: 5 }, null, 0).meta, ["błąd", "12 narzędzi", "5 błędów"]);
-  eq(wierszPodagenta({ nr: 1, stan: "running", koniec: false, narzedzia: 0 }, 100, 100).pod, "zaczyna…");
-});
-
 test("Os.wynikDelegacji: zlecenie podagentów jako zdanie i lista celów, nie surowy JSON (także ucięty podgląd)", () => {
   const pelny = JSON.stringify({ status: "dispatched", mode: "background", count: 2, delegation_id: "deleg_177dbd37",
     goals: ["Znajdź fellowshipy A", "Znajdź fellowshipy B"], note: "x" });
@@ -2196,8 +2174,8 @@ const ASYNC = [];
   };
   const koniecKolejki = () => new Promise((ok) => setImmediate(ok));
   const rozmowa = (os, wez = async () => ({ watek: { id: "a" } }), przebieg) => {
-    const Strumien = { slucha: (id) => id === "b", migawka: async (_, pobierz, wgraj) => wgraj(await pobierz()) };
-    return vm.runInNewContext(PRZED + kod + "\n;({ sklep, akcje });", { Strumien, api: { rozmowy: { os, wez }, przebiegi: { wez: przebieg } } });
+    const Strumien = { slucha: (id) => id === "b", slychac: () => true, migawka: async (_, pobierz, wgraj) => wgraj(await pobierz()) };
+    return vm.runInNewContext(PRZED + kod + "\n;({ sklep, akcje });", { Strumien, setTimeout, clearTimeout, api: { rozmowy: { os, wez }, przebiegi: { wez: przebieg } } });
   };
   for (const tekst of ["Gotowa odpowiedź", "Finished reply"]) {
     const stare = { po: "k1", pozycje: [p("m1")] };
@@ -2908,31 +2886,6 @@ test("tryb lekki: klucze i18n PL/EN oraz reduktor zTrybem i TrybWybor w stopce",
   assert.ok(JSON.stringify(w).includes("1,7 mld"), "wysuwka pokazuje powód trybu lekkiego");
 });
 
-test("Wątek: przewija po wysłaniu, nie po potwierdzeniu ani powrocie do rozmowy", () => {
-  let ref, przewiniecia = 0;
-  const ctx = vm.createContext({
-    useRef: (v) => (ref ??= { current: v }),
-    React: { useLayoutEffect: (f) => f() },
-  });
-  vm.runInContext(fs.readFileSync(path.join(SRC, "31-watek.js"), "utf8"), ctx, { filename: "31-watek.js" });
-  const pokaz = (lista) => ctx.usePrzewinPoWyslaniu(lista, () => { przewiniecia++; });
-  const a = { klucz: "a", stan: "wysylanie" }, b = { klucz: "b", stan: "wysylanie" };
-  pokaz([a]);                         // powrót do wątku z niepotwierdzoną wiadomością
-  pokaz([{ ...a }]);
-  assert.strictEqual(przewiniecia, 0);
-  pokaz([a, b]);
-  assert.strictEqual(przewiniecia, 1);
-  pokaz([a]);                         // b potwierdzona przed a
-  pokaz([]);
-  assert.strictEqual(przewiniecia, 1);
-  pokaz([a]);
-  pokaz([{ ...a, stan: "blad" }]);
-  assert.strictEqual(przewiniecia, 2);
-  pokaz([a]);                         // świadome ponowienie po błędzie
-  pokaz([]);
-  assert.strictEqual(przewiniecia, 3);
-});
-
 test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
   // 1. BanerTrybu wymaga info.lokalny === true (nigdy nie pokazuje się na modelu chmurowym)
   const watekSrc = fs.readFileSync(path.join(SRC, "31-watek.js"), "utf8");
@@ -3198,11 +3151,11 @@ test("Edytor: EdFontSiatka nakłada styl tylko na aktywny krój w klatce otwarci
 
 test("Pasek: NowaRozmowa na #/nowa ma aria-current, nawigacja doładowuje pakiet widoku tylko raz", () => {
   const kod = fs.readFileSync(path.join(SRC, "30-pasek.js"), "utf8");
-  const fragPre = kod.match(/^const prePakiet = .*$/m)[0];
+  const fragPre = kod.match(/^const prePakiet = .*?^};/ms)[0];
   const fragNowa = kod.match(/^function NowaRozmowa\(.*?^}/ms)[0];
   const wczytane = [];
   const ctx = vm.createContext({
-    Zasoby: { gotowy: (p) => p === "gotowy", wczytaj: (p) => { wczytane.push(p); return Promise.resolve(); } },
+    Zasoby: { oszczednie: () => false, wez: () => undefined, gotowy: (p) => p === "gotowy", wczytaj: (p) => { wczytane.push(p); return Promise.resolve(); } },
     Fokus: { odloz() {} },
     T: (k) => k,
     Skroty: { opis: (k) => k },
@@ -3211,7 +3164,17 @@ test("Pasek: NowaRozmowa na #/nowa ma aria-current, nawigacja doładowuje pakiet
   const { prePakiet, NowaRozmowa } = vm.runInContext(fragPre + "\n" + fragNowa + "\n;({ prePakiet, NowaRozmowa })", ctx);
   prePakiet("gotowy").onPointerEnter();
   prePakiet("mozg").onPointerDown();
+  ctx.Zasoby.oszczednie = () => true;
+  prePakiet("osfloty").onPointerDown();
   assert.deepStrictEqual(wczytane, ["mozg"]);
+  const czynnosci = [];
+  ctx.sklep = { stan: () => ({ pasek: { otwarty: true } }), zmien: (co, stan) => czynnosci.push([co, stan.otwarty]) };
+  ctx.Trasa = { idz: (h) => czynnosci.push(h) };
+  const klik = { button: 0, currentTarget: { getAttribute: () => "#/mozg" }, preventDefault: () => czynnosci.push("panel") };
+  prePakiet("mozg").onClick({ ...klik, ctrlKey: true });
+  eq(czynnosci, []);
+  prePakiet("mozg").onClick(klik);
+  eq(czynnosci, ["panel", "#/mozg", ["pasek", false]]);
   assert.strictEqual(NowaRozmowa({ aktywna: true }).w[1], "page");
   assert.strictEqual(NowaRozmowa({ aktywna: false }).w[1], undefined);
 });

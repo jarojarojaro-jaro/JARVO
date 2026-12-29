@@ -142,28 +142,30 @@ function PasekNaZywo({ przebiegi, watek }) {
   const zywy = useSklep((s) => {
     const q = p && s.przebiegi[p.id];
     if (!q) return null;
-    const kr = q.kroki || [];
+    const mysli = Os.trwaMysl(q.kroki);
     return {
-      stan: q.stan, powod: q.powod, przyjety_at: q.przyjety_at, utworzony_at: q.utworzony_at,
-      ostatnie_zdarzenie_at: q.ostatnie_zdarzenie_at ? Math.floor(q.ostatnie_zdarzenie_at) : null,
-      postep: q.postep || null, postep_at: q.postep_at || null, krok: q.stan === "pracuje" ? Os.krokiPodsumowanie(kr).ostatni : null,
-      wykonuje: kr.some((k) => k.komentarz == null && !k.generuje && k.czas_ms == null),
+      mysli, gen: Os.postepGenerowania(q, teraz),
+      krok: !mysli && q.stan === "pracuje" ? Os.krokiPodsumowanie(q.kroki).ostatni : null,
     };
   }, plytko);
   const krok = zywy && zywy.krok;
   const postepCzytania = useSklep((s) => {
-    if (!p || p.stan !== "pracuje" || !s.reaktor || !s.reaktor.ok || Date.now() - s.reaktor.ts > 5000) return null;
+    if (!p || p.stan !== "pracuje" || (zywy && zywy.mysli) || !s.reaktor || !s.reaktor.ok || Date.now() - s.reaktor.ts > 5000) return null;
     const lok = Boolean((watek && s.lokalne && s.lokalne[watek]) || (s.gotowosc && s.gotowosc.model && s.gotowosc.model.dostawca === "local-ai"));
     return lok ? Os.postepCzytania(s.reaktor.llm) : null;
   });
   // sama prośba o zgodę: karta w wątku mówi wszystko, pasek by ją powtarzał (Esc Esc dalej zatrzymuje)
   if (!przebiegi.length || przebiegi.every((x) => x.stan === "czeka_na_zgode")) return null;
-  const gen = !postepCzytania && zywy ? Os.postepGenerowania({ ...zywy, kroki: zywy.wykonuje ? [{ czas_ms: null }] : [] }, teraz) : null;
+  const gen = !postepCzytania && zywy ? zywy.gen : null;
   const trwa = !!(krok && krok.czas_ms == null);
   const krokEl = krok && html`<b>${czasownik(krok)}</b>`;
   const tekstPaska = trwa ? (krok.generuje && gen ? html`${krokEl} · ${gen}` : krokEl) : (postepCzytania || gen || krokEl || stanPracy(p));
   const tytulPaska = trwa ? czasownik(krok) : postepCzytania || gen || undefined;
   const od = p.przyjety_at || p.utworzony_at;
+  const czas = Czas.trwanie(teraz - od);
+  let wKolejce = 0;
+  for (const q of przebiegi) if (q !== p && Os.czekaWiadomosc(q)) wKolejce++;
+  const inne = przebiegi.length - 1 - wKolejce;
   const zatrzymuje = stop || przebiegi.every((x) => x.stan === "zatrzymywanie");
   const zatrzymaj = async () => { setStop(true); try { await akcje.zatrzymaj(watek); } finally { setStop(false); } };
   // urządzenie z tej tury, a gdy jeszcze go nie ma: ostatnie z rozmowy w ostatnich 30 min (przycisk nie znika)
@@ -172,8 +174,8 @@ function PasekNaZywo({ przebiegi, watek }) {
   return html`<div class="j-zywo" role="group" aria-label=${T("zywo.etykieta")}>
     <span class="j-zywo-z"><${ZnakDo} n=${p.czat ? DO_CZAT : p.agent} r=${22}/></span>
     <b class="j-zywo-n">${nazwaTury(p.agent, p.czat)}</b>
-    <span class="j-zywo-t" title=${tytulPaska}>${tekstPaska}${przebiegi.length > 1 ? ` · ${T("zywo.i_inni", { n: przebiegi.length - 1 })}` : ""}</span>
-    ${od ? html`<span class="j-zywo-c" aria-hidden="true">${Czas.trwanie(teraz - od)}</span>` : null}
+    <span class="j-zywo-t" title=${tytulPaska}>${tekstPaska}${inne ? ` · ${T("zywo.i_inni", { n: inne })}` : ""}${wKolejce ? ` · ${T("zywo.w_kolejce", { n: wKolejce })}` : ""}</span>
+    ${od ? html`<span class="j-zywo-c">${Os.czekaWiadomosc(p) ? czas : T("zywo.czas_tury", { czas })}</span>` : null}
     <${PrzyciskNaZywo} urz=${urzadzenie}/>
     <${Przycisk} maly rodzaj="cichy" ikona="stop" disabled=${zatrzymuje} onClick=${zatrzymaj} podpowiedz=${T("zywo.esc")}>
       ${T(zatrzymuje ? "zywo.zatrzymuje" : "zywo.zatrzymaj")}</${Przycisk}>
@@ -199,7 +201,9 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
   const aktywne = useSklep((s) => (watek ? Os.doZatrzymania(Object.values(s.przebiegi).filter((p) => p.watek_id === watek)) : []), Os.rowneAktywne);
   const agenci = useAgenciFloty(koordynator);
   // nowa rozmowa: bez wyboru w sklepie ostatni wybór „Do:” z tego urządzenia (agent, który zniknął, = koordynator)
-  const wybrany = useSklep((s) => s.adresaci[kluczA] || null) || (watek ? null : Pisanie.zapamietany(Pamiec.wez(DO_PAMIEC, null), agenci));
+  // (`null` w sklepie = wybór cofnięty tutaj: inna wartość niż brak wyboru, więc pole przerysowuje się od razu)
+  const wSklepie = useSklep((s) => s.adresaci[kluczA]);
+  const wybrany = wSklepie !== undefined || watek ? wSklepie || null : Pisanie.zapamietany(Pamiec.wez(DO_PAMIEC, null), agenci);
   const czat = czatWatku || (!watek && wybrany === DO_CZAT);
   const baza = czat ? DO_CZAT : koordynator;
   const rdzen = czatWatku ? DO_CZAT : koordynator;
@@ -224,7 +228,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     : Pisanie.adresat(tekst, wybrany === DO_CZAT ? null : wybrany, aliasy, baza, nazwy)), [staly, tekst, wybrany, aliasy, baza, koordynator, nazwy]);
   const wyslanoSzkic = useSzkicPamieci(tekst, !proba && !idSzkicu.startsWith("wp_") && a.agenci.length === 1 && a.agenci[0] !== DO_CZAT ? a.agenci[0] : null, watek);
   const ustawWybor = (agent) => {
-    sklep.zmien("adresaci", { [kluczA]: agent || undefined });
+    sklep.zmien("adresaci", { [kluczA]: agent || null });
     if (!watek) Pamiec.daj(DO_PAMIEC, agent || null);
   };
   const pokazUwage = (t, zle = false, ms = 4000) => {
@@ -287,9 +291,9 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
   }, [idSzkicu]);
   useEffect(() => () => {
     clearTimeout(czasUwagi.current);
-    if (sklep.stan().adresaci[kluczA]) sklep.zmien("adresaci", { [kluczA]: undefined });
     zapiszSzkic(idSzkicu, stan.current.tekst, stan.current.pliki);
     znanySzkic.current = sklep.stan().szkice[idSzkicu];
+    if (sklep.stan().adresaci[kluczA] !== undefined) sklep.zmien("adresaci", { [kluczA]: undefined });
   }, [idSzkicu]);
 
   // wysokość pola rośnie z treścią (do max-height w CSS)
@@ -303,9 +307,10 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
 
   // ------------------------------------------------------------------- załączniki
   const dodajPliki = async (lista) => {
+    const zaDuzo = [];
     for (const f of [...(lista || [])]) {
       if (ZAL_OBRAZ.test(f.type || "")) {
-        if (stan.current.obrazy.length >= ZAL_OBRAZY_MAKS) { pokazUwage(T("zal.za_duzo_obrazow", { n: ZAL_OBRAZY_MAKS }), true); continue; }
+        if (stan.current.obrazy.length >= ZAL_OBRAZY_MAKS) { zaDuzo.push(f.name || "obraz"); continue; }
         try {
           const dane = await imageDataUrl(f);
           const suma = stan.current.obrazy.reduce((s, o) => s + o.dane.length, 0) + dane.length;
@@ -329,6 +334,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
         pokazUwage(T("zal.nie_wgrano", { nazwa: f.name, blad: err.message || "" }), true, 7000);
       } finally { setWgrywa((n) => n - 1); }
     }
+    if (zaDuzo.length) pokazUwage(T("zal.za_duzo_obrazow", { n: ZAL_OBRAZY_MAKS, nazwy: zaDuzo.join(", ") }), true, 7000);
   };
 
   // Odpowiedz, przywrócony tekst nieudanej wiadomości, pliki upuszczone na wątek (akcje.doKompozytora)
@@ -398,7 +404,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     }
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); wyslij(); return; }
     if ((e.key === "PageUp" || e.key === "PageDown") && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
-      const s = document.querySelector(".j-watek-s");   // z kompozytora przewija się rozmowa, jak w czatach
+      const s = e.currentTarget.closest(".j-watek")?.querySelector(".j-watek-s");   // przewija swoją rozmowę, jak w czatach
       if (s) { e.preventDefault(); s.scrollBy({ top: (e.key === "PageUp" ? -1 : 1) * s.clientHeight * 0.85, behavior: Ruch.zachowanie() }); }
       return;
     }

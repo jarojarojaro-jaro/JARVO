@@ -925,8 +925,10 @@ def _gotowa_strona(strona: list[tuple[str, dict]], plik: Callable[[str], dict | 
 
 
 def os_watku(db, czytnik, wid: str, *, przed: str | None = None, po: str | None = None, limit: int = LIMIT,
-             **kw) -> dict:
-    """Strona osi czasu: najnowsza (domyślnie), starsza (`przed`) albo nowsza (`po`)."""
+             trwa: Iterable[int] = (), **kw) -> dict:
+    """Strona osi czasu: najnowsza (domyślnie), starsza (`przed`) albo nowsza (`po`). `trwa`: `seq` wpisów, które klient
+    zna jako trwające komendy. Wynik komendy zmienia jej wpis zamiast dodać nowy, więc skończone wracają na początku
+    strony `po`, choć stoją przed kursorem."""
     limit = max(1, min(int(limit or LIMIT), LIMIT_MAKS))
     k = dekoduj_kursor(przed or po)
     plik = kw.pop("plik", None)
@@ -942,9 +944,14 @@ def os_watku(db, czytnik, wid: str, *, przed: str | None = None, po: str | None 
         z = k["z"]
         strona = [x for x in scalone if x[1]["_i"] >= (z[x[0]][1] if x[0] in z else 0)][:limit]
         nowe = {s: list(v) for s, v in z.items()}
+        znane = set(trwa)
+        skonczone = [("w", p) for p in zr.get("w", ()) if (p.get("wpis") or {}).get("seq") in znane
+                     and not (p["wpis"].get("dane") or {}).get("trwa") and p["_i"] < z.get("w", [0, 0])[1]] if znane else []
     else:
         strona = scalone[-limit:]
         nowe = {s: [inf["koniec"], inf["koniec"]] for s, inf in info.items()}
+    if not (k and not pelny and po):
+        skonczone = []
     for s, p in strona:
         a, b = nowe.get(s, [p["_i"], p["_i"] + 1])
         nowe[s] = [min(a, p["_i"]), max(b, p["_i"] + 1)]
@@ -953,13 +960,47 @@ def os_watku(db, czytnik, wid: str, *, przed: str | None = None, po: str | None 
             nowe[s][1] = max(nowe[s][0], min(nowe[s][1], inf["od_ponownie"]))
     ma_starsze = any(p["_i"] < nowe.get(s, [0, 0])[0] for s, p in scalone)
     kursor = koduj_kursor(g, nowe)
-    wynik = {"pozycje": _gotowa_strona(strona, plik, kw.get("utajnij")),
+    wynik = {"pozycje": _gotowa_strona(skonczone + strona, plik, kw.get("utajnij")),
              "przed": kursor if ma_starsze else None, "po": kursor}
     if pelny:
         wynik["pelny"] = True
     if dane["bledy"]:                            # członek nieczytelny (schemat Hermesa): UI pokazuje żółtą linię
         wynik["niedostepni"] = sorted({b["agent"] for b in dane["bledy"]})
     return wynik
+
+
+def ponowienia_strony(db, wid: str, strona: dict, widok: Callable[[Mapping], dict]) -> dict:
+    """Dopisuje do strony osi powody przerwania i prawo do „Ponów” z bazy panelu. Hermes zapisuje w sesji tylko ogólne
+    `failed_turn` (a po restarcie bramy i w sesji omp nawet tego nie ma), więc zatrzymana tura po następnej wiadomości
+    i odświeżeniu wyglądała na „Odpowiedź się urwała” albo znikała.
+    - błąd tury, którą ponowiono, wypada; zatrzymana dostaje `zatrzymany` (widok przebiegu), urwana `stan`, `blad`
+      i `mozna_ponowic`,
+    - `zatrzymane`: takie tury z tej strony (po wpisie właściciela albo fragmencie odpowiedzi) bez wiersza błędu,
+    - `ponowione` i `do_ponowienia`: bieżący stan całego wątku, bo przyrost nie powtarza starych pozycji."""
+    ponowione, mozna = db.ponowione(wid), db.do_ponowienia(wid)
+    pozycje = [x for x in strona["pozycje"] if x["rodzaj"] != "blad_tury" or x.get("przebieg_id") not in ponowione]
+    wpisy = [x["id"] for x in pozycje if x["rodzaj"] == "wlasciciel"]
+    tury = {pid for x in pozycje if x["rodzaj"] in ("blad_tury", "agent")
+            for pid in (x.get("przebiegi") or [x.get("przebieg_id")]) if pid}
+    bledy = {x["przebieg_id"]: x for x in pozycje if x["rodzaj"] == "blad_tury" and x.get("przebieg_id")}
+    bez_bledu = []
+    for p in db.urwane_tury(wid, wpisy, sorted(tury)) if wpisy or tury else ():
+        kod = (p.get("blad") or {}).get("kod") or ""
+        if p["stan"] != "zatrzymane" and kod not in ("", "przerwana_restartem"):
+            continue
+        x = bledy.get(p["id"])
+        if x is None:
+            bez_bledu.append(widok(p))
+        elif p["stan"] == "zatrzymane":
+            x["zatrzymany"] = widok(p)
+        else:
+            x.update(stan=p["stan"], mozna_ponowic=p["id"] in mozna, utworzony_at=p["utworzony_at"],
+                     **({"blad": p["blad"]} if kod else {}))
+    strona.update(pozycje=pozycje, ponowione=sorted(pid for pid, koniec in ponowione.items() if koniec),
+                  do_ponowienia=sorted(mozna))
+    if bez_bledu:
+        strona["zatrzymane"] = bez_bledu
+    return strona
 
 
 def pozycje_eksportu(db, czytnik, wid: str, *, limit: int, **kw) -> list[dict]:

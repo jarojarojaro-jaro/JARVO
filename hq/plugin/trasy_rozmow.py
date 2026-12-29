@@ -1146,7 +1146,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
 
     @trasa("GET", "/rozmowy/{wid}/os")
     @obsluga
-    async def os_rozmowy(wid: str, request: Request, przed: str = "", po: str = "", limit: int = 80):
+    async def os_rozmowy(wid: str, request: Request, przed: str = "", po: str = "", trwa: str = "", limit: int = 80):
         tylko_ta_strona(request)
         sil = s()
         await watek_lub_404(sil, wid)
@@ -1156,9 +1156,11 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             try:
                 os_ = m.scalanie.os_watku(
                     sil.db, sil.czytnik, wid, przed=przed or None, po=po or None, limit=limit, budzenia=m.budzenia,
+                    trwa=[int(n) for n in trwa.split(",") if n.isdecimal()],
                     etykieta=core.tool_label, utajnij=ochrona.utajnij, plik=plik, omp_os=lambda r: omp_os(sil, r))
             except ValueError:
                 return None
+            m.scalanie.ponowienia_strony(sil.db, wid, os_, lambda p: sil.rejestr.widok(p, tekst=False))
             return json.dumps(os_, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
 
         tresc = await asyncio.to_thread(strona)

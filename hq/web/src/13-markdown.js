@@ -133,7 +133,7 @@ const Md = (() => {
       }
       if (c === "[" && !bezLinkow) {
         const z = obrazLubLink(i, false);
-        if (z) { zrzuc(); if (z.w) out.push(z.w); else tekst += z.tekst; i = z.koniec; continue; }
+        if (z) { zrzuc(); if (z.w) out.push(z.w); else if (z.wiele) out.push(...z.wiele); else tekst += z.tekst; i = z.koniec; continue; }
         tekst += c; i++; continue;
       }
       if ((c === "*" || c === "_" || c === "~") && glebiej) {
@@ -175,6 +175,17 @@ const Md = (() => {
       }
       const d = glebiej ? inline(etykieta, gl + 1, true) : [{ t: "tekst", v: etykieta }];
       if (sciezkaFloty(adres)) return { w: { t: "sciezka", v: adres, d }, koniec: k + 1 };
+      // [plik.rs](file:///…/plik.rs#L20-L32) z raportów modeli: nazwa z wierszami zamiast surowego zapisu
+      const plik = /^file:\/\/(\/[^#?]*)(?:#L(\d+)(?:-L?(\d+))?)?$/.exec(adres);
+      if (plik) {
+        // adres pliku ma znaki zapisane procentami (spacja, „ł”), a dysk Windows po ukośniku: /C:/…
+        let sciezka = plik[1];
+        try { sciezka = decodeURIComponent(sciezka); } catch (_) { /* zły zapis procentowy zostaje dosłownie */ }
+        sciezka = sciezka.replace(/^\/([A-Za-z]:\/)/, "$1");
+        const nazwa = etykieta && d.length ? d : [{ t: "tekst", v: sciezka.split("/").pop() || sciezka }];
+        const opis = plik[2] ? [...nazwa, { t: "tekst", v: `:${plik[2]}${plik[3] ? `-${plik[3]}` : ""}` }] : nazwa;
+        return sciezkaFloty(sciezka) ? { w: { t: "sciezka", v: sciezka, d: opis }, koniec: k + 1 } : { wiele: opis, koniec: k + 1 };
+      }
       const href = bezpiecznyUrl(adres);
       if (href) return { w: { t: "link", href, d }, koniec: k + 1 };
       return { tekst: zrodlo, koniec: k + 1 };          // niedozwolony adres: całe źródło jako tekst
@@ -495,7 +506,7 @@ function renderujBloki(bloki, opcje = {}, k = "b") {
       </table></div>`;
       case "pliki": {
         const sciezki = b.sciezki.filter((s) => !(opcje.pomin && opcje.pomin.has(s)));
-        return sciezki.length ? html`<div key=${key} class="j-pliki">${sciezki.map((s) => html`<${KartaPliku} key=${s} plik=${fileFromPath(s)}/>`)}</div>` : null;
+        return sciezki.length ? html`<${PlikiAgenta} key=${key} pliki=${sciezki.map(fileFromPath)}/>` : null;
       }
       case "surowy": return html`<${DlugiTekst} key=${key} tekst=${b.v}/>`;
       default: return null;
@@ -601,3 +612,11 @@ function TrescMd({ tekst, zywy = false, pomin = null, klasa }) {
     : html`<${BlokiMd} key=${k} tekst=${t.slice(k, kaw[i + 1])} pomin=${pomin} ogon=${i + 2 === kaw.length}/>`)}
   </div>`;
 }
+
+// Tekst w jednej linii (skrót wyniku, podgląd na liście, ostatni krok) bez składania Markdownu: zostaje sama treść, a znaki
+// znikają także wtedy, gdy ucięcie zostawiło je bez pary. Gwiazdki i podkreślenia, które są treścią (`2**10`, `__main__.py`,
+// `src/**/*.js`, `*.ts`), zostają.
+const bezZnakowMd = (t) => String(t || "").replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, "$1").replace(/!?\[([^\]]*)(\]\([^)]*)?$/, "$1")
+  .replace(/(^|[^\p{L}\p{N}*/`])\*\*(?=[^\s*/])((?:(?!\*\*).)*?[^\s*/])\*\*(?![\p{L}\p{N}*/])/gsu, "$1$2").replace(/(^|\s)\*\*(?=[^\s*/])([^*]*?)\*?(…?)$/, (c, przed, t, k) => (k ? przed + t + k : c))
+  .replace(/(^|[\s(„"])__([^_\s]+(?:\s+[^_\s]+)+)__(?![\p{L}\p{N}])/gu, "$1$2").replace(/~~|`+|(^|\s)#{1,6}(?=\s)/g, "$1")
+  .replace(/(^|[\s(„"])\*(?=[^\s*./])([^*]*[^\s*/])\*(?![\p{L}\p{N}*/]|\.\p{L})/gu, "$1$2").replace(/(^|[^\d\s]\s+)\*(?=\s+\S)/g, "$1").replace(/\s+/g, " ").trim();

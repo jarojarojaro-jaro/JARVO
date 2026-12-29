@@ -123,26 +123,45 @@ const stanRozmowcy = (r) => {
   const st = STANY_ROZMOWCY.has(r && r.stan) ? r.stan : "offline";
   return st === "wolny" && (r.nieprzeczytane || 0) > 0 ? "odpowiedz" : st;
 };
-function slowoStanu(r) {
+// w tej rozmowie wolny, a w innych pracuje (`inne`: w ilu); lista ma mówić to samo co Oś floty
+const stanListy = (r) => {
   const st = stanRozmowcy(r);
+  return r.inne > 0 && st === "wolny" ? "pracuje" : st;
+};
+// „w tle” ma kolor kolejki
+const klasaStanu = (st) => `is-${st === "w_tle" ? "kolejka" : st}`;
+function slowoStanu(r, st = stanRozmowcy(r)) {
   if (st === "limit") return T("rozm.limit", { godz: Czas.godzina(r.limit_do) });
   return st === "kolejka" ? T("rozm.kolejka", { n: Math.max(1, r.czeka || 0) }) : T(`rozm.${st}`);
+}
+// Podgląd stoi przy nazwie rozmówcy, więc jej nie powtarza („Bigshort · BIGSHORT: …”, „s:gpu: …”), i jest samym tekstem
+function podgladRozmowcy(r) {
+  let t = bezZnakowMd(r.podglad);
+  const nazwy = [r.nazwa, r.nazwa_en, r.klucz].filter(Boolean).map((n) => n.toLowerCase());
+  for (let n; (n = nazwy.find((x) => t.toLowerCase().startsWith(x) && /^(?::| ·)\s/.test(t.slice(x.length))));) t = t.slice(n.length).replace(/^[:\s·]+/, "");
+  t = t.replace(/(^|: )SEDNO:\s*/, "$1");
+  // „Ty: ” na początku zapisu stawia tylko serwer. Odpowiedź agenta, która sama się tak zaczyna, zostaje podpisana agentem.
+  if (String(r.podglad).startsWith("Ty: ")) return t.replace(/^Ty: /, isPL() ? "Ty: " : "You: ");
+  return /^[^\p{L}\p{N}]*(?:ty|you)\s*:/iu.test(t) ? `${nazwaRozmowcy(r)}: ${t}` : t;
 }
 // stan jako etykieta TARS (mono, wersaliki, kolor = stan: czerwień pracuje, bursztyn czeka) i reszta linijki
 // (podgląd ostatniej wiadomości, czekające w terminalu, powód niedostępności)
 function LiniaStanu({ r, podglad = true }) {
-  const st = stanRozmowcy(r);
+  const st = podglad ? stanListy(r) : stanRozmowcy(r);
+  const pracuja = useSklep((s) => podagenciRozmowcy(s, r.klucz).filter((p) => p.stan === "pracuje" && p.rodzaj !== "program").map((p) => p.nazwa).join(", "));
   const cz = [];
   if (st === "terminal" && r.czeka > 0) cz.push(T("rozm.czeka_n", { n: r.czeka }));
-  if ((st === "offline" || st === "w_tle") && r.powod) cz.push(r.powod);
-  else if (podglad && r.podglad) cz.push(r.podglad);
-  return html`<em class=${`j-st is-${st === "w_tle" ? "kolejka" : st}`}>${slowoStanu(r)}</em>${cz.length > 0 && html`<span>${cz.join(" · ")}</span>`}`;
+  if (st !== stanRozmowcy(r)) cz.push(T("rozm.obok", { n: r.inne }));
+  else if (st === "w_tle" && pracuja) cz.push(pracuja);
+  else if ((st === "offline" || st === "w_tle") && r.powod) cz.push(tytulyPrac(r.powod));
+  else if (podglad && r.podglad) cz.push(podgladRozmowcy(r));
+  return html`<em class=${`j-st ${klasaStanu(st)}`}>${slowoStanu(r, st)}</em>${cz.length > 0 && html`<span>${cz.join(" · ")}</span>`}`;
 }
 
 function AwatarRozmowcy({ r, rozmiar = 34 }) {
   const a = useSklep((s) => s.agenci[agentRozmowcy(r)]);
   return html`<span class="j-rozm-av"><${Awatar} agent=${{ nazwa: r.nazwa, ...(a || { name: agentRozmowcy(r) }) }} r=${rozmiar}/>
-    <i class=${`j-rk is-${stanRozmowcy(r) === "w_tle" ? "kolejka" : stanRozmowcy(r)}`} aria-hidden="true"></i></span>`;
+    <i class=${`j-rk ${klasaStanu(stanListy(r))}`} aria-hidden="true"></i></span>`;
 }
 
 // rozmówca z aplikacją z własną stroną otwiera ją, reszta swoją rozmowę (trasaRozmowcy, 03-trasa.js)
@@ -173,8 +192,8 @@ function ListaRozmowcow({ trasa }) {
   };
   return html`<ul class="j-rozmowcy" role="listbox" aria-label=${T("rozm.sekcja")} ref=${ref} onKeyDown=${klawisz}>
     ${rozmowcy.map((r, i) => {
-      const st = stanRozmowcy(r), n = r.nieprzeczytane || 0;
-      const opis = [nazwaRozmowcy(r), slowoStanu(r), n > 0 ? T("watek.nieprzeczytane", { n }) : ""].filter(Boolean).join(", ");
+      const st = stanListy(r), n = r.nieprzeczytane || 0;
+      const opis = [nazwaRozmowcy(r), slowoStanu(r, st), n > 0 ? T("watek.nieprzeczytane", { n }) : ""].filter(Boolean).join(", ");
       return html`<li key=${r.klucz} role="option" class=${cx("j-rozm", i === aktywny && "is-aktywny", `is-${st}`)}
           aria-selected=${String(i === aktywny)} tabIndex=${i === wTabie ? "0" : "-1"} aria-label=${opis}
           data-rozmowca=${r.klucz} onClick=${() => otworzRozmowce(r)}>
@@ -191,7 +210,18 @@ function ListaRozmowcow({ trasa }) {
 // Aktualizacje (lista spraw z licznikiem nowych kart) na górze, pod „+ Nowa rozmowa” (19.11 właściciel:
 // „Aktualizacje ma być na górze”); Mózg i Ustawienia pod rozmówcami (⌘M, ⌘,). Telefon (23.11 właściciel: „miały być
 // wciśnięte w lewy dolny róg”): Aktualizacje razem z Mózgiem i Ustawieniami na dole paska, góra ich nie pokazuje
-const prePakiet = (p) => { const f = () => !Zasoby.gotowy(p) && Zasoby.wczytaj(p).catch(() => {}); return { onPointerEnter: f, onPointerDown: f }; };
+const prePakiet = (p) => {
+  const f = () => { if (!Zasoby.oszczednie() && !Zasoby.gotowy(p)) Zasoby.wczytaj(p).catch(() => {}); };
+  // Zmiana adresu i zamknięcie paska w tym samym zdarzeniu. Inaczej cały nowy ekran
+  // składał się jeszcze raz, zanim przestawał być zasłonięty i nieaktywny.
+  const onClick = (e) => {
+    if (!sklep.stan().pasek.otwarty || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    Trasa.idz(e.currentTarget.getAttribute("href"));
+    sklep.zmien("pasek", { otwarty: false });
+  };
+  return { onClick, onPointerEnter: f, onPointerDown: () => { f(); if (!Zasoby.oszczednie()) Zasoby.wez(`dotknij_${p}`)?.(); } };
+};
 
 function PozycjaAktualizacji({ trasa, klasa }) {
   const n = useSklep((s) => s.raporty.nieprzeczytane);
@@ -278,6 +308,37 @@ function usePowiadomieniaRozmowcow() {
       n.onclick = () => { window.focus(); otworzRozmowce(r, false); n.close(); };
     } catch (_) { /* przeglądarka bez powiadomień w tym kontekście */ }
   }), []);
+  usePowiadomieniaKoncow();
+}
+
+// Koniec podagenta albo pracy w tle: powiada karta lidera, a karta, w której właściciel patrzy na tę rozmowę, daje jej
+// znać, że już to widzi (kartą na widoku nie musi być lider).
+const NA_ODZEW_MS = 250;
+function usePowiadomieniaKoncow() {
+  useEffect(() => {
+    const kanal = "BroadcastChannel" in window ? new BroadcastChannel("jarvo-konce") : null;
+    const widziane = new Set();
+    let okno = null;
+    if (kanal) kanal.onmessage = (e) => widziane.add(e.data);
+    const patrzy = (klucz) => document.visibilityState === "visible" && Trasa.biezaca().rozmowca === klucz;
+    const pokaz = (d, slad) => {
+      const s = sklep.stan(), r = s.rozmowcy.find((x) => x.klucz === d.klucz);
+      if (widziane.delete(slad) || patrzy(d.klucz) || !r) return;
+      okno = zbierzKonce(okno, d, Date.now() / 1000);
+      const jedna = okno.konce.every((k) => k.klucz === d.klucz);
+      try {
+        const n = new Notification(jedna ? `${nazwaRozmowcy(r)} · Jarvo` : "Jarvo", { body: trescKoncow(okno), tag: `jarvo-konce-${Math.round(okno.od)}` });
+        n.onclick = () => { window.focus(); otworzRozmowce(r, false); n.close(); };
+      } catch (_) { /* przeglądarka bez powiadomień w tym kontekście */ }
+    };
+    const wypisz = Strumien.naZdarzenie("rozmowca.koniec", (d) => {
+      const slad = `${d.klucz}|${d.nazwa}|${d.at}`;
+      if (patrzy(d.klucz)) { if (kanal) kanal.postMessage(slad); return; }
+      if (!sklep.stan().ustawienia.powiadomienia || !window.Notification || Notification.permission !== "granted" || !Strumien.jestLiderem()) return;
+      setTimeout(() => pokaz(d, slad), NA_ODZEW_MS);
+    });
+    return () => { wypisz(); if (kanal) kanal.close(); };
+  }, []);
 }
 const STANY_POWIADOMIEN = {};
 
@@ -299,15 +360,33 @@ function StopkaPaska() {
   </div>`;
 }
 
+// Na telefonie rozmówcy, awatary i historia są poza ekranem. Sam nav zostaje do pomiaru
+// szerokości przy geście. Przy pierwszym wysunięciu montujemy zawartość już na stałe.
 function Pasek({ trasa, warstwa = false }) {
+  const nav = useRef(null);
+  const waski = useWaskiEkran();
+  const [pokazany, pokaz] = useState(!waski);
+  useWarstwa(warstwa, () => sklep.zmien("pasek", { otwarty: false }), nav);
+  useEffect(() => {
+    if (pokazany) return undefined;
+    if (warstwa || !waski) { pokaz(true); return undefined; }
+    const widok = new IntersectionObserver(([w]) => { if (w.isIntersecting) pokaz(true); });
+    widok.observe(nav.current);
+    return () => widok.disconnect();
+  }, [waski, warstwa, pokazany]);
+  return html`<nav class="j-pasek" id="jarvo-pasek" aria-label=${T("pasek.rozmowy")} data-region="pasek" tabIndex="-1" ref=${nav}>
+    ${(!waski || warstwa || pokazany) && html`<${ZawartoscPaska} trasa=${trasa}/>`}
+  </nav>`;
+}
+
+function ZawartoscPaska({ trasa }) {
   const lista = useSklep((s) => s.lista);
   const saRozmowcy = useSklep((s) => s.rozmowcy.length > 0);
   const inneOtwarte = useSklep((s) => s.inne_otwarte);
-  const inne = !saRozmowcy || inneOtwarte || lista.filtr !== "rozmowy" || !!lista.q;
+  const inne = !saRozmowcy || inneOtwarte;
   const nav = useRef(null);
   const [wiecej, setWiecej] = useState(null);       // kotwica menu „⋯” obok Szukaj (Archiwum, Kosz)
-  useWarstwa(warstwa, () => sklep.zmien("pasek", { otwarty: false }), nav);
-  const grupy = useMemo(() => grupyListy(lista, Date.now() / 1000), [lista.porzadek, lista.wg_klucza]);
+  const grupy = useMemo(() => inne ? grupyListy(lista, Date.now() / 1000) : [], [inne, lista.porzadek, lista.wg_klucza]);
   const [menu, setMenu] = useState(null);           // {w, kotwica}
   const [edycja, setEdycja] = useState(null);       // id wątku ze zmienianą nazwą
   const przewijana = useRef(null), listaEl = useRef(null);
@@ -353,8 +432,7 @@ function Pasek({ trasa, warstwa = false }) {
   // układ: góra stała (marka, Nowa rozmowa, Aktualizacje), środek przewijany (Rozmówcy, pod nimi Inne rozmowy
   // z wyszukiwarką i listą), dół przypięty do rogu (Mózg, Ustawienia, stan połączenia). Telefon: nowa rozmowa to ikona
   // w belce paska, Aktualizacje na dole z Mózgiem i Ustawieniami
-  return html`<nav class="j-pasek" id="jarvo-pasek" aria-label=${T("pasek.rozmowy")} data-region="pasek" tabIndex="-1" ref=${nav}>
-    <div class="j-pasek-g">
+  return html`<div class="j-pasek-g">
       <span class="j-marka"><${LogoJarvo}/><span>Jarvo</span></span>
       <${Przycisk} rodzaj="cichy" ikona="compose" etykieta=${T("pasek.nowa")} klasa="j-pisz"
         onClick=${() => { Fokus.odloz("kompozytor"); Trasa.idz({ widok: "nowa" }); }}/>
@@ -369,7 +447,7 @@ function Pasek({ trasa, warstwa = false }) {
       <h2 class="j-sekcja" id="j-sekcja-rozm">${T("rozm.sekcja_t")}</h2>
       <${ListaRozmowcow} trasa=${trasa}/>
       <button type="button" class="j-inne" aria-expanded=${String(inne)} aria-controls="j-inne-l"
-        onClick=${() => sklep.ustaw((s) => ({ ...s, inne_otwarte: !inne }))}>
+        onClick=${() => sklep.ustaw({ inne_otwarte: !inne })}>
         <span>${T("rozm.inne")}</span><span aria-hidden="true">${inne ? "▾" : "▸"}</span>
         ${!inne && lista.porzadek.length > 0 && html`<small>${lista.porzadek.length}</small>`}</button></div>`}
     ${inne && html`<div class=${cx("j-inne-l", saRozmowcy && "is-pod-rozm")} id="j-inne-l">
@@ -384,7 +462,7 @@ function Pasek({ trasa, warstwa = false }) {
       { id: "archiwum", ikona: "folder", tekst: T("pasek.filtr_archiwum"), akcja: () => akcje.filtrListy("archiwum") },
       { id: "kosz", ikona: "trash", tekst: T("pasek.filtr_kosz"), akcja: () => akcje.filtrListy("kosz") }]}/>`}
     ${filtr !== "rozmowy" && html`<div class="j-filtr">
-      <button type="button" class="j-link" onClick=${() => akcje.filtrListy("rozmowy")}><${Ikona} n="back" r=${14}/>${T("pasek.rozmowy")}</button>
+      <button type="button" class="j-link" onClick=${() => { Fokus.odloz(".j-szukaj-m"); akcje.filtrListy("rozmowy"); }}><${Ikona} n="back" r=${14}/>${T("pasek.rozmowy")}</button>
       <b>${T(`pasek.filtr_${filtr}`)}</b></div>`}
     <div class="j-lista" ref=${listaEl}>
       ${tresc}
@@ -401,6 +479,5 @@ function Pasek({ trasa, warstwa = false }) {
     <${NawigacjaCentrum} trasa=${trasa}/>
     <${StopkaPaska}/>
     ${menu && html`<${Menu} kotwica=${menu.kotwica} etykieta=${menu.w.tytul || T("watek.bez_tytulu")} onZamknij=${() => setMenu(null)}
-      pozycje=${pozycjeMenuWatku(menu.w, { onZmienNazwe: () => setEdycja(menu.w.id) })}/>`}
-  </nav>`;
+      pozycje=${pozycjeMenuWatku(menu.w, { onZmienNazwe: () => setEdycja(menu.w.id) })}/>`}`;
 }

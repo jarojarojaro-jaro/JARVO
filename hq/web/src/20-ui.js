@@ -168,18 +168,20 @@ function NaglowekWidoku({ ikona, tytul, opis, children, klasa, tytulRef }) {
 }
 
 // menu podręczne: role=menu, strzałki, Home/End, Esc i klik obok zamykają; kotwica = element albo DOMRect
-function Menu({ kotwica, pozycje, onZamknij, etykieta }) {
+function Menu({ kotwica, pozycje, onZamknij, etykieta, nad = false }) {
   const ref = useRef(null);
   useWarstwa(true, onZamknij, ref, { pulapka: false });   // Tab zamyka menu (wzorzec ARIA), nie krąży w nim
   const r = kotwica && (kotwica.getBoundingClientRect ? kotwica.getBoundingClientRect() : kotwica);
-  const [gora, setGora] = useState(null);
-  const miejsce = r ? { top: gora != null ? gora : Math.min(r.bottom + 4, window.innerHeight - 16), left: Math.max(8, Math.min(r.left, window.innerWidth - 248)) } : {};
-  // menu przy dolnej krawędzi (kompozytor, karta pliku, koniec listy) otwiera się nad kotwicą
+  const [gora, setGora] = useState(null), [lewo, setLewo] = useState(null);
+  const miejsce = r ? { top: gora != null ? gora : Math.min(r.bottom + 4, window.innerHeight - 16), left: lewo != null ? lewo : Math.max(8, Math.min(r.left, window.innerWidth - 248)) } : {};
+  // menu przy dolnej krawędzi (kompozytor, karta pliku, koniec listy) otwiera się nad kotwicą, a menu z doku (`nad`)
+  // zawsze, bo pod nim jest pole wiadomości
   React.useLayoutEffect(() => {
     const el = ref.current;
     if (!el || !r) return;
-    const h = el.offsetHeight, dol = window.innerHeight - 8;
-    if (r.bottom + 4 + h <= dol) return;
+    const h = el.offsetHeight, dol = window.innerHeight - 8, prawo = window.innerWidth - 8 - el.offsetWidth;
+    if (miejsce.left > prawo) setLewo(Math.max(8, prawo));        // szerokie menu nie wychodzi za prawą krawędź
+    if (!nad && r.bottom + 4 + h <= dol) return;
     setGora(r.top - 4 - h >= 8 ? r.top - 4 - h : Math.max(8, dol - h));
   }, []);
   useEffect(() => {

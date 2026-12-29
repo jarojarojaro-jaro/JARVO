@@ -126,12 +126,17 @@ const OSADZONE = { klucze: "/env", modele: "/models" };
 // strona Hermesa w ramce (data-jarvo-embed: bez menu Hermesa); Esc w ramce wraca do sekcji
 function Osadzona({ sciezka, tytul, onEsc }) {
   const ref = useRef(null);
+  const [gotowa, setGotowa] = useState(false);
   const zaladowana = () => {
+    setGotowa(true);
     try {
       ref.current.contentDocument.addEventListener("keydown", (e) => { if (e.key === "Escape") onEsc(); });
     } catch (_) { /* inna domena: bez mostu Esc */ }
   };
-  return html`<iframe class="j-osadzona" ref=${ref} src=${basePath() + sciezka} title=${tytul} data-jarvo-embed="" onLoad=${zaladowana}></iframe>`;
+  return html`<div class="j-osadzona-obszar">
+    ${!gotowa && html`<p class="j-osadzona-stan" role="status"><${Spinner}/> ${tytul}</p>`}
+    <iframe class="j-osadzona" ref=${ref} src=${basePath() + sciezka} title=${tytul} data-jarvo-embed="" onLoad=${zaladowana}></iframe>
+  </div>`;
 }
 
 const Wiersz = ({ ikona, tytul, opis, children }) => html`<div class="j-wiersz">
@@ -210,16 +215,16 @@ function NowyAgent() {
 function KopiujKod({ kod }) {
   const [ok, setOk] = useState(false);
   const kopiuj = async () => {
-    try { await navigator.clipboard.writeText(kod); setOk(true); setTimeout(() => setOk(false), 1500); } catch (_) { /* bez schowka */ }
+    try { await copyText(kod); setOk(true); setTimeout(() => setOk(false), 1500); } catch (_) { /* bez schowka */ }
   };
   return html`<${Przycisk} maly rodzaj="cichy" onClick=${kopiuj}>${T(ok ? "md.skopiowano" : "md.kopiuj")}</${Przycisk}>`;
 }
 // polecenie do skopiowania (pomocnik aktualizacji): opis, kod, „Kopiuj”
 const Polecenie = ({ etykieta, kod }) => html`<div class="j-polecenie"><small>${etykieta}</small><code>${kod}</code>
   <${KopiujKod} kod=${kod}/></div>`;
-const POLECENIA_POMOCNIKA = (start) => html`<div class="j-polecenia">
-  <${Polecenie} etykieta=${T("akt.na_komputerze")} kod="jarvo updater"/>
-  <${Polecenie} etykieta=${T("akt.na_serwerze")} kod=${`sudo systemctl ${start ? "start" : "restart"} jarvo-updater`}/></div>`;
+// rada serwera, gdy pomocnik aktualizacji nie odpowiada: zdanie i polecenie do skopiowania
+const RadaPomocnika = ({ rada }) => rada && html`<div class="j-polecenia">
+  <${Polecenie} etykieta=${L(rada.komunikat, rada.komunikat_en)} kod=${rada.polecenie}/></div>`;
 
 // ---- System › Aktualizacja (spec §15.3). Przy pracy agentów (praca.json silnika) „Aktualizuj” pyta w oknie: „Zaktualizuj,
 // gdy skończą” (domyślny fokus; update-request dopiero po 30 s bez pracy), „Aktualizuj teraz” albo „Anuluj”. Okno stoi
@@ -271,18 +276,18 @@ function Aktualizacja() {
   else if (a.state === "stalled" || a.state === "failed") {
     stan = html`<p class="j-akt-stan is-zle" role="status"><${Ikona} n="alert" r=${16}/><span>${a.state === "stalled"
       ? T("akt.utknela", { min: Math.round((a.silent_for || 0) / 60) }) : T("akt.nieudana")}</span></p>
-      ${a.state === "stalled" && POLECENIA_POMOCNIKA(false)}`;
+      ${a.state === "stalled" && html`<${RadaPomocnika} rada=${a.rada}/>`}`;
     akcjeSekcji = html`<${Przycisk} rodzaj="mocny" data-akcja="aktualizuj" disabled=${trwa} onClick=${aktualizuj}>${T("ui.ponow")}</${Przycisk}>`;
-  } else if (!a.online) stan = html`<p class="j-akt-stan" role="status"><span>${T("akt.offline")}</span></p>${POLECENIA_POMOCNIKA(true)}`;
+  } else if (!a.online) stan = html`<p class="j-akt-stan" role="status"><span>${T("akt.offline")}</span></p><${RadaPomocnika} rada=${a.rada}/>`;
   else if ((a.behind || 0) > 0) {
     stan = html`<p class="j-akt-stan is-nowa" role="status"><${Ikona} n="up" r=${16}/><span>${T("akt.dostepna", { n: a.behind })}</span></p>
-      ${a.branch && a.current && a.latest && html`<p class="j-sz-uwaga">${T("akt.galaz", { galaz: a.branch, z: a.current, na: a.latest })}</p>`}`;
+      ${a.branch && a.current && a.latest && a.current !== a.latest && html`<p class="j-sz-uwaga">${T("akt.galaz", { galaz: a.branch, z: a.current, na: a.latest })}</p>`}`;
     akcjeSekcji = html`<${Przycisk} rodzaj="mocny" data-akcja="aktualizuj" disabled=${trwa} onClick=${aktualizuj}>${T("akt.aktualizuj")}</${Przycisk}>`;
   } else stan = html`<p class="j-akt-stan is-ok" role="status"><${Ikona} n="check" r=${16}/><span>${T("akt.aktualna")}</span></p>`;
   return html`
 <p class="j-sz-sub">${T("akt.tytul")}</p>
     <div class="j-karta j-akt" data-stan=${a.po_pracy ? "czeka" : aktualizuje ? "trwa" : a.state || "brak"}>${stan}
-      ${a.error && !aktualizuje && html`<p class="j-sz-uwaga" data-blad="">${T("akt.ostatnia_proba", { opis: a.error })}</p>`}
+      ${a.error && !aktualizuje && html`<p class="j-sz-uwaga" data-blad="">${T("akt.ostatnia_proba", { opis: (!isPL() && a.error_en) || a.error })}</p>`}
       ${akcjeSekcji && html`<div class="j-sz-akcje">${akcjeSekcji}</div>`}</div>`;
 }
 
@@ -373,6 +378,12 @@ function SekcjaPowiadomienia() {
   const u = useSklep((s) => s.ustawienia);
   const wspiera = typeof window !== "undefined" && "Notification" in window;
   const [zgoda, setZgoda] = useState(wspiera ? Notification.permission : "brak");
+  useEffect(() => {
+    if (!wspiera) return undefined;
+    const odswiez = () => setZgoda(Notification.permission);
+    window.addEventListener("focus", odswiez);
+    return () => window.removeEventListener("focus", odswiez);
+  }, [wspiera]);
   const powiadomienia = async (v) => {
     sklep.zmien("ustawienia", { powiadomienia: v, zapytano_o_powiadomienia: true });
     if (v && wspiera && Notification.permission === "default") setZgoda(await Notification.requestPermission());
@@ -380,7 +391,7 @@ function SekcjaPowiadomienia() {
   return html`<${Naglowek} id="powiadomienia"/>
     <div class="j-karta">
       <${Wiersz} ikona="alert" tytul=${T("ust.powiadomienia_przegladarki")} opis=${T(`ust.zgoda_${zgoda}`)}>
-        <${Przelacznik} wl=${u.powiadomienia && wspiera} disabled=${!wspiera || zgoda === "denied"} etykieta=${T("ust.powiadomienia_przegladarki")}
+        <${Przelacznik} wl=${u.powiadomienia && zgoda === "granted"} disabled=${!wspiera || zgoda === "denied"} etykieta=${T("ust.powiadomienia_przegladarki")}
           onZmien=${powiadomienia}/></${Wiersz}>
       <${Wiersz} ikona="play" tytul=${T("ust.dzwiek")} opis=${T("ust.dzwiek_opis")}>
         <${Przelacznik} wl=${u.dzwiek} etykieta=${T("ust.dzwiek")} onZmien=${(v) => sklep.zmien("ustawienia", { dzwiek: v })}/></${Wiersz}>
@@ -391,9 +402,16 @@ function SekcjaPowiadomienia() {
 
 // Dostęp (tylko odczyt, GET /app `dostep`): panel w sieci; adres raz, pod tytułem (długi łamie się), z „Kopiuj”;
 // klucz jednorazowy wydaje `jarvo panel klucz`
+function adresPanelu(d) {
+  if (!d || !(d.nazwa || d.adres)) return "";
+  // Tailscale Serve przyjmuje HTTPS na nazwie MagicDNS, port nasłuchu dotyczy tylko HTTP.
+  if (d.https && d.nazwa) return `https://${d.nazwa}`;
+  return `http://${d.nazwa || d.adres}${d.port ? `:${d.port}` : ""}`;
+}
+
 function SekcjaDostep() {
   const d = useSklep((s) => s.dostep);
-  const adres = d && (d.nazwa || d.adres) ? `http://${d.nazwa || d.adres}${d.port ? `:${d.port}` : ""}` : "";
+  const adres = adresPanelu(d);
   const stan = !d ? "brak" : !d.wlaczony ? "wyl" : d.blad ? "blad" : d.nasluch ? "ok" : "czeka";
   return html`<${Naglowek} id="dostep"/>
     <div class="j-karta" data-stan=${stan}>
@@ -599,7 +617,7 @@ function Ustawienia({ trasa }) {
     <div class="j-sz-glowna">
       <div class="j-sz-mgora j-na-telefonie"><button type="button" class="j-sz-wroc" onClick=${wroc}>
         <${Ikona} n="back"/>${tytul}</button></div>
-      <div class=${cx("j-sz-tresc", osadzona && "is-osadzona")}>${tresc}</div>
+      <div key=${aktywna} class=${cx("j-sz-tresc", osadzona && "is-osadzona")}>${(!waski || sekcja) && tresc}</div>
     </div>
   </section>`;
 }

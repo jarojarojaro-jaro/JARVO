@@ -896,6 +896,8 @@ class Rejestr:
                                      "przyjety_at", "zakonczony_at", "zgoda", "blad", "dopisany_do", "ponowienie_z",
                                      "proby", "nastepna_proba_at")}
         out["odlaczony"] = bool(p.get("odlaczony"))
+        if p.get("stan") in ("zatrzymane", "przerwane", "zgubione"):      # „Ponów” tylko przy ostatniej pracy agenta
+            out["mozna_ponowic"] = p["id"] in self.db.do_ponowienia(p["watek_id"], p["id"])
         out["dlugo"] = p["id"] in self._dlugo
         out["lustro_nie"] = False
         out["tryb"] = str((p.get("payload") or {}).get("tryb") or "pelny")

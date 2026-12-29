@@ -316,6 +316,8 @@ class Silnik:
             m.odzyskaj_zgody(self)
         await self.rejestr.uruchom()
         petla_rozmowcow = asyncio.get_running_loop().create_task(self._petla_rozmowcow())
+        if getattr(m, "wklejki", None):            # teksty z ostatnich dni czekają na pierwszą wklejkę właściciela
+            self._rozgrzewka = asyncio.get_running_loop().create_task(asyncio.to_thread(m.wklejki.rozgrzej, self.home, self.db))
         if self.z_obserwatorem:
             self.obserwator = m.obserwator.Obserwator(
                 db=self.db, czytnik=self.czytnik, rejestr=self.rejestr, hub=self.hub, agenci=self.agenci,

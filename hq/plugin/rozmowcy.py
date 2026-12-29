@@ -142,7 +142,7 @@ class Serwis:
                         "cel": r["cel"], "pokoj": k.get("pokoj", ""), "temat": False,
                         "kolejnosc": r["kolejnosc_wlasna"] if r["kolejnosc_wlasna"] is not None
                         else r["kolejnosc"], "potwierdzenia": bool(k.get("potwierdzenia")), "watek_id": r.get("watek_id"),
-                        "stan": r["stan"], "stan_od": r.get("stan_od"), "czeka": st.get("czeka", 0),
+                        "stan": r["stan"], "stan_od": r.get("stan_od"), "czeka": st.get("czeka", 0), "inne": st.get("inne", 0),
                         "powod": st.get("powod") or k.get("blad") or "", "terminal_od": st.get("terminal_od"),
                         "limit_do": st.get("limit_do"),
                         "nieprzeczytane": (w or {}).get("nieprzeczytane", 0), "podglad": (w or {}).get("podglad", ""),
@@ -229,7 +229,10 @@ class Serwis:
             except (ValueError, RuntimeError):
                 pass
         w = self.db.watek(r["watek_id"]) if r.get("watek_id") else None
-        return {"stan": "czeka" if (w or {}).get("status") == "czeka" else "wolny"}
+        if (w or {}).get("status") == "czeka":
+            return {"stan": "czeka"}
+        # tu jest wolny, ale może pracować w innych rozmowach (`inne`: w ilu)
+        return {"stan": "wolny", "inne": self.db.rozmowy_w_pracy(r["cel"], AKTYWNE)}
 
     def _stan_omp(self, r: dict, wpisy: dict) -> dict:
         self._tury.pop(r["klucz"], None)
@@ -335,6 +338,7 @@ class Serwis:
             if stary != st or powiadom:
                 zdarzenie = {"klucz": r["klucz"], "stan": st["stan"], "stan_od": r.get("stan_od"),
                              "czeka": st.get("czeka", 0), "powod": st.get("powod") or "",
+                             "inne": st.get("inne", 0),
                              "limit_do": st.get("limit_do"),
                              "terminal_od": st.get("terminal_od"), "powiadom": powiadom}
                 self.hub.nadaj("rozmowca.stan", zdarzenie)

@@ -27,24 +27,25 @@ const ARGUMENTY_KROKU = { command: "polecenie", cmd: "polecenie", path: "plik", 
   title: "tytul", language: "jezyk" };
 const etykietaArgumentu = (k) => (ARGUMENTY_KROKU[k] ? T(`krok.a_${ARGUMENTY_KROKU[k]}`) : k);
 
-function KrokSzczegoly({ id, watek, krokRef }) {
+function odczytajKrok(watek, ref, wiecej = false) {
+  const klucz = `${watek}|${ref}|${wiecej ? 1 : 0}`;
+  const jest = krokiPamiec.get(klucz)?.dane;
+  return jest ? Promise.resolve(jest) : czytajRaz(krokiPamiec, klucz,
+    () => api.rozmowy.krok(watek, ref, wiecej ? { wiecej: 1 } : null).then((d) => d.krok), (k) => k?.gotowy, KROKI_PAMIEC_MAKS);
+}
+
+function KrokSzczegoly({ id, watek, krokRef, skrotKroku }) {
   const [wiecej, setWiecej] = useState(false);
   const klucz = `${watek}|${krokRef}|${wiecej ? 1 : 0}`;
-  const [k, setK] = useState(() => krokiPamiec.get(klucz) || null);
+  const [k, setK] = useState(() => krokiPamiec.get(klucz)?.dane || null);
   const [blad, setBlad] = useState(false);
   useEffect(() => {
-    const jest = krokiPamiec.get(klucz);
+    const jest = krokiPamiec.get(klucz)?.dane;
     if (jest) { setK(jest); return undefined; }
     let zywy = true;
     setBlad(false);
-    api.rozmowy.krok(watek, krokRef, wiecej ? { wiecej: 1 } : null).then((d) => {
-      if (!zywy) return;
-      const krok = (d && d.krok) || null;
-      if (krok && krok.gotowy) {
-        if (krokiPamiec.size >= KROKI_PAMIEC_MAKS) krokiPamiec.delete(krokiPamiec.keys().next().value);
-        krokiPamiec.set(klucz, krok);
-      }
-      setK(krok);
+    odczytajKrok(watek, krokRef, wiecej).then((krok) => {
+      if (zywy) setK(krok);
     }).catch(() => { if (zywy) setBlad(true); });
     return () => { zywy = false; };
   }, [klucz]);
@@ -52,7 +53,7 @@ function KrokSzczegoly({ id, watek, krokRef }) {
     k.czas_ms > 0 && Czas.trwanie(k.czas_ms / 1000)].filter(Boolean);
   return html`<div class="j-krok-sz" id=${id}>
     ${blad && html`<p class="j-krok-sz-n">${T("krok.nie_wczytano")}</p>`}
-    ${!k && !blad && html`<p class="j-krok-sz-n"><${Spinner}/> ${T("krok.wczytuje")}</p>`}
+    ${!k && !blad && html`<p class="j-krok-sz-n" style=${{ minHeight: "8em" }}>${skrotKroku || html`<${Spinner}/> ${T("krok.wczytuje")}`}</p>`}
     ${k && html`
       ${k.mysl && html`<p class="j-krok-sz-h">${T("krok.mysl")}</p><p class="j-krok-sz-mysl">${k.mysl}</p>`}
       ${(k.argumenty || []).map((a, i) => html`<p key=${`h${i}`} class="j-krok-sz-h">${etykietaArgumentu(a.klucz)}</p>
@@ -68,4 +69,4 @@ function KrokSzczegoly({ id, watek, krokRef }) {
   </div>`;
 }
 
-Zasoby.daj({ KrokSzczegoly });
+Zasoby.daj({ KrokSzczegoly, odczytajKrok });

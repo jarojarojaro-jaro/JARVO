@@ -134,8 +134,11 @@ PAKIETY = {
     # żywo”; w rdzeniu zostaje tylko wykrywanie urządzenia z kroku i przycisk (41-na-zywo.js)
     "podglad": {"pliki": ("42-podglad.js",), "zalezy": ()},
     "krok": {"pliki": ("32-krok-szczegoly.js",), "zalezy": ()},
-    # pasek podagentów sesji omp z listą (37-podagenci-pasek.js): gdy rozmówca ma podagentów; licznik w rdzeniu
-    "podagenci": {"pliki": ("37-podagenci-pasek.js",), "zalezy": ()},
+    # okno podglądu pliku (34-plik-podglad.js): po stuknięciu w plik albo zdjęcie; karta i rząd zdjęć są w rdzeniu
+    "plik": {"pliki": ("34-plik-podglad.js",), "zalezy": ()},
+    # pasek podagentów sesji omp z listą (37-podagenci-pasek.js): gdy rozmówca ma podagentów; licznik w rdzeniu.
+    # Blok zadań zleconych w rozmowie i „Wróć do zadań” (37-zadania.js) mają tę samą listę
+    "podagenci": {"pliki": ("37-podagenci-pasek.js", "37-zadania.js"), "zalezy": ()},
     # REACTOR (42-reaktor.js): kolumna z liczbami serwera GPU obok rozmowy Kernela i rozmowy z modelem Local AI
     "reaktor": {"pliki": ("42-reaktor.js",), "zalezy": ()},
     # aplikacje agentów (#/app/<agent>, 66-aplikacje.js): komponenty z manifestu profilu, dopiero po wejściu w widok

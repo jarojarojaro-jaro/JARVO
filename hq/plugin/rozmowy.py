@@ -73,6 +73,13 @@ STANY_AKTYWNE = ("kolejka", "wysylanie", "przyjety", "pracuje", "czeka_na_ture",
 # przy warunku identycznym z jego WHERE, a przy parametrach `?` czyta całą historię przebiegów (13.12: 2521 przebiegów,
 # 4,5 ms zamiast 0,09 ms na zapytanie, które obserwator i kontrola zadają kilka razy na sekundę).
 SQL_AKTYWNE = "stan IN (" + ",".join(f"'{s}'" for s in STANY_AKTYWNE) + ")"
+# Po Stop, przerwaniu albo zgubieniu tury dopisek do niej i anulowana wiadomość nie odbierają jej „Ponów”; dla
+# pozostałych błędów każda późniejsza praca agenta w wątku tak.
+SQL_OSTATNIA_TURA = (
+    "NOT EXISTS (SELECT 1 FROM przebiegi n WHERE n.watek_id = p.watek_id AND n.agent = p.agent AND n.rola = 'rozmowa' "
+    "AND n.utworzony_at > p.utworzony_at AND ((n.stan NOT IN ('wlaczony', 'anulowane') AND n.dopisany_do IS NOT p.id) "
+    "OR NOT (p.stan = 'zatrzymane' OR (p.stan IN ('przerwane', 'zgubione') AND COALESCE(CASE WHEN json_valid(p.blad) "
+    "THEN json_extract(p.blad, '$.kod') END, '') IN ('', 'przerwana_restartem')))))")
 STANY_KONCOWE = ("gotowe", "blad", "zatrzymane", "przerwane", "zgubione", "anulowane", "wlaczony")
 # stany, które zajmują miejsce w limicie przebiegów (lokalnym i bramy): od wysłania do zatrzymywania
 STANY_W_LIMICIE = ("wysylanie", "przyjety", "pracuje", "czeka_na_ture", "czeka_na_zgode", "zatrzymywanie")
@@ -977,6 +984,14 @@ class Rozmowy:
                           "WHERE e.seq = 1 AND e.rodzaj = 'wlasciciel' ORDER BY w.utworzony_at LIMIT 1", (klucz,)).fetchone()
         return self.watek(r[0]) if r else None
 
+    def teksty_wpisow(self, po: float) -> list[tuple[float, bool, str]]:
+        """(chwila, czy agenta, tekst) wpisów nowszych niż `po`: wiadomości właściciela bez wklejek (`dane.wlasne`),
+        raporty i komunikaty. Bez rozmów próbnych (wklejki.py)."""
+        with self._odczyt() as c:
+            return [(r[0], bool(r[1]), r[2]) for r in c.execute(
+                "SELECT utworzony_at, rodzaj = 'system', COALESCE(json_extract(dane, '$.wlasne'), tekst) FROM wpisy "
+                "WHERE utworzony_at > ? AND substr(watek_id, 1, 3) != 'wp_' ORDER BY utworzony_at", (po,))]
+
     def wpisy(self, wid: str, *, przed_at: float | None = None, po_at: float | None = None, limit: int = 200) -> list[dict]:
         """Wpisy wątku po `seq` rosnąco; `przed_at` = najnowsze `limit` przed tą chwilą, `po_at` = po niej.
         Dla odczytu bez granic czasu (`przed_at` i `po_at` to None) w spoczynku wynik wraca z pamięci po sprawdzeniu
@@ -1079,6 +1094,13 @@ class Rozmowy:
             return [_wiersz("przebiegi", r) for r in
                     c.execute(f"SELECT * FROM przebiegi WHERE {gdzie} ORDER BY utworzony_at, id", tuple(arg))]
 
+    def rozmowy_w_pracy(self, agent: str, stany: Iterable[str]) -> int:
+        """W ilu rozmowach agent ma teraz przebieg w jednym ze stanów."""
+        with self._odczyt() as c:
+            return c.execute(f"SELECT COUNT(DISTINCT watek_id) FROM przebiegi WHERE {SQL_AKTYWNE} AND agent = ? "
+                             "AND zrodlo != 'nadzor' AND stan IN (SELECT value FROM json_each(?))",
+                             (agent, _json(list(stany)))).fetchone()[0]
+
     def przebiegi_aktywne(self) -> list[dict]:
         """Nieskończone przebiegi wszystkich wątków (FIFO po czasie zlecenia): dyspozytor, odzyskiwanie po restarcie."""
         return self._przebiegi(SQL_AKTYWNE)
@@ -1139,14 +1161,39 @@ class Rozmowy:
                 self._pamiec_osi.pop(next(iter(self._pamiec_osi)))
         return [dict(p) for p in nowy[2]]
 
+    def do_ponowienia(self, wid: str, pid: str | None = None) -> set[str]:
+        """Tury zatrzymane, przerwane i zgubione, które właściciel może jeszcze ponowić: zapisana prośba, nie tura sesji
+        omp bez wiadomości z panelu i ostatnia praca tego agenta w wątku."""
+        with self._odczyt() as c:
+            return {r[0] for r in c.execute(
+                "SELECT p.id FROM przebiegi p WHERE p.watek_id = ? AND (? IS NULL OR p.id = ?) AND p.rola = 'rozmowa' "
+                "AND p.zrodlo != 'nadzor' AND p.stan IN ('zatrzymane', 'przerwane', 'zgubione') "
+                "AND COALESCE(p.payload, '') NOT IN ('', '{}', 'null') "
+                "AND NOT (p.zrodlo = 'system' AND p.wpis_id IS NULL AND substr(p.lancuch_id, 1, 5) = 'tura:') "
+                f"AND {SQL_OSTATNIA_TURA}", (wid, pid, pid))}
+
+    def ponowione(self, wid: str) -> dict[str, bool]:
+        """Tury z ponowieniem (poza anulowanym): id → czy ponowienie już się skończyło. Trwające można jeszcze anulować."""
+        with self._odczyt() as c:
+            return {r[0]: bool(r[1]) for r in c.execute(
+                f"SELECT ponowienie_z, MAX(NOT ({SQL_AKTYWNE})) FROM przebiegi WHERE watek_id = ? "
+                "AND ponowienie_z IS NOT NULL AND stan != 'anulowane' GROUP BY ponowienie_z", (wid,))}
+
+    def urwane_tury(self, wid: str, wpisy: Iterable[str], ids: Iterable[str]) -> list[dict]:
+        """Zatrzymane, przerwane i zgubione tury rozmowy z tych wpisów właściciela albo o tych id, bez ponowionych."""
+        return self._przebiegi(
+            "watek_id = ? AND rola = 'rozmowa' AND zrodlo != 'nadzor' AND stan IN ('zatrzymane', 'przerwane', 'zgubione') "
+            "AND (wpis_id IN (SELECT value FROM json_each(?)) OR id IN (SELECT value FROM json_each(?))) "
+            "AND id NOT IN (SELECT ponowienie_z FROM przebiegi WHERE watek_id = ? AND ponowienie_z IS NOT NULL "
+            "AND stan != 'anulowane')", (wid, _json(list(wpisy)), _json(list(ids)), wid))
+
     def przebiegi_do_ponowienia(self, wid: str, *, limit: int = 5) -> list[dict]:
         """Nieudane, przerwane, zgubione i zatrzymane przebiegi rozmowy wątku, po których ten agent nie pracował już
         w tym wątku (ta sama zasada co „Czeka na Ciebie”): migawka wątku niesie je, żeby karta z „Ponów” przetrwała
         przeładowanie strony. Najnowsze, najwyżej `limit`."""
         return self._przebiegi(
             "id IN (SELECT p.id FROM przebiegi p WHERE p.watek_id = ? AND p.rola = 'rozmowa' AND COALESCE(p.zrodlo, '') != 'nadzor' "
-            "AND p.stan IN ('blad', 'przerwane', 'zgubione', 'zatrzymane') AND NOT EXISTS (SELECT 1 FROM przebiegi n "
-            "WHERE n.watek_id = p.watek_id AND n.agent = p.agent AND n.rola = 'rozmowa' AND n.utworzony_at > p.utworzony_at) "
+            f"AND p.stan IN ('blad', 'przerwane', 'zgubione', 'zatrzymane') AND {SQL_OSTATNIA_TURA} "
             "ORDER BY p.utworzony_at DESC LIMIT ?)", (wid, max(1, min(int(limit), 20))))
 
     def przebiegi_lancucha(self, lancuch_id: str) -> list[dict]:

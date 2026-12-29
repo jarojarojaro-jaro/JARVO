@@ -5,6 +5,7 @@
 // w wątku pracuje i karta przeglądarki jest widoczna, oraz od razu po każdej zmianie osi (budzenie z tablicy).
 
 const KARTY_CO_MS = 4000;
+const KARTY_NA_RAZ = 40; // limit GET /karty
 const KARTY_KONCOWE = new Set(["gotowe", "porzucona"]);
 const ETAPY_PASKA = ["czeka", "pracuje", "gotowe"];
 const MISJA_W_TYTULE = /^\s*\[[^\]]{1,60}\]\s*/;
@@ -14,27 +15,42 @@ const MISJA_W_TYTULE = /^\s*\[[^\]]{1,60}\]\s*/;
 const SCIEZKA_W_KROKU = /(?<![:\w/\\])(?:[A-Za-z]:)?[\\/](?:[^\s\\/"']+[\\/])+([^\s\\/"']+[\\/][^\s\\/"']+)/g;
 const sciezkiKroku = (t) => String(t || "").replace(SCIEZKA_W_KROKU, "…/$1");
 const tytulKarty = (t) => String(t || "").replace(MISJA_W_TYTULE, "") || T("karta.bez_tytulu");
+// prace w tle rozmówcy: serwer łączy ich opisy znakiem „ · ”, a każdy tytuł zadania ma swój numer misji
+const tytulyPrac = (powod) => String(powod).split(" · ").map(tytulKarty).join(" · ");
 // etap na pasku: zablokowana i porzucona zostają przy pracy; etapy oceny mają tylko stare karty z historii
 const krokPaska = (etap) => ({ czeka: 0, gotowe: 2 }[etap] ?? 1);
 
 // stan kart wątku w sklepie (`karty`: id → karta); odpytywanie tylko widocznych i niezakończonych
 function useKartyWatku(watek, ids) {
   const klucz = ids.join(",");
-  const karty = useSklep((s) => s.karty, plytko);
   useEffect(() => {
     if (!klucz) return undefined;
-    let zywy = true, czas = 0;
+    const paczki = [];
+    for (let i = 0; i < ids.length; i += KARTY_NA_RAZ) paczki.push(ids.slice(i, i + KARTY_NA_RAZ));
+    let zywy = true, czas = 0, numer = 0;
     const wczytaj = async () => {
+      const odczyt = ++numer;
       clearTimeout(czas);
       if (document.visibilityState === "visible") {
-        try {
-          const odp = await api.karty.stan(klucz.split(","));
-          if (zywy && odp && odp.karty) sklep.ustaw((s) => ({ ...s, karty: { ...s.karty, ...odp.karty } }));
-        } catch (_) { /* serwer się restartuje: zostaje ostatni stan, następna próba za chwilę */ }
+        await Promise.all(paczki.map(async (paczka) => {
+          let odebrane;
+          try { odebrane = (await api.karty.stan(paczka)).karty; }
+          catch (_) { return; } // po błędzie tej paczki zostaje ostatni stan
+          if (!zywy || odczyt !== numer || !odebrane) return;
+          sklep.ustaw((s) => {
+            const karty = { ...s.karty, ...odebrane };
+            for (const id of paczka) {
+              if (odebrane[id] || KARTY_KONCOWE.has(karty[id]?.etap)) continue;
+              // Brak karty w udanej paczce kończy jej odpytywanie; zdarzenie osi lub powrót do okna odświeży ją ponownie.
+              karty[id] = { task_id: id, etap: "porzucona", niedostepna: true, agent: karty[id]?.agent, tytul: karty[id]?.tytul };
+            }
+            return { ...s, karty };
+          });
+        }));
       }
-      if (!zywy) return;
+      if (!zywy || odczyt !== numer) return;
       const k = sklep.stan().karty || {};
-      if (klucz.split(",").some((id) => !k[id] || !KARTY_KONCOWE.has(k[id].etap))) czas = setTimeout(wczytaj, KARTY_CO_MS);
+      if (ids.some((id) => !KARTY_KONCOWE.has(k[id]?.etap))) czas = setTimeout(wczytaj, KARTY_CO_MS);
     };
     wczytaj();
     const haki = [Strumien.naZdarzenie("watek.os", (d) => d.watek_id === watek && wczytaj())];
@@ -42,7 +58,6 @@ function useKartyWatku(watek, ids) {
     document.addEventListener("visibilitychange", widocznosc);
     return () => { zywy = false; clearTimeout(czas); haki.forEach((f) => f()); document.removeEventListener("visibilitychange", widocznosc); };
   }, [watek, klucz]);
-  return karty;
 }
 
 // czas pracy na żywo („2:14”) albo całkowity po końcu
@@ -54,7 +69,8 @@ function CzasKarty({ k }) {
   return koniec ? html`<span class="j-karta-czas">${Czas.trwanie(Math.max(0, koniec - k.od))}</span>` : null;
 }
 
-const opisEtapu = (k) => T(`karta.e_${k.etap}`, { agent: nazwaAgenta(k.agent), sedzia: nazwaAgenta(k.przypisany || "jarvo") });
+const powodKarty = (k) => k.powod_en && !isPL() ? k.powod_en : k.powod;
+const opisEtapu = (k) => k.niedostepna && k.etap !== "gotowe" ? T("karta.niedostepna") : T(`karta.e_${k.etap}`, { agent: nazwaAgenta(k.agent), sedzia: nazwaAgenta(k.przypisany || "jarvo") });
 
 function PasekEtapow({ etap }) {
   const n = krokPaska(etap), zle = etap === "zablokowana" || etap === "porzucona";
@@ -64,26 +80,40 @@ function PasekEtapow({ etap }) {
 }
 
 // jedna linia „co teraz”: ostatni krok sesji pracownika (czasownik + szczegół) albo jego ostatnie zdanie / notatka
-function TerazKarty({ k }) {
+// Słowa są te same co w krokach rozmowy; polecenie powłoki i kod czyta się dopiero po otwarciu przebiegu pracy (27.12:
+// pod zadaniem stało „terminal cd …/udzial && ls -la && ls out 2>/dev/null”)
+const KOD_W_KROKU = /^(?!https?:\/\/).*(?:[;{}]|&&|\|\||=>|\w\()/s;
+function terazKarty(k) {
   const t = k.teraz;
+  if (!t?.verb) return bezZnakowMd(t?.tekst || k.notatka);
+  const robi = isPL() ? t.verb : t.verb_en || t.verb;
+  if (t.ikona === "terminal") return t.verb === "terminal" ? T("karta.w_terminalu") : robi;
+  return `${robi}${t.detail && !KOD_W_KROKU.test(t.detail) ? ` ${sciezkiKroku(t.detail)}` : ""}`;
+}
+function TerazKarty({ k }) {
   if (k.etap === "zablokowana" || k.etap === "porzucona") {
-    return k.powod ? html`<p class="j-karta-teraz is-zle"><${Ikona} n="alert" r=${14}/><span>${k.powod}</span></p>` : null;
+    return k.powod ? html`<p class="j-karta-teraz is-zle"><${Ikona} n="alert" r=${14}/><span>${powodKarty(k)}</span></p>` : null;
   }
   if (KARTY_KONCOWE.has(k.etap) || k.etap === "czeka") return null;
-  const tekst = t ? (t.verb ? `${(isPL() ? t.verb : t.verb_en || t.verb)}${t.detail ? ` ${sciezkiKroku(t.detail)}` : ""}` : t.tekst) : k.notatka;
+  const tekst = terazKarty(k);
   return tekst ? html`<p class="j-karta-teraz" aria-live="off"><span class="j-karta-puls" aria-hidden="true"></span><span>${tekst}</span></p>` : null;
 }
 
 // przebieg pracy po rozwinięciu: kroki i wypowiedzi wykonawcy, potem sędziego (GET /karty/{id}, odświeżany przy pracy)
+const przebiegiKart = new Map();
+function pobierzPrzebieg(id) {
+  return czytajRaz(przebiegiKart, id, () => api.karty.wez(id).then(({ karta }) => ({ przebieg: karta.przebieg })),
+    (d) => !(d.przebieg || []).some((p) => p.kroki?.some((k) => k.status === "running")));
+}
 function PrzebiegKarty({ id, trwa }) {
-  const [dane, setDane] = useState(null);
+  const [dane, setDane] = useState(() => przebiegiKart.get(id)?.dane || null);
   const [blad, setBlad] = useState(false);
   useEffect(() => {
     let zywy = true, czas = 0;
     const wczytaj = async () => {
       try {
-        const odp = await api.karty.wez(id);
-        if (zywy) { setDane(odp.karta); setBlad(false); }
+        const odp = await pobierzPrzebieg(id);
+        if (zywy) { setDane(odp); setBlad(false); }
       } catch (_) { if (zywy) setBlad(true); }
       if (zywy && trwa) czas = setTimeout(wczytaj, KARTY_CO_MS);
     };
@@ -91,7 +121,7 @@ function PrzebiegKarty({ id, trwa }) {
     return () => { zywy = false; clearTimeout(czas); };
   }, [id, trwa]);
   if (blad && !dane) return html`<p class="j-karta-pusto">${T("karta.nie_wczytano")}</p>`;
-  if (!dane) return html`<p class="j-karta-pusto"><${Spinner}/></p>`;
+  if (!dane) return html`<p class="j-karta-pusto" role="status" style=${{ minHeight: "6em" }}><${Spinner}/> ${L("Przebieg pracy", "Work history")}</p>`;
   const przebiegi = (dane.przebieg || []).filter((p) => p.kroki && p.kroki.length);
   if (!przebiegi.length) return html`<p class="j-karta-pusto">${T("karta.bez_krokow")}</p>`;
   return html`<div class="j-karta-przebieg">${przebiegi.map((p, i) => html`<section key=${i} class="j-karta-run">
@@ -132,17 +162,29 @@ function useFilmZadania(id, trwa, el) {
   return jest;
 }
 
-function KartaPracy({ x, ctx }) {
+// Wynik z „completed” zostaje w grupie także bez odczytu tablicy. Wznowienie z tablicy ma pierwszeństwo.
+const kartaZadania = (x, k) => x.wynik && (!k || k.niedostepna) ? { ...x.karta, ...k, etap: "gotowe" } : k;
+
+function KartaPracy({ x, ctx, rozwinieta = false }) {
   const p = x.karta || {};
   const id = p.task_id;
   const k = useSklep((s) => (id && s.karty[id]) || null);
   const [otwarta, setOtwarta] = useState(false);
   const domId = useIdJarvo();
-  const karta = k || { etap: "czeka", agent: p.agent, tytul: p.tytul || x.tekst };
+  const kz = kartaZadania(x, k);
+  const karta = kz?.agent && kz.tytul && kz.etap ? kz : {
+    ...kz, etap: kz?.etap || "czeka", agent: kz?.agent || p.agent, tytul: kz?.tytul || p.tytul || x.tekst,
+  };
   const a = useAgent(karta.agent);
   const trwa = !KARTY_KONCOWE.has(karta.etap);
   const el = useRef(null);
   const film = useFilmZadania(id, trwa && karta.etap !== "czeka", el);
+  useEffect(() => {
+    if (!rozwinieta || !id || karta.niedostepna || przebiegiKart.has(id)) return undefined;
+    let zyje = true;
+    Zasoby.naZapas(() => { if (zyje && !przebiegiKart.has(id)) pobierzPrzebieg(id).catch(() => {}); });
+    return () => { zyje = false; };
+  }, [id, karta.niedostepna, rozwinieta]);
   const telefon = useTelefon();
   return html`<article ref=${el} class=${cx("j-karta", `is-${karta.etap}`)} data-karta=${id || undefined} data-etap=${karta.etap}
       aria-label=${`${nazwaAgenta(karta.agent)}: ${tytulKarty(karta.tytul)}`}>
@@ -154,19 +196,19 @@ function KartaPracy({ x, ctx }) {
       </div>
       <span class="j-karta-etap"><span>${opisEtapu(karta)}</span><${CzasKarty} k=${karta}/></span>
     </header>
-    <${PasekEtapow} etap=${karta.etap}/>
+    ${!karta.niedostepna && html`<${PasekEtapow} etap=${karta.etap}/>`}
     <${TerazKarty} k=${karta}/>
     ${karta.etap === "gotowe" && (x.koniec_nizej
       ? karta.podsumowanie && html`<p class="j-karta-skrot">${karta.podsumowanie.split(/(?<=[.!?])\s/)[0]}</p>`
-      : html`<${WynikPracy} k=${karta}/>`)}
-    ${id && html`<button type="button" class="j-karta-wiecej" aria-expanded=${String(otwarta)} aria-controls=${domId}
+      : html`<${WynikPracy} k=${karta} tekst=${karta.podsumowanie || x.wynik}/>`)}
+    ${id && !karta.niedostepna && html`<button type="button" class="j-karta-wiecej" aria-expanded=${String(otwarta)} aria-controls=${domId}
         onClick=${() => setOtwarta(!otwarta)}>
       <${Ikona} n=${otwarta ? "down" : "right"} r=${14}/><span>${T(otwarta ? "karta.zwin" : "karta.jak_pracuje", { agent: nazwaAgenta(karta.agent) })}</span>
       ${karta.proby > 1 && html`<span class="j-karta-proby">${T("karta.proby", { n: karta.proby })}</span>`}</button>`}
-    ${film && html`<button type="button" class="j-na-zywo" onClick=${() => Trasa.idz({ n: "edytor", p: null, z: id }, { scal: true })}
+    ${film && !karta.niedostepna && html`<button type="button" class="j-na-zywo" onClick=${() => Trasa.idz({ n: "edytor", p: null, z: id }, { scal: true })}
       style=${telefon ? { display: "flex", width: "100%", minHeight: 44, justifyContent: "center", marginTop: 8 } : { margin: "8px 0 0 8px" }}>
       <span class="j-na-zywo-k" aria-hidden="true"></span><span>${T("podglad.na_zywo")}</span></button>`}
-    <div id=${domId} hidden=${!otwarta}>${otwarta && id && html`<${PrzebiegKarty} id=${id} trwa=${trwa}/>`}</div>
+    <div id=${domId} hidden=${!otwarta}>${otwarta && id && !karta.niedostepna && html`<${PrzebiegKarty} id=${id} trwa=${trwa}/>`}</div>
   </article>`;
 }
 

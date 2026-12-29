@@ -7,6 +7,15 @@
 const Os = (() => {
   const KONCOWE = new Set(["gotowe", "blad", "zatrzymane", "przerwane", "zgubione", "anulowane", "wlaczony"]);
   const PONOWIALNE = new Set(["blad", "przerwane", "zgubione", "zatrzymane"]);
+  const urwanaTura = (p) => p.blad?.kod === "przerwana_restartem"
+    || (!p.blad?.kod && (p.stan === "przerwane" || p.stan === "zgubione"));
+  function ponowioneTury(lista, tylkoZakonczone = false) {
+    const ids = new Set();
+    for (const p of lista) {
+      if (p.ponowienie_z && p.stan !== "anulowane" && (!tylkoZakonczone || KONCOWE.has(p.stan))) ids.add(p.ponowienie_z);
+    }
+    return ids;
+  }
   // Stop: przebiegi z turą u bramy (i wysyłane: stop zaraz po przyjęciu); drugi Stop na „zatrzymywanie” ponawia
   const DO_ZATRZYMANIA = new Set(["wysylanie", "przyjety", "pracuje", "czeka_na_ture", "czeka_na_zgode", "zatrzymywanie"]);
   const czesci = (k) => { const s = String(k || ""), i = s.lastIndexOf("."); return i <= 0 ? null : [s.slice(0, i), Number(s.slice(i + 1))]; };
@@ -56,17 +65,47 @@ const Os = (() => {
   }
 
   // ------------------------------------------------------------------------------------------- oś wątku
+  // Przyrost nie powtarza starych pozycji, więc każda odpowiedź osi niesie bieżący stan ponowień wątku: `ponowione`
+  // (tury z zakończonym ponowieniem, ich błąd znika) i `do_ponowienia` (tury, które można jeszcze ponowić).
+  function stanPonowien(s, id, odp) {
+    if (!odp.do_ponowienia) return s;
+    const ponowione = new Set(odp.ponowione), mozna = new Set(odp.do_ponowienia), os = s.os[id];
+    const zgodny = (p, pid) => (p.mozna_ponowic === undefined || p.mozna_ponowic === mozna.has(pid) ? p : { ...p, mozna_ponowic: mozna.has(pid) });
+    let przebiegi = s.przebiegi, osie = s.os, zmiana = false;
+    for (const p of Object.values(s.przebiegi)) {
+      if (p.watek_id !== id || !KONCOWE.has(p.stan)) continue;
+      const n = ponowione.has(p.id) ? null : zgodny(p, p.id);
+      if (n === p) continue;
+      if (przebiegi === s.przebiegi) przebiegi = { ...przebiegi };
+      if (n) przebiegi[p.id] = n; else delete przebiegi[p.id];
+    }
+    const pozycje = [];
+    for (const x of (os && os.pozycje) || []) {
+      if (x.rodzaj === "blad_tury" && ponowione.has(x.przebieg_id)) { zmiana = true; continue; }
+      const z = x.zatrzymany && zgodny(x.zatrzymany, x.przebieg_id);
+      const n = z !== x.zatrzymany ? { ...x, zatrzymany: z } : x.rodzaj === "blad_tury" ? zgodny(x, x.przebieg_id) : x;
+      zmiana = zmiana || n !== x;
+      pozycje.push(n);
+    }
+    if (zmiana) osie = { ...osie, [id]: { ...os, pozycje } };
+    return osie === s.os && przebiegi === s.przebiegi ? s : { ...s, os: osie, przebiegi };
+  }
   // strona osi: `kierunek` "przed" (starsze, na początek), "po" (nowsze, na koniec) albo brak (najnowsza strona).
   // Pozycje o znanym id podmieniane w miejscu; `pelny` (kompresja) zastępuje wszystko. Nowe wiersze agenta ze strony
   // „po” stają przed wpisami panelu o późniejszym czasie, jak w scalaniu serwera (25.11: odpowiedź Jarva z 876,25
   // przyszła po wpisie właściciela z 876,37, który osWpis dał już na koniec, i stała pod nim).
   function osStrona(os, odp, kierunek) {
+    // Kursor nie przeskakuje trwającej tury. Na powrocie serwer może więc jeszcze raz
+    // oddać jej ostatnią grupę kroków. Bez zmian nie ma po co układać osi od początku.
+    if (os && kierunek === "po" && !odp.pelny && odp.po === os.po && !odp.niedostepni && !os.niedostepni?.length
+      && (!odp.pozycje?.length || (odp.pozycje.length === 1 && rowne(odp.pozycje[0], os.pozycje.at(-1), 4)))) return os;
     if (odp.pelny) { os = null; kierunek = undefined; }
     const stare = os && kierunek ? os.pozycje : [];
     const wgId = new Map(stare.map((p, i) => [p.id, i]));
     const pozycje = stare.slice(), nowe = [];
     for (const p of odp.pozycje || []) {
-      if (wgId.has(p.id)) pozycje[wgId.get(p.id)] = p;
+      const i = wgId.get(p.id);
+      if (i != null) { if (!cofaKomende(pozycje[i], p.wpis)) pozycje[i] = p; }
       else { wgId.set(p.id, -1); nowe.push(p); }
     }
     if (kierunek !== "po") return strona(os, odp, kierunek, kierunek === "przed" ? nowe.concat(pozycje) : pozycje.concat(nowe));
@@ -86,11 +125,23 @@ const Os = (() => {
       niedostepni: odp.niedostepni || [],
     };
   }
+  // strona „po” pełna i z nowym kursorem: serwer ma następne pozycje (ten sam kursor = znów ta sama trwająca tura)
+  const STRONA = 80;
+  const jestDalej = (odp, po) => !!po && !odp.pelny && (odp.pozycje || []).length >= STRONA && odp.po !== po;
+  // Odczyt „po” kursorze. Wynik komendy zmienia jej wpis zamiast dodać nowy, więc serwer dostaje też numery komend,
+  // które ta karta zna jako trwające, i oddaje ich bieżący stan (27.12: kompresja kręciła się bez końca po powrocie).
+  const dalszyCiag = (os) => {
+    const trwa = os.pozycje.filter((p) => p.wpis?.dane?.trwa).map((p) => p.wpis.seq).join(",");
+    return trwa ? { po: os.po, trwa } : { po: os.po };
+  };
+  // spóźniona odpowiedź z początkiem komendy, gdy jej wynik już przyszedł strumieniem
+  const cofaKomende = (byla, wpis) => !!wpis?.dane?.trwa && byla?.wpis?.dane?.typ === "komenda" && !byla.wpis.dane.trwa;
   const zWpisu = (wpis) => ({ id: wpis.id, rodzaj: wpis.rodzaj === "system" ? "system" : "wlasciciel", ts: wpis.utworzony_at,
     tekst: wpis.tekst, tryb: wpis.tryb, wpis });
   function osWpis(os, wpis) {
     if (!os) return os;
     const i = os.pozycje.findIndex((p) => p.id === wpis.id), p = zWpisu(wpis);
+    if (cofaKomende(os.pozycje[i], wpis)) return os;
     const pozycje = os.pozycje.slice();
     if (i >= 0) pozycje[i] = { ...pozycje[i], ...p };
     else pozycje.push(p);
@@ -111,7 +162,7 @@ const Os = (() => {
   // migawka GET /przebiegi/{id}: tekst i kroki do chwili `seq`; późniejsze zdarzenia dochodzą po kursorze
   const zMigawki = (p) => {
     const { tekst_dotad, kroki_dotad, seq, ...reszta } = p;
-    return { ...reszta, tekst: tekst_dotad || "", kroki: kroki_dotad || [], komentarze: [], _kursor: seq || null };
+    return { ...reszta, tekst: tekst_dotad || "", kroki: kroki_dotad || [], _kursor: seq || null };
   };
   const swiezy = (p, kursor) => !p || !p._kursor || !kursor || porownaj(kursor, p._kursor) > 0;
   // krok myśli na żywo (`kid`, sesje omp): `zmiana` podmienia go (koniec myśli: zwinięty, tekst po redakcji), delty
@@ -153,7 +204,7 @@ const Os = (() => {
       : { ...kroki[i], komentarz: (kroki[i].komentarz + tekst).slice(-MYSL_ZYWA) };
     return n;
   }
-  const pusty = (id) => ({ id, tekst: "", kroki: [], komentarze: [] });
+  const pusty = (id) => ({ id, tekst: "", kroki: [] });
   function przebieg(przebiegi, typ, d, kursor) {
     const id = typ === "przebieg.stan" ? d.przebieg && d.przebieg.id : d.id;
     if (!id) return przebiegi;
@@ -170,8 +221,7 @@ const Os = (() => {
         ...(d.granica ? { granice: (b.granice || []).concat([d.granica]) } : {}) }; break;
       case "przebieg.krokd": n = d.kod ? { ...b, kroki: krokDelta(b.kroki, d.kid, null, d.kod) }   // kod nie przerywa ciszy
         : { ...b, ...zywy, kroki: krokDelta(b.kroki, d.kid, d.tekst) }; break;
-      case "przebieg.komentarz": n = { ...b, ...zywy, komentarze: b.komentarze.concat([{ tekst: d.tekst, typ: d.typ, przyjete: d.przyjete }]) }; break;
-      case "przebieg.podagent": n = { ...b, ...zywy, podagenci: (b.podagenci || []).concat([{ faza: d.faza, opis: d.opis }]) }; break;
+      case "przebieg.komentarz": case "przebieg.podagent": n = { ...b, ...zywy }; break;
       case "przebieg.postep": n = { ...b, postep: d.postep || null,
         ...(d.postep && d.postep.strumien ? { postep_at: Date.now() / 1000 } : {}),
         ...(d.ostatnie_at ? { ostatnie_zdarzenie_at: d.ostatnie_at } : {}) }; break;
@@ -268,7 +318,7 @@ const Os = (() => {
       }
       case "rozmowca.stan": {
         const zm = {};
-        for (const k of ["stan", "stan_od", "czeka", "powod", "terminal_od"]) if (k in d) zm[k] = d[k];
+        for (const k of ["stan", "stan_od", "czeka", "inne", "powod", "terminal_od", "limit_do"]) if (k in d) zm[k] = d[k];
         const rozmowcy = rozmowcyZmiana(s.rozmowcy, d.klucz, zm);
         return rozmowcy === s.rozmowcy ? s : { ...s, rozmowcy };
       }
@@ -300,14 +350,18 @@ const Os = (() => {
   // przebieg_id i bez w_toku); tura omp oddana partią (kilka przebiegów, ten sam tekst) to jeden dymek.
   // Wiadomości w drodze (`oczekujace`, optymistyczne dymki właściciela) stoją za osią, a znikają, gdy oś ma wpis
   // z tym samym kluczem. Nieudany przebieg zostaje dymkiem z „Ponów”, dopóki nie ma odpowiedzi ani ponowienia.
-  // Budzenia kart przekazanych w tym wątku pokazuje karta pracy (35-karty.js): ostatnie „completed” karty zostaje
-  // jako `koniec` („<agent> · skończone”), reszta znika, a karta z taką wiadomością dostaje `koniec_nizej`. Karty stoją
+  // Budzenia przekazanych kart pokazuje zespół Jarva. Dla kart bez grupy ostatnie „completed” zostaje
+  // jako `koniec` („<agent> · skończone”), a karta z taką wiadomością dostaje `koniec_nizej`. Karty stoją
   // pod wiadomością agenta, która je zapowiada (kroki tury idą do niej), a w trwającej turze od razu pod żywym dymkiem.
   // Zatrzymany przebieg (Stop właściciela), którego odpowiedź jest już na osi: ostatnia pozycja agenta z tym
   // przebiegiem dostaje `zatrzymany` (linia „Zatrzymane · Ponów” pod nią, spec §9.1), dopóki nie ma ponowienia;
   // zatrzymany przed pierwszym słowem (żadnej pozycji agenta) zostaje pustym dymkiem z tą linią.
   function widok(pozycje, przebiegiWatku, { szczegoly = false, oczekujace = null } = {}) {
     const lista = przebiegiWatku || [];
+    // Strumień może już znać następną turę, choć w pamięci wciąż jest poprzednia z „Ponów”.
+    const aktualny = (p) => p && p.mozna_ponowic !== false && (p.mozna_ponowic || PONOWIALNE.has(p.stan)) && lista.some((q) => q.agent === p.agent && q.rola === "rozmowa"
+      && q.utworzony_at > p.utworzony_at && q.stan !== "wlaczony" && q.stan !== "anulowane" && q.dopisany_do !== (p.przebieg_id || p.id))
+      ? { ...p, mozna_ponowic: false } : p;
     // odpowiedź sesji omp na partię wiadomości panelu niesie wszystkie ich przebiegi (`przebiegi`); tura z dopiskami
     // kończy się odpowiedzią z przebiegiem ostatniego dopisku, więc jest też odpowiedzią przebiegu, do którego go
     // dopisano (24.11: dymek tury stał z odpowiedzią nad dopiskami, choć oś miała ją pod nimi)
@@ -317,12 +371,12 @@ const Os = (() => {
     // po wejściu do tury przebieg dopisku traci `dopisany_do`; zostaje wpis właściciela z `dane.dopisane_do`
     const celWpisu = new Map();
     for (const x of pozycje) if (x.rodzaj === "wlasciciel" && x.wpis && x.wpis.dane && x.wpis.dane.dopisane_do) celWpisu.set(x.id, x.wpis.dane.dopisane_do);
-    for (const q of lista) if (!q.dopisany_do && celWpisu.has(q.wpis_id)) dodaj(celWpisu.get(q.wpis_id), q.id);
+    for (const q of lista) if (q.stan === "wlaczony" && !q.dopisany_do) dodaj(celWpisu.get(q.wpis_id), q.id);
     const ids = (p) => [p.id, ...(dopiskiDo.get(p.id) || [])];
     const jego = (x, p) => ids(p).some((id) => x.przebieg_id === id || (x.przebiegi && x.przebiegi.includes(id)));
     const maOdpowiedz = (p) => pozycje.some((x) => jego(x, p) && !x.w_toku && x.rodzaj === "agent");
     const maSlad = (p) => pozycje.some((x) => jego(x, p) && x.rodzaj === "agent");
-    const ponowione = new Set(lista.map((p) => p.ponowienie_z).filter(Boolean));
+    const ponowione = ponowioneTury(lista);
     const zywe = lista.filter((p) => p.zrodlo !== "nadzor" && p.stan !== "dopisany" && !ponowione.has(p.id)
       && (!KONCOWE.has(p.stan) || ((p.tekst || p.blad || (PONOWIALNE.has(p.stan) && (p.stan !== "zatrzymane" || !maSlad(p))))
         && !maOdpowiedz(p))));
@@ -342,14 +396,28 @@ const Os = (() => {
       const koniec = oddanie.get(tura.id);
       return !koniec || i > koniec[0];
     };
-    const stop = new Map(lista.filter((p) => p.stan === "zatrzymane" && !ponowione.has(p.id) && !ukryte.has(p.id)).map((p) => [p.id, p]));
-    // budzenia kart z tego wątku: stan pokazuje karta pracy, więc pośrednie (oddana do oceny, ponowienia) znikają,
-    // a ostatnie „completed” każdej karty to wiadomość „<agent> · skończone” (rodzaj `koniec`)
-    const karty = kartyWatku(pozycje);
-    const ostatniKoniec = new Map();
+    const stop = new Map(lista.filter((p) => p.stan === "zatrzymane" && !ponowione.has(p.id) && !ukryte.has(p.id)).map((p) => [p.id, aktualny(p)]));
+    // Zlecenie ma numer przebiegu, nie zależy od liczby dopisków właściciela. Ponowienie tej samej karty
+    // (nawet z innego przebiegu) należy do pierwszego zlecenia. Końce przychodzą w dowolnej kolejności.
+    const karty = kartyWatku(pozycje), ostatniKoniec = new Map(), zespoly = new Map(), przekazane = new Set();
     for (const x of pozycje) {
       const b = x.rodzaj === "budzenie" && x.budzenie;
-      if (b && karty.has(b.task_id) && b.status === "completed") ostatniKoniec.set(b.task_id, x.id);
+      if (b && karty.has(b.task_id) && b.status === "completed") ostatniKoniec.set(b.task_id, x);
+      const pid = x.przebieg_id;
+      if (!pid) continue;
+      const karta = x.agent === "jarvo" && x.rodzaj === "przekazanie" && x.karta?.task_id;
+      const deleguje = x.kroki?.some((k) => k.narzedzie === "delegate_task");
+      if (!deleguje && (!karta || przekazane.has(karta))) continue;
+      let z = zespoly.get(pid);
+      if (!z) {
+        z = { rodzaj: "zespol", id: `zespol:${pid}`, ts: x.ts, karty: [], pidy: [] };
+        zespoly.set(pid, z);
+      }
+      if (deleguje) z.pidy = [...new Set([...z.pidy, ...(x.przebiegi || [pid])])];
+      if (karta && !przekazane.has(karta)) {
+        przekazane.add(karta);
+        z.karty.push({ id: x.id, karta: x.karta, tekst: x.tekst });
+      }
     }
     // `/compact` z panelu ma własną linię (KomendaWToku); zdarzenie kompresji z pliku sesji omp w czasie tej komendy
     // to ta sama kompresja, więc nie stoi drugi raz (28.11: trzy pozycje na jeden /compact)
@@ -357,7 +425,8 @@ const Os = (() => {
     for (const x of pozycje) {
       const d = x.rodzaj === "system" && x.wpis && x.wpis.dane;
       if (d && d.typ === "komenda" && d.komenda === "compact" && d.ok !== false) {
-        kompresjeKomend.push([(x.ts || 0) - 5, d.trwa ? Infinity : (d.koniec_at || x.ts || 0) + 120]);
+        const ts = d.kompresja?.czas;
+        kompresjeKomend.push(ts ? [ts - 1, ts + 1] : [(d.start_at || x.ts || 0) - 5, d.trwa ? Infinity : (d.koniec_at || x.ts || 0) + 120]);
       }
     }
     const out = [];
@@ -370,17 +439,29 @@ const Os = (() => {
       // było widać), a z nią kroki i komentarze tury sprzed niej (`wDymku`)
       if (wDymku(x, i) && !(x.rodzaj === "agent" && x.oddane) && !(x.rodzaj === "przekazanie" && x.karta && x.karta.task_id)) continue;
       if (x.rodzaj === "budzenie" && x.budzenie && karty.has(x.budzenie.task_id)) {
-        if (ostatniKoniec.get(x.budzenie.task_id) === x.id) out.push({ ...x, rodzaj: "koniec" });
+        if (!przekazane.has(x.budzenie.task_id) && ostatniKoniec.get(x.budzenie.task_id) === x) out.push({ ...x, rodzaj: "koniec" });
         continue;
       }
-      if (x.rodzaj === "przekazanie" && x.karta && ostatniKoniec.has(x.karta.task_id)) {
+      if (x.rodzaj === "przekazanie" && x.karta && !przekazane.has(x.karta.task_id) && ostatniKoniec.has(x.karta.task_id)) {
         out.push({ ...x, koniec_nizej: true });          // wynik pokazuje wiadomość `koniec`, karta zostaje krótka
         continue;
       }
-      // błąd tury przebiegu z dymkiem pokazuje sam dymek (z „Ponów”), nie drugi raz na osi
-      if (x.rodzaj === "blad_tury" && x.przebieg_id && ukryte.has(x.przebieg_id)) continue;
+      // błąd tury przebiegu z dymkiem pokazuje sam dymek (z „Ponów”), nie drugi raz na osi; po ponowieniu już żaden
+      if (x.rodzaj === "blad_tury" && x.przebieg_id) {
+        if (ukryte.has(x.przebieg_id) || ponowione.has(x.przebieg_id)) continue;
+        const zatrzymany = stop.get(x.przebieg_id) || aktualny(x.zatrzymany);
+        if (zatrzymany) {
+          // Linia może stanąć tylko pod własnym tekstem tury, nie pod odpowiedzią na dopisek wysłany osobno.
+          if (pozycje.some((y) => y.rodzaj === "agent" && y.przebieg_id === x.przebieg_id)) stop.set(x.przebieg_id, zatrzymany);
+          else out.push({ rodzaj: "zywy", id: `z:${x.przebieg_id}`, przebieg: zatrzymany });
+          continue;
+        }
+        out.push(aktualny(x));
+        continue;
+      }
       const pop = out[out.length - 1];
-      if (!szczegoly && x.rodzaj === "kroki" && pop && pop.rodzaj === "kroki" && pop.agent === x.agent) {
+      if (!szczegoly && x.rodzaj === "kroki" && pop && pop.rodzaj === "kroki" && pop.agent === x.agent
+          && (pop.przebieg_id === x.przebieg_id || (!zespoly.has(x.przebieg_id) && !zespoly.has(pop.przebieg_id)))) {
         out[out.length - 1] = { ...pop, kroki: (pop.kroki || []).concat(x.kroki || []) };
         continue;
       }
@@ -396,7 +477,8 @@ const Os = (() => {
       const a = out[i];
       if (a.rodzaj !== "agent") continue;
       let j = i - 1;
-      while (j >= 0 && out[j].rodzaj === "przekazanie" && out[j].agent === a.agent && !out[j].w_toku) j--;
+      while (j >= 0 && out[j].rodzaj === "przekazanie" && out[j].agent === a.agent && !out[j].w_toku
+        && (out[j].przebieg_id || null) === (a.przebieg_id || null)) j--;
       if (j === i - 1) continue;
       const kartyTury = out.slice(j + 1, i), k = j >= 0 ? out[j] : null;
       if (!szczegoly && k && k.rodzaj === "kroki" && k.agent === a.agent && (k.przebieg_id || null) === (a.przebieg_id || null)) {
@@ -406,8 +488,22 @@ const Os = (() => {
     if (!szczegoly) zlozTury(out);
     if (stop.size) {
       const ostatnia = new Map();
-      out.forEach((x, i) => { if (x.rodzaj === "agent" && stop.has(x.przebieg_id)) ostatnia.set(x.przebieg_id, i); });
+      out.forEach((x, i) => {
+        if (x.rodzaj !== "agent") return;
+        // W partii omp głównym numerem odpowiedzi bywa ostatni dopisek, a Stop dotyczy całej tury.
+        const pid = stop.has(x.przebieg_id) ? x.przebieg_id : x.przebiegi?.findLast((id) => stop.has(id));
+        if (pid) ostatnia.set(pid, i);
+      });
       for (const [pid, i] of ostatnia) out[i] = { ...out[i], zatrzymany: stop.get(pid) };
+    }
+    // Brama mogła zostawić część odpowiedzi bez failed_turn. Zachowaj tekst i dopisz tylko powód,
+    // chyba że inna strona przyniosła już wiersz błędu tej tury.
+    for (const p of lista) {
+      if (!urwanaTura(p) || p.zrodlo === "nadzor" || ponowione.has(p.id) || ukryte.has(p.id)) continue;
+      if (out.some((x) => x.rodzaj === "blad_tury" && x.przebieg_id === p.id)) continue;
+      const i = out.findLastIndex((x) => x.rodzaj === "agent" && jego(x, p));
+      if (i >= 0) out.splice(i + 1, 0, { rodzaj: "blad_tury", id: `b:${p.id}`, przebieg_id: p.id, agent: p.agent,
+        ts: p.zakonczony_at || out[i].ts, stan: p.stan, blad: p.blad, mozna_ponowic: aktualny(p).mozna_ponowic });
     }
     for (const o of oczekujaceWidoczne(pozycje, oczekujace)) out.push({ rodzaj: "wlasciciel", id: `o:${o.klucz}`, ts: o.ts, tekst: o.tekst, oczekuje: o });
     // dopiski do trwającej tury tną jej dymek (`ciecia`): odcinek j stoi pod swoją kotwicą (wpis tury, potem kolejne
@@ -445,7 +541,8 @@ const Os = (() => {
       if (!KONCOWE.has(p.stan)) naDole.push(z);
       else wstaw(kotwica, z, p.zakonczony_at || Infinity);
     };
-    for (const p of pokazane) {
+    for (const przebieg of pokazane) {
+      const p = aktualny(przebieg);
       const tekst = p.tekst || "", kroki = p.kroki || [], o = oddanie.get(p.id);
       const gdzie = (id) => out.findIndex((x) => x.id === id);
       let ciecia = (p.ciecia || []).filter((c) => out.some((x) => x.id === c.wpis));
@@ -487,7 +584,21 @@ const Os = (() => {
       while (i > 0 && out[i - 1].rodzaj === "przekazanie" && jego(out[i - 1], z.przebieg)) i--;
       out.splice(i, 0, z);
     }
-    return out;
+    if (!zespoly.size) return out;
+    // Dopiero po złożeniu tury wiadomo, gdzie jest zapowiedź zlecenia lub żywy dymek. Nie przesuwaj
+    // pozostałych wiadomości. W grupie bez kart kotwicą jest wiadomość z narzędziem albo jego kroki.
+    const wynik = [];
+    for (const x of out) {
+      const pid = x.przebieg_id || x.przebieg?.id, z = zespoly.get(pid);
+      const karta = x.rodzaj === "przekazanie" && przekazane.has(x.karta?.task_id);
+      if (!karta) wynik.push(x);
+      if (!z || (z.karty.length ? z.karty[0].id !== x.id
+        : !(x.rodzaj === "zywy" || x.kroki?.some((k) => k.narzedzie === "delegate_task")))) continue;
+      for (const p of z.karty) p.wynik = ostatniKoniec.get(p.karta.task_id)?.budzenie.wynik;
+      wynik.push(z);
+      zespoly.delete(pid);
+    }
+    return wynik;
   }
 
   // Szkielet przebiegu dla Os.widok w wątku (31-watek.js): bez tekstu i kroków, które zmienia każda delta, więc oś
@@ -496,7 +607,7 @@ const Os = (() => {
   // sama tura omp partią) i części sprzed ostatniego cięcia dopiskiem, z granicami tekstu (odcinki nad dopiskami, także
   // zaczęte wiadomością oddaną w trakcie tury; już się nie zmieniają).
   const ZNAK_KROKU = Object.freeze({ ts: Infinity, znacznik: true });
-  const ZMIENNE = new Set(["tekst", "kroki", "granice", "komentarze", "podagenci", "postep", "ostatnie_zdarzenie_at", "_kursor"]);
+  const ZMIENNE = new Set(["tekst", "kroki", "granice", "postep", "ostatnie_zdarzenie_at", "_kursor"]);
   function szkielet(p) {
     if (KONCOWE.has(p.stan)) return p;
     const c = p.ciecia || [], tekst = p.tekst || "", kroki = p.kroki || [];
@@ -610,6 +721,8 @@ const Os = (() => {
     return DOMENA.test(odbiorca) && /\d/.test(kwota) ? { kwota, odbiorca } : null;
   }
   const PROSBA_PLATNOSCI_G = new RegExp(PROSBA_PLATNOSCI.source, "g");
+  // wiadomość z przyciskami decyzji (serwer nie ustawia `czeka_na_tak` przy prośbie o płatność ani u agentów Hermesa)
+  const pyta = (x) => !!(x.czeka_na_tak || String(x.tekst || "").includes("[[czeka-na-tak]]") || prosbaPlatnosci(x.tekst));
 
   // karty kanbana przekazane w wątku (pozycje `przekazanie` z task_id), w kolejności osi
   function kartyWatku(pozycje) {
@@ -623,6 +736,18 @@ const Os = (() => {
     const klucze = new Set();
     for (const x of pozycje) if (x.wpis && x.wpis.klucz) klucze.add(x.wpis.klucz);
     return oczekujace.filter((o) => !klucze.has(o.klucz));
+  }
+
+  // Granica okna wypada między całymi dymkami, już po złożeniu tur. Na jednym ekranie mieści się
+  // kilka krótkich odpowiedzi, ale z długiego raportu zwykle tylko końcówka. Reszta strony zostaje
+  // w pamięci na przewinięcie w górę. Nie odcinaj kontekstu nad pierwszą nieprzeczytaną wiadomością.
+  const OKNA = { start: [8, 1800], zapas: [4, 1000], pilne: [24, 6400] };
+  function poczatekOkna(pozycje, koniec, granica, tryb = "start") {
+    const g = granica ? pozycje.findIndex((x) => x.id === granica) : -1;
+    const [ile, limit] = OKNA[tryb];
+    let i = g < 0 ? koniec : Math.min(g, koniec), znaki = 0;
+    for (let n = 0; i > 0 && n < ile && znaki < limit; n++) znaki += (pozycje[--i].tekst || "").length;
+    return i;
   }
 
   // „Nowe od tąd”: przed n-tą od końca pozycją od agentów (n = nieprzeczytane przy otwarciu); nie dalej niż do
@@ -699,7 +824,7 @@ const Os = (() => {
     let i = 0;
     while (i < out.length) {
       const a = out[i];
-      if (a.rodzaj !== "agent" || a.czeka_na_tak) { i++; continue; }
+      if (a.rodzaj !== "agent" || pyta(a)) { i++; continue; }
       if (aktualizacjaRaportu(a, out[i + 1])) {
         const b = out[i + 1];
         out.splice(i, 2, { ...b, poprzedniRaport: { tekst: a.tekst, ts: a.ts },
@@ -713,9 +838,9 @@ const Os = (() => {
       // i kroki tej tury idą do kolejnej, więc każda oddana sprawa stoi jako osobna odpowiedź (29.11 właściciel)
       while (j < out.length && !m.oddane) {
         const x = out[j];
-        if (x.rodzaj === "przekazanie" && x.agent === a.agent && !x.w_toku) { karty.push(x); j++; continue; }
+        if (x.rodzaj === "przekazanie" && tura(a, x) && !x.w_toku) { karty.push(x); j++; continue; }
         if (x.rodzaj === "kroki" && tura(a, x)) { m = { ...m, kroki: (m.kroki || []).concat(x.kroki || []) }; j++; continue; }
-        if (x.rodzaj === "agent" && tura(a, x) && !x.czeka_na_tak) {
+        if (x.rodzaj === "agent" && tura(a, x) && !pyta(x)) {
           m = { ...x, kroki: (m.kroki || []).concat(komentarz(m, tsTekstu), x.kroki || []),
             pliki: (m.pliki || []).concat((x.pliki || []).filter((p) => !(m.pliki || []).some((q) => q.path === p.path))) };
           tsTekstu = x.ts;
@@ -821,21 +946,26 @@ const Os = (() => {
     if (k.generuje) return GEN_PLIK.has(k.narzedzie) ? ` ${T("krok.gen_plik")}` : k.narzedzie === "browser_exec" ? ` ${T("krok.gen_strona")}` : "…";
     return "";
   }
+  const tempo = (n) => (n >= 10 ? String(Math.round(n)) : isPL() ? n.toFixed(1).replace(".", ",") : n.toFixed(1));
   function tekstTokenow(g) {
     const ile = formatLiczbe(g.tokeny), n = Number(g.tps) || 0;
-    if (n > 0) return T("przebieg.generuje_tokeny_tps", { ile, tps: n >= 10 ? String(Math.round(n)) : isPL() ? n.toFixed(1).replace(".", ",") : n.toFixed(1) });
+    if (n > 0) return T("przebieg.generuje_tokeny_tps", { ile, tps: tempo(n) });
     return T("przebieg.generuje_tokeny", { ile });
   }
   // TEMPO_SWIEZE (s): tempo z własnego strumienia tury (`run.tempo`, model lokalny) pokazywane od razu, póki świeże;
   // bez niego (chmura, cisza) jak wcześniej: po 5 s ciszy postęp z liczników albo sam czas
   const TEMPO_SWIEZE = 3;
+  function trwaMysl(kroki) {
+    const k = kroki && kroki[kroki.length - 1];
+    return !!(k && k.mysl && k.trwa);
+  }
   function postepGenerowania(p, teraz) {
     if (!p || (p.stan !== "pracuje" && !(p.stan === "przyjety" && !p.powod))) return null;
-    if ((p.kroki || []).some((k) => k.komentarz == null && !k.generuje && k.czas_ms == null)) return null;
     const g = p.postep;
-    if (g && g.strumien) {
-      if (g.tokeny > 0 && p.postep_at && (teraz || 0) - p.postep_at < TEMPO_SWIEZE) return tekstTokenow(g);
-    }
+    const swieze = g && g.strumien && p.postep_at && (teraz || 0) - p.postep_at < TEMPO_SWIEZE;
+    if (trwaMysl(p.kroki)) return swieze && g.tps > 0 ? T("przebieg.mysli_tps", { tps: tempo(Number(g.tps)) }) : T("przebieg.mysli");
+    if (p.kroki && p.kroki.some((k) => k.komentarz == null && !k.generuje && k.czas_ms == null)) return null;
+    if (swieze && g.tokeny > 0) return tekstTokenow(g);
     const ost = p.ostatnie_zdarzenie_at || p.przyjety_at || p.utworzony_at;
     const cisza = ost ? Math.floor((teraz || 0) - ost) : 0;
     if (cisza < 5) return null;
@@ -860,7 +990,8 @@ const Os = (() => {
       : T("msg.czeka_narzedzie", { nazwa: (isPL() ? k.verb : k.verb_en) || k.narzedzie });
   }
 
-  return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, osWpis,
+  return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, jestDalej, dalszyCiag, osWpis,
+    ponowioneTury, stanPonowien, urwanaTura, poczatekOkna, trwaMysl, pyta,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
     noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,

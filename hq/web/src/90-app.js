@@ -49,8 +49,8 @@ function useNowaWersja() {
     let t = 0;
     const wersja = () => String(sklep.stan().wersja || "");
     const juz = () => { try { return sessionStorage.getItem("jarvo.odswiezono_dla") === wersja(); } catch (_) { return true; } };
-    const wolno = () => document.visibilityState === "hidden"
-      || (performance.now() - widocznaOd < 15000 && !(document.activeElement && document.activeElement.matches && document.activeElement.matches(POLE_PISANIA)));
+    const wolno = () => navigator.onLine !== false && (document.visibilityState === "hidden"
+      || (performance.now() - widocznaOd < 15000 && !(document.activeElement && document.activeElement.matches && document.activeElement.matches(POLE_PISANIA))));
     const sprobuj = () => {
       clearTimeout(t);
       if (!wolno() || juz() || !kartaBezczynna()) return;
@@ -63,7 +63,12 @@ function useNowaWersja() {
     sprobuj();
     const co = setInterval(sprobuj, 30000);
     document.addEventListener("visibilitychange", sprobuj);
-    return () => { clearTimeout(t); clearInterval(co); document.removeEventListener("visibilitychange", sprobuj); };
+    window.addEventListener("online", sprobuj);
+    return () => {
+      clearTimeout(t); clearInterval(co);
+      document.removeEventListener("visibilitychange", sprobuj);
+      window.removeEventListener("online", sprobuj);
+    };
   }, [nowa]);
 }
 let widocznaOd = 0;
@@ -187,7 +192,8 @@ function useSkrotyAplikacji() {
       Skroty.dodaj({ komb: "F6", opis: "skroty.region", wPolu: true, akcja: () => przejdzRegion(false) }),
       Skroty.dodaj({ komb: "Shift+F6", opis: "skroty.region_wstecz", wPolu: true, akcja: () => przejdzRegion(true) }),
       Skroty.dodaj({ komb: "/", opis: "skroty.pisz", akcja: () => {
-        const el = document.querySelector("[data-jarvo-korzen] [data-kompozytor]") || document.querySelector("[data-jarvo-korzen] [data-szukaj]");
+        const el = [...document.querySelectorAll("[data-jarvo-korzen] [data-kompozytor]")].find((x) => x.offsetParent)
+          || document.querySelector("[data-jarvo-korzen] [data-szukaj]");
         if (el) el.focus();
       } }),
     ];
@@ -270,6 +276,28 @@ function AppJarvo() {
   return jezyk === "laduje" ? null : html`<${AplikacjaJarvo}/>`;
 }
 
+// Activity zachowuje DOM ostatnich rozmów, a odpina efekty (strumień, zegary, obserwatory,
+// skróty). Aktywna jest pierwsza również dla skrótów i fokusu kompozytora. Zwykłe wątki
+// i aplikacje osadzone w rozmowie mają własny cykl otwierania.
+function Rozmowy({ klucz }) {
+  const poprzednie = useRef([]);
+  // Manifest może przyjść już po otwarciu linku lub gdy rozmowa jest schowana.
+  const osadzone = useSklep((s) => s.aplikacje.some((a) => !a.strona)
+    ? s.rozmowcy.filter((r) => s.aplikacje.some((a) => !a.strona && a.agent === r.cel)).map((r) => r.klucz)
+    : null, plytko);
+  const osadzona = osadzone?.includes(klucz);
+  const aktywna = osadzona ? null : klucz;
+  const lista = osadzone ? poprzednie.current.filter((k) => !osadzone.includes(k)) : poprzednie.current;
+  const zapas = useSklep((s) => s.rozmowa_zapas);
+  poprzednie.current = aktywna && lista[0] !== aktywna ? [aktywna, ...lista.filter((k) => k !== aktywna).slice(0, 4)]
+    : !lista.length && zapas && !osadzone?.includes(zapas) ? [zapas] : lista;
+  if (!React.Activity) return klucz && html`<${WidokRozmowcy} klucz=${klucz}/>`;
+  return html`${osadzona && html`<${WidokRozmowcy} klucz=${klucz}/>`}
+    ${poprzednie.current.map((k) => html`<${React.Activity} key=${k} mode=${k === aktywna ? "visible" : "hidden"}>
+      <${OslonaWidoku} klucz=${k === aktywna ? k : null}><${WidokRozmowcy} klucz=${k}/></${OslonaWidoku}>
+    </${React.Activity}>`)}`;
+}
+
 // rozmowa z rozmówcą (#/o/<klucz>): jego stały wątek; przed GET /app spinner, nieznany klucz = komunikat. Ze sklepu
 // tylko id wątku: zmiana stanu rozmówcy (pracuje, wolny, kolejka; w turze omp kilka razy na sekundę) nie składa od
 // nowa całego wątku, nagłówek i pasek czytają stan same
@@ -299,15 +327,6 @@ function ZReaktorem({ watekId, rozmowca, zawsze }) {
     ${(zawsze || lokalny) && html`<${Leniwy} pakiet="reaktor" nazwa="ReaktorBok" model=${lokalny} watek=${watekId}/>`}</div>`;
 }
 
-// Mózg Jarva (#/mozg): pakiet „mozg” (63-mozg.js, MozgWidok) dopiero po wejściu w widok
-function WidokMozgu() {
-  const st = usePakiet("mozg");
-  const Mozg = st === "ok" ? Zasoby.wez("MozgWidok") : null;
-  if (Mozg) return html`<${Mozg}/>`;
-  if (st === "laduje") return html`<p class="j-pasek-pusto"><${Spinner}/></p>`;
-  return html`<${Pusto} ikona="spark" tytul=${T(st === "blad" ? "blad.ogolny" : "rozm.mozg_brak")}/>`;
-}
-
 function AplikacjaJarvo() {
   const trasa = useTrasa();
   const motyw = useMotyw(useSklep((s) => s.ustawienia.motyw));
@@ -324,11 +343,8 @@ function AplikacjaJarvo() {
   usePowiadomieniaRozmowcow();
   const telefon = useTelefon();
   const saRozmowcy = useSklep((s) => s.rozmowcy.length > 0);
-  // #/app/<agent> agenta ze stałą rozmową = ta rozmowa (aplikacja w rozmowie, jeden ekran); aplikacja z własną stroną
-  // (manifest `strona`) zostaje na #/app/<agent> na cały ekran
-  const rozmowcaApl = useSklep((s) => (trasa.widok === "app" && s.aplikacje.some((a) => a.agent === trasa.agent && !a.strona)
-    ? (s.rozmowcy.find((r) => r.cel === trasa.agent) || {}).klucz || null : null));
-  useEffect(() => { if (rozmowcaApl) Trasa.idz({ widok: "rozmowca", rozmowca: rozmowcaApl }, { zastap: true }); }, [rozmowcaApl]);
+  const rozmowcaTrasy = useSklep((s) => rozmowcaZTrasy(trasa, s.rozmowcy, s.aplikacje));
+  useEffect(() => { if (rozmowcaTrasy) Trasa.idz({ widok: "rozmowca", rozmowca: rozmowcaTrasy }, { zastap: true, scal: true }); }, [rozmowcaTrasy]);
   // aplikacja z ramką w stałym gnieździe (AplGniazdo): trasa #/app/<agent> tylko pokazuje tę ramkę
   const ramki = useSklep((s) => s.apl_ramki);
   const ramkaApl = trasa.widok === "app" && ramki[trasa.agent] ? trasa.agent : null;
@@ -367,10 +383,17 @@ function AplikacjaJarvo() {
     const d = document.documentElement;
     const t = setTimeout(() => { d.removeAttribute("data-jarvo-wstepnie"); setBezJezyka(false); }, znanyStart ? 200 : bezJezyka && !bladStartu ? 8000 : 2500);
     return () => clearTimeout(t);
+  }, [znanyStart, bladStartu]);
+  // Dopiero po pierwszym malowaniu i gotowości panelu. Dotknięcie odsuwa kolejną porcję pracy.
+  useEffect(() => {
+    if (!znanyStart) return undefined;
+    const t = requestAnimationFrame(() => Zasoby.wTle(["plik", "krok", "podagenci", "raporty", "osfloty", "ustawienia", "stopka", "mozg", "kluczomp", "poznajmy"]));
+    return () => cancelAnimationFrame(t);
   }, [znanyStart]);
-  // pakiety widoków w tle 3 s po starcie: pierwsze wejście w Oś floty, Aktualizacje, Ustawienia, rozmowę i Mózg bez
-  // czekania na pobranie i wykonanie pakietu (28.11 pomiar: 200–230 ms na telefonie)
-  useEffect(() => { const t = setTimeout(() => Zasoby.wTle(["osfloty", "ustawienia", "stopka", "mozg"]), 3000); return () => clearTimeout(t); }, []);
+  const naZapas = telefon && saRozmowcy && !!got && !poznanieOtwarte(got);
+  useEffect(() => {
+    if (naZapas && !Zasoby.oszczednie()) Zasoby.spokojnie(() => { if (!Trasa.biezaca().rozmowca) akcje.rozmowaNaZapas().catch(() => {}); });
+  }, [naZapas]);
   // mózg podłączony poza pierwszym spotkaniem (Ustawienia › Połączenia, druga karta): profil jest, pierwszej sesji
   // jeszcze nie było, więc zaczyna się sama (raz na instalację pilnuje serwer)
   const polaczony = !!(got && got.model && got.model.polaczony);
@@ -455,11 +478,11 @@ function AplikacjaJarvo() {
   const zastepczy = html`<p class="j-pasek-pusto"><${Spinner}/></p>`;
   let widok;
   if (trasa.widok === "watek") widok = html`<${ZReaktorem} key=${trasa.watek} watekId=${trasa.watek}/>`;
-  else if (trasa.widok === "rozmowca") widok = html`<${WidokRozmowcy} klucz=${trasa.rozmowca}/>`;
-  else if (trasa.widok === "mozg") widok = html`<${WidokMozgu}/>`;
-  else if (trasa.widok === "aktualizacje") widok = html`<${Leniwy} pakiet="raporty" nazwa="Aktualizacje" trasa=${trasa} zastepczy=${zastepczy}/>`;
-  else if (trasa.widok === "os") widok = html`<${Leniwy} pakiet="osfloty" nazwa="OsFloty" trasa=${trasa} zastepczy=${zastepczy}/>`;
-  else if (trasa.widok === "ustawienia") widok = html`<${Leniwy} pakiet="ustawienia" nazwa="Ustawienia" trasa=${trasa} zastepczy=${zastepczy}/>`;
+  else if (trasa.widok === "rozmowca") widok = null;
+  else if (trasa.widok === "mozg") widok = html`<${Leniwy} pakiet="mozg" nazwa="MozgWidok" key="mozg" ekran=${true} zastepczy=${zastepczy}/>`;
+  else if (trasa.widok === "aktualizacje") widok = html`<${Leniwy} pakiet="raporty" nazwa="Aktualizacje" key="raporty" ekran=${true} trasa=${trasa} zastepczy=${zastepczy}/>`;
+  else if (trasa.widok === "os") widok = html`<${Leniwy} pakiet="osfloty" nazwa="OsFloty" key="osfloty" ekran=${true} trasa=${trasa} zastepczy=${zastepczy}/>`;
+  else if (trasa.widok === "ustawienia") widok = html`<${Leniwy} pakiet="ustawienia" nazwa="Ustawienia" key="ustawienia" ekran=${true} trasa=${trasa} zastepczy=${zastepczy}/>`;
   // aplikacja agenta z manifestu jego profilu (aplikacje_agentow.py): pakiet „aplikacje” po wejściu; aplikacja z własną
   // stroną wczytaną z wyprzedzeniem (aplWyprzedz, 17-aplikacje-pamiec.js) ma ramkę w stałym gnieździe niżej, a trasa
   // tylko ją pokazuje
@@ -472,7 +495,7 @@ function AplikacjaJarvo() {
       <div class="j-zaslona-paska" onClick=${() => sklep.zmien("pasek", { otwarty: false })}></div>
       <main class=${cx("j-glowna", `is-${trasa.widok}`)} data-region="glowna" tabIndex="-1" aria-label=${T("glowna.etykieta")}>
         ${!WLASNY_NAGLOWEK.has(trasa.widok) && html`<${Gora} trasa=${trasa}/>`}
-        <${OslonaWidoku} klucz=${Trasa.zbuduj(trasa)}>${widok}</${OslonaWidoku}>
+        <${OslonaWidoku} klucz=${Trasa.zbuduj(trasa)}>${widok}<${Rozmowy} klucz=${trasa.rozmowca || null}/></${OslonaWidoku}>
         ${Object.keys(ramki).length > 0 && html`<${OslonaWidoku} klucz="apl-gniazdo"><${Leniwy} pakiet="aplikacje" nazwa="AplGniazdo" widoczna=${ramkaApl}/></${OslonaWidoku}>`}
         ${telefon && (trasa.widok === "rozmowca" || trasa.widok === "app") && html`<${DokRozmowcow} trasa=${trasa}/>`}
       </main>

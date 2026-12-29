@@ -1,6 +1,6 @@
 // Pliki w rozmowie (docs/HQ.md „Aplikacja”): karta pliku z miniaturą i akcjami (Podgląd, Pobierz, Kopiuj ścieżkę,
 // Odpal dla HTML, Otwórz w nowej karcie, Kopiuj obraz, Pokaż w folderze), ścieżka floty w tekście (klik = podgląd),
-// obraz z dysku floty w Markdownie i okno podglądu. Bezpieczeństwo (§16.4): blob tylko jako src obrazu, wideo i dźwięku
+// obraz z dysku floty w Markdownie; okno podglądu to pakiet „plik” (34-plik-podglad.js). Bezpieczeństwo (§16.4): blob tylko jako src obrazu, wideo i dźwięku
 // albo <a download>; SVG nigdy jako blob (<img> z adresem /file, który ma CSP sandbox); „Otwórz w nowej karcie” zawsze
 // na /file; PDF w <iframe sandbox> z /file, z linkiem zapasowym, gdy przeglądarka nie pokaże PDF w ramce. Bez logowania
 // (127.0.0.1, docs/NATYWNIE.md W11) /file nie dostanie tokenu sesji: SVG jako data:, a nowa karta i PDF przez link
@@ -18,15 +18,18 @@ function useObrazPliku(path) {
   return svg ? svgUrl : blob;
 }
 
+function dotknijPliku(plik) {
+  if ((plik.kind === "text" || plik.kind === "html") && !Zasoby.oszczednie()) Zasoby.wez("tekstPliku")?.(plik.path).catch(() => {});
+}
 function SciezkaPliku({ sciezka, kod, children }) {
   const plik = useMemo(() => fileFromPath(sciezka), [sciezka]);
   return html`<button type="button" class=${cx("j-sciezka", kod && "is-kod")} title=${sciezka}
-    onClick=${() => akcje.podglad(plik)}>${children && children.length ? children : krotkaSciezka(sciezka)}</button>`;
+    onPointerDown=${() => dotknijPliku(plik)} onClick=${() => akcje.podglad(plik)}>${children && children.length ? children : krotkaSciezka(sciezka)}</button>`;
 }
 
 function ObrazPliku({ sciezka, alt }) {
   const src = useObrazPliku(sciezka);
-  return html`<button type="button" class="j-md-obraz" title=${sciezka} onClick=${() => akcje.podglad(fileFromPath(sciezka))}>
+  return html`<button type="button" class="j-md-obraz" title=${sciezka} onClick=${() => akcje.podglad({ ...fileFromPath(sciezka), miniatura: src })}>
     ${src ? html`<img src=${src} alt=${alt || fileFromPath(sciezka).name} loading="lazy"/>` : html`<span>${fileFromPath(sciezka).name}</span>`}</button>`;
 }
 
@@ -42,12 +45,12 @@ function MiniaturaPliku({ plik, src }) {
 }
 
 // akcje pliku jako lista (menu karty i stopka podglądu); `uwaga` pokazuje wynik (skopiowano, błąd)
-function akcjePliku(plik, host, uwaga) {
+function akcjePliku(plik, host, uwaga, miniatura) {
   const wykonaj = (fn, ok) => async () => {
     try { await fn(); if (ok) uwaga(ok); } catch (e) { uwaga(e.message || String(e), true); }
   };
   const p = [
-    { id: "podglad", ikona: "ext", tekst: T("plik.podglad"), akcja: () => akcje.podglad(plik) },
+    { id: "podglad", ikona: "ext", tekst: T("plik.podglad"), akcja: () => akcje.podglad(miniatura ? { ...plik, miniatura } : plik) },
     { id: "pobierz", ikona: "dl", tekst: T("plik.pobierz"), akcja: wykonaj(() => downloadFile(plik)) },
     { id: "kopiuj", ikona: "copy", tekst: T("plik.kopiuj_sciezke"),
       akcja: wykonaj(() => copyText(hostPathOf(plik.path, host)), T("plik.skopiowano")) },
@@ -82,23 +85,19 @@ function useUwaga() {
 
 // karta pliku: miniatura i nazwa otwierają podgląd; obok Pobierz (Odpal dla HTML) i menu z resztą akcji; film ma
 // wyraźny przycisk z napisem „Edytuj film” (26.11 właściciel: mały długopis był niewidoczny)
-// `obraz`: gotowy adres obrazu z kompozytora (wiadomość w drodze albo właśnie zapisana); plik bez ścieżki = wiadomość
-// w drodze: karta wygląda jak po zapisie, akcje czekają na zapis
-function KartaPliku({ plik, kompakt = false, obraz = null }) {
+function KartaPliku({ plik, kompakt = false }) {
   const host = useHost();
   const [menu, setMenu] = useState(null);
   const [uwaga, pokazUwage] = useUwaga();
-  const zDysku = useObrazPliku(!obraz && plik && plik.kind === "image" ? plik.path : null);
-  const src = obraz || zDysku;
-  if (!plik || (!plik.path && !obraz)) return null;
-  const wDrodze = !plik.path;
-  const pozycje = akcjePliku(plik, host, pokazUwage);
+  const src = useObrazPliku(plik && plik.kind === "image" ? plik.path : null);
+  if (!plik || !plik.path) return null;
+  const pozycje = akcjePliku(plik, host, pokazUwage, src);
   const glowna = pozycje.find((x) => x.id === ({ html: "odpal", video: "edytuj" }[plik.kind] || "pobierz"));
   const opis = src === false ? T("plik.nie_wczytano")
     : [T(`plik.r_${plik.kind || "other"}`), plik.size != null ? bytes(plik.size) : null].filter(Boolean).join(" · ");
   return html`<div class=${cx("j-plik", kompakt && "is-kompakt", plik.kind === "image" && !kompakt && src !== false && "is-obraz")}
-    data-plik=${plik.path || undefined} inert=${wDrodze || undefined}>
-    <button type="button" class="j-plik-otworz" onClick=${() => akcje.podglad(plik)} title=${plik.path}
+    data-plik=${plik.path}>
+    <button type="button" class="j-plik-otworz" onPointerDown=${() => dotknijPliku(plik)} onClick=${() => akcje.podglad(src ? { ...plik, miniatura: src } : plik)} title=${plik.path}
       aria-label=${T("plik.otworz", { nazwa: plik.name })}>
       <${MiniaturaPliku} plik=${plik} src=${src}/>
       <span class="j-plik-t"><span class="j-plik-n">${plik.name}</span><span class="j-plik-o">${opis}</span></span>
@@ -116,55 +115,35 @@ function KartaPliku({ plik, kompakt = false, obraz = null }) {
   </div>`;
 }
 
-// okno podglądu (sklep.podglad): obraz, wideo, dźwięk, PDF, tekst i kod HTML (jako tekst, bez wykonywania)
-function PodgladPliku() {
-  const plik = useSklep((s) => s.podglad);
-  return plik ? html`<${OknoPodgladu} key=${plik.path} plik=${plik}/>` : null;
+// Obrazy jednej wiadomości w jednym niskim rzędzie, całe i bez pasków z nazwą, a gdy się nie mieszczą, przewijane w bok
+// (24.12 właściciel: trzy zrzuty zajęły cały ekran rozmowy). Stuknięcie otwiera podgląd, a w nim przechodzi się po rzędzie.
+// `obrazy`: [{plik, obraz}], `obraz` = gotowy adres z kompozytora (jak w KartaPliku)
+function ObrazRzedu({ plik, obraz, grupa }) {
+  const zDysku = useObrazPliku(obraz ? null : plik.path);
+  const src = obraz || zDysku;
+  return html`<button type="button" class="j-rzad-o" title=${plik.name} disabled=${!plik.path} data-plik=${plik.path || undefined}
+    aria-label=${src === false ? `${plik.name}: ${T("plik.nie_wczytano")}` : T("plik.otworz", { nazwa: plik.name })}
+    onClick=${() => akcje.podglad({ ...plik, grupa, miniatura: src })}>
+    ${src ? html`<img src=${src} alt="" decoding=${obraz ? "sync" : "async"}/>` : html`<${Ikona} n=${src === false ? "x" : IKONA_RODZAJU.image} r=${20}/>`}</button>`;
 }
 
-// 12.12: podgląd ucinał tekst do 60 tys. znaków, więc „zaznacz wszystko, kopiuj” z pliku promptu (131 tys.) dawało
-// połowę promptu; podgląd trzyma do 2 mln znaków, a „Kopiuj całość” kopiuje cały plik
-const PODGLAD_TEKST_MAKS = 2_000_000;
-function OknoPodgladu({ plik }) {
-  const host = useHost();
-  const [uwaga, pokazUwage] = useUwaga();
-  const media = ["image", "video", "audio"].includes(plik.kind);
-  const src = useObrazPliku(plik.kind === "image" ? plik.path : null);
-  const blob = useBlobUrl(media && plik.kind !== "image" ? plik.path : null);
-  const pdf = useAdresPliku(plik.kind === "pdf" ? plik.path : null);
-  const [tekst, setTekst] = useState(null);
-  const [blad, setBlad] = useState(false);
-  useEffect(() => {
-    if (plik.kind !== "text" && plik.kind !== "html") return undefined;
-    let zywy = true;
-    api.fileBlob(plik.path).then((b) => b.text()).then((t) => zywy && setTekst(t), () => zywy && setBlad(true));
-    return () => { zywy = false; };
-  }, [plik.path]);
-  const zamknij = () => akcje.podglad(null);
-  const pozycje = akcjePliku(plik, host, pokazUwage).filter((x) => x.id !== "podglad");
-  if (tekst) pozycje.push({ id: "kopiuj-calosc", ikona: "copy", tekst: T("plik.kopiuj_calosc"), akcja: async () => {
-    try { await copyText(tekst); pokazUwage(T("plik.skopiowano_calosc", { n: tekst.length.toLocaleString() })); }
-    catch (e) { pokazUwage(e.message || String(e), true); }
-  } });
-  const stopka = html`<div class="j-podglad-akcje">
-    ${pozycje.map((x, i) => html`<${Przycisk} key=${x.id} rodzaj=${i === 0 ? "mocny" : "zwykly"} maly ikona=${x.ikona} onClick=${x.akcja}>${x.tekst}</${Przycisk}>`)}
-    ${uwaga && html`<span class=${cx("j-plik-uwaga", uwaga.zle && "is-zle")} role="status">${uwaga.tekst}</span>`}</div>`;
-  let tresc;
-  if (plik.kind === "image") tresc = src ? html`<img class="j-podglad-obraz" src=${src} alt=${plik.name}/>` : src === false ? html`<p class="j-podglad-uwaga">${T("plik.nie_wczytano")}</p>` : html`<${Spinner}/>`;
-  else if (plik.kind === "video") tresc = blob ? html`<video class="j-podglad-obraz" src=${blob} controls playsinline></video>` : blob === false ? html`<p class="j-podglad-uwaga">${T("plik.nie_wczytano")}</p>` : html`<${Spinner}/>`;
-  else if (plik.kind === "audio") tresc = blob ? html`<audio class="j-podglad-audio" src=${blob} controls></audio>` : blob === false ? html`<p class="j-podglad-uwaga">${T("plik.nie_wczytano")}</p>` : html`<${Spinner}/>`;
-  else if (plik.kind === "pdf") {
-    // /file (to samo pochodzenie co panel) tylko w <iframe sandbox>; link podglądu :9120 to inne pochodzenie z CSP
-    // sandbox z serwera, więc ramka bez atrybutu sandbox (z nim Chrome blokuje przeglądarkę PDF w każdej ramce)
-    tresc = pdf ? html`<iframe class="j-podglad-pdf" sandbox=${zTokenem() ? undefined : ""} src=${pdf} title=${plik.name} referrerpolicy="no-referrer"></iframe>
-      <p class="j-podglad-uwaga">${T("plik.pdf_zapas")} <a class="j-link" href=${pdf} target="_blank" rel="noopener noreferrer">${T("plik.nowa_karta")}</a></p>`
-      : pdf === false ? html`<p class="j-podglad-uwaga">${T("plik.nie_wczytano")}</p>` : html`<${Spinner}/>`;
-  } else if (plik.kind === "text" || plik.kind === "html") {
-    tresc = blad ? html`<p class="j-podglad-uwaga">${T("plik.nie_wczytano")}</p>`
-      : html`<pre class="j-podglad-tekst" tabIndex="0">${tekst == null ? T("plik.wczytuje") : tekst.slice(0, PODGLAD_TEKST_MAKS)}</pre>`;
-  } else tresc = html`<p class="j-podglad-uwaga">${T("plik.bez_podgladu")}</p>`;
-  return html`<${Okno} tytul=${plik.name} onZamknij=${zamknij} klasa="j-podglad" stopka=${stopka}>
-    <p class="j-podglad-sciezka" title=${plik.path}>${hostPathOf(plik.path, host)}${plik.size != null ? ` · ${bytes(plik.size)}` : ""}</p>
-    <div class=${cx("j-podglad-t", `is-${plik.kind}`)}>${tresc}</div>
-  </${Okno}>`;
+function RzadObrazow({ obrazy }) {
+  const grupa = obrazy.map((x) => x.plik).filter((p) => p.path);
+  return html`<div class=${cx("j-rzad", obrazy.length === 1 && "is-jeden")}>${obrazy.map((x, i) =>
+    html`<${ObrazRzedu} key=${x.plik.path || i} plik=${x.plik} obraz=${x.obraz} grupa=${grupa}/>`)}</div>`;
+}
+
+// pliki w odpowiedzi agenta: jeden obraz to duża karta, od dwóch obrazy idą w rząd
+function PlikiAgenta({ pliki }) {
+  const obrazy = pliki.filter((p) => p.kind === "image");
+  const rzad = obrazy.length > 1;
+  return html`<div class="j-pliki">${rzad && html`<${RzadObrazow} obrazy=${obrazy.map((plik) => ({ plik }))}/>`}
+    ${pliki.filter((p) => !rzad || p.kind !== "image").map((p) => html`<${KartaPliku} key=${p.path} plik=${p}/>`)}</div>`;
+}
+
+// okno podglądu (sklep.podglad); jeden klucz dla całego rzędu, żeby przejście do następnego obrazu nie otwierało okna od nowa
+function PodgladPliku() {
+  const plik = useSklep((s) => s.podglad);
+  return plik ? html`<${Leniwy} pakiet="plik" nazwa="OknoPodgladu" key=${plik.grupa ? "grupa" : plik.path} plik=${plik}
+    zastepczy=${html`<${Okno} tytul=${plik.name} onZamknij=${() => akcje.podglad(null)} klasa="j-podglad"><${Spinner}/></${Okno}>`}/>` : null;
 }

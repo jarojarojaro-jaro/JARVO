@@ -83,6 +83,25 @@ const stanWpisu = (przebiegi, id) => (przebiegiWpisu(przebiegi, id)[0] || {}).st
 // przebieg wiadomości, który czeka (Os.czekaWiadomosc): linia „W kolejce” pod nią zamiast pustego dymka agenta
 const czekajacyWpisu = (przebiegi, id) => przebiegiWpisu(przebiegi, id).find(Os.czekaWiadomosc) || null;
 
+// Wklejone kawałki cudzych wiadomości (`dane.cytaty`, miejsca liczy serwer) stoją wcięte na szaro, słowa właściciela normalnie.
+function trescZCytatami(tekst, cytaty) {
+  if (!cytaty || !cytaty.length) return renderujInline(Md.linki(tekst));
+  const kawalki = [];
+  let od = 0;
+  const moje = (koniec) => {
+    const t = tekst.slice(od, koniec).trim();
+    if (t) kawalki.push(html`<div key=${od}>${renderujInline(Md.linki(t), `w${od}-`)}</div>`);
+  };
+  for (const c of cytaty) {
+    moje(c.od);
+    const autor = c.kto ? `${c.kto}, ${Czas.godzina(c.kiedy)}` : undefined;
+    kawalki.push(html`<blockquote key=${`c${c.od}`} class="j-cytat" title=${autor}>${renderujInline(Md.linki(tekst.slice(c.od, c.do).trim()), `c${c.od}-`)}</blockquote>`);
+    od = c.do;
+  }
+  moje(tekst.length);
+  return kawalki;
+}
+
 function WiadomoscWlasciciela({ x, k, rozmowca }) {
   const o = x.oczekuje, w = x.wpis || {};
   // Długi prompt nie może blokować pierwszej klatki po Enter. Pełny tekst z linkami po potwierdzeniu lub błędzie.
@@ -94,10 +113,12 @@ function WiadomoscWlasciciela({ x, k, rozmowca }) {
     .concat((w.zalaczniki || []).filter((z) => z && z.path).map((z) => ({ ...fileFromPath(z.path), ...z })))
     .concat((w.obrazy || []).filter((b) => b && b.path).map((b) => ({ ...fileFromPath(b.path), size: b.size })))
     .map((p) => [p.path, p])).values()];
-  const obrazy = o ? (o.obrazy || []).filter((b) => OBRAZ_DATA.test(b.dane || "")) : [];
   // obrazy tej wiadomości z kompozytora (ObrazyWyslane po kluczu wysyłki): zapisana karta nie pobiera ich drugi raz
   const zKompozytora = (!o && w.klucz && ObrazyWyslane.get(w.klucz)) || [];
   const gotowy = new Map((w.obrazy || []).map((b, i) => [b && b.path, zKompozytora[i] || null]));
+  const obrazy = (o ? (o.obrazy || []).filter((b) => OBRAZ_DATA.test(b.dane || "")).map((b) => ({ plik: plikObrazuWDrodze(b), obraz: b.dane })) : [])
+    .concat(pliki.filter((p) => p.kind === "image").map((p) => ({ plik: p, obraz: gotowy.get(p.path) || null })));
+  const reszta = pliki.filter((p) => p.kind !== "image");
   // dopisana do trwającej tury (Enter w trakcie pracy, „Wyślij teraz do trwającej pracy” albo sama z kolejki):
   // „Dopisuję…”, potem „Dopisana”; wróciła do kolejki albo poszła jako własna tura = pokazuje to jej żywy dymek
   const dop = !!(w.dane && w.dane.dopisane_do);
@@ -108,10 +129,10 @@ function WiadomoscWlasciciela({ x, k, rozmowca }) {
     ${bezposrednio && adresaci.length > 0 && html`<p class="j-msg-tag"><${Ikona} n="turn" r=${14}/>
       <span>${T("msg.bezposrednio")} · ${adresaci.map(nazwaAgenta).join(", ")}</span></p>`}
     ${x.tekst && html`<div class=${cx("j-babel", o && o.stan === "blad" && "is-blad")} title=${czasPelny(x.ts)}>
-      ${rozmowca && html`<${Zrodlo} zrodlo=${x.zrodlo}/>`}${wDrodze ? `${x.tekst.slice(0, 256)}…` : renderujInline(Md.linki(x.tekst))}</div>`}
-    ${(obrazy.length > 0 || pliki.length > 0) && html`<div class="j-msg-pliki">
-      ${obrazy.map((b, i) => html`<${KartaPliku} key=${i} plik=${plikObrazuWDrodze(b)} obraz=${b.dane}/>`)}
-      ${pliki.map((p) => html`<${KartaPliku} key=${p.path} plik=${p} kompakt=${p.kind !== "image"} obraz=${gotowy.get(p.path) || null}/>`)}</div>`}
+      ${rozmowca && html`<${Zrodlo} zrodlo=${x.zrodlo}/>`}${wDrodze ? `${x.tekst.slice(0, 256)}…` : trescZCytatami(x.tekst, w.dane && w.dane.cytaty)}</div>`}
+    ${(obrazy.length > 0 || reszta.length > 0) && html`<div class="j-msg-pliki">
+      ${obrazy.length > 0 && html`<${RzadObrazow} obrazy=${obrazy}/>`}
+      ${reszta.map((p) => html`<${KartaPliku} key=${p.path} plik=${p} kompakt=${true}/>`)}</div>`}
     ${o && html`<${StanWysylki} o=${o} k=${k}/>`}
     ${(stanDop === "dopisany" || stanDop === "wlaczony" || (dop && !stanDop)) && html`<p class="j-msg-stan is-dop">
       <${Ikona} n="plus" r=${12}/>${T(stanDop === "dopisany" ? "msg.dopisuje" : "msg.dopisana")}</p>`}
@@ -147,14 +168,17 @@ const zPrzymiotnik = (p, r) => { const m = p.toLowerCase();
   return r.toLowerCase() !== "karta" || !(PRZYMIOTNIK[m] || /(owa|na|ta|ja|ia)$/.test(m)) ? p : zJak(p, PRZYMIOTNIK[m] || m.slice(0, -1) + "e"); };
 // w wiadomości o płatności „karta” to karta płatnicza, a w wiadomości o sprzęcie karta graficzna (22.12: „Do środka zadania”);
 // te same słowa co _PLATNOSC, _ROZMOWA_O_PLATNOSCI i _ROZMOWA_O_SPRZECIE w styl.py
-const O_INNEJ_KARCIE = /(?<![\p{L}\d])(?:sald[oaue]|doładow\p{L}*|sejf\p{L}*|płatnoś\p{L}*|numer\p{L}*|visa|mastercard|solcard|revolut|przedpłacon\p{L}*|cv[vc]|3-?d ?secure|3ds|bank\p{L}*|zapła[tc]\p{L}*|zakup\p{L}*|kup(?:i[łćl]\p{L}*|ion\p{L}*|uj\p{L}*)?|sklep\p{L}*|transakcj\p{L}*|obciąż\p{L}*|declin\p{L}*|wydawc\p{L}*|stripe|checkout|blik|graficzn\p{L}*|gpu|vram|nvidia|geforce|radeon|rtx|gtx)(?![\p{L}\d])|(?<!\p{L})(?:USD|zł)(?![\p{L}\d])/iu;
+const O_INNEJ_KARCIE = /(?<![\p{L}\d])(?:sald[oaue]|doładow\p{L}*|sejf\p{L}*|płatnoś\p{L}*|numer\p{L}*|visa|mastercard|solcard|revolut|przedpłacon\p{L}*|cv[vc]|3-?d ?secure|3ds|bank\p{L}*|zapła[tc]\p{L}*|zakup\p{L}*|kup(?:i[łćl]\p{L}*|ion\p{L}*|uj\p{L}*)?|sklep\p{L}*|transakcj\p{L}*|obciąż\p{L}*|declin\p{L}*|wydawc\p{L}*|stripe|checkout|blik|graficzn\p{L}*|gpu|vram|nvidia|geforce|radeon|rtx|gtx|rx|3d)(?![\p{L}\d])|(?<!\p{L})(?:USD|zł)(?![\p{L}\d])/iu;
 const bezKarty = (t) => (!t || !/kar(t|ci)/i.test(t) || O_INNEJ_KARCIE.test(t) ? t : t.split(/(`[^`\n]*`)/).map((c, i) => (i % 2 ? c : c.replace(KARTA_RE,
   (_, przed, p, odstep, r, czas) => przed + (p ? zPrzymiotnik(p, r) + odstep : "") + zJak(r, KARTA[r.toLowerCase()]) + (czas && r.toLowerCase() === "karta" ? czas.slice(0, -1) + "o" : czas || "")))).join(""));
 // „[[oddaj]]” (jarvo/sesje_omp.py): skończona sprawa oddana w trakcie tury; w widoku bez znacznika
-const bezZnacznika = (t) => bezKarty(t && (t.includes(ZNACZNIK_TAK) || t.includes(Os.ZNACZNIK_ODDAJ) || t.includes("[[zgoda-platnosc:"))
-  ? t.split(ZNACZNIK_TAK).join("").split(Os.ZNACZNIK_ODDAJ).join("").replace(Os.PROSBA_PLATNOSCI_G, "").trim() : t);
-const czekaNaTak = (x) => !!(x && (x.czeka_na_tak || String(x.tekst || "").includes(ZNACZNIK_TAK)
-  || (x.przebieg && String(x.przebieg.tekst || "").includes(ZNACZNIK_TAK)) || Os.prosbaPlatnosci(x.tekst)));
+// Sesje omp (Operator, Kernel: agent „s:…”) nie mają listy zadań floty, więc „karta” znaczy u nich to, co napisały.
+const bezZnacznika = (t, agent) => {
+  const czysty = t && (t.includes(ZNACZNIK_TAK) || t.includes(Os.ZNACZNIK_ODDAJ) || t.includes("[[zgoda-platnosc:"))
+    ? t.split(ZNACZNIK_TAK).join("").split(Os.ZNACZNIK_ODDAJ).join("").replace(Os.PROSBA_PLATNOSCI_G, "").trim() : t;
+  return String(agent || "").startsWith("s:") ? czysty : bezKarty(czysty);
+};
+const czekaNaTak = (x) => !!(x && (Os.pyta(x) || (x.przebieg && String(x.przebieg.tekst || "").includes(ZNACZNIK_TAK))));
 
 // Zgoda na płatność: kwota i sklep z prośby agenta, zgodę zapisuje serwer dopiero po kliknięciu właściciela (jeden
 // sklep, jedna płatność, 30 minut); napisane „tak” jej nie daje
@@ -167,8 +191,9 @@ function ZgodaPlatnosci({ prosba, pozycja, tak, ctx }) {
     setStan("wysyla");
     try {
       await wyslij(ctx.watek, { ...prosba, pozycja });
-      setStan(null);
-    } catch (e) { setStan({ blad: (e && e.message) || T("plat.blad") }); }
+      // przyciski zostają zablokowane, aż w rozmowie stanie decyzja; bez strumienia przychodzi tym odczytem
+      akcje.otworzWatek(ctx.watek).catch(() => akcje.dociagnijOs(ctx.watek));
+    } catch (e) { setStan({ blad: e.tekst() }); }
   };
   const wysyla = stan === "wysyla";
   return html`<div class="j-tak" role="group" aria-label=${T("plat.etykieta")} data-zgoda-platnosci=${prosba.odbiorca}>
@@ -202,23 +227,21 @@ function TakNie({ tak, ctx }) {
 function WiadomoscAgenta({ x, ctx, ostatniaPrzebiegu, tak }) {
   const pomin = useMemo(() => new Set((x.pliki || []).map((p) => p.path)), [x.pliki]);
   const bezposrednio = x.tryb === "bezposrednio" && x.agent !== ctx.koordynator && !ctx.rozmowca;
-  const tekst = bezZnacznika(x.tekst);
+  const tekst = bezZnacznika(x.tekst, x.agent);
   const platnosc = tak ? Os.prosbaPlatnosci(x.tekst) : null;
   const rutyna = x.rodzaj === "rutyna" ? (x.rutyna && x.rutyna.nazwa) || T("rap.rutyna") : null;
   // wcześniejsze teksty tury mają własne godziny (PracaTury): nagłówek nosi godzinę pierwszego, odpowiedź swoją
-  const pierwszy = ctx.jawne ? Os.pierwszyTekst(x.kroki) : null;
+  const pierwszy = Os.pierwszyTekst(x.kroki);
   const naglowekTs = pierwszy ? pierwszy.ts : x.ts;
   return html`<article class=${cx("j-msg", "j-msg-ag", rutyna && "is-rutyna")} data-pozycja=${x.id} data-agent=${x.agent}>
     <h3 class="j-sr">${nazwaTury(x.agent, x.czat)}${rutyna ? ` · ${rutyna}` : ""}, ${Czas.godzina(naglowekTs)}</h3>
     <${NaglowekAgenta} agent=${x.agent} ts=${naglowekTs} bezposrednio=${bezposrednio} rutyna=${rutyna} silnik=${x.silnik} czat=${x.czat}/>
-    ${x.kroki && x.kroki.length > 0 && html`<${PracaTury} kroki=${x.kroki} jawne=${ctx.jawne} szczegoly=${ctx.szczegoly} watek=${ctx.watek}/>`}
+    ${x.kroki && x.kroki.length > 0 && html`<${PracaTury} kroki=${x.kroki} szczegoly=${ctx.szczegoly} watek=${ctx.watek} agent=${x.agent}/>`}
     ${x.poprzedniRaport && html`<details class="j-msg-meta"><summary>${L("Wcześniejsza wersja raportu", "Earlier report")} · ${Czas.godzina(x.poprzedniRaport.ts)}</summary>
-      <${TrescMd} tekst=${bezZnacznika(x.poprzedniRaport.tekst)} pomin=${pomin} klasa="j-msg-t"/></details>`}
+      <${TrescMd} tekst=${bezZnacznika(x.poprzedniRaport.tekst, x.agent)} pomin=${pomin} klasa="j-msg-t"/></details>`}
     ${pierwszy && html`<time class="j-msg-wt">${Czas.godzina(x.ts)}</time>`}
     ${(ctx.karta && ctx.karta(tekst, pomin)) || html`<${TrescMd} tekst=${tekst} pomin=${pomin} klasa="j-msg-t"/>`}
-    ${x.pliki && x.pliki.length > 0 && html`<div class="j-pliki">${x.pliki.map((p) => html`<${KartaPliku} key=${p.path} plik=${p}/>`)}</div>`}
-    ${x.przebieg_id && ctx.watek && (x.kroki || []).some((k) => k.narzedzie === "delegate_task") && html`<${Leniwy} pakiet="podglad"
-      nazwa="PodagenciLinia" watek=${ctx.watek} pidy=${x.przebiegi || [x.przebieg_id]}/>`}
+    ${x.pliki && x.pliki.length > 0 && html`<${PlikiAgenta} pliki=${x.pliki}/>`}
     ${tak && (platnosc ? html`<${ZgodaPlatnosci} prosba=${platnosc} pozycja=${x.id} tak=${tak} ctx=${ctx}/>` : html`<${TakNie} tak=${tak} ctx=${ctx}/>`)}
     ${ostatniaPrzebiegu && x.wykonawca && html`<p class="j-msg-meta j-wykonawca">
       ${L("Odpowiedź", "Answered by")}: ${x.wykonawca.dostawca} · ${x.wykonawca.model}
@@ -255,7 +278,7 @@ const KROKI_NAJPIERW = 80;
 
 function SzczegolyKroku(p) {
   const stan = usePakiet("krok");
-  if (stan !== "ok") return html`<div id=${p.id} class="j-krok-sz" role="status">${T(stan === "blad" ? "krok.nie_wczytano" : "krok.wczytuje")}</div>`;
+  if (stan !== "ok") return html`<div id=${p.id} class="j-krok-sz" role="status">${stan === "blad" ? T("krok.nie_wczytano") : p.skrotKroku}</div>`;
   return html`<${Zasoby.wez("KrokSzczegoly")} ...${p}/>`;
 }
 
@@ -265,10 +288,10 @@ function SzczegolyKroku(p) {
 // o szczegóły (KrokSzczegoly), myśl i komentarz pokazują całość, krok Hermesa bez adresu swój podgląd. Na żywo widać
 // ostatnie KROKI_ZYWE linie, reszta pod „Pokaż wcześniejsze”. Każda linia to osobny komponent (memo): delta myśli
 // i wyjście narzędzia rysują tylko swój krok.
-const KROKI_ZYWE = 6;
+const KROKI_ZYWE = 3;
 const skrot = (t) => String(t || "").replace(/\s+/g, " ").trim().slice(0, 200);
 
-const KrokLinia = React.memo(function KrokLiniaW({ k, klucz, otwarty, trwa, szczegoly, watek, id, przelacz }) {
+const KrokLinia = React.memo(function KrokLiniaW({ k, klucz, otwarty, trwa, szczegoly, watek, id, przelacz, agent }) {
   const tekstowy = k.komentarz != null;
   if (tekstowy && trwa) {       // myśl, która właśnie się pisze: cały tekst, przewinięty na koniec
     return html`<li class=${cx("is-komentarz", k.mysl && "is-mysl", "is-trwa")}><time>${Czas.godzina(k.ts)}</time>
@@ -279,8 +302,8 @@ const KrokLinia = React.memo(function KrokLiniaW({ k, klucz, otwarty, trwa, szcz
     // linia przycisku zawsze jedna (skrót), pełny tekst po rozwinięciu pod nią, w kolumnie treści (nie pod godziną)
     return html`<li class=${cx("is-komentarz", k.mysl && "is-mysl", "is-linia")}><time>${Czas.godzina(k.ts)}</time>
       <button type="button" class="j-kroki-o j-kroki-k" aria-expanded=${String(otwarty)} onClick=${() => przelacz(klucz)}>
-        <span>${k.mysl ? html`<b>${T("krok.mysl")}</b>` : skrot(bezZnacznika(k.komentarz))}</span><${Ikona} n="right" r=${12}/></button>
-      ${otwarty && html`<div class="j-kroki-kom">${k.mysl ? html`<p>${k.komentarz}</p>` : html`<${TrescMd} tekst=${bezZnacznika(k.komentarz)}/>`}</div>`}</li>`;
+        <span>${k.mysl ? html`<b>${T("krok.mysl")}</b>` : skrot(bezZnacznika(k.komentarz, agent))}</span><${Ikona} n="right" r=${12}/></button>
+      ${otwarty && html`<div class="j-kroki-kom">${k.mysl ? html`<p>${k.komentarz}</p>` : html`<${TrescMd} tekst=${bezZnacznika(k.komentarz, agent)}/>`}</div>`}</li>`;
   }
   const zRef = !!(watek && k.ref);
   const rozwin = zRef || k.detail || k.podglad || k.kod || k.generuje;
@@ -288,9 +311,11 @@ const KrokLinia = React.memo(function KrokLiniaW({ k, klucz, otwarty, trwa, szcz
   return html`<li class=${cx(k.blad && "is-blad", trwa && "is-trwa", "is-linia")}>
     <time>${Czas.godzina(k.ts)}</time>
     ${rozwin ? html`<button type="button" class="j-kroki-o j-kroki-k" aria-expanded=${String(otwarty)} aria-controls=${id}
+        onPointerDown=${() => { if (!otwarty && zRef && !trwa && !Zasoby.oszczednie()) Zasoby.wez("odczytajKrok")?.(watek, k.ref).catch(() => {}); }}
         onClick=${() => przelacz(klucz)}><span>${opis}</span><${Ikona} n="right" r=${12}/></button>`
       : html`<span class="j-kroki-o">${opis}</span>`}
-    ${otwarty && (zRef && !trwa ? html`<${SzczegolyKroku} id=${id} watek=${watek} krokRef=${k.ref}/>`
+    ${otwarty && (zRef && !trwa ? html`<${SzczegolyKroku} id=${id} watek=${watek} krokRef=${k.ref}
+      skrotKroku=${`${czasownik(k)}${Os.szczegolKroku(k)}${k.czas_ms > 0 ? ` · ${Czas.trwanie(k.czas_ms / 1000)}` : ""}`}/>`
       : html`<div class="j-krok-sz" id=${id}>
         <p class="j-krok-sz-h">${Os.szczegolKroku(k)}${szczegoly && k.czas_ms > 0 ? ` · ${Czas.trwanie(k.czas_ms / 1000)}` : ""}</p>
         ${k.kod && html`<${KodKroku} k=${k} zywy=${trwa}/>`}
@@ -299,7 +324,7 @@ const KrokLinia = React.memo(function KrokLiniaW({ k, klucz, otwarty, trwa, szcz
       </div>`)}</li>`;
 });
 
-function KrokiLista({ kroki, szczegoly, watek, zywe }) {
+function KrokiLista({ kroki, szczegoly, watek, zywe, agent }) {
   const [wszystkie, setWszystkie] = useState(false);
   const [rozwiniete, setRozwiniete] = useState(() => new Set());
   const id = useIdJarvo();
@@ -315,12 +340,14 @@ function KrokiLista({ kroki, szczegoly, watek, zywe }) {
   const linie = [];
   for (let i = start; i < kroki.length; i++) {
     const k = kroki[i], klucz = k.kid || k.ref || String(i);
-    linie.push(html`<${KrokLinia} key=${klucz} k=${k} klucz=${klucz} otwarty=${rozwiniete.has(klucz)} trwa=${i === trwa}
+    linie.push(html`<${KrokLinia} key=${klucz} k=${k} agent=${agent} klucz=${klucz} otwarty=${rozwiniete.has(klucz)} trwa=${i === trwa}
       szczegoly=${szczegoly} watek=${watek} id=${`${id}-${i}`} przelacz=${przelacz}/>`);
   }
+  // liczba jak w nagłówku (same narzędzia, bez myśli i komentarzy): ukryte i widoczne kroki sumują się do niego
+  const ukryte = start > 0 ? Os.krokiPodsumowanie(kroki.slice(0, start)).n : 0;
   return html`<div class="j-kroki-l">
     ${start > 0 && html`<button type="button" class="j-link" onClick=${() => setWszystkie(true)}>
-      ${T("kroki.wczesniejsze", { n: start })}</button>`}
+      ${ukryte ? T("kroki.wczesniejsze", { n: ukryte }) : T("kroki.wczesniejsze_mysli")}</button>`}
     <ol>${linie}</ol></div>`;
 }
 
@@ -356,32 +383,31 @@ function KodKroku({ k, zywy }) {
 // Prosty: zwinięta linia „12 kroków · 2:05” (przy trwającej pracy też ostatni krok), bez licznika błędów narzędzi
 // (zwykle odzyskane potknięcia, a czerwone „2 błędy” pod odpowiedzią wyglądało jak awaria; błąd widać na liście kroków);
 // Otwarta lista nie rozwija narzędzi. Tylko bieżący opis myślenia jest widoczny automatycznie.
-const Kroki = React.memo(function KrokiW({ kroki, szczegoly, zywe, watek }) {
+const Kroki = React.memo(function KrokiW({ kroki, szczegoly, zywe, watek, agent }) {
   const [otwarte, setOtwarte] = useState(!!zywe);
   useEffect(() => setOtwarte(!!zywe), [zywe]);
   const id = useIdJarvo();
   const s = Os.krokiPodsumowanie(kroki);
   if (!s.n) return kroki.length ? html`<div class=${cx("j-kroki", zywe && "is-zywe")}>
-    <${KrokiLista} kroki=${kroki} szczegoly=${szczegoly} watek=${watek} zywe=${zywe}/></div>` : null;
+    <${KrokiLista} kroki=${kroki} szczegoly=${szczegoly} watek=${watek} zywe=${zywe} agent=${agent}/></div>` : null;
   return html`<div class=${cx("j-kroki", zywe && "is-zywe")}>
     <button type="button" class="j-kroki-b" aria-expanded=${String(otwarte)} aria-controls=${id} onClick=${() => setOtwarte(!otwarte)}>
       <${Ikona} n="right" r=${14}/><span>${T("os.kroki", { n: s.n })}${zywe ? html`<${CzasKrokow} s=${s}/>` : s.sekundy ? ` · ${Czas.trwanie(s.sekundy)}` : ""}</span>
       ${szczegoly && s.bledy > 0 && html`<span class="j-kroki-blad">· ${T("kroki.bledy", { n: s.bledy })}</span>`}
       ${zywe && s.ostatni && html`<span class="j-kroki-teraz">· ${czasownik(s.ostatni)}</span>`}
     </button>
-    <div id=${id} hidden=${!otwarte}>${otwarte && html`<${KrokiLista} kroki=${kroki} szczegoly=${szczegoly} watek=${watek} zywe=${zywe}/>`}</div>
+    <div id=${id} hidden=${!otwarte}>${otwarte && html`<${KrokiLista} kroki=${kroki} szczegoly=${szczegoly} watek=${watek} zywe=${zywe} agent=${agent}/>`}</div>
   </div>`;
 });
 
-// Praca tury w wiadomości: u agentów Hermesa (`jawne`) teksty sprzed kolejnych narzędzi widać od razu między zwiniętymi
-// grupami kroków (Os.czesciTury), na żywo jest tylko ostatnia grupa. W sesji omp (Operator, Kernel) taki tekst to
-// notatka robocza i zostaje w krokach: do właściciela pisze ona poleceniem `jarvo oddaj`.
-const PracaTury = React.memo(function PracaTuryW({ kroki, jawne, szczegoly, zywe, watek }) {
-  const czesci = useMemo(() => (jawne ? Os.czesciTury(kroki) : [{ kroki }]), [kroki, jawne]);
+// Praca tury w wiadomości: teksty sprzed kolejnych narzędzi widać od razu między zwiniętymi grupami kroków
+// (Os.czesciTury), na żywo jest tylko ostatnia grupa. Tak samo u agentów Hermesa i w sesjach omp (Operator, Kernel).
+const PracaTury = React.memo(function PracaTuryW({ kroki, szczegoly, zywe, watek, agent }) {
+  const czesci = useMemo(() => Os.czesciTury(kroki), [kroki]);
   return czesci.map((c, i) => (c.kroki
-    ? html`<${Kroki} key=${`k${i}`} kroki=${c.kroki} szczegoly=${szczegoly} zywe=${zywe && i === czesci.length - 1} watek=${watek}/>`
+    ? html`<${Kroki} key=${`k${i}`} kroki=${c.kroki} szczegoly=${szczegoly} zywe=${zywe && i === czesci.length - 1} watek=${watek} agent=${agent}/>`
     : html`<${React.Fragment} key=${`t${i}`}><time class="j-msg-wt">${Czas.godzina(c.ts)}</time>
-        <${TrescMd} tekst=${bezZnacznika(c.tekst)} klasa="j-msg-t"/></${React.Fragment}>`));
+        <${TrescMd} tekst=${bezZnacznika(c.tekst, agent)} klasa="j-msg-t"/></${React.Fragment}>`));
 });
 
 // czas kroków w trakcie tury: skończone narzędzia + trwające liczone co sekundę (29.11 właściciel: „ma liczyć na
@@ -480,15 +506,18 @@ function PrzyciskUruchomModel() {
 function BladPrzebiegu({ p }) {
   const b = p.blad || {};
   const kl = Os.klasaBledu(b);
-  const tekst = (isPL() ? b.komunikat : b.komunikat_en || b.komunikat) || T(`przebieg.${p.stan}`);
+  const urwana = Os.urwanaTura(p);
+  const ponow = !p.tlo && (!urwana || p.mozna_ponowic !== false);
+  const tekst = urwana && !ponow ? T(`przebieg.${b.kod === "przerwana_restartem" ? "restart" : p.stan}_bez_ponowienia`)
+    : (isPL() ? b.komunikat : b.komunikat_en || b.komunikat) || T(`przebieg.${p.stan}`);
   return html`<div class="j-blad-p" role="group" aria-label=${T("przebieg.blad")}>
     <p class="j-blad-t"><${Ikona} n="alert" r=${16}/><span>${tekst}</span></p>
     <${SzczegolyBledu} tekst=${b.szczegoly}/>
-    ${(kl.sekcja || kl.uruchomModel || !p.tlo) && html`<div class="j-blad-b">
+    ${(kl.sekcja || kl.uruchomModel || ponow) && html`<div class="j-blad-b">
       ${kl.uruchomModel && html`<${PrzyciskUruchomModel}/>`}
       ${kl.sekcja && html`<${Przycisk} maly onClick=${() => Trasa.idz({ widok: "ustawienia", sekcja: kl.sekcja, ...(kl.pod ? { pod: kl.pod } : {}) })}>
         ${T(kl.pod === "klucze" ? "blad.otworz_klucze" : kl.pod === "modele" ? "blad.otworz_modele" : "blad.otworz_model")}</${Przycisk}>`}
-      ${!p.tlo && html`<${Przycisk} maly rodzaj=${kl.uruchomModel ? "zwykly" : "mocny"} ikona="repeat" onClick=${() => akcje.ponow(p.id)}>${T("przebieg.ponow")}</${Przycisk}>`}
+      ${ponow && html`<${Przycisk} maly rodzaj=${kl.uruchomModel ? "zwykly" : "mocny"} ikona="repeat" onClick=${() => akcje.ponow(p.id)}>${T("przebieg.ponow")}</${Przycisk}>`}
     </div>`}</div>`;
 }
 
@@ -510,7 +539,7 @@ function ZaPraca({ p }) {
   const teraz = useTeraz(1000, !!q);
   if (!q) return null;
   return html`<span class="j-msg-za" data-za=${q.id}>${T("kolejka.za_praca")}${q.krok
-    ? html`: <b>${czasownik(q.krok)}</b>` : ""} · <span class="j-zywo-c">${Czas.trwanie(Math.max(0, teraz - q.od))}</span></span>`;
+    ? html`: <b>${czasownik(q.krok)}</b>` : ""} · <span class="j-zywo-c">${T("zywo.czas_tury", { czas: Czas.trwanie(teraz - q.od) })}</span></span>`;
 }
 
 // wiadomość właściciela czeka (Os.czekaWiadomosc): kolejka panelu (powód i przyciski), skrzynka sesji omp za trwającą
@@ -548,7 +577,7 @@ function MetaPrzebiegu({ p }) {
     : p.stan === "zatrzymane" ? T("przebieg.zatrzymane") : T("przebieg.dlugo");
   return html`<p class="j-msg-meta" data-stan=${p.stan}>${kolejka ? html`<span class="j-kropka"></span>` : null}<span>${tekst}</span>
     ${kolejka && html`<${PrzyciskiKolejki} p=${p}/>`}
-    ${p.stan === "zatrzymane" && !p.tlo && html`<button type="button" class="j-link" onClick=${() => akcje.ponow(p.id)}>${T("przebieg.ponow")}</button>`}
+    ${p.stan === "zatrzymane" && p.mozna_ponowic !== false && !p.tlo && html`<button type="button" class="j-link" onClick=${() => akcje.ponow(p.id)}>${T("przebieg.ponow")}</button>`}
   </p>`;
 }
 
@@ -591,7 +620,8 @@ function usePostepLokalny(aktywny) {
 // (`is-zywy`) tylko w trakcie tury: skończony dymek wygląda jak odpowiedź (28.11 „odpowiedź na czerwono”: dymek
 // skończonej tury Operatora stał do przeładowania, bo `?po=` osi nie przynosił jej odpowiedzi).
 function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
-  const p = useSklep((s) => s.przebiegi[szkielet.id]) || szkielet;
+  // Skończony szkielet ma pełną treść oraz aktualne prawo do ponowienia z osi.
+  const p = useSklep((s) => szkielet.mozna_ponowic === false ? szkielet : s.przebiegi[szkielet.id]) || szkielet;
   const ostatni = !odcinek || odcinek.ostatni;
   const trwa = ostatni && !Os.KONCOWE.has(p.stan);
   const odTs = odcinek && ostatni ? odcinek.odTs : null;
@@ -603,13 +633,13 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
     : odTs != null ? krokiCale.filter((k) => (k.ts || 0) >= odTs) : krokiCale), [odcinek, ostatni, odTs, krokiCale]);
   const g = Os.ostatniaGranica(p.granice, od, tekstP.length), przed = tekstP.slice(0, g);
   // odcinek zaczęty dopiskiem właściciela: pierwszy tekst to odpowiedź na niego (po wiadomości oddanej zwykły komentarz).
-  // Sesja omp ma ją już na osi jako osobną wiadomość; u agentów Hermesa (`ctx.jawne`) stoi tylko w dymku
+  // Sesja omp ma ją już na osi jako osobną wiadomość; u agentów Hermesa stoi tylko w dymku
   const poDopisku = !!(odcinek && odcinek.odTs != null && !odcinek.oddane);
-  const naOsi = poDopisku && !ctx.jawne;
+  const naOsi = poDopisku && String(p.agent).startsWith("s:");
   const podzial = useMemo(() => (g ? Os.podzialDymka(przed, krokiP, p.granice, od, naOsi) : { kroki: krokiP, oddane: [] }),
     [g, przed, krokiP, p.granice, od, naOsi]);
-  const kroki = podzial.kroki;
   const tekst = tekstP.slice(g);
+  const kroki = podzial.kroki;
   const z = p.zgoda;
   const zgoda = ostatni && p.stan === "czeka_na_zgode" && z && !z.wygasla;
   const wygasla = ostatni && !zgoda && (p.zgoda_wygasla || (z && z.wygasla ? z : null));
@@ -620,7 +650,7 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
   // więc dymek ich nie powtarza
   const godzina = (odcinek && odcinek.odTs) || start;
   const bezposrednio = p.agent !== ctx.koordynator && (p.zrodlo || "wlasciciel") === "wlasciciel";
-  const tresc = bezZnacznika(tekst.trim() ? tekst : "");
+  const tresc = bezZnacznika(tekst.trim() ? tekst : "", p.agent);
   const trescRef = useRef(tresc);
   trescRef.current = tresc;
   const kopia = useCallback(() => trescRef.current, []);
@@ -628,15 +658,15 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
     (ctx.watek && s.lokalne && s.lokalne[ctx.watek])
     || (s.gotowosc && s.gotowosc.model && s.gotowosc.model.dostawca === "local-ai")
   ));
-  const czekaNaSlowo = trwa && !tresc && !zgoda && p.stan !== "kolejka";
+  const czekaNaSlowo = trwa && !tresc && !zgoda && p.stan !== "kolejka" && !Os.trwaMysl(kroki);
   const postepCzytania = usePostepLokalny(czekaNaSlowo && lokalny) || (czekaNaSlowo && !lokalny ? Os.czytaRozmowe(p.postep) : null);
   const oczekiwanie = czekaNaSlowo && poDopisku && Os.odpowiedzNaDopisek(p);
   return html`<article class=${cx("j-msg j-msg-ag", trwa && "is-zywy")} data-przebieg=${ostatni ? p.id : undefined} data-agent=${p.agent} aria-busy=${String(trwa)}>
     <h3 class="j-sr">${nazwaTury(p.agent, p.czat)}, ${Czas.godzina(godzina)}</h3>
     <${NaglowekAgenta} agent=${p.agent} ts=${godzina} bezposrednio=${bezposrednio} czat=${p.czat}/>
     ${ostatni && p.tlo && html`<${LiniaTla} p=${p} trwa=${trwa}/>`}
-    ${kroki.length > 0 && html`<${PracaTury} kroki=${kroki} jawne=${ctx.jawne} szczegoly=${ctx.szczegoly} zywe=${trwa} watek=${ctx.watek}/>`}
-    ${tresc && ctx.jawne && Os.pierwszyTekst(kroki) && html`<time class="j-msg-wt">${Czas.godzina(kroki[kroki.length - 1].ts)}</time>`}
+    ${kroki.length > 0 && html`<${PracaTury} kroki=${kroki} szczegoly=${ctx.szczegoly} zywe=${trwa} watek=${ctx.watek} agent=${p.agent}/>`}
+    ${tresc && Os.pierwszyTekst(kroki) && html`<time class="j-msg-wt">${Czas.godzina(kroki[kroki.length - 1].ts)}</time>`}
     ${tresc ? html`<${TrescMd} tekst=${tresc} zywy=${trwa} klasa="j-msg-t"/>`
       : oczekiwanie ? html`<p class="j-msg-meta" role="status">${oczekiwanie}</p>`
       : czekaNaSlowo ? html`<div class="j-pisze-wrap"><${Pisze}/>${postepCzytania && html`<p class="j-msg-meta j-czyta">${postepCzytania}</p>`}</div>` : null}
@@ -692,16 +722,21 @@ function WiadomoscObca({ x }) {
 
 function BladTury({ x }) {
   const b = x.blad || null;
-  const kl = b ? Os.klasaBledu(b) : { sekcja: "model", pod: null };
-  const tekst = (b && (isPL() ? b.komunikat : b.komunikat_en || b.komunikat)) || T("os.blad_tury", { agent: nazwaAgenta(x.agent) });
+  const urwana = Os.urwanaTura(x);
+  const kl = b || urwana ? Os.klasaBledu(b) : { sekcja: "model", pod: null };
+  const ponow = urwana && x.mozna_ponowic && x.przebieg_id;
+  const tekst = b?.kod === "przerwana_restartem" && !ponow ? T("przebieg.restart_bez_ponowienia")
+    : urwana && !b?.kod ? T(`przebieg.${x.stan}${ponow ? "" : "_bez_ponowienia"}`)
+    : (b && (isPL() ? b.komunikat : b.komunikat_en || b.komunikat)) || T("os.blad_tury", { agent: nazwaAgenta(x.agent) });
   const szczegoly = (b && b.szczegoly) || x.tekst;
   return html`<div class="j-msg j-blad-tury" role="note"><p class="j-blad-t"><${Ikona} n="alert" r=${14}/>
     <span>${tekst}</span></p>
     <${SzczegolyBledu} tekst=${szczegoly}/>
-    ${(kl.sekcja || kl.uruchomModel) && html`<div class="j-blad-b">
+    ${(kl.sekcja || kl.uruchomModel || ponow) && html`<div class="j-blad-b">
       ${kl.uruchomModel && html`<${PrzyciskUruchomModel}/>`}
       ${kl.sekcja && html`<${Przycisk} maly onClick=${() => Trasa.idz({ widok: "ustawienia", sekcja: kl.sekcja, ...(kl.pod ? { pod: kl.pod } : {}) })}>
         ${T(kl.pod === "klucze" ? "blad.otworz_klucze" : kl.pod === "modele" ? "blad.otworz_modele" : "blad.otworz_model")}</${Przycisk}>`}
+      ${ponow && html`<${Przycisk} maly rodzaj="mocny" ikona="repeat" onClick=${() => akcje.ponow(x.przebieg_id)}>${T("przebieg.ponow")}</${Przycisk}>`}
     </div>`}</div>`;
 }
 

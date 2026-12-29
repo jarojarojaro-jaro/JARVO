@@ -30,23 +30,27 @@ function nazwaAgenta(nazwa) {
 // więc porównujemy kolejność rozpoczęcia GET, nie tekst kursora ani czas powrotu.
 const odczytyOsi = new Map();
 function odczytOsi(id) {
-  if (!odczytyOsi.has(id)) odczytyOsi.set(id, { numer: 0, przyjety: 0, aktywnosc: 0 });
+  if (!odczytyOsi.has(id)) odczytyOsi.set(id, { numer: 0, przyjety: 0, aktywnosc: 0, proba: 0, czas: 0 });
   return odczytyOsi.get(id);
 }
+const aktywnoscWatku = (s, id) => Math.max((s.watki[id] || {}).aktywnosc_at || 0, (s.lista.wg_klucza[`w:${id}`]?.watek || {}).aktywnosc_at || 0,
+  (Os.rozmowcaWatku(s.rozmowcy, id) || {}).aktywnosc_at || 0);
 
 async function pobierzOs(id, pelny) {
-  const st = odczytOsi(id), nr = ++st.numer;
-  const po = !pelny && sklep.stan().os[id]?.po;
-  const odp = await api.rozmowy.os(id, po ? { po } : {});
+  const st = odczytOsi(id), nr = ++st.numer, przed = sklep.stan(), os0 = przed.os[id];
+  const po = !pelny && os0?.po, akt = aktywnoscWatku(przed, id);
+  const odp = await api.rozmowy.os(id, po ? Os.dalszyCiag(os0) : {});
   if (nr < st.przyjety) return;
   st.przyjety = nr;
   sklep.ustaw((s) => {
-    const os = s.os[id];
-    if (po && !odp.pelny && !odp.pozycje.length && odp.po === os.po && !odp.niedostepni && !os.niedostepni.length) return s;
-    return { ...s, os: { ...s.os, [id]: Os.osStrona(po ? os : null, odp, po ? "po" : undefined) } };
+    let os = Os.osStrona(po ? s.os[id] : null, odp, po ? "po" : undefined);
+    // `akt`: do tej aktywności wątku oś jest kompletna („Nowe od tąd” po powrocie, 31-watek.js)
+    if (!(os.akt >= akt)) os = { ...os, akt: Math.max(akt, s.os[id]?.akt || 0) };
+    const przebiegi = Os.dodajPrzebiegi(s.przebiegi, odp.zatrzymane);
+    return Os.stanPonowien(os === s.os[id] && przebiegi === s.przebiegi ? s : { ...s, przebiegi, os: { ...s.os, [id]: os } }, id, odp);
   });
   // GET po zwraca najwyżej 80 wpisów. Nie kręć się na otwartej turze, którą serwer powtarza.
-  if (po && !odp.pelny && odp.pozycje.length === 80 && odp.po !== po) akcje.dociagnijOs(id);
+  if (Os.jestDalej(odp, po)) akcje.dociagnijOs(id);
 }
 
 const akcje = {
@@ -98,6 +102,9 @@ const akcje = {
   // aktualizacji. Inny błąd: pasek „Nie udało się wczytać Jarva” z ponowieniem i samo ponowienie po 2, 4, 8, 15, 30 s.
   async wczytajAplikacje() {
     clearTimeout(akcje._appCzas);
+    // zmiany rozmówców ze strumienia z czasu tego odczytu wchodzą na niego jeszcze raz: serwer drugi raz ich nie wyśle
+    const wDrodze = [];
+    const haki = ["rozmowca.stan", "watek.zmiana"].map((typ) => Strumien.naZdarzenie(typ, (_, z) => wDrodze.push(z)));
     try {
       const a = await api.aplikacja();
       akcje._appProba = 0;
@@ -106,6 +113,7 @@ const akcje = {
       const jezyk = jezykNaStart(a, chosenLocale(), navigator.languages || [navigator.language]);
       if (jezyk) await ustawJezyk(jezyk).catch(() => {});         // bez angielskiego słownika zostaje polski
       akcje.ustawRozmowcow(a.rozmowcy);
+      if (wDrodze.length) sklep.ustaw((s) => wDrodze.reduce((st, z) => Os.zastosujZdarzenie(st, z.typ, z.dane, z.id), s));
       akcje.ustawAgentow(a.agenci);
       sklep.ustaw((s) => ({ ...s, gotowosc: a.gotowosc || null, wlasciciel: a.wlasciciel || null,
         aktualizacja: a.aktualizacja || null, funkcje: a.funkcje || {},
@@ -128,6 +136,8 @@ const akcje = {
         akcje.ustawAgentow(((f && f.agents) || []).map(agentZFloty));
       }
       if (u) sklep.ustaw({ aktualizacja: u });
+    } finally {
+      haki.forEach((f) => f());
     }
   },
 
@@ -206,37 +216,57 @@ const akcje = {
       for (const p of r.pelne) {
         if (!Os.KONCOWE.has(przebiegi[p.id]?.stan) || Os.KONCOWE.has(p.stan)) przebiegi[p.id] = Os.zMigawki(p);
       }
-      return { ...s, watki: { ...s.watki, [id]: watek }, przebiegi };
+      // drugi odczyt zaraz po otwarciu zwykle nic nie wnosi: ten sam obiekt, więc rozmowa nie rysuje się drugi raz
+      const watki = JSON.stringify(s.watki[id]) === JSON.stringify(watek) ? s.watki : { ...s.watki, [id]: watek };
+      return { ...s, watki, przebiegi };
     }));
   },
+  // Telefon zaczyna od nowej rozmowy, a następne dotknięcie to zwykle ostatni rozmówca albo Jarvo. Jego rozmowa wczytuje
+  // się i składa schowana (Rozmowy, 90-app.js), więc wejście tylko ją odsłania.
+  async rozmowaNaZapas() {
+    const { rozmowcy, aplikacje } = sklep.stan(), ostatni = Pamiec.wez("jarvo.ostatni_rozmowca", null);
+    const r = rozmowcy.find((x) => x.klucz === ostatni) || rozmowcy.find((x) => x.klucz === "f:jarvo") || rozmowcy[0];
+    if (!r || !r.watek_id || trasaRozmowcy(r, aplikacje).widok !== "rozmowca") return;
+    if (!sklep.stan().os[r.watek_id]) await akcje.otworzWatek(r.watek_id);
+    sklep.ustaw({ rozmowa_zapas: r.klucz });
+  },
   // wyjście z wątku: zakończone przebiegi bez kart (zgoda wygasła, odpowiedź na zgodę) wypadają ze sklepu, żeby nie
-  // rósł z każdym otwartym wątkiem; następne otwarcie bierze świeżą migawkę
+  // rósł z każdym otwartym wątkiem. Zostaje tura zatrzymana albo urwana, której powodu oś nie ma: powrót czyta tylko
+  // przyrost, więc bez niej „Zatrzymane · Ponów” znikałoby po przejściu do innej rozmowy.
   zapomnijWatek(id) {
     sklep.ustaw((s) => {
-      const zostaja = Object.entries(s.przebiegi).filter(([, p]) => p.watek_id !== id || !Os.KONCOWE.has(p.stan) || p.zgoda_wygasla);
+      const lista = Object.values(s.przebiegi).filter((p) => p.watek_id === id);
+      // ponowienie w toku można jeszcze anulować, więc jego tura zostaje do końca
+      const ponowione = Os.ponowioneTury(lista, true), naOsi = new Set();
+      for (const x of (s.os[id] || {}).pozycje || []) if (x.rodzaj === "blad_tury" && (x.zatrzymany || Os.urwanaTura(x))) naOsi.add(x.przebieg_id);
+      const zostaje = (p) => p.watek_id !== id || !Os.KONCOWE.has(p.stan) || p.zgoda_wygasla
+        || (!!s.os[id] && (p.stan === "zatrzymane" || Os.urwanaTura(p)) && !ponowione.has(p.id) && !naOsi.has(p.id));
+      const zostaja = Object.entries(s.przebiegi).filter(([, p]) => zostaje(p));
       return zostaja.length === Object.keys(s.przebiegi).length ? s : { ...s, przebiegi: Object.fromEntries(zostaja) };
     });
   },
 
-  // Podgląd dociera także po wypisaniu z ramek wątku. Odśwież tylko odwiedzane
-  // rozmowy, w tym tę opuszczoną podczas pobierania pierwszej strony.
+  // Podgląd dociera także po wypisaniu z ramek wątku. Odśwież tylko odwiedzane rozmowy, w tym tę opuszczoną podczas
+  // pobierania pierwszej strony i otwartą, której subskrypcję lider zdążył zapomnieć (karta długo w tle).
   poZmianie(w) {
     const st = odczytyOsi.get(w?.id);
     if (!st || !(w.aktywnosc_at > st.aktywnosc)) return;
     st.aktywnosc = w.aktywnosc_at;
-    if (!Strumien.slucha(w.id)) akcje.dociagnijOs(w.id);
+    if (!Strumien.slucha(w.id) || !Strumien.slychac(w.id)) akcje.dociagnijOs(w.id);
   },
 
-  // Jedno zapytanie w toku, następne zebrane w jedno. Bez subskrypcji nie przyjdzie
-  // przebieg.koniec: ustal stan żywych dymków równolegle z osią, bez pełnej migawki.
+  // Jedno zapytanie w toku, następne zebrane w jedno. Bez subskrypcji nie przyjdzie przebieg.koniec: ustal stan żywych
+  // dymków równolegle z osią, bez pełnej migawki. Bez sieci i przy błędzie serwera ponawiane, bo zdarzenie o tej
+  // wiadomości drugi raz nie przyjdzie.
   async dociagnijOs(id, pelny) {
     const st = odczytOsi(id);
     st.pelny ||= !!pelny;
     if (st.trwa) { st.jeszcze = true; return; }
+    clearTimeout(st.czas);
     st.trwa = true;
-    const odczyty = [pobierzOs(id, st.pelny)];
+    const calosc = st.pelny, odczyty = [pobierzOs(id, calosc)];
     st.pelny = false;
-    if (!Strumien.slucha(id)) {
+    if (!Strumien.slucha(id) || !Strumien.slychac(id)) {
       for (const p of Object.values(sklep.stan().przebiegi)) {
         if (p.watek_id !== id || Os.KONCOWE.has(p.stan)) continue;
         odczyty.push(api.przebiegi.wez(p.id).then(({ przebieg }) => {
@@ -246,8 +276,14 @@ const akcje = {
         }));
       }
     }
-    await Promise.allSettled(odczyty);
+    const [os] = await Promise.allSettled(odczyty);
     st.trwa = false;
+    if (os.status === "fulfilled") st.proba = 0;
+    else {
+      st.pelny ||= calosc;
+      const kod = os.reason?.status;
+      if (!kod || kod >= 500) st.czas = setTimeout(() => akcje.dociagnijOs(id), [1, 2, 4, 8, 15][Math.min(4, st.proba++)] * 1000);
+    }
     if (st.jeszcze) { st.jeszcze = false; return akcje.dociagnijOs(id); }
   },
 
@@ -449,7 +485,8 @@ const akcje = {
     try {
       const odp = await api.rozmowy.os(id, { przed: os.przed });
       sklep.ustaw((s) => s.os[id].laduje && s.os[id].przed === os.przed
-        ? { ...s, os: { ...s.os, [id]: Os.osStrona(s.os[id], odp, "przed") } } : s);
+        ? Os.stanPonowien({ ...s, os: { ...s.os, [id]: Os.osStrona(s.os[id], odp, "przed") },
+          przebiegi: Os.dodajPrzebiegi(s.przebiegi, odp.zatrzymane) }, id, odp) : s);
     } catch (_) {
       sklep.ustaw((s) => ({ ...s, os: { ...s.os, [id]: { ...s.os[id], laduje: false } } }));
     }

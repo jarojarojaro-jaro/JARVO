@@ -431,7 +431,7 @@ def test_ryzyko_zgody_w_przegladarce_jak_na_serwerze(tmp_path):
 def test_pliki_bez_logowania_bez_adresu_file():
     """W11: w trybie z tokenem SVG idzie jako data:, a nowa karta i PDF przez link podglądu :9120; adres /file zostaje
     tylko dla ciasteczka (z logowaniem). Ramka PDF z :9120 bez atrybutu sandbox (inne pochodzenie z CSP sandbox)."""
-    api, pliki = _tekst("10-api.js"), _tekst("34-pliki.js")
+    api, pliki = _tekst("10-api.js"), _tekst("34-pliki.js") + _tekst("34-plik-podglad.js")
     assert "const zTokenem = () => !!window.__HERMES_SESSION_TOKEN__;" in api
     for f in ("useSvgUrl", "useAdresPliku", "otworzPlik"):
         assert f"function {f}(" in api and f in pliki, f

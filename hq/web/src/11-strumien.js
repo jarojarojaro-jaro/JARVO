@@ -107,6 +107,8 @@ const Strumien = (() => {
     "rozmowca.stan", "rozmowcy.lista",
     // podagenci sesji omp rozmówcy tylko przy zmianie ({klucz, podagenci, at}, 37-podagenci.js)
     "rozmowca.podagenci",
+    // koniec podagenta albo pracy w tle ({klucz, nazwa, stan, skrot, at}): powiadomienie, wpis idzie przez watek.wpis
+    "rozmowca.koniec",
     // Aktualizacje: nowy raport rutyny i zmiana znacznika przeczytanych (licznik w lewej kolumnie)
     "raporty.nowe", "raporty.licznik",
     // Oś floty: wpisy zmienione w obiegu zbieracza ({zadania: [skrót…]}, scala widok 65-os-floty.js)
@@ -122,9 +124,13 @@ const Strumien = (() => {
   const bufory = new Map();          // wątek → ramki z czasu pobierania migawki
   const kolejkiMigawek = new Map();  // wątek → obietnica poprzedniej migawki (jedna naraz na wątek)
   const haki = new Map();            // typ → Set(fn(dane, ramka))
-  const czekajacy = [];              // {watki, ok}: subskrypcje czekające na potwierdzenie lidera
+  const slyszane = new Map();        // wątek tej karty → chwila ostatniej ramki: subskrypcja na pewno działa
+  // watek.os, watek.wpis i koniec przebiegu przechodzą po migawce zawsze: jej `seq` i jej oś to dwa osobne odczyty,
+  // więc ramka starsza niż `seq` może mówić o wiadomości, której oś jeszcze nie miała (powtórka niczego nie zmienia)
+  const ZNAKI_OSI = new Set(["watek.os", "watek.wpis", "przebieg.koniec"]);
+  let czekajacy = null;              // {watki, ok}: subskrypcja tej karty czekająca na potwierdzenie lidera
   let dziala = false, bc = null, es = null, lider = false, klient = null, kursor = null, ostatnia = 0;
-  let zwolnij = null, przerwij = null, proba = 0, wyslane = "", stan = "laczy";
+  let zwolnij = null, przerwij = null, proba = 0, wyslane = "", subTrwa = null, stan = "laczy";
   let czasCiszy = 0, czasPonow = 0, czasSub = 0, czasPrzerwy = 0, czasPowtorz = 0;
 
   const watekRamki = (d) => (d && (d.watek_id || (d.przebieg && d.przebieg.watek_id))) || null;
@@ -182,6 +188,7 @@ const Strumien = (() => {
     if (z.typ === "kursor") return;
     const w = watekRamki(d);
     if (w && !moje.has(w)) return;                                 // ramka wątku innej karty
+    if (w) slyszane.set(w, Date.now());
     if (w && bufory.has(w)) { bufory.get(w).push(z); return; }
     wykonaj(z);
   }
@@ -204,8 +211,9 @@ const Strumien = (() => {
 
   function otworz() {
     zamknijEs();
-    const watki = [...suma()].sort().slice(0, 200);
+    const watki = suma();
     wyslane = watki.join(",");
+    subTrwa = null;                                        // strumień niesie całą sumę: zawieszony POST nie blokuje następnych
     const od = kursor ? `&od=${encodeURIComponent(kursor)}` : "";
     const url = `${basePath()}${API_ROOT}/strumien?klient=${klient}&watki=${wyslane}${od}`;
     const zrodlo = es = zTokenem() ? new ZrodloFetch(url) : new EventSource(url);
@@ -249,41 +257,41 @@ const Strumien = (() => {
     const s = new Set(moje);
     const teraz = Date.now();
     inne.forEach((v) => { if (teraz - v.at <= SUB_WAZNY_MS) v.watki.forEach((w) => s.add(w)); });
-    return s;
+    return [...s].sort().slice(0, 200);
   }
 
   function potwierdz(watki) {
-    const jest = new Set(watki);
-    for (let i = czekajacy.length - 1; i >= 0; i--) {
-      if (czekajacy[i].watki.every((w) => jest.has(w))) { czekajacy[i].ok(); czekajacy.splice(i, 1); }
-    }
+    if (!czekajacy || !czekajacy.watki.every((w) => watki.includes(w))) return;
+    const { ok } = czekajacy;
+    czekajacy = null;
+    ok();
   }
 
+  // jedno żądanie naraz: dwa w drodze mogłyby dojść w odwrotnej kolejności. Zmiana z tego czasu idzie zaraz po nim
   function planujSub() {
     clearTimeout(czasSub);
     czasSub = setTimeout(async () => {
-      if (!lider || !klient) return;
-      const watki = [...suma()].sort().slice(0, 200), k = watki.join(",");
+      if (!lider || !klient || subTrwa) return;
+      const watki = suma(), k = watki.join(",");
       if (k === wyslane) { potwierdz(watki); nadaj({ t: "wyslane", watki }); return; }
+      const ta = subTrwa = {};
       try {
         await api.subskrypcje(klient, { watki });
         wyslane = k;
         potwierdz(watki);
         nadaj({ t: "wyslane", watki });
-      } catch (_) { /* następna zmiana albo nowe połączenie wyśle znowu */ }
+      } catch (_) { wyslane = null; }                      // nie wiadomo, czy doszło: następna zmiana albo nowe połączenie wyśle znowu
+      if (subTrwa === ta) subTrwa = null;
+      if (suma().join(",") !== k) planujSub();
     }, 100);
   }
 
-  // wątki tej karty; obietnica spełnia się, gdy lider zgłosił je serwerowi (najwyżej 2 s czekania)
+  // wątki tej karty; obietnica spełnia się, gdy lider zgłosił je serwerowi (nowsza subskrypcja karty ją zastępuje)
   function subskrybuj(watki) {
     moje.clear();
     for (const w of watki || []) moje.add(w);
     const lista = [...moje];
-    const obietnica = new Promise((ok) => {
-      const wpis = { watki: lista, ok };
-      czekajacy.push(wpis);
-      setTimeout(() => { const i = czekajacy.indexOf(wpis); if (i >= 0) { czekajacy.splice(i, 1); ok(); } }, 2000);
-    });
+    const obietnica = new Promise((ok) => { czekajacy = { watki: lista, ok }; });
     if (lider) planujSub();
     else nadaj({ t: "sub", karta, watki: lista });
     return obietnica;
@@ -302,7 +310,7 @@ const Strumien = (() => {
         wgraj(wynik);
         const seq = wynik && wynik.seq;
         bufory.delete(watek);
-        for (const z of bufor) if (!seq || !z.id || Os.porownaj(z.id, seq) > 0) wykonaj(z);
+        for (const z of bufor) if (!seq || !z.id || ZNAKI_OSI.has(z.typ) || Os.porownaj(z.id, seq) > 0) wykonaj(z);
         return wynik;
       } catch (e) {
         bufory.delete(watek);
@@ -427,5 +435,6 @@ const Strumien = (() => {
     return () => haki.get(typ).delete(f);
   }
 
-  return { start, stop, subskrybuj, slucha: (id) => moje.has(id), migawka, naZdarzenie, kursor: () => kursor, jestLiderem: () => lider };
+  return { start, stop, subskrybuj, migawka, naZdarzenie, kursor: () => kursor, jestLiderem: () => lider,
+    slucha: (w) => moje.has(w), slychac: (w) => Date.now() - (slyszane.get(w) || 0) < 2000 };
 })();

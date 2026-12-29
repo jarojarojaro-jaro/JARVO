@@ -1187,6 +1187,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-skrot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 16px; font-size: 13px; color: var(--j-tresc); }
 .j-sz-osadzona { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .j-sz-pasek { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 56px; padding: 0 60px 0 16px; box-shadow: inset 0 -1px 0 var(--j-linia); flex: none; }
+.j-osadzona-obszar { position: relative; display: flex; flex: 1; min-height: 0; }
+.j-osadzona-stan { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; background: var(--j-tlo); margin: 0; }
 .j-osadzona { flex: 1; width: 100%; border: 0; background: var(--j-tlo); }
 .j-sz-kod { font: 12px/1.4 var(--j-font-mono); color: var(--j-link); background: var(--j-link-tlo); padding: 2px 6px; }
 .j-akt { padding: 16px; }
@@ -1806,11 +1808,12 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-babel { background: var(--j-stal), var(--j-papier); color: var(--j-papier-tekst); box-shadow: inset 0 1px 0 var(--j-hi), inset -2px 0 0 var(--j-akcent);
   padding: 10px 20px 12px 18px; max-width: min(600px, 88%); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .j-babel.is-blad { box-shadow: inset 0 1px 0 var(--j-hi), inset -2px 0 0 var(--j-blad); }
+.j-cytat { margin: 4px 0 6px; padding-left: 12px; border-left: 2px solid var(--j-linia-mocna); color: var(--j-tekst-2); }
 .j-babel.is-obca { box-shadow: inset 0 1px 0 var(--j-hi), inset -2px 0 0 var(--j-tekst-3); }
 .j-msg-pliki { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px;
   width: 100%; max-width: min(664px, 100%); }
 .j-msg-pliki .j-plik { margin-top: 0; }
-.j-msg-pliki .j-plik.is-obraz { width: min(360px, 100%); }
+.j-msg-pliki .j-rzad > :first-child { margin-left: auto; }      /* rząd właściciela stoi po prawej, a dłuższy od ekranu przewija się od początku */
 .j-msg-stan { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 12.5px; color: var(--j-tekst-2); }
 .j-msg-stan.is-blad { color: var(--j-blad); }
 .j-msg-stan.is-blad .j-link { color: var(--j-tekst); font-weight: 600; }
@@ -1832,9 +1835,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-wykonawca span { display: block; }
 .j-msg-czas { font-variant-numeric: tabular-nums; }
 .j-msg-akcje { display: flex; align-items: center; gap: 2px; margin: 4px 0 0 -8px; min-height: 30px; opacity: 0; transition: opacity .16s; }
-/* z myszą: akcje nie rezerwują wiersza, pojawiają się w odstępie pod wiadomością (na dotyku zostają w wierszu) */
+/* Z myszą akcje korzystają z odstępu pod wiadomością, ale przed krokami potrzebują własnego wiersza. */
 @media (hover: hover) {
-  .j-msg-ag > .j-msg-akcje { position: absolute; top: 100%; left: -8px; margin: 0; min-height: 26px; z-index: 1; }
+  .j-msg-ag:not(:has(+ .j-msg-kroki)) > .j-msg-akcje { position: absolute; top: 100%; left: -8px; margin: 0; min-height: 26px; z-index: 1; }
 }
 .j-msg:hover .j-msg-akcje, .j-msg-akcje:focus-within { opacity: 1; }
 .j-msg-akcje .j-msg-odp { color: var(--j-tekst-2); }
@@ -1851,9 +1854,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* karty pracy w wątku (35-karty.js): przekazanie Jarva jako moduł agenta (krawędź w kolorze etapu) i „<agent> skończył” */
 .j-os .j-karta { --k-akcent: var(--j-tekst-3); position: relative; margin: 18px 0; padding: 14px 16px 12px 18px;
   background: var(--j-stal), var(--j-tlo-karta); box-shadow: inset 0 1px 0 var(--j-hi), inset 2px 0 0 var(--k-akcent); animation: j-karta-wejscie .32s var(--j-serwo) both; }
-.j-os .j-karta.is-pracuje, .j-os .j-karta.is-poprawki { --k-akcent: var(--j-praca); }
+.j-os .j-karta.is-pracuje, .j-os .j-karta.is-poprawki { --k-akcent: var(--j-terminal); }
 .j-os .j-karta.is-do_oceny, .j-os .j-karta.is-ocena { --k-akcent: var(--j-link); }
-.j-os .j-karta.is-gotowe { --k-akcent: var(--j-ok); }
+.j-os .j-karta.is-gotowe { --k-akcent: var(--j-wolny); }
 .j-os .j-karta.is-zablokowana { --k-akcent: var(--j-uwaga); }
 .j-os .j-karta.is-porzucona { --k-akcent: var(--j-blad); }
 .j-os .j-karta + .j-karta { margin-top: -10px; }
@@ -1898,7 +1901,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-karta-krok time { font: 400 11px var(--j-font-mono); color: var(--j-tekst-3); font-variant-numeric: tabular-nums; }
 .j-karta-krok-z { color: var(--j-ok); display: inline-flex; }
 .j-karta-krok.is-blad .j-karta-krok-z, .j-karta-krok.is-blad b { color: var(--j-blad); }
-.j-karta-krok.is-teraz .j-karta-krok-z { color: var(--j-praca); }
+.j-karta-krok.is-teraz .j-karta-krok-z { color: var(--k-akcent); }
 .j-karta-mowi { margin: 4px 0 6px 8px; padding: 8px 10px; background: var(--j-wneka); font-size: 13.5px; }
 .j-karta-mowi-t { line-height: 1.5; }
 .j-karta-mowi-t > :first-child { margin-top: 0; } .j-karta-mowi-t > :last-child { margin-bottom: 0; }
@@ -2095,7 +2098,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-md-obraz img { display: block; max-width: 100%; max-height: 360px; box-shadow: inset 0 0 0 1px var(--j-linia); }
 
 /* ---- pliki: karty z miniaturą, akcje, okno podglądu */
-.j-pliki { display: grid; gap: 8px; margin-top: 12px; max-width: 560px; }
+.j-pliki { display: grid; gap: 8px; margin-top: 12px; }
+.j-pliki > :not(.j-rzad) { max-width: 560px; }
 .j-plik { position: relative; display: flex; align-items: center; flex-wrap: wrap; max-width: 560px; background: var(--j-tlo-karta);
   box-shadow: inset 0 1px 0 var(--j-hi), inset 0 0 0 1px var(--j-linia); transition: box-shadow .24s var(--j-ease), background .24s var(--j-ease); }
 .j-plik:hover { background: var(--j-tlo-3); }
@@ -2116,22 +2120,21 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-plik.is-obraz .j-plik-t { padding: 10px 84px 10px 14px; }
 .j-plik.is-obraz .j-plik-akcje { position: absolute; right: 6px; bottom: 8px; }
 .j-plik.is-obraz .j-plik-uwaga { padding-top: 0; }
+/* obrazy jednej wiadomości obok siebie (34-pliki.js RzadObrazow): stała wysokość, szerokość z proporcji, reszta w bok */
+.j-rzad { --rz: 176px; display: flex; gap: 6px; width: 100%; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; }
+.j-rzad.is-jeden { --rz: 240px; }
+.j-rzad::-webkit-scrollbar { display: none; }
+.j-rzad-o { position: relative; flex: none; height: var(--rz); min-width: 80px; max-width: 280px; display: grid; place-items: center; overflow: hidden;
+  scroll-snap-align: start; background: var(--j-wneka); color: var(--j-tekst-2); }
+.j-rzad.is-jeden .j-rzad-o { max-width: 100%; }
+.j-rzad-o img { display: block; height: var(--rz); max-width: 100%; object-fit: contain; }   /* panorama cała, z pasem nad i pod; wysokość rzędu stoi */
+/* cienka ramka nad obrazem: ciemny zrzut nie zlewa się z tłem rozmowy */
+.j-rzad-o::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 1px var(--j-linia-mocna); pointer-events: none; }
+.j-rzad-o:not(:disabled):hover::after { box-shadow: inset 0 0 0 1px var(--j-tekst-2); }
+.j-rzad-o:focus-visible { outline-offset: -2px; }
 .j-plik.is-kompakt { max-width: 340px; }
 .j-plik.is-kompakt .j-plik-otworz { padding: 6px 4px 6px 6px; gap: 10px; }
 .j-plik.is-kompakt .j-plik-mini { width: 32px; height: 32px; }
-.j-okno.j-podglad { width: min(980px, calc(100% - 32px)); height: calc(100% - 64px); }
-.j-podglad .j-okno-t { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.j-podglad .j-okno-s { justify-content: flex-start; }
-.j-podglad-sciezka { font: 12px/1.4 var(--j-font-mono); color: var(--j-link); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 10px; }
-.j-podglad-t { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
-.j-podglad-obraz { display: block; max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
-.j-podglad-audio { width: 100%; max-width: 520px; }
-.j-podglad-pdf { flex: 1; width: 100%; min-height: 0; border: 0; box-shadow: inset 0 0 0 1px var(--j-linia-2); background: #FFFFFF; }
-.j-podglad-tekst { align-self: stretch; flex: 1; min-height: 0; margin: 0; padding: 12px 14px; overflow: auto; background: var(--j-wneka); color: var(--j-tresc);
-  font: 12.5px/1.6 var(--j-font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.j-podglad-uwaga { font-size: 13px; color: var(--j-tresc); text-align: center; }
-.j-podglad-akcje { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; }
-
 /* ---- kompozytor (moduł 03 „nadawanie”, płyta o poziom jaśniejsza od modułów): pole, pasek sterów (Do:, model, wysiłek,
    tryb szybki zrośnięte w jeden segmentowy pasek), kontekst, spinacz, biały Wyślij; nad nim żywy moduł pracy */
 .j-komp-w { max-width: 776px; margin: 0 auto; width: 100%; }
@@ -2269,7 +2272,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 @container app (max-width: 1023px) {
   .j-uklad, .j-uklad.is-zwiniety { grid-template-columns: minmax(0, 1fr); }
   .j-pasek { position: absolute; left: 0; top: 0; bottom: 0; width: min(304px, 86%); z-index: 40; transform: translateX(-102%); visibility: hidden;
-    transition: transform .32s var(--j-serwo), visibility 0s .32s; box-shadow: var(--j-cien-2); }
+    transition: transform .12s var(--j-serwo), visibility 0s .12s; box-shadow: var(--j-cien-2); }
   .j-uklad.is-wysuniety .j-pasek { transform: none; visibility: visible; transition: transform .32s var(--j-serwo); }
   .j-uklad.is-wysuniety .j-zaslona-paska { display: block; }
   .j-uklad .j-menu-btn, .j-uklad .j-zamknij-pasek { display: inline-grid; }
@@ -2333,7 +2336,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-start-pod { order: 2; margin: 0 0 12px; gap: 12px; }
   .j-zgoda-b .j-btn, .j-blad-b .j-btn { height: 40px; }
   .j-wiersz-m { width: 44px; height: 44px; }
-  .j-okno.j-podglad { width: 100%; height: 100%; }
   .j-witaj { font-size: 27px; }
   .j-got-w .j-btn { height: 40px; }
   .j-podp-x { width: 44px; height: 44px; opacity: 1; }
@@ -2344,7 +2346,10 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-odznaka { height: 32px; }
   .jarvo-app .j-btn, .j-btn.is-maly, .j-karta-wiecej, .j-link, .j-menu-p, .j-inne { min-height: 44px; min-width: 44px; }
   .j-btn.j-btn-cichy.is-ikona { width: 44px; height: 44px; }
-  .j-kroki-k { padding-block: 5px 6px; }
+  .j-kroki-k { min-height: 44px; align-items: center; }
+  .j-kroki-k .j-i { margin-top: 0; }
+  .j-kroki-l li.is-linia > time { align-self: center; }
+  .j-dodolu { width: 44px; height: 44px; }
   .j-wiersz-w { min-height: 44px; }
   .j-szukaj { height: 44px; }
   .j-szuflada, .j-szuflada.is-szeroka { width: 100%; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); border-left: 0; }
@@ -3765,57 +3770,51 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-pz-przejmij { flex: none; }
 .j-pz-ruch.is-ty { color: var(--j-tekst); box-shadow: inset 3px 0 0 var(--j-praca), inset 0 1px 0 var(--j-hi); }
 .j-pz-ekran.is-steruje { cursor: crosshair; outline: none; box-shadow: inset 0 0 0 2px var(--j-praca) !important; }
-/* podagenci w tle pod wiadomością agenta (42-podglad.js PodagenciLinia): w szerokości kolumny rozmowy */
-.j-pa { margin-top: 10px; max-width: min(704px, 100%); min-width: 0; font-size: 12.5px; background: var(--j-tlo-karta);
-  box-shadow: inset 0 1px 0 var(--j-hi), inset 2px 0 0 var(--j-tekst-3); }
-.j-pa.is-trwa { box-shadow: inset 0 1px 0 var(--j-hi), inset 2px 0 0 var(--j-praca); }
-.j-pa-g { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px 0 14px; border: 0;
-  cursor: pointer; background: none; color: var(--j-tresc); font: 600 12px var(--j-font-mono); text-align: left; }
-.j-pa.is-trwa .j-pa-g { color: var(--j-tekst); }
-.j-pa-g:hover, .j-pa-g:focus-visible { background: var(--j-tlo-hover); }
-.j-pa-gt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.j-pa-czas { color: var(--j-tekst-3); font-weight: 400; }
-.j-pa-pasek { flex: none; display: flex; gap: 3px; }
-.j-pa-pasek i { width: 14px; height: 4px; background: var(--j-tekst-3); opacity: .45; }
-.j-pa-pasek i.is-pracuje { background: var(--j-praca); opacity: 1; animation: j-pa-puls 1.6s ease-in-out infinite; }
-.j-pa-pasek i.is-gotowe { background: var(--j-ok, #3fb950); opacity: 1; }
-.j-pa-pasek i.is-blad { background: var(--j-blad, #f85149); opacity: 1; }
-@keyframes j-pa-puls { 50% { opacity: .45; } }
-@media (prefers-reduced-motion: reduce) { .j-pa-pasek i.is-pracuje { animation: none; } }
-.j-na-zywo-k.is-stoi { animation: none; background: var(--j-tekst-3); }
-.j-pa-cel { margin: 0 14px 8px; padding: 0; color: var(--j-tekst-3); line-height: 1.45; display: -webkit-box;
-  -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.j-pa-cel b { font: 600 10.5px var(--j-font-mono); text-transform: uppercase; color: var(--j-tekst-3); margin-right: 4px; }
-.j-pa-l { list-style: none; margin: 0; padding: 0 6px 6px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
-.j-pa-l > li { min-width: 0; }
-.j-pa-z { width: 100%; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; grid-template-areas: "nr t m" "nr p p";
-  align-items: center; column-gap: 10px; row-gap: 2px; padding: 8px; border: 0; text-align: left; cursor: pointer;
-  background: none; color: var(--j-tresc); font: inherit; }
-.j-pa-z:hover, .j-pa-z:focus-visible, .j-pa-z[aria-expanded="true"] { background: var(--j-tlo-hover); }
-.j-pa-nr { grid-area: nr; align-self: start; width: 22px; height: 22px; display: grid; place-items: center; font: 600 11px var(--j-font-mono);
-  color: var(--j-tekst-3); box-shadow: inset 0 0 0 1px var(--j-tekst-3); }
-.j-pa-z.is-pracuje .j-pa-nr { color: var(--j-praca); box-shadow: inset 0 0 0 1px var(--j-praca); }
-.j-pa-z.is-gotowe .j-pa-nr { color: var(--j-ok, #3fb950); box-shadow: inset 0 0 0 1px var(--j-ok, #3fb950); }
-.j-pa-z.is-blad .j-pa-nr { color: var(--j-blad, #f85149); box-shadow: inset 0 0 0 1px var(--j-blad, #f85149); }
-.j-pa-t { grid-area: t; min-width: 0; color: var(--j-tekst); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.j-pa-p { grid-area: p; min-width: 0; color: var(--j-tekst-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.j-pa-z[aria-expanded="true"] .j-pa-p { white-space: normal; overflow-wrap: anywhere; }
-.j-pa-m { grid-area: m; display: flex; gap: 8px; align-items: center; font: 400 11px var(--j-font-mono); color: var(--j-tekst-3); white-space: nowrap; }
-.j-pa-s { font-weight: 600; text-transform: uppercase; font-size: 10.5px; }
-.j-pa-z.is-pracuje .j-pa-s { color: var(--j-praca); }
-.j-pa-z.is-gotowe .j-pa-s { color: var(--j-ok, #3fb950); }
-.j-pa-z.is-blad .j-pa-s { color: var(--j-blad, #f85149); }
-.j-pa-log { margin: 2px 0 6px 32px; max-height: 260px; overflow: auto; padding: 8px 10px; background: var(--j-tlo-2, var(--j-tlo));
-  font: 400 11px/1.45 var(--j-font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--j-tresc); }
-@media (max-width: 560px) {
-  .j-pa-z { grid-template-columns: 22px minmax(0, 1fr); grid-template-areas: "nr t" "nr p" "nr m"; }
-  .j-pa-m { flex-wrap: wrap; }
-}
 /* @@pakiet rdzen */
 /* licznik pracujących podagentów sesji omp przy rozmówcy (37-podagenci.js): po etykiecie stanu, w doku w rogu */
 .j-po-licz { display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; font: 600 10px/16px var(--j-font-mono); color: var(--j-praca); box-shadow: inset 0 0 0 1px; }
 .j-rozm .j-rozm-st span.j-po-licz { order: 1; flex: none; color: var(--j-praca); } .j-rozm-st > span:not(.j-po-licz) { order: 2; }
-.j-dok-rozm .j-po-licz { position: absolute; top: 4px; left: 6px; }
+.j-dok-rozm .j-po-licz { position: absolute; top: 4px; left: 4px; } .j-dok-rozm .j-po-licz .j-i { display: none; }
+/* koniec agenta na osi rozmowy (KoniecPracyOmp): stan kolorem i ikoną, reszta spokojna; gdy brak miejsca, skraca się
+   tylko nazwa, a stan z czasem pracy jest zawsze cały */
+.j-kp { --kp: var(--j-wolny); margin: 12px 0; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--kp); font-size: 13px; }
+.j-kp.is-koniec { --kp: var(--j-tekst-2); } .j-kp.is-blad { --kp: var(--j-blad); } .j-kp.is-przerwany { --kp: var(--j-uwaga); }
+.j-kp-g { width: 100%; display: grid; grid-template-columns: 14px minmax(0, max-content) max-content 1fr 14px; align-items: center; gap: 2px 8px;
+  min-height: 44px; padding: 8px 12px 8px 14px; border: 0; background: none; color: var(--j-tekst-2); font: inherit; text-align: left; cursor: pointer; }
+.j-kp-g:disabled { cursor: default; }
+.j-kp-g:enabled:hover, .j-kp-g:focus-visible { background: var(--j-tlo-hover); }
+.j-kp-i, .j-kp-st { color: var(--kp); }
+.j-kp-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--j-tekst); }
+.j-kp-st { white-space: nowrap; font: 500 11.5px/16px var(--j-font-mono); }
+.j-kp-g time { justify-self: end; font: 400 11px/16px var(--j-font-mono); }
+.j-kp-s { color: var(--j-tekst-3); } .j-kp.is-otwarte .j-kp-s { transform: rotate(180deg); }
+.j-kp-t { grid-column: 2 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; color: var(--j-tresc); }
+.j-kp-l { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0 14px 8px 36px; }
+.j-kp-l a { max-width: 100%; line-height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--j-link); }
+.j-kp-w { padding: 2px 14px 12px 36px; } .j-kp-w .j-msg-t { font-size: 13.5px; } .j-kp-o { margin: 0 0 8px; color: var(--j-tekst-2); }
+/* telefon: kto i jak, do dwóch linii wyniku i pierwszy link; reszta po stuknięciu */
+@media (max-width: 639px) {
+  .j-kp-t { -webkit-line-clamp: 2; }
+  .j-kp-l { padding-bottom: 0; } .j-kp-l a { line-height: 44px; }
+  .j-kp:not(.is-otwarte) .j-kp-l a { line-height: 34px; } .j-kp:not(.is-otwarte) .j-kp-l a + a { display: none; }
+  .j-kp.is-otwarte .j-kp-l, .j-kp-w { padding-left: 14px; }
+}
+/* @@pakiet plik */
+/* okno podglądu pliku (34-plik-podglad.js) */
+.j-okno.j-podglad { width: min(980px, calc(100% - 32px)); height: calc(100% - 64px); }
+.j-podglad .j-okno-t { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.j-podglad .j-okno-s { justify-content: flex-start; }
+.j-podglad-sciezka { font: 12px/1.4 var(--j-font-mono); color: var(--j-link); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 10px; }
+.j-podglad-t { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+.j-podglad-obraz { display: block; max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
+.j-podglad-audio { width: 100%; max-width: 520px; }
+.j-podglad-pdf { flex: 1; width: 100%; min-height: 0; border: 0; box-shadow: inset 0 0 0 1px var(--j-linia-2); background: #FFFFFF; }
+.j-podglad-tekst { align-self: stretch; flex: 1; min-height: 0; margin: 0; padding: 12px 14px; overflow: auto; background: var(--j-wneka); color: var(--j-tresc);
+  font: 12.5px/1.6 var(--j-font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.j-podglad-uwaga { font-size: 13px; color: var(--j-tresc); text-align: center; }
+.j-podglad-akcje { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; }
+.j-podglad-rzad { flex: none; display: flex; align-items: center; justify-content: center; gap: 12px; padding-top: 8px; font: 500 12px/16px var(--j-font-mono); color: var(--j-tekst-2); }
+@media (max-width: 639px) { .j-okno.j-podglad { width: 100%; height: 100%; } }
 /* @@pakiet podagenci */
 /* pasek podagentów sesji omp nad kompozytorem (37-podagenci-pasek.js) */
 .j-po { max-width: 776px; margin: 0 auto 8px; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-tekst-3); font-size: 12.5px; }
@@ -3850,6 +3849,34 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-po-l li { grid-template-columns: 6px minmax(0, 1.2fr) 11ch minmax(0, 1fr) auto auto; grid-template-areas: "k nazwa st cz m czas"; }
 }
 @media (prefers-reduced-motion: reduce) { .j-po-k { animation: none !important; } }
+/* Zespół Jarva w osi. W doku tylko jeden wiersz powrotu, nigdy lista nakrywająca odpowiedź. */
+.j-os .j-po { margin: 14px 0; --j-po-lista: calc(var(--j-vh, 100dvh) * .68); }
+/* kroki po bloku (Jarvo obudzony wynikiem zadania) nie zachodzą na jego dolną krawędź */
+.j-os .j-po + .j-msg-kroki { margin-top: 0; }
+.j-os .j-po-t { flex: 0 1 auto; letter-spacing: .03em; padding: 6px 0; }
+.j-os .j-po-l { overscroll-behavior: auto; }
+.j-os .j-po-kto { flex-wrap: wrap; gap: 0 10px; }
+.j-os .j-po-st { max-width: 100%; overflow-wrap: anywhere; }
+/* zadania Jarva (blok w rozmowie i „Wróć do zadań”) w kolorach stanów z listy rozmówców: w tle i w kolejce, gotowe jak
+   wolny; czerwień tylko przy błędzie (27.12: czerwony blok z pracą w toku wyglądał jak awaria) */
+.j-po.is-zadania, .j-po.is-zadania li { --po: var(--j-tekst-2); }
+.j-po.is-zadania:is(.is-w_tle, .is-kolejka), .j-po.is-zadania li:is(.is-w_tle, .is-kolejka) { --po: var(--j-terminal); }
+.j-po.is-zadania.is-gotowe, .j-po.is-zadania li.is-gotowe { --po: var(--j-wolny); }
+.j-po.is-zadania.is-blokada, .j-po.is-zadania li.is-blokada { --po: var(--j-uwaga); }
+.j-po.is-zadania.is-blad, .j-po.is-zadania li.is-blad { --po: var(--j-blad); }
+.j-po.is-zadania { box-shadow: inset 2px 0 0 var(--po); }
+.j-po.is-zadania .j-po-k { background: var(--po); }
+.j-po.is-zadania .j-po-t, .j-po.is-zadania .j-po-st { color: var(--po); }
+.j-po.is-zadania.is-w_tle .j-po-g .j-po-k, .j-po.is-zadania li.is-w_tle .j-po-k { animation: j-sygnal 2.8s ease-in-out infinite; }
+.j-os .j-po-l .j-karta { margin: 0; overflow: auto; }
+.j-dok > .j-po-powrot { flex-direction: row; }
+.j-po-powrot .j-po-g { flex: 1; min-width: 0; }
+.j-po-powrot .is-w-dol { transform: rotate(180deg); }      /* blok jest niżej */
+@media (max-width: 639px) {
+  .j-po-powrot .j-po-g { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; align-content: center; padding-block: 4px; }
+  .j-po-powrot .j-po-g .j-i { grid-row: span 2; }
+  .j-po-powrot .j-po-n { white-space: normal; }
+}
 /* @@pakiet reaktor */
 /* REACTOR obok rozmowy (42-reaktor.js; Kernel i rozmowy z modelem Local AI): styl panelu (tokeny motywu, ostre
    krawędzie, mono, bez poświaty), kolor tylko dla prędkości i ostrzeżeń; cała kolumna mieści się w wysokości okna bez
