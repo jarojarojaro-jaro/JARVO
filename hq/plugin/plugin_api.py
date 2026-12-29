@@ -70,7 +70,7 @@ except Exception as _exc:  # plugin działa dalej, klucze zsynchronizuje najbli�
 HOME = core.HOME
 FLEET_FILE = _HERE / "fleet.json"
 SESSIONS_FILE = core.JARVO_DIR / "state" / "hq-sessions.json"
-API_BASE = os.environ.get("JARVO_HQ_API_BASE") or f"http://127.0.0.1:{os.environ.get('API_SERVER_PORT', '8642')}"
+API_BASE = _load("jarvo_hq_brama", "brama.py").adres_api(HOME)
 ROOTS = core.Roots()
 _cache: dict[str, tuple[float, object]] = {}
 
@@ -2091,11 +2091,13 @@ def _api_error(r: httpx.Response, name: str) -> str:
     if r.status_code == 401:
         return f"Gateway odrzucił klucz profilu {name} (API_SERVER_KEY w jego .env). Uruchom deploy ponownie."
     try:
-        detail = r.json().get("error", {})
-        detail = detail.get("message") if isinstance(detail, dict) else detail
+        body = r.json()
     except ValueError:
-        detail = r.text[:200]
-    return f"Gateway ({r.status_code}): {detail}"
+        body = None
+    detail = body.get("error") if isinstance(body, dict) else None
+    if isinstance(detail, dict):
+        detail = detail.get("message") or detail.get("code")
+    return f"Gateway ({r.status_code}): {detail or r.text[:200]}"
 
 
 _chat_runs: set = set()
@@ -2155,9 +2157,10 @@ async def chat_send(name: str, request: Request):
                 async for chunk in r.aiter_raw():
                     if listening["on"]:
                         queue.put_nowait(chunk)
-        except httpx.HTTPError as exc:
+        except Exception as exc:  # noqa: BLE001 - każdy koniec bez odpowiedzi musi być widoczny w rozmowie
             if listening["on"]:
-                queue.put_nowait(f"event: error\ndata: {json.dumps({'message': f'Gateway: {exc}'})}\n\n".encode())
+                opis = str(exc) or type(exc).__name__
+                queue.put_nowait(f"event: error\ndata: {json.dumps({'message': f'Gateway: {opis}'})}\n\n".encode())
         finally:
             queue.put_nowait(None)
             await client.aclose()
@@ -2181,7 +2184,7 @@ async def chat_send(name: str, request: Request):
                                       "X-Jarvo-HQ-Session": sid})
 
 
-async def _przyjmij(request: Request, limit: int) -> dict:
+async def _przyjmij(request: Request, limit: int) -> dict | JSONResponse:
     """Plik z przeglądarki strumieniem → /opt/data/jarvo/inbox/<data>/<nazwa> (nazwa z X-File-Name, oczyszczona).
     Strumień idzie do pliku tymczasowego o losowej nazwie; docelowa nazwa jest rezerwowana atomowo (`O_EXCL`, jak
     obrazy rozmów w trasy_rozmow.py) dopiero po odebraniu całości, więc dwie równoczesne wysyłki o tej samej nazwie
@@ -2193,18 +2196,20 @@ async def _przyjmij(request: Request, limit: int) -> dict:
     nazwa = unquote(request.headers.get("X-File-Name", ""))
     teraz = time.time()                         # jedna data katalogu (wysyłka przez północ: katalog już istnieje)
     target = core.upload_target(inbox, nazwa, teraz)
-    target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.parent / f".{secrets.token_hex(8)}.part"
-    size = 0
+    size, rezerwacja = 0, None
     try:
+        target.parent.mkdir(parents=True, exist_ok=True)
         with tmp.open("wb") as f:
             async for chunk in request.stream():
                 size += len(chunk)
                 if size > limit:
-                    raise HTTPException(413, f"Plik większy niż {limit // 2**20} MB")
+                    mb = limit // 2**20
+                    return trasy_rozmow.blad(413, "za_duze", f"Plik większy niż {mb} MB",
+                                             f"The file is larger than {mb} MB")
                 f.write(chunk)
         if not size:
-            raise HTTPException(400, "Pusty plik")
+            return trasy_rozmow.blad(400, "pusty_plik", "Pusty plik", "The file is empty")
         for _proba in range(100):
             try:
                 if os.path.lexists(target):     # Windows: O_EXCL przechodzi przez wiszące dowiązanie i tworzy jego cel
@@ -2213,13 +2218,25 @@ async def _przyjmij(request: Request, limit: int) -> dict:
             except FileExistsError:
                 target = core.upload_target(inbox, nazwa, teraz)
                 continue
+            rezerwacja = target
             break
         else:
-            raise HTTPException(409, "Nie da się zapisać pliku — spróbuj jeszcze raz")
+            return trasy_rozmow.blad(409, "zapis", "Nie da się zapisać pliku, spróbuj jeszcze raz",
+                                     "The file could not be saved, please try again")
         tmp.replace(target)                     # nadpisuje tylko własną, pustą rezerwację
+        rezerwacja = None
+        return core.file_entry(target, inbox)
+    except OSError as exc:
+        _log_hq(f"jarvo-hq: wysłany plik: zapis {type(exc).__name__}")
+        return trasy_rozmow.blad(507, "dysk", "Nie da się zapisać pliku na dysku, sprawdź wolne miejsce",
+                                 "The file could not be saved to disk, check free space")
     finally:
-        tmp.unlink(missing_ok=True)
-    return core.file_entry(target, inbox)
+        for p in (tmp, rezerwacja):             # pusta rezerwacja nazwy po nieudanym zapisie też znika
+            if p is not None:
+                try:
+                    p.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
 
 @router.post("/upload")

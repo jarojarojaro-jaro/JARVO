@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import secrets
 import time
@@ -81,13 +82,25 @@ def klient_http(**kw) -> httpx.AsyncClient:
 def _czytaj_env(sciezka: Path) -> dict[str, str]:
     out: dict[str, str] = {}
     try:
-        for linia in sciezka.read_text(encoding="utf-8").splitlines():
+        for linia in sciezka.read_text(encoding="utf-8-sig").splitlines():
             if "=" in linia and not linia.lstrip().startswith("#"):
                 k, _, v = linia.partition("=")
                 out[k.strip().removeprefix("export ").strip()] = v.strip().strip('"').strip("'")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         pass
     return out
+
+
+def adres_api(home: Path | str) -> str:
+    """Adres API bramy: `JARVO_HQ_API_BASE`, inaczej port, który instalator wpisał bramie do `<dane>/.env` (drugi Hermes
+    mógł zająć 8642), potem otoczenie i 8642."""
+    adres = os.environ.get("JARVO_HQ_API_BASE")
+    if adres:
+        return adres
+    for port in (_czytaj_env(Path(home) / ".env").get("API_SERVER_PORT"), os.environ.get("API_SERVER_PORT")):
+        if port and port.isascii() and port.isdigit() and 0 < int(port) < 65536:
+            return f"http://127.0.0.1:{port}"
+    return "http://127.0.0.1:8642"
 
 
 class Klucze:
@@ -292,12 +305,20 @@ class KlientBramy:
 
     # ------------------------------------------------------------------------------------------- przebiegi
     async def start(self, agent: str, *, cialo_: dict, idem: str) -> dict:
-        """`POST /v1/runs` → {run_id, status, replayed}; ciało z `cialo()` (bajtowo stałe)."""
+        """`POST /v1/runs` → {run_id, status, replayed}; ciało z `cialo()` (bajtowo stałe). Zgoda bez numeru pracy
+        (nieczytelna odpowiedź) = jedno pytanie tym samym kluczem: brama zwraca pracę, którą już przyjęła."""
         tresc = cialo_json(cialo_)
         if len(tresc) > CIALO_MAX:
             raise BladBramy("odrzucone", "ciało za duże", status=413, typ="za_duze")
-        r = await self._zadanie("POST", agent, "/v1/runs", tresc=tresc, naglowki={"Idempotency-Key": idem})
-        return self._json(r)
+        for _proba in range(2):
+            r = await self._zadanie("POST", agent, "/v1/runs", tresc=tresc, naglowki={"Idempotency-Key": idem})
+            try:
+                odp = self._json(r)
+            except BladBramy:
+                odp = {}
+            if odp.get("run_id"):
+                break
+        return odp
 
     async def opcje_modeli(self, agent: str, *, odswiez: bool = False) -> dict:
         """`GET /api/model/options` profilu (ten sam wybór co strona Modele dashboardu):

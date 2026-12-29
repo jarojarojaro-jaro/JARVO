@@ -631,7 +631,9 @@ class Obserwator:
             return True
         przebiegi = [p for p in self.db.przebiegi_watku(wid)
                      if p["agent"] == agent and (p.get("rola") or "rozmowa") == rola]
-        if rodzaj == "steer" and any(p.get("dopisany_do") and self.czytnik.dopisek_w_steerze(
+        # dopisek z końca tury Hermes puszcza jako następną zwykłym wierszem, bez rodzaju `steer`
+        dopisek = rodzaj == "steer" or self.czytnik.tekst_steera(tresc) != tresc.strip()
+        if dopisek and any(p.get("dopisany_do") and self.czytnik.dopisek_w_steerze(
                 tresc, (p.get("payload") or {}).get("prosba") or "") for p in przebiegi):
             return True
         sha = hashlib.sha256(tresc.encode("utf-8", "surrogatepass")).hexdigest()

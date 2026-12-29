@@ -9,7 +9,9 @@ model:
 
 agent:
   reasoning_effort: high
-  max_turns: 200
+  # Bez limitu kroków na zadanie. Strażnik pętli Hermesa działa niezależnie od tego limitu: po powtórzonych nieudanych
+  # wywołaniach każe modelowi zmienić drogę, a identycznego piątego już nie wykonuje.
+  max_turns: none
   # Bez angielskich bloków Hermesa, które ZASADY mówią po polsku jednym zdaniem (24.11, właściciel: prompt bez
   # przykładów, same ogólne zasady): „# Execution discipline” (dla DeepSeek domyślnie włączony; „confirm scope before
   # executing” wbrew zasadzie 2, „current facts → ALWAYS use a tool” wbrew zasadzie faktów), „# Finishing the job”

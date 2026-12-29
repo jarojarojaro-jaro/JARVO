@@ -60,6 +60,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
 import functools
 import hashlib
 import json
@@ -67,7 +68,9 @@ import os
 import time
 import re
 import sqlite3
+import sys
 import tempfile
+import threading
 import unicodedata
 import weakref
 import zipfile
@@ -91,6 +94,31 @@ TEMPO = (10, 10.0)                 # 10 wysyłek na 10 s na sesję logowania (ci
 TEMPO_WATKOW = (30, 60.0)          # nowe wątki: 30 na minutę
 ODCZYT_ZRODLA = ("same-origin", "none")
 KLUCZ_WZOR = r"^[A-Za-z0-9_-]{1,64}$"
+DLUGA_WKLEJKA = 5_000              # od tylu znaków porównanie z historią ustępuje innym rozmowom co 0,5 ms
+
+
+class _Ustepuj:
+    """Na czas długiego liczenia Python częściej oddaje procesor innym wątkom. Krótka wiadomość w innej rozmowie
+    przechodzi przez kilkadziesiąt zmian wątku i przy domyślnych 5 ms na każdą czekałaby ponad pół sekundy."""
+
+    def __init__(self):
+        self.zamek, self.ile, self.przedtem = threading.Lock(), 0, 0.0
+
+    def __enter__(self):
+        with self.zamek:
+            if not self.ile:
+                self.przedtem = sys.getswitchinterval()
+                sys.setswitchinterval(0.0005)
+            self.ile += 1
+
+    def __exit__(self, *_exc):
+        with self.zamek:
+            self.ile -= 1
+            if not self.ile:
+                sys.setswitchinterval(self.przedtem)
+
+
+USTEPUJ = _Ustepuj()
 
 
 def zgoda_karty():
@@ -705,6 +733,22 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         return {"obrazy": obrazy, "zalaczniki": zalaczniki, "adresaci": adresaci, "tresc": tresc,
                 "ostrzezenia": ostrzezenia, "czat": czat and not adresat and not wskazani, "wskazani": bool(wskazani)}
 
+    def cytaty_z(sil, wid: str | None, tekst: str, tresc: str) -> dict:
+        """Wklejone wiadomości agentów: agent dostaje je jako cytat, a pamięć i szukanie biorą słowa właściciela. Woła
+        trasa w wątku roboczym, przed zapisem: porównanie długiej wklejki z historią nie zatrzymuje innych rozmów."""
+        w = getattr(m, "wklejki", None)
+        if w is None:
+            return {}
+        rozmowca = w.nazwa_rozmowcy(sil.db, wid) if wid else None
+        with USTEPUJ if len(tekst) >= DLUGA_WKLEJKA else contextlib.nullcontext():
+            cytaty = w.rozpoznaj(sil.home, sil.db, tekst, rozmowca)
+            if not cytaty:
+                return {}
+            w_tresci = cytaty if tresc == tekst else w.rozpoznaj(sil.home, sil.db, tresc, rozmowca)
+        en = sil.angielski()
+        return {"dane": w.do_danych(tekst, cytaty), "wlasne": w.bez_cytatow(tresc, w_tresci),
+                "dla_agenta": lambda nazwa: w.dla_agenta(tresc, w_tresci, rozmowca or nazwa, en)}
+
     def odcisk(body: WyslijBody | NowyWatekBody | DopiszBody) -> str:
         # Nie zapisuj ponownie treści obrazów. Klucz identyfikuje też adresatów, pliki i tryb wysyłki.
         # Bez pola `proba` zwykłej rozmowy: odcisk zgadza się z zapisanym przed aktualizacją panelu.
@@ -815,7 +859,9 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             tryb = "jarvo" if koordynator in adresaci else "bezposrednio"
             n = nazwy()
             przed = {c["agent"] for c in db.czlonkowie(wid, rola="rozmowa")}
-            dane: dict[str, Any] = {}
+            cytaty = prz.get("cytaty") or {}
+            wlasne = cytaty.get("wlasne") or tresc
+            dane: dict[str, Any] = {**cytaty.get("dane", {})}
             if "odcisk" in prz:
                 dane["odcisk_wysylki"] = prz["odcisk"]
             if body.tryb_kolejki == "dopisz" and not blokada_floty:
@@ -852,17 +898,18 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                                                            dane={"typ": "dolaczyl", "agent": a}))
                         if watek.get("zaplecze") != "omp":
                             db.zapewnij_czlonka(wid, a)
-                        tekst_a = m.kontekst.prosba_wlasciciela(prosba, inni=[x for x in adresaci if x != a], nazwy=n)
+                        prosba_a = core.compose_message(cytaty["dla_agenta"](n.get(a, a)), pliki) if cytaty else prosba
+                        tekst_a = m.kontekst.prosba_wlasciciela(prosba_a, inni=[x for x in adresaci if x != a], nazwy=n)
                         lancuch = dopisane[a]["lancuch_id"] if a in dopisane else w["id"]
                         nowe.append(rej.zlec(watek_id=wid, wpis_id=w["id"], agent=a, prosba=tekst_a,
                                              obrazy=obrazy, lancuch_id=lancuch, po_zapisie=do_ogloszenia,
                                              nadzorowany=a != koordynator and not watek.get("czat"),
                                              czat=bool(prz.get("czat"))))
                     if not watek.get("tytul") and watek.get("tytul_zrodlo", "auto") == "auto":
-                        tytul = m.rozmowy.tytul_z_tresci(tresc, obrazy=len(obrazy), at=w["utworzony_at"])
+                        tytul = m.rozmowy.tytul_z_tresci(wlasne, obrazy=len(obrazy), at=w["utworzony_at"])
                         if tytul:
                             db.zmien(wid, tytul=tytul, tytul_zrodlo="auto")
-                    db.aktywnosc(wid, at=w["utworzony_at"], podglad=f"Ty: {tresc or (obrazy and 'obraz') or 'plik'}")
+                    db.aktywnosc(wid, at=w["utworzony_at"], podglad=f"Ty: {wlasne or (obrazy and 'obraz') or 'plik'}")
                     db.przeczytane(wid, w["utworzony_at"])
                     if zgoda and zgoda["nowa"]:     # na samym końcu: po odrzuconym kliknięciu nie ma jej w rejestrze
                         try:
@@ -946,6 +993,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                     return JSONResponse(jest, status_code=201)
             prz = (await asyncio.to_thread(przygotuj_wysylke, body.wiadomosc, koord, czat=body.czat)
                    if body.wiadomosc else None)
+            if prz:
+                prz["cytaty"] = await asyncio.to_thread(cytaty_z, sil, None, body.wiadomosc.tekst, prz["tresc"])
 
             async def _r():
                 if body.wiadomosc:                  # pierwsze żądanie z tym kluczem skończyło się w międzyczasie
@@ -1640,6 +1689,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             prz = await asyncio.to_thread(przygotuj_wysylke, body, w.get("koordynator") or "jarvo", adresat,
                                           czat=bool(w.get("czat")))
             prz["odcisk"] = podpis
+            prz["cytaty"] = await asyncio.to_thread(cytaty_z, sil, wid, body.tekst, prz["tresc"])
             wynik = await sil.wykonaj(wyslij_na_silniku(sil, wid, body, prz))
             nowy = bool(wynik.pop("_nowy", False))
             return JSONResponse(wynik, status_code=202)
@@ -1763,6 +1813,12 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
     async def _dopisz_trasa(pid: str, request: Request, nowy_wpis: list) -> dict:
         body = await czytaj_cialo(request, DopiszBody)
         podpis = odcisk(body) if body.klucz and body.tekst else None
+        cytaty = {}
+        if body.tekst.strip():
+            sil_ = s()
+            praca_ = await asyncio.to_thread(sil_.db.przebieg, pid)
+            if praca_:
+                cytaty = await asyncio.to_thread(cytaty_z, sil_, praca_["watek_id"], body.tekst, body.tekst)
 
         async def _dopisz(sil, p: dict) -> dict:
             db, rej = sil.db, sil.rejestr
@@ -1782,7 +1838,9 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                 raise BladTrasy(409, "nieaktywny", "Agent teraz nie pracuje.", "The agent is not working right now.")
             koord = (db.watek(wid) or {}).get("koordynator") or "jarvo"
             wpis = dict(rodzaj="wlasciciel", tekst=body.tekst, tresc=body.tekst, adresaci=[p["agent"]],
-                        tryb="jarvo" if p["agent"] == koord else "bezposrednio", dane={"dopisane_do": pid})
+                        tryb="jarvo" if p["agent"] == koord else "bezposrednio",
+                        dane={**cytaty.get("dane", {}), "dopisane_do": pid})
+            prosba = cytaty["dla_agenta"](nazwy().get(p["agent"], p["agent"])) if cytaty else body.tekst
             if podpis:
                 wpis["dane"]["odcisk_wysylki"] = podpis
             do_ogloszenia = []
@@ -1792,8 +1850,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                     if w.get("powtorzony"):
                         raise BladTrasy(409, "klucz_zajety", "Klucz innej wiadomości.", "Message key already in use.")
                     q = rej.zlec(watek_id=wid, wpis_id=w["id"], agent=p["agent"], rola=p["rola"],
-                                 lancuch_id=p["lancuch_id"], prosba=body.tekst, po_zapisie=do_ogloszenia)
-                    db.aktywnosc(wid, at=w["utworzony_at"], podglad=f"Ty: {body.tekst}")
+                                 lancuch_id=p["lancuch_id"], prosba=prosba, po_zapisie=do_ogloszenia)
+                    db.aktywnosc(wid, at=w["utworzony_at"], podglad=f"Ty: {cytaty.get('wlasne') or body.tekst}")
                     db.przeczytane(wid, w["utworzony_at"])
             except sqlite3.Error as e:
                 raise BladTrasy(503, "zapis_wysylki", "Nie potwierdzono zapisu dopisku. Sprawdź rozmowę.",

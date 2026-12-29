@@ -996,6 +996,11 @@ class Czytnik:
             return dict(ZUZYCIE_ZERO)
 
     @staticmethod
+    def z_przypomnieniem(tekst: str, zlecenie: str, angielski: bool = False) -> str:
+        """Dopisek z przypomnieniem trwającego zlecenia (funkcja modułu `z_przypomnieniem`)."""
+        return z_przypomnieniem(tekst, zlecenie, angielski)
+
+    @staticmethod
     def tekst_steera(tresc: str) -> str:
         """Tekst dopisku z wiersza `steer` (funkcja modułu `tekst_steera`)."""
         return tekst_steera(tresc)
@@ -1040,17 +1045,47 @@ def dzierzawy(state_db: Path | str, sesje: list[str], teraz: float) -> list[dict
 
 
 def _zywy_posiadacz(holder: str) -> bool:
-    """Po zabiciu bramy w bazie może pozostać jeszcze ważna dzierżawa nieistniejącego procesu."""
-    m = re.match(r"pid=(\d+):", holder or "")
-    if not m or os.name != "posix":
+    """Po zabiciu bramy w bazie może pozostać jeszcze ważna dzierżawa nieistniejącego procesu. Za martwy uchodzi tylko
+    proces, którego system na pewno nie zna; numer z innej przestrzeni procesów (`pidns`, kontener) nic nie mówi."""
+    m = re.match(r"pid=(\d+)(?::pidns=(\d+))?(?::|$)", holder or "")
+    if not m or not int(m[1]):
         return True
+    pid = int(m[1])
+    if os.name == "nt":
+        return _zywy_windows(pid)
+    if m[2]:
+        try:
+            if f"[{m[2]}]" not in os.readlink("/proc/self/ns/pid"):
+                return True
+        except OSError:
+            return True
     try:
-        os.kill(int(m[1]), 0)
+        os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except (PermissionError, OverflowError):
         pass
     return True
+
+
+def _zywy_windows(pid: int) -> bool:
+    """`os.kill(pid, 0)` to na Windows Ctrl+C. Odmowa dostępu = proces działa (np. brama uruchomiona jako administrator)."""
+    import ctypes
+    from ctypes import wintypes
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    uchwyt = k32.OpenProcess(0x1000, False, pid)            # PROCESS_QUERY_LIMITED_INFORMATION
+    if not uchwyt:
+        return ctypes.get_last_error() != 87                # ERROR_INVALID_PARAMETER: nie ma takiego procesu
+    try:
+        kod = wintypes.DWORD()
+        return not k32.GetExitCodeProcess(uchwyt, ctypes.byref(kod)) or kod.value == 259       # STILL_ACTIVE
+    finally:
+        k32.CloseHandle(uchwyt)
 
 
 def dzierzawy_profilu(state_db: Path | str, teraz: float) -> list[dict]:
@@ -1241,6 +1276,25 @@ STEER_ZAMKNIECIE = "[/OUT-OF-BAND USER MESSAGE]"
 
 
 _ZNAK_DOPISKU = re.compile(r"(?m)^\[Panel: dopisek p_[0-9a-f]{21}\]$")
+PRZYPOMNIENIE = ("[Panel: dopisek w trakcie pracy. Odpowiedz właścicielowi krótko i w tej samej turze pracuj dalej nad "
+                 "wcześniejszym zleceniem: „{zlecenie}”. Turę kończysz, gdy jest zrobione albo gdy właściciel je odwołał "
+                 "lub zmienił.]")
+PRZYPOMNIENIE_EN = ("[Panel: follow-up during work. Answer the owner briefly and, in the same turn, keep working on the "
+                    "earlier task: “{zlecenie}”. End the turn when it is done or when the owner cancelled or changed it.]")
+PRZYPOMNIENIE_MAKS = 300
+# linie, które panel dokłada do dopisku (przypomnienie i znak przebiegu): agent je dostaje, rozmowa ich nie pokazuje
+_LINIE_PANELU = re.compile(r"(?m)\n*^\[Panel: (?:dopisek p_[0-9a-f]{21}\]|"
+                           r"(?:dopisek w trakcie pracy|follow-up during work)\.[^\n]*\])$")
+
+
+def z_przypomnieniem(tekst: str, zlecenie: str, angielski: bool = False) -> str:
+    """Dopisek ze zleceniem, które trwa: bez niego model odpowiada na sam dopisek i kończy turę."""
+    zlecenie = " ".join(str(zlecenie or "").split())
+    if not zlecenie:
+        return tekst
+    if len(zlecenie) > PRZYPOMNIENIE_MAKS:
+        zlecenie = zlecenie[:PRZYPOMNIENIE_MAKS - 1].rstrip() + "…"
+    return f"{tekst}\n\n{(PRZYPOMNIENIE_EN if angielski else PRZYPOMNIENIE).format(zlecenie=zlecenie)}"
 
 
 def steery_po(state_db: Path | str, sesje: list[str], od_ts: float) -> list[str] | None:
@@ -1268,8 +1322,8 @@ def tekst_steera(tresc: str) -> str:
     if t.startswith(STEER_OTWARCIE) and t.endswith(STEER_ZAMKNIECIE):
         _glowa, _, reszta = t.partition("\n")
         t = reszta[:-len(STEER_ZAMKNIECIE)].strip("\n")
-    if "[Panel: dopisek " in t:
-        t = _ZNAK_DOPISKU.sub("", t).strip("\n")
+    if "[Panel: " in t:
+        t = _LINIE_PANELU.sub("", t).strip("\n")
     return t
 
 

@@ -28,6 +28,7 @@ import importlib.util
 import logging
 import logging.handlers
 import os
+import re
 import sys
 import threading
 import time
@@ -300,6 +301,7 @@ class Silnik:
         # pierwsza sesja po odmowie modelu rusza jeszcze raz sama (pierwsza_sesja.py)
         if getattr(m, "pierwsza_sesja", None) is not None:
             self.rejestr.pierwsza = m.pierwsza_sesja.Pilnuj(self.jarvo_dir / "state" / "pierwsza-sesja.json")
+        self.rejestr.angielski = self.angielski
         self.rozmowcy = m.rozmowcy.Serwis(db=self.db, agenci=self.agenci, hub=self.hub, dane=self.home,
                                           omp=omp, czytnik=self.czytnik,
                                           czytnik_omp=getattr(m, "czytnik_omp", None), log=self.log)
@@ -595,6 +597,14 @@ class Silnik:
                     "nieznany_rozmiar": False, "lokalny": False}
         model = self.m.przebiegi.wybor_czlonka(self.db, wid, agent)
         return self._wybierz_tryb(wid, agent, model)
+
+    def angielski(self) -> bool:
+        """Właściciel używa Jarva po angielsku (`Język` w USER.md, jak wiedza/plugin/tematy.py)."""
+        try:
+            profil = (self.jarvo_dir / "knowledge" / "user" / "USER.md").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return False
+        return bool(re.search(r"^\s*-?\s*(?:Język|Language):\s*(?:angielski|english|en)\b", profil[:20000], re.I | re.M))
 
     def _czas_zgody(self, agent: str) -> float:
         cfg = (self.home / "config.yaml") if agent in ("", "default") else (self.home / "profiles" / agent / "config.yaml")

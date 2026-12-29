@@ -1812,8 +1812,11 @@ class Wykonawca:
                 model = f"{wybrany['model']} ({wybrany['provider']}) · panel"
             else:
                 o = await self._opcje_hermesa(k)
-                model = f"{o.get('model') or '?'} ({o.get('provider') or '?'})" if o else "? (brama: niedostepna)"
-            w.linia(f"- Model: {_kod(model)}", f"- Model: {_kod(model)}")
+                model = f"{o.get('model') or '?'} ({o.get('provider') or '?'})" if o else ""
+            if model:
+                w.linia(f"- Model: {_kod(model)}", f"- Model: {_kod(model)}")
+            else:
+                w.linia("- Model: nie wiadomo, brama nie odpowiada", "- Model: unknown, the gateway is not responding")
             if k.watek:
                 u = await asyncio.to_thread(self._uzycie_hermes, k)
                 w.linia(f"- Sesja: {_kod(u['tip'] or 'brak')}", f"- Session: {_kod(u['tip'] or 'none')}")

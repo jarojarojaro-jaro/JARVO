@@ -847,15 +847,17 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     turę (`gotowe`, gdy agent odpowiedział; bez odpowiedzi strażnik: `zgubione`), więc członek i miejsce w limicie
     nie zostają zajęte na zawsze.
   - **Dopisz** (`…/dopisz`): `steer` do trwającej tury; przebieg `dopisany` powstaje przed steerem (odrzucony
-    steer go usuwa: 409 albo 503) i czeka na koniec tamtej tury. Hermes skleja niedostarczone dopiski znakiem nowej
-    linii w jeden tekst `pending_steer`, więc dzielimy go na całe teksty dopisków tej tury, po kolei, każdy
-    najwyżej raz. Jedyny taki podział: dopisek w nim → wrócił, zwykła kolejka (po Stop: `kolejka(wstrzymane)`),
-    reszta → `wlaczony`. Brak podziału albo kilka możliwych (np. dwa takie same teksty, wrócił jeden), koniec bez
-    statusu bramy (restart, zgubiony przebieg), dopisek sprzed restartu dashboardu (wiersz powstaje przed steerem,
-    więc proces mógł paść, zanim steer doszedł do bramy: niezwrócony tekst nic nie znaczy) albo tura przerwana
-    twardo (`zatrzymane`, `przerwane`: Hermes mógł zgubić niedostarczony steer) → kontrola szuka w state.db członka wiersza `steer` z tym tekstem, zapisanego od
-    chwili dopisku: jest → `wlaczony`, nie ma → `kolejka(wstrzymane)`, właściciel decyduje (tekst nie ginie i nie
-    idzie sam drugi raz). Tura skończona w trakcie steera: rozstrzyga się zaraz po nim, a kontrola co 1 s
+    wraca do kolejki) i czeka na koniec tamtej tury. Treść dopisku kończą dwie linie panelu, których rozmowa nie
+    pokazuje: przypomnienie zlecenia w toku (po polsku albo po angielsku, według języka w USER.md), żeby agent po
+    odpowiedzi skończył je w tej samej turze, i numer przebiegu. Po końcu tury rozstrzyga tylko ten numer: stoi
+    w zapisie sesji → `wlaczony`; brama trzymała dopisek w buforze i oddała go (`POST /jarvo/dopisek/odbierz`,
+    `sesje/plugin/dopiski.py`), oddała go w `pending_steer` albo ruszyła po przyjęciu tury (`gateway.pid`, bufor zginął
+    razem z nią) i zapis go nie ma → własna tura; nie ma go ani w zapisie, ani w bramie przy dwóch odczytach → też
+    własna tura. Po Stop, po zgubionej turze i wtedy, gdy zapisu nie da się odczytać albo brama 5 razy z rzędu oddaje
+    błąd (180 razy, gdy wstaje: 502-504), dopisek czeka jako `kolejka(wstrzymane)` i decyduje właściciel. Gdy bramy
+    nie ma wcale, panel czeka na jej start. Obietnica „raz” sięga tak daleko jak zapis Hermesa: panel nie wyśle
+    drugi raz dopisku, którego los jest niepewny. Wiadomości właściciela wchodzą do tury po kolei: nowsza staje za
+    starszą, która jeszcze czeka. Tura skończona w trakcie steera: rozstrzyga się zaraz po nim, a kontrola co 1 s
     rozstrzyga każdy `dopisany`, którego cel już się skończył. `…/dopisz` na wiadomości czekającej w kolejce
     wysyła jej treść jako steer do trwającej tury tego agenta (odrzucony: wraca do kolejki z tym samym powodem, po
     Stop celu w tym czasie: `wstrzymane`; powtórka z tym samym `klucz` po zerwanym połączeniu = ten sam przebieg).
