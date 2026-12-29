@@ -1,6 +1,7 @@
 // Poranny brief: kolejno agenci albo cała gazeta. Data w adresie i granice dnia w strefie panelu jak w Historii.
 Object.assign(SLOWNIK.pl, {
   "brief.sprawy": "Czeka na Ciebie", "brief.wyniki": "Rozstrzygnięte", "brief.jutro": "Na jutro",
+  "brief.archiwum": "Wcześniejsze odpowiedzi z tego dnia",
   "brief.zamknij": "Zamknij sprawę", "brief.zamkniete": "Zamknięte", "brief.pilne": "Pilne",
   "brief.powrot": "Z poprzednich dni", "brief.w_toku": "W toku", "brief.przekazano": "Przekazano, czekam na wynik", "brief.ponow": "Ponów przekazanie",
   "brief.brak": "Brak potwierdzenia przekazania", "brief.niedokonczone": "Jeszcze nieskończone",
@@ -10,6 +11,7 @@ Object.assign(SLOWNIK.pl, {
 });
 Object.assign(SLOWNIK.en, {
   "brief.sprawy": "Waiting for you", "brief.wyniki": "Resolved", "brief.jutro": "For tomorrow",
+  "brief.archiwum": "Earlier replies from this day",
   "brief.zamknij": "Close item", "brief.zamkniete": "Closed", "brief.pilne": "Urgent",
   "brief.powrot": "From earlier days", "brief.w_toku": "In progress", "brief.przekazano": "Sent, awaiting the result", "brief.ponow": "Retry delivery",
   "brief.brak": "Delivery not confirmed", "brief.niedokonczone": "Not finished yet",
@@ -131,7 +133,14 @@ function PorannyBrief({ dzien }) {
       </nav>
       ${blad && html`<p role="alert">${blad} <${Przycisk} onClick=${odswiez}>${T("ui.ponow")}</${Przycisk}></p>`}
       ${!d && !blad && html`<${Spinner}/>`}
-      ${d && !raporty.length && html`<p>${T("brief.pusto")}</p>`}
+      ${d && !raporty.length && !d.archiwum?.length && html`<p>${T("brief.pusto")}</p>`}
+      ${!profil && d?.archiwum?.length > 0 && html`<section>
+        <h2>${T("brief.archiwum")}</h2>
+        ${d.archiwum.map((k, n) => html`<article key=${n}>
+          <small>${kiedyBrief(k.ts)} · ${T("brief.zlecono")}</small>
+          <h3>${isPL() ? k.pl : k.en || k.pl}</h3><p>${k.tekst}</p>
+        </article>`)}
+      </section>`}
       ${zrodla.length > 0 && html`<h2>${T("rap.raporty")}</h2><div class="j-brief-zrodla">
         ${zrodla.map(([id, r]) => html`<${ZrodloBriefu} key=${id} r=${r} skrot/>`)}
       </div>`}

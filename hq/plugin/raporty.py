@@ -442,6 +442,7 @@ class Archiwum:
         self.zegar = zegar
         self._lock = threading.Lock()
         self._db: sqlite3.Connection | None = None
+        self._archiwum_briefow = False
         self._katalogi: dict[str, tuple] = {}
         self._runda_at = 0.0
         self.silnik = None
@@ -453,6 +454,9 @@ class Archiwum:
             db = sqlite3.connect(self.plik, timeout=5, check_same_thread=False)
             db.row_factory = sqlite3.Row
             db.executescript(SCHEMAT)
+            self._archiwum_briefow = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='briefy_odpowiedzi'"
+            ).fetchone() is not None
             # kolumny streszczenia (3.12) i przeglądu dnia (7.12) dochodzą przy otwarciu, także do starszego archiwum
             kolumny = {k[1] for k in db.execute("PRAGMA table_info(raporty)")}
             for kolumna in ("streszczenie", "przeglad"):
@@ -471,7 +475,8 @@ class Archiwum:
             s = {}
         if s.get("w") != WERSJA_STRESZCZENIA:
             zapis = _zapis_streszczenia(w["tekst"], bool(w["blad"]))
-            db.execute("UPDATE raporty SET streszczenie = ? WHERE id = ?", (zapis, w["id"]))
+            if not self._archiwum_briefow:
+                db.execute("UPDATE raporty SET streszczenie = ? WHERE id = ?", (zapis, w["id"]))
             s = json.loads(zapis)
         return s
 
@@ -566,8 +571,11 @@ class Archiwum:
                     tekst = self.utajnij(r["tekst"])[:TEKST_MAKS]
                     wpis = {"id": rid, "profil": profil, "rodzaj": kat.name, "nazwa": r["nazwa"] or kat.name, "ts": ts,
                             "tekst": tekst, "blad": r["blad"], "streszczenie": _zapis_streszczenia(tekst, r["blad"])}
-                    db.execute("INSERT OR IGNORE INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad, streszczenie) "
-                               "VALUES (:id, :profil, :rodzaj, :nazwa, :ts, :tekst, :blad, :streszczenie)", wpis)
+                    dodany = db.execute(
+                        "INSERT OR IGNORE INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad, streszczenie) "
+                        "VALUES (:id, :profil, :rodzaj, :nazwa, :ts, :tekst, :blad, :streszczenie)", wpis)
+                    if not dodany.rowcount:
+                        continue
                     db.execute("INSERT OR IGNORE INTO do_rozmow (id) VALUES (?)", (rid,))
                     self._sprawy(db, wpis, json.loads(wpis["streszczenie"]))
                     nowe.append(wpis)
@@ -735,9 +743,29 @@ class Archiwum:
         """Archiwa sprzed briefu: jednorazowo odkryj pytania także w raportach starszych niż retencja crona."""
         if db.execute("SELECT 1 FROM stan WHERE klucz='brief.indeks'").fetchone():
             return
-        for r in db.execute("SELECT * FROM raporty ORDER BY ts, id"):
-            self._sprawy(db, r, self._streszczenie(db, dict(r)))
+        # Wersja z redaktorem łączyła wiele raportów w jedną sprawę. Ponowne parsowanie
+        # starych raportów wznowiłoby także rozstrzygnięte pytania jako nowe zlecenia.
+        if not self._archiwum_briefow:
+            for r in db.execute("SELECT * FROM raporty ORDER BY ts, id"):
+                self._sprawy(db, r, self._streszczenie(db, dict(r)))
         db.execute("INSERT INTO stan VALUES ('brief.indeks', '1')")
+
+    def _dawne_odpowiedzi(self, db, od, do):
+        """Wiele wydań mogło zawierać tę samą decyzję. Pokaż ją raz, w dniu odpowiedzi."""
+        if not self._archiwum_briefow:
+            return []
+        odpowiedzi = []
+        for r in db.execute("SELECT DISTINCT sprawa, pytanie, tresc, odp, at FROM briefy_odpowiedzi "
+                            "WHERE at >= ? AND at < ? ORDER BY at, sprawa, pytanie", (od, do)):
+            try:
+                t = json.loads(r["tresc"])
+            except ValueError:
+                t = None
+            en = t.get("en") if isinstance(t, dict) else None
+            odpowiedzi.append({"pl": self.utajnij(r["pytanie"]),
+                               "en": self.utajnij(en) if isinstance(en, str) else "",
+                               "tekst": self.utajnij(r["odp"]), "ts": r["at"]})
+        return odpowiedzi
 
     def miejsce(self, od, profil):
         with self._lock, self._baza() as db:
@@ -831,10 +859,10 @@ class Archiwum:
             for r in db.execute(f"SELECT * FROM raporty WHERE (ts >= ? AND ts < ?){warunek} "
                                 "ORDER BY rodzaj=? DESC, ts DESC, id", (od, do, *zrodla, RODZAJ_GLOWNY)):
                 raporty[r["id"]] = {**{x: r[x] for x in ("profil", "rodzaj", "ts", "tekst")},
-                                    "sedno": json.loads(r["streszczenie"])["sedno"]}
+                                    "sedno": self._streszczenie(db, dict(r))["sedno"]}
             poz = db.execute("SELECT wartosc FROM stan WHERE klucz=?", (f"brief:{int(od)}",)).fetchone()
             return {"dzis": od <= teraz < przed, "raporty": raporty, "sprawy": list(sprawy.values()),
-                    "profil": poz[0] if poz else ""}
+                    "archiwum": self._dawne_odpowiedzi(db, od, do), "profil": poz[0] if poz else ""}
 
     def krok(self, sprawa, nr, akcja, tekst, sil, jezyk, raport):
         """Numer kroku to wersja karty. Powtórzenie POST po utracie odpowiedzi korzysta z tego samego klucza."""

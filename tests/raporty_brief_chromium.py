@@ -15,7 +15,7 @@ from playwright.sync_api import sync_playwright
 
 from conftest import REPO
 from hqbuild import pakiety_css
-from test_raporty_brief import panel, raport
+from test_raporty_brief import dawny_brief, panel, raport
 
 
 @pytest.fixture
@@ -71,6 +71,7 @@ def test_czytanie_i_przekazanie(panel, strona, jezyk, szerokosc):
     pytanie = "Wysłać zamówienie" if pl else "Send order"
     szczegoly = "Adres potwierdzony" if pl else "Address verified"
     wczoraj = "Plan wczorajszy" if pl else "Yesterday’s schedule"
+    dawny_brief(panel)
     raport(panel.a, wczoraj, "wczoraj", "jarvo", panel.od - 60)
     raport(panel.a, ("SEDNO: Plan dnia" if pl else "SUMMARY: Daily plan") + "\n\n" + szczegoly, profil="jarvo")
     raport(panel.a, ("Pytania:\n" if pl else "Questions:\n") + "\n".join(f"- {pytanie} {i}?" for i in range(1, 13)))
@@ -87,6 +88,9 @@ def test_czytanie_i_przekazanie(panel, strona, jezyk, szerokosc):
             page.goto(strona)
             page.get_by_role("heading", name="Poranny brief" if pl else "Morning brief", exact=True).wait_for()
             page.get_by_text(f"{pytanie} 12?", exact=True).wait_for()
+            dawna = page.locator("article").filter(has_text="W piątek.")
+            dawna.get_by_text("Kiedy wysyłka?" if pl else "When to ship?", exact=True).wait_for()
+            assert not dawna.get_by_role("button").count()
             page.locator(".j-brief-zrodla summary").first.click()
             page.get_by_text(szczegoly, exact=False).wait_for()
             page.get_by_role("button", name="Po kolei" if pl else "One at a time").click()

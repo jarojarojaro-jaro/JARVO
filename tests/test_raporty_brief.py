@@ -74,6 +74,40 @@ def test_duza_partia_i_pelny_raport(panel, tytul, pytanie):
     assert p.c.get(URL, params={"od": p.od, "przed": p.do}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
 
 
+def dawny_brief(p):
+    with sqlite3.connect(p.a.plik) as db:
+        db.execute("CREATE TABLE briefy_odpowiedzi (dzien TEXT, sprawa INTEGER, pytanie TEXT, tresc TEXT, "
+                   "odp TEXT, at REAL, klucz TEXT, PRIMARY KEY (dzien, sprawa, pytanie))")
+        db.execute("CREATE TABLE raporty (id TEXT PRIMARY KEY, profil TEXT, rodzaj TEXT, nazwa TEXT, ts REAL, "
+                   "tekst TEXT, blad INTEGER, streszczenie TEXT)")
+        db.execute("INSERT INTO raporty VALUES ('jarvo-sklep/dostawy/rano','jarvo-sklep','dostawy','Plan',"
+                   "?, 'Pytania:\n1. Kiedy wysyłka?', 0, NULL)", (p.od - 60,))
+        for i in (0, 1):
+            db.execute("INSERT INTO briefy_odpowiedzi VALUES (?,42,'Kiedy wysyłka?',"
+                       "'{\"pl\":\"Kiedy wysyłka?\",\"en\":\"When to ship?\"}','W piątek.',?,'k1')",
+                       (dt.date.fromtimestamp(p.od - i * 3600).isoformat(), p.od + 60))
+
+
+def test_historia_odpowiedzi_ze_starej_bazy_bez_wznowienia_sprawy(panel):
+    p = panel
+    dawny_brief(p)
+    raport(p.a, "Pytania:\n1. Kiedy wysyłka?", ts=p.od - 60)
+    p.a.zbierz()
+    assert not p.a.brief(*rp._granice_dnia(p.od - 60))["archiwum"]
+    for _ in range(2):
+        dzis = wydanie(p)
+        assert not dzis["sprawy"]
+        assert dzis["archiwum"] == [{"pl": "Kiedy wysyłka?", "en": "When to ship?",
+                                       "tekst": "W piątek.", "ts": p.od + 60}]
+        assert p.a._db.execute("SELECT count(*) FROM briefy_odpowiedzi").fetchone()[0] == 2
+        p.a._db.close()
+        p.a._db = None
+    raport(p.a, "Questions:\n1. Where to ship?", "nowe")
+    p.a.zbierz()
+    assert [s["pytanie"] for s in wydanie(p)["sprawy"]] == ["Where to ship?"]
+    assert not p.sil.db.wpisy(p.wid)
+
+
 def test_historia_dnia_i_powrot_po_przerwaniu(panel):
     p = panel
     raport(p.a, "Pytania:\n1. Pilne: wysłać ofertę?\n2. Którą trasą?\n3. Wybrać opakowanie?")
