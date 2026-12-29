@@ -731,6 +731,7 @@ class Wykonawca:
         # katalog modeli omp (okno, myślenie, nazwa, dostawca) w pamięci: "" = katalog panelu, klucz sesji = katalog
         # z kluczami jej `panel.sekrety` (omp listuje tylko dostawców z kluczem): {kat, at, trwa}
         self._omp_katalogi: dict[str, dict] = {}
+        self._zamek_katalogu = threading.Lock()
         self._omp_trwa: set[tuple] = set()          # (sesja omp, komenda) w toku: druga taka sama nie idzie do skrzynki
         # 9.12 (Hacker bez deepseek-v4.1-flash w oknie MODEL): zwykłe otwarcie okna czyta katalogi dostawców tylko z
         # pamięci profilu, a pusta pamięć daje krótką listę zapasową dostawcy; raz na KATALOG_ODSWIEZ_S na profil brama
@@ -758,38 +759,39 @@ class Wykonawca:
 
     def _stan_katalogu(self, w) -> dict:
         kl = w.klucz if w is not None and getattr(w, "sekrety", None) else ""
-        return self._omp_katalogi.setdefault(kl, {"kat": {}, "at": 0.0, "trwa": False, "konfig": None})
+        return self._omp_katalogi.setdefault(kl, {"kat": {}, "at": 0.0, "trwa": None, "konfig": None})
 
     def katalog_omp(self, w=None, *, najstarszy_s: float = KATALOG_OMP_S) -> dict[str, dict]:
         """Katalog modeli omp z pamięci (okno kontekstu, poziomy myślenia, lista do wyboru); `omp models --json`
         uruchamiane jest w tle po zmianie konfiguracji modeli albo gdy katalog jest starszy niż `najstarszy_s`
         (stopka: godzina, okno wyboru modelu: 5 min)."""
-        s = self._stan_katalogu(w)
         konfig = _odcisk_konfigu_omp(w)
-        if not s["trwa"] and (not s["at"] or konfig != s["konfig"] or time.monotonic() - s["at"] > najstarszy_s):
-            s["trwa"] = True
-            threading.Thread(target=self._czytaj_katalog_omp, args=(w, konfig), name="omp-katalog", daemon=True).start()
-        return s["kat"]
+        with self._zamek_katalogu:
+            s = self._stan_katalogu(w)
+            if not s["trwa"] and (not s["at"] or konfig != s["konfig"] or time.monotonic() - s["at"] > najstarszy_s):
+                t = threading.Thread(target=self._czytaj_katalog_omp, args=(s, w, konfig), name="omp-katalog", daemon=True)
+                t.start()
+                s["trwa"] = t
+            return s["kat"]
 
-    def _czytaj_katalog_omp(self, w=None, konfig: tuple | None = None) -> None:
-        s = self._stan_katalogu(w)
-        if konfig is None:
-            konfig = _odcisk_konfigu_omp(w)
+    def _czytaj_katalog_omp(self, s: dict, w, konfig: tuple) -> None:
+        kat = {}
         try:
             env = self._env_sesji(w)
             lista = self.lista_omp(env) if env else self.lista_omp()
-            s["kat"] = {x["model"]: x for x in lista if x.get("model")} or s["kat"]
-        except Exception:
+            kat = {x["model"]: x for x in lista if x.get("model")}
+        except (OSError, ValueError, subprocess.SubprocessError):
             pass
         finally:
-            s["at"], s["konfig"], s["trwa"] = time.monotonic(), konfig, False
+            with self._zamek_katalogu:
+                s["kat"] = kat or s["kat"]
+                s["at"], s["konfig"], s["trwa"] = time.monotonic(), konfig, None
 
     def zapomnij_katalog(self, sesja: str) -> None:
         """Klucz dopisany sesji (klucze_omp.py): jej katalog i katalog panelu czytane od nowa przy następnym pytaniu."""
-        for kl in (sesja, ""):
-            if kl in self._omp_katalogi:
-                self._omp_katalogi[kl]["at"] = 0.0
-                self._omp_katalogi[kl]["konfig"] = None
+        with self._zamek_katalogu:
+            for kl in (sesja, ""):
+                self._omp_katalogi.pop(kl, None)
 
     def bez_klucza(self, w) -> set[str]:
         """Dostawcy z models.yml, których `apiKey` to zmienna, której sesja nie ma (ani w `panel.sekrety`, ani
@@ -929,7 +931,7 @@ class Wykonawca:
             if not out["okno"] and out["model"]:     # bez skrzynki RPC okno zna tylko katalog modeli omp
                 out["okno"] = int(self.model_omp(str(out["model"]), k.wpis_omp).get("okno") or 0)
                 out["procent"] = round(100.0 * int(out["kontekst"]) / out["okno"], 1) if out["okno"] else 0.0
-            return {**out, "wysilek": str(d.get("myslenie") or ""),
+            return {**out, "wysilek": str(d.get("myslenie") or ""), "poziomy": self._poziomy(k, out["model"]),
                     "fast": d.get("fast") if isinstance(d.get("fast"), bool) else None,
                     "fast_dostepny": True, "zaplecze": "omp", "szacunek": False,
                     "dostawca": str(out["model"] or "").split("/", 1)[0] if "/" in str(out["model"] or "") else "",
@@ -972,7 +974,7 @@ class Wykonawca:
                 **{x: max(int(z.get(x) or 0), int(u.get(x) or 0)) for x in ("wejscie", "wyjscie", "cache_odczyt", "cache_zapis")},
                 "koszt": float(z.get("koszt") or 0), "czas": time.time(), "wysilek": o["wysilek"], "fast": o["fast"],
                 "fast_dostepny": bool(m.get("fast_dostepny")), "dostawca": str(m.get("provider") or ""),
-                "tryb": tryb_info}
+                "tryb": tryb_info, "poziomy": self._poziomy(k, str(m.get("model") or ""))}
 
     def _zuzycie_hermes(self, k: Kontekst, lekki: bool = False) -> tuple[dict, dict]:
         """Zużycie ze `state.db` i z `usage` przebiegów: rozmiar kontekstu (`znaki`) z aktywnego profilu,
@@ -1177,9 +1179,14 @@ class Wykonawca:
         niezalogowani: list[dict] = []
         if k.zaplecze == "omp":
             w = k.wpis_omp
-            if not self.katalog_omp(w, najstarszy_s=KATALOG_OMP_WYBOR_S):
-                await asyncio.to_thread(self._czytaj_katalog_omp, w)
-            kat = self.katalog_omp(w)
+            kat = self.katalog_omp(w, najstarszy_s=KATALOG_OMP_WYBOR_S)
+            if not kat:
+                # Pierwsze otwarcie korzysta z tego samego odczytu co stopka, również na drugiej pętli.
+                with self._zamek_katalogu:
+                    trwa = self._stan_katalogu(w)["trwa"]
+                if trwa:
+                    await asyncio.to_thread(trwa.join)
+                kat = self.katalog_omp(w)
             ukryte = await asyncio.to_thread(self.bez_klucza, w)
             for x in kat.values():
                 id_ = x["model"].split("/", 1)[-1]
@@ -1632,9 +1639,9 @@ class Wykonawca:
         tip = czl.get("sesja_tip") or czl.get("sesja_id")
         suma = {"tury": 0, "wejscie": 0, "wyjscie": 0, "razem": 0, "cache_odczyt": 0, "cache_zapis": 0}
         sesja = dict(suma)
-        for p in k.sil.db.przebiegi_watku(k.watek["id"]):
-            u = p.get("uzycie") if isinstance(p.get("uzycie"), dict) else None
-            if p["agent"] != k.agent or (p.get("rola") or "rozmowa") != "rozmowa" or not u:
+        for p in k.sil.db.uzycie_watku(k.watek["id"], k.agent):
+            u = p["uzycie"]
+            if not isinstance(u, dict) or not u:
                 continue
             for cel in ((suma, sesja) if tip and p.get("sesja_id") == tip else (suma,)):
                 cel["tury"] += 1

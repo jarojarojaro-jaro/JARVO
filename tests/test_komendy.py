@@ -334,11 +334,12 @@ def test_omp_effort_i_fast_w_model_json(tmp_path, monkeypatch):
     katalog = [{"model": "anthropic/claude-sonnet-5", "provider": "anthropic", "nazwa": "Sonnet", "okno": 1_000_000,
                 "myslenie": ["low", "high", "max"]}]
     wyk = K.Wykonawca(m=M, lista_omp=lambda: katalog, rejestr=lambda: [])
-    wyk._czytaj_katalog_omp()
     k = K.Kontekst(sil=None, watek={"id": "w_x"}, agent="op", nazwa="Operator", zaplecze="omp", wpis_omp=w)
+    assert asyncio.run(wyk.opcje(k))["poziomy"] == ["off", "low", "high", "max"]
     run = lambda tekst: asyncio.run(wyk.wykonaj(k, *K.parsuj(tekst))).dane()  # noqa: E731
     lic = asyncio.run(wyk.licznik(k))
     assert lic["model"] == "anthropic/claude-sonnet-5" and lic["okno"] == 1_000_000 and lic["procent"] == 0.0
+    assert lic["poziomy"] == ["off", "low", "high", "max"]
     assert not run("/effort medium")["ok"]                                    # sonnet w katalogu: low, high, max
     assert run("/effort high")["ok"] and M.omp_sesje.opcje_skrzynki(w)["myslenie"] == "high"
     assert run("/fast")["ok"] and M.omp_sesje.opcje_skrzynki(w)["fast"] is True
@@ -347,6 +348,17 @@ def test_omp_effort_i_fast_w_model_json(tmp_path, monkeypatch):
     o = asyncio.run(wyk.opcje(k))
     assert o["poziomy"] == ["off", "low", "high", "max"] and o["modele"][0]["biezacy"]
     assert o["grupy"] == [{"slug": "anthropic", "nazwa": "Claude", "rodzaj": "subskrypcja"}]   # wybierak dzieli na subskrypcje
+
+
+def test_licznik_w_duzym_watku_pomija_innych_i_nadzor(swiat):
+    wid, odp = _watek_po_turze(swiat)
+    db = swiat.sil.db
+    p = odp["przebiegi"][0]
+    db.zmien_przebieg(p["id"], uzycie={"input_tokens": 105}, kroki=[{"tekst": "x" * 100000}])
+    for kto, rola, ile in (("jarvo", "rozmowa", 20), ("jarvo", "nadzor", 800), ("inna", "rozmowa", 500)):
+        db.dodaj_przebieg(watek_id=wid, agent=kto, rola=rola, lancuch_id=p["id"], stan="gotowe",
+                          uzycie={"input_tokens": ile})
+    assert swiat.k.get(f"{P}/rozmowy/{wid}/licznik").json()["licznik"]["wejscie"] == 125
 
 
 def test_licznik_i_context_hermes(swiat):
@@ -491,6 +503,7 @@ def test_effort_fast_i_opcje_stopki_hermes(swiat):
     assert (d["wysilek"], d["fast"], d["fast_dostepny"]) == ("high", False, False)
     o = swiat.k.get(f"{P}/rozmowy/{wid}/opcje").json()["opcje"]
     assert o["wysilek"] == "high" and "max" in o["poziomy"] and any(m["model"] == "gpt-5.4" for m in o["modele"])
+    assert d["poziomy"] == o["poziomy"]
     assert _komenda(swiat, "/reasoning domyslny", wid)["wynik"]["ok"] and _komenda(swiat, "/fast domyslny", wid)["wynik"]["ok"]
     r = swiat.wyslij(wid, "jeszcze")
     swiat.do_stanu(r.json()["przebiegi"][0]["id"], "gotowe")

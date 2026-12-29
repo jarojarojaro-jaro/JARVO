@@ -1041,6 +1041,13 @@ class Rozmowy:
         """Nieskończone przebiegi wszystkich wątków (FIFO po czasie zlecenia): dyspozytor, odzyskiwanie po restarcie."""
         return self._przebiegi(SQL_AKTYWNE)
 
+    def uzycie_watku(self, wid: str, agent: str) -> list[dict]:
+        """Do licznika nie pobieramy historii kroków, obrazów ani treści zleceń."""
+        with self._odczyt() as c:
+            return [dict(sesja_id=sid, uzycie=_z_json(tekst, None)) for sid, tekst in c.execute(
+                "SELECT sesja_id, uzycie FROM przebiegi WHERE watek_id = ? AND agent = ? "
+                "AND rola IN ('rozmowa', '') AND uzycie IS NOT NULL", (wid, agent))]
+
     def przebiegi_watku(self, wid: str, *, aktywne: bool = False) -> list[dict]:
         if aktywne:
             return self._przebiegi(f"watek_id = ? AND {SQL_AKTYWNE}", (wid,))
