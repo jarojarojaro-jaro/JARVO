@@ -471,8 +471,8 @@ pilnuje, żeby z ośmiu profili kompilował jeden; ręcznie: `jarvo wiedza kompi
 3. dopisuje `LOG.md` (`## [data] kompilacja | szkic X → notatka Y (nowa/aktualizacja)`); `INDEX.md` i listy w hubach
    odświeża potem `wiedza.py indeksuj` (bez modelu, więc zawsze zgodne z plikami),
 4. przenosi szkic do `skrzynka/zrobione/` (odpowiedź modelu bez JSON: ponowienie, po 3 nieudanych próbach szkic idzie do
-   `skrzynka/odrzucone/` z wpisem w LOG i tam zostaje, tak samo szkic nieczytelny i szkic, który model odrzucił, choć żadnego
-   jego faktu nie ma w notatkach). Szkic zmieniony albo zabrany w czasie pracy modelu nie jest nadpisywany: poprawka czeka
+   `skrzynka/odrzucone/` z wpisem w LOG i tam zostaje, tak samo szkic nieczytelny i odrzucony przez model, jeśli choć jednego
+   faktu nie udało się potwierdzić w notatkach). Szkic zmieniony albo zabrany w czasie pracy modelu nie jest nadpisywany: poprawka czeka
    na następny przebieg. Błędny lub pusty zestaw wyników,
    sekret w wyniku albo błąd zapisu choć jednej notatki pozostawia szkic do ponowienia z tym samym limitem 3 prób.
    Powód widać w `LOG.md` i w ostatnim raporcie `wiedza.py status`. Zasady zapisu:

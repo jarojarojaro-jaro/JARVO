@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Niedostępny folder zachowuje słowa wyszukiwania, limit dostawcy nie zużywa próby, a odrzucony szkic z niepotwierdzonym faktem pozostaje w skarbcu.
+
 - Mózg pokazuje archiwalne kopie pamięci tylko do odczytu, odświeża nazwy agentów i tematy niezależnie od błędu jednej notatki oraz nie dubluje historii po ponowieniu zapisu.
 
 - Odpowiedź w rozmowie Operatora i Kernela liczy się raz mimo równoległego podglądu i błędu zapisu, panel odróżnia angielskie meldunki od wiadomości właściciela, a po restarcie nie budzi pustej sesji.

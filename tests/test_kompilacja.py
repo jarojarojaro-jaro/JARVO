@@ -295,7 +295,7 @@ def test_nowa_aktualizacja_sprzecznosc_odrzucenie(sk):
     szkic(sk, "lekcja", "Zrzuty mobile zawsze przed oddaniem", "Sędzia odsyła strony bez zrzutów mobile.")
     szkic(sk, "fakt", "Lightpanda a WebGL", "Lightpanda od wersji 0.5 renderuje WebGL, więc Chromium nie jest potrzebne.", zrodlo="karta t_10")
     szkic(sk, "fakt", "Audyt strony: linkinator", "Linkinator sprawdza także obrazy.", zrodlo="karta t_11")
-    szkic(sk, "fakt", "Szum", "Dzisiaj jest ładna pogoda.", zrodlo="rozmowa x")
+    odrzucony = szkic(sk, "fakt", "Szum", "Dzisiaj jest ładna pogoda.", zrodlo="rozmowa x")
     model = model_z([
         {"wyniki": [{"decyzja": "nowa", "sciezka": "agenci/jarvo-web/zrzuty mobile: zawsze przed oddaniem", "typ": "lekcja", "o_agencie": True, "tytul": "Zrzuty mobile zawsze przed oddaniem",
                      "streszczenie": "Strona bez zrzutów mobile wraca od sędziego", "tresc": "Przed oddaniem robimy zrzuty 375 i 768 px. " * 4,
@@ -327,7 +327,8 @@ def test_nowa_aktualizacja_sprzecznosc_odrzucenie(sk):
     assert fm3["tagi"] == ["test", "web", "seo"] and fm3["zrodlo"] == "karta t_1; karta t_11" and "Linkinator sprawdza linki i obrazy." in tresc3
     assert "[[agenci/jarvo-web/_hub-web]]" in tresc3 and "- hub: [[pojecia/_hub-pojecia]]" in tresc3
     # szkice przeniesione, INDEX i listy hubów odświeżone, LOG, git
-    assert not list((sk.root / "skrzynka").glob("*.md")) and len(list((sk.root / "skrzynka/zrobione").glob("*.md"))) == 4
+    assert not list((sk.root / "skrzynka").glob("*.md")) and len(list((sk.root / "skrzynka/zrobione").glob("*.md"))) == 3
+    assert sk.istnieje("skrzynka/odrzucone/" + Path(odrzucony).name)
     assert "zrzuty mobile zawsze przed oddaniem" in (sk.root / "INDEX.md").read_text(encoding="utf-8")
     assert "[[agenci/jarvo-web/zrzuty mobile zawsze przed oddaniem|" in (sk.root / "agenci/jarvo-web/_hub-web.md").read_text(encoding="utf-8")
     log = (sk.root / "LOG.md").read_text(encoding="utf-8")

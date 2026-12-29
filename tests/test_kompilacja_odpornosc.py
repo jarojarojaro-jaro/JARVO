@@ -100,6 +100,32 @@ def test_szkic_bez_sladu_zostaje_a_powtorka_po_30_dniach_znika(sk):
     assert k.Kompilacja(sk, None).sprzatnij_zrobione() == 1 and odlozony.is_file() and not zrobiony.exists()
 
 
+@pytest.mark.parametrize("nowy", ["Kurier to InPost.", "The courier is InPost.", FAKT + "\nOdbiór paczek w Pile od 16 marca."])
+def test_odrzucony_szkic_z_choc_jednym_brakujacym_faktem_nie_podlega_sprzataniu(sk, nowy):
+    notatka(sk, "projekty/magazyn", "Magazyn", FAKT, typ="projekt")
+    rel = szkic(sk, "fakt", "Magazyn", nowy)
+    r = k.Kompilacja(sk, model_z([wynik(decyzja="odrzuc", powod="duplikat")])).uruchom()
+    odlozony = sk.root / "skrzynka" / "odrzucone" / f"{rel.split('/')[-1]}.md"
+    assert r.get("odlozone") == 1 and nowy in odlozony.read_text(encoding="utf-8")
+    os.utime(odlozony, (time.time() - 40 * 86400,) * 2)
+    assert k.Kompilacja(sk, None).sprzatnij_zrobione() == 0 and odlozony.is_file()
+
+
+def test_wpis_zdjety_z_lustra_nie_jest_duplikatem(sk, tmp_path):
+    profil = tmp_path / "profiles/jarvo"
+    plik = profil / "memories/MEMORY.md"
+    plik.parent.mkdir(parents=True)
+    plik.write_text("Magazyn otwieramy w Opolu.", encoding="utf-8")
+    w.synchronizuj_pamiec(sk, profil, "jarvo")
+    plik.write_text("Paczki nadajemy w piątki.", encoding="utf-8")
+    w.synchronizuj_pamiec(sk, profil, "jarvo")
+    r = k.Kompilacja(sk, model_z([wynik(decyzja="odrzuc")])).uruchom()
+    assert r.get("odlozone") == 1
+    odlozony, = (sk.root / "skrzynka/odrzucone").glob("*.md")
+    assert "Magazyn otwieramy" in odlozony.read_text(encoding="utf-8")
+    assert "Magazyn otwieramy" not in sk.wczytaj("jarvo/pamięć jarva").tresc
+
+
 @pytest.mark.parametrize("co", ["zmieniony", "zabrany"])
 def test_szkic_ruszony_w_czasie_pracy_modelu(sk, co):
     """Autor poprawia albo zabiera szkic, gdy model już go czyta: stara odpowiedź nie wchodzi, poprawka czeka, a szkic
@@ -136,6 +162,21 @@ def test_dluga_awaria_konta_albo_sieci_nie_odrzuca_szkicow(sk, blad):
         fm = sk.wczytaj(rel).fm
         assert not fm.get("proby") and not fm.get("awarie")
     assert k.Kompilacja(sk, model_z([wynik(tytul="A", tresc=FAKT), wynik(tytul="B", tresc="InPost od 2 maja.")])).uruchom()["nowe"] == 2
+
+
+@pytest.mark.parametrize("status,koniec", [(429, ""), (402, ""), (None, "quota exceeded"), (None, "billing hard limit")])
+def test_limit_z_kodu_lub_konca_odpowiedzi_nie_zuzywa_ostatniej_proby(sk, status, koniec):
+    rel = szkic(sk, "fakt", "Magazyn", FAKT)
+    n = sk.wczytaj(rel)
+    sk.zapisz_plik(rel, w.sklej({**n.fm, "awarie": k.LIMIT_AWARII - 1}, n.tresc))
+    przed = sk.plik(rel).read_bytes()
+
+    def ograniczenie(_s, _u):
+        raise Blad("Response " + "x" * 230 + koniec, status)
+
+    r = k.Kompilacja(sk, ograniczenie).uruchom()
+    assert "limit konta" in r["przerwana"] and sk.plik(rel).read_bytes() == przed
+    assert not list((sk.root / "skrzynka/odrzucone").glob("*.md"))
 
 
 def test_pusta_odpowiedz_to_awaria_dostawcy(sk):
@@ -289,8 +330,10 @@ def test_nieczytelna_notatka_nie_wylacza_szukania(sk, monkeypatch, tmp_path):
         assert szukaj("kometa") == ["pojecia/zdrowa"] and szukaj("gwiazda") == ["pojecia/zepsuta"]       # ostatni znany stan
         assert ("pojecia/zepsuta", "pojecia/audyt strony") in {(l["z"], l["do_"]) for l in ix.linki()}
         assert any("nieczytelny plik (PermissionError): [[pojecia/zepsuta]]" in b for b in w.lint(sk, ix)["bledy"])
-        ix.odswiez(pelny=True)
+        stan = ix.odswiez(pelny=True)
         assert szukaj("kometa") == ["pojecia/zdrowa"] and szukaj("gwiazda") == []
+        assert stan["pliki"] == len(list(ix.notatki()))
+        assert not any(l["z"] == "pojecia/zepsuta" for l in ix.graf()["linki"])
         zamkniete.clear()
         ix.odswiez()                                  # plik się nie zmienił, tylko znowu daje się czytać
         assert szukaj("planeta") == ["pojecia/zepsuta"]
@@ -302,11 +345,13 @@ def test_nieczytelna_notatka_nie_wylacza_szukania(sk, monkeypatch, tmp_path):
 def test_dowiazanie_poza_skarbiec_i_zamkniety_folder(sk, tmp_path, monkeypatch):
     (tmp_path / "obcy.md").write_text("# Obcy\n\nTajna planeta.\n", encoding="utf-8")
     (sk.root / "pojecia/obcy.md").symlink_to(tmp_path / "obcy.md")
-    notatka(sk, "projekty/orion", "Orion", "Projekt mgławica.", typ="projekt")
+    notatka(sk, "projekty/orion", "Orion", "Projekt mgławica.", typ="projekt", linki=["pojecia/obcy"])
+    w.zapisz_klucze(sk, {"projekty/orion": {"slowa": ["galaktyka"]}})
     ix = w.Indeks(sk)
     try:
         ix.odswiez()
         assert not ix.szukaj("planeta") and ix.szukaj("mgławica")
+        assert not any(l["do"] == "pojecia/obcy" for l in ix.graf()["linki"])
         skan = os.scandir
 
         def zamkniety(sciezka):
@@ -316,8 +361,31 @@ def test_dowiazanie_poza_skarbiec_i_zamkniety_folder(sk, tmp_path, monkeypatch):
         monkeypatch.setattr(os, "scandir", zamkniety)
         r = ix.odswiez()
         assert r["usuniete"] == 0 and ix.szukaj("mgławica")[0]["sciezka"] == "projekty/orion"
+        w.zapisz_klucze(sk, {"pojecia/audyt strony": {"slowa": ["inspekcja"]}})
+        assert w.czytaj_klucze(sk)["projekty/orion"]["slowa"] == ["galaktyka"]
+        monkeypatch.setattr(os, "scandir", skan)
+        ix.odswiez()
+        assert ix.szukaj("galaktyka")[0]["sciezka"] == "projekty/orion"
     finally:
         ix.zamknij()
+
+
+def test_klucze_zamknietego_folderu_przetrwaja_zapis_w_innym(sk, monkeypatch):
+    notatka(sk, "projekty/orion", "Orion", "Mgławica.", typ="projekt")
+    w.zapisz_klucze(sk, {"projekty/orion": {"pytania": ["co z teleskopem"]}})
+    skan = os.scandir
+
+    def tylko_czesc(katalog):
+        if str(katalog).endswith("projekty"):
+            raise PermissionError(13, "odmowa", str(katalog))
+        return skan(katalog)
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "scandir", tylko_czesc)
+        w.zapisz_klucze(sk, {"pojecia/audyt strony": {"slowa": ["inspekcja"]}})
+    zapisane = w.czytaj_klucze(sk)
+    assert zapisane["projekty/orion"]["pytania"] == ["co z teleskopem"]
+    assert zapisane["pojecia/audyt strony"]["slowa"] == ["inspekcja"]
 
 
 def test_szukanie_widzi_notatki_za_czolowka_ktorej_nie_pokazuje(sk):

@@ -352,7 +352,8 @@ def brak_kredytow(blad: BaseException) -> bool:
 
 # limit konta (429, wyczerpany plan albo kredyty) i nieosiągalny dostawca (brak sieci, odrzucony klucz) nie mówią nic
 # o szkicu ani o rozmowie: praca czeka, a jej liczniki prób stoją
-_LIMIT_KONTA_RE = re.compile(r"rate ?limit|\b(?:402|429)\b|(?:usage|weekly|session|monthly) limit|quota|too many requests|"
+_LIMIT_KONTA_RE = re.compile(r"rate ?limit|\b(?:402|429)\b|(?:usage|daily|weekly|session|monthly|billing hard|spend) limit|"
+                             r"quota|too many requests|"
                              + "|".join(map(re.escape, ZNAKI_BRAKU_KREDYTOW)), re.I)
 _NIEOSIAGALNY_RE = re.compile(r"\b401\b|authentication ?error|connect(?:ion)? ?(?:error|refused)|name resolution|getaddrinfo|"
                               r"name or service not known|network is unreachable|no route to host", re.I)
@@ -1100,6 +1101,10 @@ class Skarbiec:
                 out[_nfc(rel)] = (st.st_mtime, st.st_size)
         return dict(sorted(out.items()))
 
+    def poza_odczytem(self, rel: str) -> bool:
+        """Ścieżka niewidoczna przy ostatnim skanowaniu niekoniecznie została usunięta."""
+        return any(not n or rel == n or n.endswith("/") and rel.startswith(n) for n in self.niedostepne)
+
     def pliki(self) -> list[str]:
         """Wszystkie notatki (bez katalogów z kropką i plików specjalnych), ścieżki bez `.md`, posortowane."""
         return list(self.pliki_ze_stanem())
@@ -1293,7 +1298,7 @@ def notatka_do_kluczy(rel: str) -> bool:
     return not rel.startswith(BEZ_KLUCZY) and not rel.rsplit("/", 1)[-1].startswith("_hub-")
 
 
-def czytaj_klucze(sk: "Skarbiec") -> dict[str, dict]:
+def czytaj_klucze(sk: "Skarbiec", *, do_zapisu: bool = False) -> dict[str, dict]:
     """Klucze notatek z pliku kluczy (<skarbiec>/.klucze.json): ścieżka notatki bez `.md` → {"pytania", "slowa"}
     (klucze_wpisu). Brak pliku = pusto; plik zepsuty (nie JSON, nie słownik, błąd odczytu) = pusto i ostrzeżenie na
     stderr, bez wyjątku: szukanie idzie wtedy bez kluczy, a najbliższy zapis kluczy pisze plik od nowa."""
@@ -1303,6 +1308,8 @@ def czytaj_klucze(sk: "Skarbiec") -> dict[str, dict]:
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as e:
+        if do_zapisu and isinstance(e, OSError):
+            raise
         print(f"wiedza: plik kluczy {p} nieczytelny ({type(e).__name__}: {e}); szukanie bez kluczy", file=sys.stderr)
         return {}
     if not isinstance(dane, dict):
@@ -1322,9 +1329,7 @@ def zapisz_klucze(sk: "Skarbiec", zmiany: dict[str, dict | None]) -> list[str]:
     zostaje); wpisy notatek, których nie ma w skarbcu, znikają. Plik posortowany po ścieżce, UTF-8, zapis atomowy.
     Zwraca ścieżki, których wpis odrzucił sekret. OSError, gdy pliku nie da się teraz przeczytać: zapis od nowa
     skasowałby klucze całego skarbca."""
-    with contextlib.suppress(FileNotFoundError):
-        (sk.root / PLIK_KLUCZY).read_bytes()
-    dane = czytaj_klucze(sk)
+    dane = czytaj_klucze(sk, do_zapisu=True)
     odrzucone = []
     for rel, v in zmiany.items():
         wpis = klucze_wpisu(v.get("pytania"), v.get("slowa")) if v else None
@@ -1334,8 +1339,9 @@ def zapisz_klucze(sk: "Skarbiec", zmiany: dict[str, dict | None]) -> list[str]:
             odrzucone.append(rel)
         else:
             dane[rel] = wpis
-    istniejace = set(sk.pliki())
-    tekst = json.dumps({rel: dane[rel] for rel in sorted(dane) if rel in istniejace}, ensure_ascii=False, indent=1)
+    istniejace = sk.pliki_ze_stanem()
+    tekst = json.dumps({rel: dane[rel] for rel in sorted(dane) if rel in istniejace or sk.poza_odczytem(rel)},
+                       ensure_ascii=False, indent=1)
     zapisz_atomowo(sk.root / PLIK_KLUCZY, tekst + "\n")
     return odrzucone
 
@@ -1506,10 +1512,8 @@ class Indeks:
             if not self.db.in_transaction:
                 self.db.execute("BEGIN IMMEDIATE")
             stan_plikow = self.sk.pliki_ze_stanem()
-            niedostepne = self.sk.niedostepne
             stare = {r["sciezka"]: (r["mtime"], r["rozmiar"]) for r in self.db.execute("SELECT sciezka, mtime, rozmiar FROM pliki")}
-            nieczytelne = {s for s in stare if s not in stan_plikow
-                           and any(s == n or n.endswith("/") and s.startswith(n) or not n for n in niedostepne)}
+            nieczytelne = {s for s in stare if s not in stan_plikow and self.sk.poza_odczytem(s)}
             pliki = sorted([*stan_plikow, *nieczytelne]) if nieczytelne else list(stan_plikow)
             zbior = set(pliki)
             specjalne = ",".join(sorted(n for n in PLIKI_SPECJALNE if (self.sk.root / n).is_file()))
@@ -1549,8 +1553,9 @@ class Indeks:
                     if (str(self.sk.root), rel) not in _ZGLOSZONE_NIECZYTELNE:
                         _ZGLOSZONE_NIECZYTELNE.add((str(self.sk.root), rel))
                         print(f"wiedza: pomijam nieczytelną notatkę {rel} ({type(e).__name__})", file=sys.stderr)
-                    if pelny:                            # tabela FTS jest już nowa: bez wiersza w `pliki` następne
-                        usun_rekordy(rel)                # odświeżenie weźmie notatkę znowu
+                    if pelny or rel not in stare:        # bez węzła nie ma też krawędzi do niego ani od niego
+                        zbior.discard(rel)
+                        nieczytelne.discard(rel)
                     continue
                 _ZGLOSZONE_NIECZYTELNE.discard((str(self.sk.root), rel))
                 notatki[rel] = n
@@ -1576,6 +1581,8 @@ class Indeks:
                 for alias in aliasy_notatki(n):
                     self.db.execute("INSERT INTO aliasy VALUES (?,?,?)", (rel, alias, n.tytul))
 
+            if len(zbior) != len(pliki):
+                pliki = [s for s in pliki if s in zbior]
             usuniete = [s for s in stare if s not in zbior]
             for s in usuniete:
                 usun_rekordy(s)

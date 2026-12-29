@@ -19,8 +19,8 @@ i state/wiedza-lint.json pokazują stan po kompilacji, a raport przebiegu ma lic
 (Hermes po przekroczeniu czasu wyłącza dostawcę na 10 min, więc reszta partii padłaby od razu): szkic, przy którym padło,
 dostaje licznik `awarie` i idzie na koniec kolejki, a po 10 awariach do `skrzynka/odrzucone/`. Limit konta i dostawca
 nieosiągalny (brak sieci, odrzucony klucz) nie liczą się szkicowi wcale. Zła odpowiedź na jeden szkic (bez JSON) liczy się
-tylko jemu: po 3 próbach `skrzynka/odrzucone/`. Tam trafia też szkic, który model odrzucił, a żadnego jego faktu nie ma w
-notatkach (`bez_sladu`). Odrzucone szkice zostają na dysku. Model aktualizuje tylko notatki z białej listy
+tylko jemu: po 3 próbach `skrzynka/odrzucone/`. Tam trafia też odrzucony szkic, gdy w notatkach nie udało się potwierdzić
+wszystkich jego faktów (`brakuje_faktow`). Odrzucone szkice zostają na dysku. Model aktualizuje tylko notatki z białej listy
 (`cel_kompilacji`); nieczytelny szkic nie zatrzymuje kolejki, a szkic zmieniony albo zabrany w czasie pracy modelu zostaje,
 jaki jest. Właściciel z Jarvem po angielsku dostaje notatki po angielsku (SYSTEM_PO_ANGIELSKU).
 Szkic agenta biznesowego (pole `marka` szkicu albo jego agenta w wiedza-agenci.json, docs/WIEDZA.md §4a): kandydaci
@@ -241,7 +241,7 @@ _POLE_CYTATU_RE = re.compile(r"\s*\|\s*(?:cytat|quote):.*?(\s\([^()]*\))?\s*$", 
 
 
 def fakty_szkicu(tresc: str, rdzenie: Callable[[str], set]) -> List[tuple]:
-    """[(liczby, rdzenie słów)] zdań szkicu, które coś mówią (co najmniej cztery słowa, a z liczbą dwa), bez nagłówków,
+    """[(liczby, rdzenie słów)] zdań szkicu, także krótkich ustaleń (dwa słowa), bez nagłówków,
     pól cytatu i sekcji z listą plików."""
     out: List[tuple] = []
     pomin = False
@@ -254,7 +254,7 @@ def fakty_szkicu(tresc: str, rdzenie: Callable[[str], set]) -> List[tuple]:
             continue
         for z in Kompilacja._zdania(_POLE_CYTATU_RE.sub(r"\1", l.lstrip("-*•").strip().replace("**", ""))):
             cyfry, slowa = grupy_cyfr(z), rdzenie(z)
-            if len(slowa) >= (2 if cyfry else 4):
+            if len(slowa) >= 2 or cyfry and slowa:
                 out.append((cyfry, slowa))
     return out
 
@@ -444,8 +444,10 @@ class Kompilacja:
                 trwalo = time.monotonic() - start
                 self._czasy.append(trwalo)          # list.append jest bezpieczne między wątkami fali
                 # czas przy błędzie: „Request timed out” po 180 s to za niski limit zadania, a po 2 s awaria dostawcy
-                return None, f"{szkic['plik']}: model: {e}", \
-                    f"{(f'{type(e).__name__}: {e}' if str(e) else type(e).__name__)[:200]} po {trwalo:.0f} s"
+                # Limit rozpoznaj z wyjątku, zanim zgubimy status HTTP i skrócimy opis do dziennika.
+                opis = "limit konta modelu" if self.lib.limit_konta(e) else (
+                    f"{type(e).__name__}: {e}" if str(e) else type(e).__name__)[:200]
+                return None, f"{szkic['plik']}: model: {opis}", f"{opis} po {trwalo:.0f} s"
             self._czasy.append(time.monotonic() - start)
             d = _json_z_odpowiedzi(odp or "")
             if d is not None:
@@ -1038,24 +1040,35 @@ class Kompilacja:
     def _zrobione(self, p: Path) -> None:
         self._przenies(p, "zrobione")
 
-    def bez_sladu(self, szkic: dict, notatki: List[str]) -> bool:
-        """Żadnego faktu szkicu nie ma w `notatki`, które go dotyczą, ani w głównych tematach (jego marki). Zdanie jest
-        w notatce, gdy jedna jej linia ma jego liczby i większość słów. Lustro pamięci ma własną notatkę."""
+    def brakuje_faktow(self, szkic: dict, notatki: List[str]) -> bool:
+        """Odłożenie jest odwracalne. Do sprzątania idzie tylko potwierdzony duplikat całego szkicu."""
+        tresc = szkic["tresc"]
         if self.lustro_pamieci(szkic):
-            return False
-        fakty = fakty_szkicu(szkic["tresc"], self._rdzenie)
-        if not fakty:
-            return False
+            tresc = "\n".join(_wpisy_lustra(tresc))
+            agent, cel = szkic["agent"], szkic["pamiec"]
+            if cel in self.lib.PLIKI_PAMIECI and (agent == self.lib.PROFIL_TOZSAMOSCI or agent in self._agenci):
+                lustro = self.lib.notatka_pamieci(agent, cel, self._agenci.get(agent))[0]
+                notatki = [lustro, *notatki]
+        brak = fakty_szkicu(tresc, self._rdzenie)
+        if not brak:
+            return True
         marka = self.marka(szkic)
         tematy = (self.sk.root / (f"brands/{marka}/tematy" if marka else "tematy")).glob("*.md")
+        zakres = self.zakres(szkic)
         for rel in dict.fromkeys([*notatki, *map(self.sk.rel, tematy)]):
+            if not self.lib.w_zakresie(rel, zakres):
+                continue
             try:
                 linie = self.sk.wczytaj(rel).tresc.splitlines()
             except (OSError, ValueError):
                 continue
             for linia in linie:
                 cyfry, slowa = grupy_cyfr(linia), self._rdzenie(linia)
-                if any(c <= cyfry and 10 * len(s & slowa) >= 7 * len(s) for c, s in fakty):
+                for i in range(len(brak) - 1, -1, -1):
+                    c, s = brak[i]
+                    if c <= cyfry and 10 * len(s & slowa) >= 7 * len(s):
+                        brak.pop(i)
+                if not brak:
                     return False
         return True
 
@@ -1219,7 +1232,7 @@ class Kompilacja:
                     if wyniki is None:
                         self.raport["bledy"] += 1
                         powod = re.sub(r" po \d+ s$", "", self._awaria)      # czas wywołania to nie kod błędu
-                        if lib.limit_konta(powod):   # limit konta (429): nie wina szkicu, próba się nie
+                        if powod == "limit konta modelu":  # limit konta (429): nie wina szkicu, próba się nie
                             # liczy (2.12: dwa przebiegi w limicie Command Code odrzuciły szkic Hackera o portfelu)
                             wpisy.append(f"{p.name}: limit konta modelu, szkic czeka bez zmiany licznika prób")
                         elif lib.dostawca_nieosiagalny(powod):     # komputer bez sieci albo odrzucony klucz
@@ -1262,11 +1275,11 @@ class Kompilacja:
                             self.raport.setdefault("bledy_opis", []).append(f"{p.name}: " + "; ".join(bledy))
                         elif not self._bez_zmian(p, szkic):
                             opisy.append("szkic zmieniony w trakcie pracy, nowa treść czeka na następny przebieg")
-                        elif len(self.raport["notatki"]) == przed and self.bez_sladu(
+                        elif len(self.raport["notatki"]) == przed and self.brakuje_faktow(
                                 szkic, [*(k["sciezka"] for k in kand), *re.findall(r"\[\[([^\]]+)\]\]", " ".join(opisy))]):
                             self._odrzuc(p)
                             self.raport["odlozone"] = self.raport.get("odlozone", 0) + 1
-                            opisy.append(f"żadnego faktu z niego nie ma w notatkach, zostaje w skrzynka/{ODRZUCONE}/")
+                            opisy.append(f"nie potwierdzono wszystkich faktów w notatkach, zostaje w skrzynka/{ODRZUCONE}/")
                         else:
                             self._zrobione(p)
                     except OSError as e:            # wyniki są w notatkach, a szkic wróci w następnym przebiegu
