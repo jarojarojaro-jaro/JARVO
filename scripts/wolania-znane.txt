@@ -719,6 +719,7 @@ run_until_complete
 safe_dump
 safe_load
 samefile
+samestat
 scan_skill
 scroll_into_view_if_needed
 segment_batch

@@ -404,6 +404,80 @@ def test_wynik_raz_w_swojej_rozmowie_i_koszt_sprzed_ogona(flota):
     cz.zamknij()
 
 
+@pytest.mark.parametrize("wyjscie", [True, False])
+def test_zatrzymanie_przed_pierwszym_krokiem_i_ogloszenie_po_koncu(flota, wyjscie):
+    czujnik, czas, sesje, wyniki, hub = flota
+    cz = czujnik()
+    cz.tik()
+    t = czas[0] + 1
+    p = nowy(sesje / "2026_operator", "Analiza", t)
+    nowy(sesje / "2026_operator", "SamNaglowek", t)
+    dopisz(p, json.dumps({"type": "session_init", "task": "Sprawdź godziny odbioru.", "timestamp": iso(t)}) + "\n",
+           json.dumps({"type": "message", "timestamp": iso(t), "message": {
+               "role": "user", "content": [{"type": "text", "text": "Sprawdź godziny odbioru."}]}}) + "\n")
+    if wyjscie:
+        dopisz(p, linia("wyjscie", t + 1))
+    os.utime(p, (t + 1, t + 1))
+    czas[0] = t + (1 if wyjscie else po.BEZ_PROC_S + 10)
+    cz.tik()
+    ogloszenie = {"type": "custom_message", "customType": "irc", "details": {"broadcast": True},
+                  "content": "Incoming IRC message from agent `Main`:\nWspólna wiadomość", "timestamp": iso(t + 2)}
+    dopisz(p, json.dumps(ogloszenie) + "\n")
+    czas[0] += po.ZWLOKA_S + 1
+    cz.tik()
+    cz.tik()
+    (wpis,) = wyniki("operator")
+    (sygnal,) = hub.konce()
+    assert wpis["stan"] == sygnal["stan"] == ("przerwany" if wyjscie else "blad")
+    assert sygnal["klucz"] == "s:operator" and wpis["nazwa"] == "Analiza" and not wyniki("kernel")
+    assert not any(w["nazwa"] == "Analiza" and w["stan"] == "pracuje" for w in cz.stan("s:operator")["podagenci"])
+    cz.zamknij()
+
+
+def test_ogloszenie_po_wyniku_nie_budzi_zakonczonej_pracy(flota):
+    czujnik, czas, sesje, wyniki, hub = flota
+    cz = czujnik()
+    cz.tik()
+    p = nowy(sesje / "2026_kernel", "Check", czas[0])
+    czas[0] += 1
+    dopisz(p, odpowiedz(czas[0], "stop", 0, "Ready."))
+    cz.tik()
+    czas[0] += 1
+    dopisz(p, json.dumps({"type": "custom_message", "customType": "irc", "details": {"broadcast": True},
+                          "content": "Announcement", "timestamp": iso(czas[0])}) + "\n")
+    cz.tik()
+    assert cz.stan("s:kernel")["podagenci"][0]["stan"] == "gotowe"
+    assert [w["wynik"] for w in wyniki("kernel")] == ["Ready."] and len(hub.konce()) == 1
+    cz.zamknij()
+
+
+def test_chwilowa_odmowa_raportu_po_zakonczeniu_bez_dalszych_zapisow(flota, monkeypatch):
+    czujnik, czas, sesje, wyniki, hub = flota
+    cz = czujnik()
+    cz.tik()
+    p = nowy(sesje / "2026_operator", "Raport", czas[0])
+    czas[0] += 1
+    dopisz(p, odpowiedz(czas[0], "stop", 0, ""))
+    raport = p.with_suffix(".md")
+    raport.write_text("Gotowe po ponowieniu.", encoding="utf-8")
+    prawdziwe = os.open
+
+    def odmowa(nazwa, *a, **kw):
+        if Path(nazwa) == raport:
+            raise PermissionError()
+        return prawdziwe(nazwa, *a, **kw)
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "open", odmowa)
+        cz.tik()
+        assert not wyniki("operator") and not hub.konce()
+    czas[0] += 1
+    cz.tik()
+    cz.tik()
+    assert [w["wynik"] for w in wyniki("operator")] == ["Gotowe po ponowieniu."] and len(hub.konce()) == 1
+    cz.zamknij()
+
+
 def test_koniec_gdy_panel_wylaczony_i_szybkie_wznowienie(flota):
     czujnik, czas, sesje, wyniki, _ = flota
     t = czas[0]
@@ -479,6 +553,17 @@ def test_program_zmiana_logu_i_pid_a_koniec_nie_idzie_do_rozmowy(flota, tmp_path
         assert str(tmp_path) not in str(hub.ramki)
         assert po.podglad_programu(cz.zrodlo("s:operator", w["id"]), str)["tekst"].startswith("60%")
         assert cz.zrodlo("s:kernel", w["id"]) is None
+        stary = cz.zrodlo("s:operator", w["id"])
+        cel = tmp_path / "inny-plik.txt"
+        cel.write_text("NIE POKAZUJ 91%\n")
+        nowy_log.unlink()
+        nowy_log.symlink_to(cel)
+        assert not po.podglad_programu(stary, str)["tekst"]
+        assert cz.zrodlo("s:operator", w["id"]) is None
+        czas[0] += 3
+        cz.tik()
+        (widok,) = cz.stan("s:operator")["podagenci"]
+        assert not widok["podglad"] and not widok.get("teraz") and "NIE POKAZUJ" not in str(hub.ramki)
         proces.terminate()
         proces.wait()
         zglos(os.getpid(), log)
@@ -551,17 +636,18 @@ def zna_kody() -> bool:
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="drzewo procesów /proc")
 @pytest.mark.parametrize("kod", [0, 3])
-def test_kolejka_z_pomocnikiem_to_jeden_subagent(flota, tmp_path, kod):
+def test_kolejka_z_pomocnikiem_to_jeden_subagent(flota, tmp_path, kod, monkeypatch):
     """27.12: dwa Neony w dwóch kolejkach stały na liście jako czterech pracujących."""
     czujnik, czas, _, wyniki, _ = flota
     (tmp_path / "bin").mkdir()
     agy = tmp_path / "bin" / "agy"
-    agy.write_text('#!/bin/sh\nread x\ncat dlugie.txt\nexit ' + str(kod) + "\n")
+    agy.write_text('#!/bin/sh\necho poczatek\necho dzialam >&2\nread x\ncat dlugie.txt > odp.txt\nexit ' + str(kod) + "\n")
     agy.chmod(0o700)
     dluga = "Znalazłem dwa błędy w odczycie. " + "Szczegół. " * 12000 + "KONIEC"          # ok. 120 kB
     (tmp_path / "dlugie.txt").write_text(dluga)
     kolejka = f"bin/agy --model gemini-4-neon --effort high -p 'Sprawdź raport o pamięci w kodzie panelu.' > odp.txt; exit {kod}"
-    with subprocess.Popen(["bash", "-c", kolejka], stdin=subprocess.PIPE, cwd=tmp_path) as proces:
+    with subprocess.Popen(["bash", "-c", kolejka], stdin=subprocess.PIPE, stderr=subprocess.PIPE, cwd=tmp_path) as proces:
+        assert proces.stderr.readline() == b"dzialam\n"
         koniec = time.time() + 5
         dzieci = []
         while not dzieci and time.time() < koniec:
@@ -575,10 +661,29 @@ def test_kolejka_z_pomocnikiem_to_jeden_subagent(flota, tmp_path, kod):
         cz.tik()
         (w,) = cz.stan("s:operator")["podagenci"]
         assert (w["nazwa"], w["rodzaj"], w["model"], w["teraz"]) == ("Kolejka przeglądu", "agent", "gemini-4-neon", "Neon: raport")
+        zrodlo = cz.zrodlo("s:operator", w["id"])
+        assert cz.zrodlo("s:kernel", w["id"]) is None
+        podglad = po.podglad_programu(zrodlo, str)
+        assert podglad["zlecenie"] == "Sprawdź raport o pamięci w kodzie panelu."
+        assert podglad["odpowiedz"]["tekst"].strip() == "poczatek" and "poczatek" not in podglad["tekst"]
         proces.communicate(b"\n", timeout=5)
+    prawdziwe = os.open
+
+    def odmowa(nazwa, *a, **kw):
+        if Path(nazwa) == tmp_path / "odp.txt":
+            raise PermissionError()
+        return prawdziwe(nazwa, *a, **kw)
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "open", odmowa)
+        for _ in range(2):
+            czas[0] += 3
+            cz.tik()
+        assert not wyniki("operator")
     for _ in range(3):
         czas[0] += 3
         cz.tik()
+    assert not wyniki("kernel")
     assert not cz.stan("s:operator")["podagenci"]
     (k,) = wyniki("operator")
     oczekiwany = ("gotowe" if kod == 0 else "blad") if zna_kody() else "koniec"
@@ -654,7 +759,7 @@ def test_po_chwilowym_bledzie_odczytu_wynik_bez_dopisku(katalog, inotify, monkey
     k.tik(t)
     dopisz(p, odpowiedz(t, "stop", 0.1, "Koniec"), linia("wyjscie", t))
 
-    def odmowa(*args):
+    def odmowa(*args, **kwargs):
         raise PermissionError()
 
     with monkeypatch.context() as m:
@@ -717,8 +822,8 @@ def test_nowa_robota_w_trakcie_postoj_i_powtarzanie(katalog):
 
 
 @pytest.mark.parametrize("inotify", TRYBY)
-@pytest.mark.parametrize("ten_sam_ino", [False, True])
-def test_podmiana_transkryptu_bez_starego_wyniku_i_modelu(katalog, inotify, ten_sam_ino):
+@pytest.mark.parametrize("ten_sam_ino,dluzszy", [(False, False), (True, False), (True, True)])
+def test_podmiana_transkryptu_bez_starego_wyniku_i_modelu(katalog, inotify, ten_sam_ino, dluzszy):
     t = time.time()
     p = nowy(katalog, "Plan", t - 20)
     dopisz(p, odpowiedz(t - 2, "stop", 0.05, "Poprzedni wynik"))
@@ -730,6 +835,8 @@ def test_podmiana_transkryptu_bez_starego_wyniku_i_modelu(katalog, inotify, ten_
         nowy(katalog, "Plan", t)
     else:
         nowy(katalog, "Nowy", t).replace(p)
+    if dluzszy:
+        dopisz(p, linia("narzedzie", t + 0.1, nazwa="read", dlugosc=8192))
     k.tik(t + 1)
     (w,) = k.lista()
     assert w["stan"] == "pracuje" and w["od"] == pytest.approx(t, abs=0.01)

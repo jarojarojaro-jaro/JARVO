@@ -165,7 +165,7 @@ def _tekst_bledu(blad: str) -> str:
 class Podagent:
     __slots__ = ("nazwa", "sciezka", "syg", "bajt", "stan", "faza", "narzedzie", "od", "koniec", "ruch", "glowa",
                  "zauwazony", "model", "poziom", "opis", "kroki", "zuzycie", "wynik", "pelny", "dalsze", "krok_at",
-                 "polecenie", "konce_od", "konce", "bieg_od", "bieg_ruszyl")
+                 "polecenie", "konce_od", "konce", "bieg_od", "bieg_ruszyl", "granica")
 
     def __init__(self, nazwa: str, sciezka: str, konce_od: float = math.inf):
         self.nazwa, self.sciezka = nazwa, sciezka
@@ -192,7 +192,8 @@ class Podagent:
         self.konce_od = konce_od            # zbierane są końce biegów po tej chwili; nieskończoność wyłącza zbieranie
         self.konce: list[dict] = []
         self.bieg_od: float | None = None
-        self.bieg_ruszyl = False            # sama wiadomość dopisana do uśpionego podagenta to jeszcze nie praca
+        self.bieg_ruszyl = False            # sam nagłówek sesji ani wiadomość rozgłoszeniowa nie są zleceniem
+        self.granica = b""                  # ostatnie bajty odczytu, także przed nadpisaniem większym plikiem
 
     def linia(self, ln: bytes, ruch: float) -> None:
         """Jeden wpis transkryptu (pełna linia, bez \\n) do stanu i końców biegów."""
@@ -317,18 +318,22 @@ class Podagent:
     def _wiadomosc(self, ln: bytes, przod: bytes, ruch: float, pierwsza: bool = False) -> None:
         """Wiadomość do podagenta. Od nowa liczy się po końcu pracy, a w jej trakcie tylko przy nowej robocie od
         rodzica: krótka odpowiedź, pytanie o postęp i ogłoszenie do wszystkich zostawiają zlecenie bez zmiany."""
+        try:
+            v = json.loads(ln)
+        except ValueError:
+            return
+        if isinstance(v.get("details"), dict) and v["details"].get("broadcast") is True:
+            return
         kiedy = _kiedy(przod, ruch)
         self._ciag_dalszy(kiedy)
         po_koncu = self.stan in KONIEC
         opis = ""
+        tekst = _tekst(v["message"].get("content") if isinstance(v.get("message"), dict) else v.get("content"))
         if any(z in przod for z in _OD_RODZICA):
-            tekst = self._od_rodzica(ln)
+            tekst = self._od_rodzica(tekst)
             opis = (po_koncu and opis_prac.opis_dalszy(tekst)) or opis_prac.opis_w_trakcie(tekst)
-        elif pierwsza and not self.opis and not self.kroki and self.pelny:      # osobny `omp -p` bez `session_init`
-            try:
-                self.opis = opis_prac.opis_zlecenia(_tekst(json.loads(ln)["message"]["content"]))
-            except (ValueError, KeyError, TypeError):
-                pass
+        elif pierwsza and not self.opis and not self.kroki and self.pelny:
+            self.opis = opis_prac.opis_zlecenia(tekst)
         if po_koncu or opis:
             self.opis = opis or self.opis
             self.dalsze = (kiedy, self.kroki, self.zuzycie)
@@ -336,17 +341,12 @@ class Podagent:
             self.polecenie = (0, 0)
         if po_koncu:
             self.narzedzie, self.bieg_ruszyl = "", False
+        if pierwsza and tekst:
+            self.bieg_ruszyl = True
         self._pracuje("model")
 
     @staticmethod
-    def _od_rodzica(ln: bytes) -> str:
-        try:
-            v = json.loads(ln)
-        except ValueError:
-            return ""
-        if isinstance(v.get("details"), dict) and v["details"].get("broadcast") is True:
-            return ""
-        t = _tekst(v["message"].get("content") if isinstance(v.get("message"), dict) else v.get("content"))
+    def _od_rodzica(t: str) -> str:
         for znak in ("Incoming IRC message from agent `Main`:", '<irc from="parent"'):
             if znak in t:
                 t = t.split(znak, 1)[1].partition("\n")[2]
@@ -457,13 +457,21 @@ def odswiez(p: Podagent) -> bool:
     if _sygnatura(s) == p.syg:
         return False
     przed = p.widok()
-    with open(p.sciezka, "rb") as f:
+    with open(p.sciezka, "rb", opener=_zwykly_plik) as f:
         s = os.fstat(f.fileno())
         rozmiar = s.st_size
         dopisany = p.syg is not None and s.st_ino == p.syg[0] and rozmiar > p.syg[1]
         if dopisany and p.pelny and rozmiar - p.bajt <= OKNO_MAKS:
-            f.seek(p.bajt)
-            linie, ile = _linie(f.read(rozmiar - p.bajt), False)
+            f.seek(p.syg[1] - len(p.granica))
+            dopisany = f.read(len(p.granica)) == p.granica
+        else:
+            dopisany = False
+        if dopisany:
+            if p.bajt != p.syg[1]:
+                f.seek(p.bajt)
+            nowe = f.read(rozmiar - p.bajt)
+            granica = (p.granica + nowe)[-128:] if len(nowe) < 128 and p.bajt == p.syg[1] else nowe[-128:]
+            linie, ile = _linie(nowe, False)
             p.ruch = s.st_mtime
             for ln in linie:
                 p.linia(ln, p.ruch)
@@ -475,7 +483,10 @@ def odswiez(p: Podagent) -> bool:
             if not nowy.glowa and nowy.stan is not None:
                 _naglowek(nowy, f)
             nowy.zauwazony = p.zauwazony if nowy.stan == p.stan else 0.0
+            f.seek(max(0, rozmiar - 128))
+            granica = f.read(min(rozmiar, 128))
             p.przejmij(nowy)
+    p.granica = granica
     p.syg = _sygnatura(s)
     return p.widok() != przed
 
@@ -636,9 +647,18 @@ class Katalog:
         """Nowe końce biegów bezpośrednich podagentów, gotowe do wpisu w rozmowie."""
         sesja, out = os.path.basename(self.katalog), []
         for p in self._gorace.values():
-            for k in p.wez_konce(teraz) if p.konce else ():
+            if not p.konce:
+                continue
+            gotowe = p.wez_konce(teraz)
+            for i, k in enumerate(gotowe):
                 if not k["wynik"] and k["stan"] == "gotowe":
-                    k["wynik"] = _poczatek_pliku(Path(p.sciezka).with_suffix(".md"), WYNIK_MAKS * 4).strip()
+                    try:
+                        k["wynik"] = _poczatek_pliku(Path(p.sciezka).with_suffix(".md"), WYNIK_MAKS * 4, ponow=True).strip()
+                    except OSError:
+                        if teraz < k.setdefault("ponow_do", teraz + NA_TRANSKRYPT_S):
+                            p.konce[:0] = gotowe[i:]
+                            break
+                    k.pop("ponow_do", None)
                 out.append({"klucz": f"koniec:{sesja}:{p.nazwa}:{int(k['koniec'] * 1000)}", "nazwa": p.nazwa, **k})
         return out
 
@@ -866,20 +886,41 @@ def _bezpieczny(plik: Path, poufny) -> bool:
             and not poufny(str(plik.resolve())) and plik.is_file())
 
 
-def _poczatek_pliku(plik: Path, bajtow: int) -> str:
+def _zwykly_plik(nazwa, flagi):
+    """Podgląd może być otwarty dłużej niż plik. Nie podążaj za podmianą ani nie czekaj na potok."""
+    przed = os.stat(nazwa, follow_symlinks=False)
+    if not stat.S_ISREG(przed.st_mode):
+        raise FileNotFoundError(nazwa)
+    fd = os.open(nazwa, flagi | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     try:
-        if plik.is_symlink():
-            return ""
-        with plik.open("rb") as f:
-            return f.read(bajtow).decode("utf-8", "replace")
+        if not os.path.samestat(przed, os.fstat(fd)):
+            raise FileNotFoundError(nazwa)
+        return fd
     except OSError:
+        os.close(fd)
+        raise
+
+
+def _poczatek_pliku(plik: Path, bajtow: int, *, ponow=False, poufny=None) -> str:
+    try:
+        if poufny and (poufny(str(plik)) or poufny(str(plik.resolve()))):
+            return ""
+        with open(plik, "rb", opener=_zwykly_plik) as f:
+            return f.read(bajtow).decode("utf-8", "replace")
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        if ponow:
+            raise
         return ""
 
 
-def ogon_logu(plik: Path, bajtow: int) -> list[str]:
+def ogon_logu(plik: Path, bajtow: int, poufny=None) -> list[str]:
     """Ostatnie pełne wiersze pliku bez kodów terminala."""
     try:
-        with plik.open("rb") as f:
+        if poufny and not _bezpieczny(plik, poufny):
+            return []
+        with open(plik, "rb", opener=_zwykly_plik) as f:
             od = max(0, os.fstat(f.fileno()).st_size - bajtow)
             f.seek(od)
             wiersze = opis_prac.wiersze_logu(f.read(bajtow).decode("utf-8", "replace"))
@@ -1014,7 +1055,7 @@ class Praca:
         self.teraz = ""
         self.zlecenie = self.polecenie = ""
         self.odpowiedz: tuple[str, Path] | None = None   # (czyja, gdy praca jest kolejką; plik)
-        self.biezacy = ""                        # pomocnik, który pracuje teraz w tej kolejce
+        self.biezacy: Praca | None = None         # aktywny krok, jego podgląd ma pierwszeństwo przed poprzednim
         self.kolejka: Praca | None = None        # kolejka, z której ruszył ten pomocnik
         self.powtorka = False                    # ta sama praca zgłosiła się sama: jej wpis jest dokładniejszy
         self.szukaj_t = 0.0
@@ -1068,13 +1109,15 @@ class Praca:
         if self.agent is not None:
             odswiez(self.agent)
             return
-        if self.z["log"] and _bezpieczny(Path(self.z["log"]), poufny):
-            self.log = Path(self.z["log"])
-        if self.log is not None:
-            syg = self.log, _sygnatura(self.log.stat())
-            if syg != self.log_syg:
-                self.teraz = opis_prac.postep(ogon_logu(self.log, OGON_LOGU))
-                self.log_syg = syg
+        plik = Path(self.z["log"]) if self.z["log"] else self.log
+        if plik is None or not _bezpieczny(plik, poufny) or (self.odpowiedz and plik == self.odpowiedz[1]):
+            self.log, self.log_syg, self.teraz = None, None, ""
+            return
+        self.log = plik
+        syg = plik, _sygnatura(plik.stat())
+        if syg != self.log_syg:
+            self.teraz = opis_prac.postep(ogon_logu(plik, OGON_LOGU, poufny))
+            self.log_syg = syg
 
     def _sledz(self, teraz: float, proc: Path, poufny) -> None:
         if teraz < self.szukaj_t or (self.agent_pid is not None and (proc / str(self.agent_pid)).exists()):
@@ -1094,6 +1137,9 @@ class Praca:
         if pid is not None:
             for pole, wartosc in zip(("model", "poziom", "narzedzie"), _agent_z_polecenia(argi[pid])):
                 self.z[pole] = self.z[pole] or wartosc
+            if self.agent is not None and self.agent_pid != pid:
+                self.agent = self.agent_pid = None
+                self.zlecenie, self.odpowiedz = "", None
             if self.z["pomocnik"] and not self.zlecenie:
                 self.zlecenie = _zlecenie_z_polecenia(argi[pid])
                 plik = _plik_wyjscia(proc, pid, ("1",), poufny)
@@ -1138,12 +1184,16 @@ class Praca:
         elif self.z["zegar"]:
             w["teraz"] = self.z["opis"].partition("; ")[2]
         else:
-            w["teraz"] = self.biezacy or self.teraz
+            w["teraz"] = self.teraz
+        if self.biezacy:
+            w["teraz"] = self.biezacy.z["opis"]
         w["opis"] = opis
         w["podglad"] = self.zrodlo() is not None
         return {k: v for k, v in w.items() if v != "" or k in ("nazwa", "faza", "narzedzie")}
 
     def zrodlo(self) -> dict | None:
+        if self.biezacy:
+            return self.biezacy.zrodlo()
         if self.agent is not None:
             return {"sesja": self.agent.sciezka}
         if self.z["zegar"] or not (self.log or self.z["jednostka"] or self.odpowiedz):
@@ -1151,13 +1201,13 @@ class Praca:
         return {"zlecenie": self.zlecenie, "polecenie": self.polecenie, "od": self.z["od"], "log": self.log,
                 "jednostka": self.z["jednostka"], "odpowiedz": self.odpowiedz, "pomocnik": self.z["pomocnik"]}
 
-    def koniec_do_rozmowy(self) -> dict | None:
+    def koniec_do_rozmowy(self, teraz: float, poufny) -> dict | None:
         """Koniec agenta. Program (budowa, tunel, podgląd), krok kolejki i praca bez nazwy go nie mają."""
         if not self._do_rozmowy() or self.koniec is None:
             return None
         kod = self.wykonawca.kod() if self.wykonawca is not None else None
         kod = self.glowny.kod() if kod is None else kod
-        return _koniec_pracy(self.pamiec(), self.agent, kod, self.koniec)
+        return _koniec_pracy(self.pamiec(), self.agent, kod, self.koniec, poufny, teraz - self.koniec < NA_TRANSKRYPT_S)
 
     def _do_rozmowy(self) -> bool:
         return self.jest_agentem and bool(self.z["opis"]) and not self.powtorka and self.kolejka is None
@@ -1176,10 +1226,12 @@ class Praca:
         return p
 
 
-def _koniec_pracy(p: dict, agent: Podagent | None, kod: int | None, kiedy: float) -> dict:
+def _koniec_pracy(p: dict, agent: Podagent | None, kod: int | None, kiedy: float, poufny, ponow: bool) -> dict:
     """Stan z transkryptu, gdy agent oddał w nim wynik; inaczej z kodu wyjścia. Sam brak procesu nie jest dowodem
     sukcesu: bez kodu praca jest zatrzymana, a z zapisaną odpowiedzią tylko zakończona (`koniec`)."""
-    wynik = agent.wynik if agent else _poczatek_pliku(Path(p["odpowiedz"]), WYNIK_MAKS * 4).strip() if p.get("odpowiedz") else ""
+    wynik = agent.wynik if agent else ""
+    if not agent and p.get("odpowiedz") and poufny:
+        wynik = _poczatek_pliku(Path(p["odpowiedz"]), WYNIK_MAKS * 4, ponow=ponow, poufny=poufny).strip()
     if agent and agent.stan in KONIEC:
         stan = agent.stan
     elif kod == 0 and not agent:
@@ -1223,15 +1275,25 @@ class Prace:
         # pomocnicy przed kolejkami: kolejka, która kończy się w tym samym obiegu, ma już odpowiedź ostatniego z nich
         for p in sorted(self.prace.values(), key=lambda p: p.kolejka is None):
             if p.krok(teraz, proc, poufny):
-                if p.kolejka is not None and p.odpowiedz and p.koniec is not None:
-                    p.kolejka.odpowiedz = (p.z["opis"], p.odpowiedz[1])
-                k = p.koniec_do_rozmowy()
+                if p.kolejka is not None and p.koniec is not None:
+                    p.kolejka.agent = p.agent
+                    p.kolejka.odpowiedz = (p.z["opis"], p.odpowiedz[1]) if p.odpowiedz else None
+                try:
+                    k = p.koniec_do_rozmowy(teraz, poufny)
+                except OSError:
+                    continue                    # wpis i uchwyty zostają do odbioru wyniku
                 if k:
                     konce.append(k)
                 p.zamknij()
                 del self.prace[p.id]
         for k in self.prace.values():
-            k.biezacy = next((p.z["opis"] for p in self.prace.values() if p.kolejka is k and p.koniec is None), "")
+            k.biezacy = next((p for p in self.prace.values() if p.kolejka is k and p.koniec is None), None)
+            if k.biezacy:
+                p = k.biezacy
+                k.agent, k.agent_pid = p.agent, p.agent_pid
+                k.odpowiedz = (p.z["opis"], p.odpowiedz[1]) if p.odpowiedz else None
+                for pole in ("model", "poziom", "narzedzie"):
+                    k.z[pole] = p.z[pole]
         self.lista = [p.widok() for p in sorted(self.prace.values(), key=lambda p: (p.z["od"] or 0, p.z["opis"]))
                       if p.widoczna]
         return konce
@@ -1258,7 +1320,11 @@ class Prace:
             except OSError:
                 self.znane.append(z)             # chwilowy błąd odczytu: następny obieg
                 continue
-            konce.append(_koniec_pracy(z, agent, None, kiedy))
+            try:
+                konce.append(_koniec_pracy(z, agent, None, kiedy, poufny, teraz < z.get("ponow_do", math.inf)))
+            except OSError:
+                z.setdefault("ponow_do", teraz + NA_TRANSKRYPT_S)
+                self.znane.append(z)
         return konce
 
     def _powiaz(self, proc: Path) -> None:
@@ -1290,7 +1356,7 @@ class Prace:
 def podglad_programu(z: dict, utajnij: Callable[[str], str]) -> dict:
     """Zlecenie, log i odpowiedź pomocnika, kolejki albo programu (`Czujnik.zrodlo`); kroki z logu układa widok."""
     if z["log"]:
-        wiersze = ogon_logu(z["log"], PODGLAD_LOGU)
+        wiersze = ogon_logu(z["log"], PODGLAD_LOGU, z.get("poufny"))
     elif z["jednostka"]:
         try:
             r = subprocess.run(["journalctl", "--user", "--no-pager", "--output=cat", f"--lines={PODGLAD_LINII}",
@@ -1302,7 +1368,8 @@ def podglad_programu(z: dict, utajnij: Callable[[str], str]) -> dict:
         wiersze = []
     odp = None
     if z["odpowiedz"]:
-        odp = {"nazwa": utajnij(z["odpowiedz"][0]), "tekst": utajnij(_poczatek_pliku(z["odpowiedz"][1], WYNIK_MAKS * 4))}
+        odp = {"nazwa": utajnij(z["odpowiedz"][0]),
+               "tekst": utajnij(_poczatek_pliku(z["odpowiedz"][1], WYNIK_MAKS * 4, poufny=z.get("poufny")))}
     elif z["pomocnik"]:
         odp = {"nazwa": "", "tekst": ""}
     return {"rodzaj": "log", "tekst": utajnij("\n".join(wiersze[-PODGLAD_LINII:])), "od": z["od"], "odpowiedz": odp,
@@ -1387,7 +1454,16 @@ class Czujnik:
         else:
             p = r.prace.prace.get(ident)
             z = p.zrodlo() if p else None
-        return z if z and ("sesja" not in z or _bezpieczny(Path(z["sesja"]), self.poufny)) else None
+        if not z:
+            return None
+        if "sesja" in z:
+            return z if _bezpieczny(Path(z["sesja"]), self.poufny) else None
+        if z["log"] and not _bezpieczny(z["log"], self.poufny):
+            z["log"] = None
+        if z["odpowiedz"] and not _bezpieczny(z["odpowiedz"][1], self.poufny):
+            z["odpowiedz"] = None
+        z["poufny"] = self.poufny
+        return z if z["log"] or z["odpowiedz"] or z["jednostka"] else None
 
     def zamknij(self) -> None:
         for klucz in list(self._rozmowcy):

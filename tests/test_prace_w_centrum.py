@@ -82,9 +82,16 @@ def test_podglad_i_krok_podagenta_tylko_ze_swojej_rozmowy(c):
     assert c.k.get(f"{P}/rozmowy/{c.wid('s:gpu')}/krok", params={"ref": krok["ref"]}).status_code == 404
     assert c.k.get(f"{P}/rozmowy/{c.wid('s:op')}/praca/p.Inny").status_code == 404
     assert c.k.get(f"{P}/rozmowy/{c.wid('s:op')}/krok", params={"ref": "p:p.Badanie~h:jarvo:rozmowa:c1"}).status_code == 404
+    dopisz(p, wiadomosc("a3", "r1", t - 1, "assistant", [{"type": "toolCall", "id": "c2", "name": "read",
+                                                              "arguments": {"path": "wynik.txt"}}], stopReason="toolUse"),
+           wiadomosc("r2", "a3", t, "toolResult", [{"type": "text", "text": "Read 7"}], toolCallId="c2",
+                     toolName="read", isError=False))
+    d = c.k.get(f"{P}/rozmowy/{c.wid('s:op')}/praca/p.Badanie").json()
+    (grupa,) = [x for x in d["pozycje"] if x["rodzaj"] == "kroki"]
+    assert [k["ts"] for k in grupa["kroki"]] == pytest.approx([t - 4, t - 1], abs=0.01)
     # odpowiedź ponad 90 kB: w całości w podglądzie i we wpisie o końcu, raz
     dluga = "Trzeci silnik jest najlepszy. " + "Szczegół pomiaru. " * 6000 + "OSTATNIE SŁOWO"
-    dopisz(p, wiadomosc("a2", "r1", time.time(), "assistant", [{"type": "text", "text": dluga}], stopReason="stop"))
+    dopisz(p, wiadomosc("a2", "r2", time.time(), "assistant", [{"type": "text", "text": dluga}], stopReason="stop"))
     (koniec,) = czekaj(lambda: [x for x in c.os("s:op") if (x.get("wpis") or {}).get("dane", {}).get("typ") == "koniec_pracy"],
                        opis="koniec na osi")
     assert (koniec["rodzaj"], koniec["wpis"]["dane"]["wynik"]) == ("system", dluga)
