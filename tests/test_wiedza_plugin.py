@@ -823,6 +823,19 @@ def test_tylko_pytanie_o_pamiec_ma_limit(srodowisko, pytanie):
     assert pl.straznik('web_search', **sesja) is None
 
 
+@pytest.mark.parametrize("pytanie", ["Czy pamiętasz termin zwrotu?", "When did I write about the deadline?"])
+def test_brak_numeru_tury_nie_wylacza_limitu_odczytu(srodowisko, pytanie):
+    sesja = {"session_id": "bez-numeru-tury", "turn_id": None}
+    pl.blokada_przed_tura(user_message=pytanie, **sesja)
+    try:
+        assert pl.straznik("wiedza_szukaj", **sesja) is None
+        assert pl.straznik("wiedza_szukaj", **sesja)["action"] == "block"
+        assert pl.straznik("web_search", **sesja)["action"] == "block"
+    finally:
+        pl.blokada_bez_ciszy(response_text="OK", **sesja)
+    assert pl.straznik("web_search", **sesja) is None
+
+
 def test_proba_karta_kompresja_i_podagent_bez_trwalych_zmian(srodowisko, monkeypatch):
     root, home, sk, _ = srodowisko
     monkeypatch.setenv('HERMES_HOME', str(home))

@@ -574,6 +574,23 @@ def test_zapis_bufora_przez_dwie_instancje_naraz(srodowisko):
 
 # ---------------------------------------------------------------- raport karty
 
+@pytest.mark.parametrize("poufne", ["Login (demo) sklep@example.invalid", "PIN for delivery 4321"])
+def test_odrzucenie_poufnego_raportu_nie_usuwa_jawnego_podsumowania(srodowisko, monkeypatch, poufne):
+    root, home, sk, _ = srodowisko
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    out = root / "paczka/out"
+    out.mkdir(parents=True)
+    (out / "plik.md").write_text(poufne, encoding="utf-8")
+    with sqlite3.connect(root / "kanban.db") as db:
+        db.execute("CREATE TABLE tasks(id TEXT PRIMARY KEY, title TEXT, workspace_path TEXT, result TEXT)")
+        db.execute("INSERT INTO tasks VALUES ('t_2', 'Sklep', ?, ?)", (str(out.parent), poufne))
+    pl.karta_zamknieta(task_id="t_2", assignee="jarvo-web", summary="Wysyłka w piątki.")
+    plik, = (sk.root / "skrzynka").glob("*karta-sklep*.md")
+    tresc = plik.read_text(encoding="utf-8")
+    assert "Wysyłka w piątki." in tresc and poufne not in tresc
+    assert not list((sk.root / "zrodla/karty").glob("*t_2*.md"))
+
+
 def test_raport_karty_z_haslem_zostaje_w_karcie(srodowisko, monkeypatch):
     root, home, sk, _ = srodowisko
     monkeypatch.setenv("HERMES_HOME", str(home))

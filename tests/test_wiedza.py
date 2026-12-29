@@ -393,6 +393,17 @@ def test_szkic_i_odmowy(skarbiec, capsys):
     assert "sekret" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("pole", ["zrodlo", "tagi", "linki", "tresc"])
+def test_dane_dostepowe_nie_trafiaja_do_szkicu_przez_metadane(skarbiec, pole):
+    tekst = "Login (demo) sklep@example.invalid"
+    pola = dict(tytul="Cennik", tresc="Grosz taniej.", zrodlo="karta")
+    pola[pole] = [tekst] if pole in {"tagi", "linki"} else tekst
+    with pytest.raises(ValueError, match="sekret") as blad:
+        w.zapisz_szkic(skarbiec, "fakt", **pola)
+    assert tekst not in str(blad.value)
+    assert not list((skarbiec.root / "skrzynka").glob("*cennik*.md"))
+
+
 def test_orzeczenie_mapuje_profil_i_zapisuje_punkt(skarbiec):
     sk = skarbiec
     linia = w.dodaj_orzeczenie(sk, "jarvo-web", "W stronach użytkownika nie używaj innerHTML", "rozmowa HQ, karta t_3a1")

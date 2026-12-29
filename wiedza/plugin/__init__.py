@@ -693,7 +693,7 @@ def _wlasciciel(tekst):
 
 
 def _poufne(tekst):
-    return _przywolanie().poufne(_lib(), tekst)
+    return bool(_lib().sekret_pamieci(tekst))
 
 
 def _cytaty_panelu(stan, agent, pytanie, *, brak_notatek=False, powrot=''):
@@ -2169,8 +2169,8 @@ class SkarbiecProvider(MemoryProvider):
                 if wy.BRAK_USTALEN.match(wyciag) and "\n- " not in wyciag:      # same prośby albo pogawędka: przejrzane
                     wynik["wyciagnieto"] = c["do"]
                     continue
-                wyciag = wy.bez_sekretow(wyciag, lambda l: lib.zawiera_sekret(l) or _poufne(l))
-                if len(wyciag) < 40 or lib.zawiera_sekret(wyciag):
+                wyciag = wy.bez_sekretow(wyciag, lib.sekret_pamieci)
+                if len(wyciag) < 40 or lib.sekret_pamieci(wyciag):
                     wynik["blad"] = "tresc"
                     break
                 tytul, tresc = _tytul_z_wyciagu(wyciag, f"{wy.ROZMOWA[en]} {self._agent} {data}")
@@ -2313,7 +2313,7 @@ def karta_zamknieta(task_id: str = "", profile_name: str = "", board: str = "", 
             return
         agent = assignee or profile_name or "agent"
         tytul = (karta.get("title") or f"karta {task_id}").strip()
-        if lib.zawiera_sekret(tytul):
+        if lib.sekret_pamieci(tytul):
             tytul = f"karta {task_id}"
         pliki, tajne = [], 0
         ws = karta.get("workspace_path")
@@ -2328,7 +2328,7 @@ def karta_zamknieta(task_id: str = "", profile_name: str = "", board: str = "", 
                 except OSError as e:                      # jeden nieczytelny raport nie zabiera szkicu karty
                     logger.warning("jarvo-wiedza: raport karty %s nieczytelny: %s", task_id, type(e).__name__)
                     continue
-                if lib.zawiera_sekret(raport):
+                if lib.sekret_pamieci(raport):
                     tajne += 1
                     continue
                 cel = f"zrodla/karty/{lib.dzis()}-{task_id}-{lib.slug_ascii(p.stem, 30)}"
@@ -2338,7 +2338,7 @@ def karta_zamknieta(task_id: str = "", profile_name: str = "", board: str = "", 
                 pliki.append(cel)
         zdania = [f"{nazwa}: {' '.join(str(t).split())}" for nazwa, t in
                   (("Podsumowanie", summary), ("Wynik", karta.get("result"))) if t]
-        jawne = [z[:1500] for z in zdania if not lib.zawiera_sekret(z)]
+        jawne = [z[:1500] for z in zdania if not lib.sekret_pamieci(z)]
         tajne += len(zdania) - len(jawne)
         tresc = "\n".join(x for x in (
             f"**Zamknięta karta `{task_id}` agenta `{agent}`: {tytul}.**", *jawne,

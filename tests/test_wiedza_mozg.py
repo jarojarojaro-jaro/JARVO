@@ -434,6 +434,23 @@ def test_lustro_pamieci_po_tresci_pliku_bez_narzedzia(dane):
     assert "Brief o 07:50" not in sk.wczytaj("jarvo/pamięć jarva").tresc
 
 
+@pytest.mark.parametrize("tekst", ["Login do sklepu: kupiec@example.invalid", "PIN for delivery 4321"])
+def test_dane_dostepowe_nie_trafiaja_z_pamieci_do_notatki_ani_szkicu(dane, tekst):
+    sk, profil = dane["sk"], dane["profil"]
+    plik = profil / "memories" / "MEMORY.md"
+    przed = w.czytaj_pamiec(plik)
+    with pytest.raises(w.BladPamieci, match="sekret"):
+        w.zapisz_pamiec(profil, "memory", [tekst], przed["wersja"])
+    assert w.czytaj_pamiec(plik) == przed
+    # Starsze wydanie albo zewnętrzne narzędzie mogło już zapisać ten wpis w profilu.
+    plik.write_text(tekst + "\n§\nWysyłka w piątki.", encoding="utf-8")
+    w.synchronizuj_pamiec(sk, profil, "jarvo")
+    lustro = sk.wczytaj("jarvo/pamięć jarva").tresc
+    assert "Wysyłka w piątki." in lustro and tekst not in lustro
+    szkic = (sk.root / "skrzynka/pamiec-jarvo.md").read_text(encoding="utf-8")
+    assert "Wysyłka w piątki." in szkic and tekst not in szkic
+
+
 def test_stan_lustra_pamieci_trzyma_skroty_bez_sekretow_i_migruje_stary(dane):
     """Plik stanu lustra trzyma skróty SHA-256 wpisów zamiast treści (sekret nigdy nie trafia do stanu),
     a stary stan z treścią zostaje zmigrowany na skróty przy pierwszym odczycie."""

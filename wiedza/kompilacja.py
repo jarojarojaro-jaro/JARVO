@@ -824,7 +824,7 @@ class Kompilacja:
         tytul = " ".join(str(wynik.get("tytul") or szkic["tytul"]).split())[:120]
         streszczenie = str(wynik.get("streszczenie") or tytul)
         tresc = bez_ramy(str(wynik.get("tresc") or "")) or str(szkic["tresc"]).strip()
-        if lib.zawiera_sekret(tytul + "\n" + streszczenie + "\n" + tresc):
+        if lib.sekret_pamieci(tytul + "\n" + streszczenie + "\n" + tresc):
             self.raport["odrzucone"] += 1
             raise OdrzuconyZapis("sekret w treści")
         typ = str(wynik.get("typ") or szkic["typ"])
@@ -845,11 +845,11 @@ class Kompilacja:
         wg_klucza: dict = {}
         for t in [*(szkic.get("tagi") or []), *(wynik.get("tagi") or [])]:
             t = str(t).strip()
-            if t:
+            if t and not lib.sekret_pamieci(t):
                 wg_klucza.setdefault(lib.bez_ogonkow(t).lower(), t)
         tagi = list(wg_klucza.values())[:8]
         aliasy = [" ".join(str(a).replace(",", " ").split())[:40] for a in (wynik.get("aliasy") or [])
-                  if isinstance(wynik.get("aliasy"), list) and str(a).strip() and not lib.zawiera_sekret(str(a))][:8]
+                  if isinstance(wynik.get("aliasy"), list) and str(a).strip() and not lib.sekret_pamieci(str(a))][:8]
         wazne_do = str(wynik.get("wazne_do") or "").strip()
         wazne_do = wazne_do if lib.DATA_RE.match(wazne_do) else ""
         cel = str(wynik.get("sciezka") or "").strip().strip("/")

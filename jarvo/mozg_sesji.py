@@ -611,7 +611,7 @@ def przypomnienie(cfg: Konfig, wiadomosci: list[dict], linki_json: list[str] | N
     lib = W()
     przywolanie = _przywolanie()
     tekst = tekst_zapytania(wiadomosci, linki_json)
-    if przywolanie.poufne(lib, tekst):
+    if lib.sekret_pamieci(tekst):
         return ''
     linki = []
     if zapisz and rejestruj and cfg.zrodla is not None:

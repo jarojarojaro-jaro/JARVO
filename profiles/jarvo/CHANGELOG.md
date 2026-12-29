@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Mózg stosuje tę samą ochronę danych logowania przy zapisie z panelu, tworzeniu szkiców i przenoszeniu raportów z zakończonych zadań.
+
 - Aktualizacja cofa przełączenie, gdy kontrola zwróci pusty lub niespójny wynik, pominie wcześniejszą kontrolę bramy albo nadal wykrywa jej awarię.
 
 - Mózg zachowuje podkreślniki w nazwach plików i zmiennych w tytułach oraz streszczeniach, także w już zapisanych notatkach.

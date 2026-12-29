@@ -801,6 +801,34 @@ def zawiera_sekret(text: str) -> str | None:
     return None
 
 
+_DANE_LOGOWANIA = re.compile(
+    r'\b(?:has[łl]o|password|passwd|passphrase|pin|token|secret|klucz api|api[ _-]?key|'
+    r'authorization|bearer|login|username|nazwa użytkownika)\b'
+    r'(?:[ \t]+(?:(?:dla|do|for|on|w)\s+[^\s:=]+|\([^()\n]{1,40}\)|(?!(?:the|this|that|a|an)\b)[\w.-]+)){0,2}?'
+    r'(?:[ \t]*[:=]|[ \t]+(?:to|is|jest)\s+(?!(?:w sejfie|in the vault|required|necessary|optional|wymagane)\b)\S+|'
+    r'[ \t]+(?:\S*[@!#$%^&*]\S*|\S*\d\S*))', re.I)
+_NUMER_KARTY = re.compile(r'(?<![\w/])\d+(?:[ -]\d+)*\b')
+
+
+def sekret_pamieci(tekst: str) -> str | None:
+    """Pamięć, szkice, źródła i przypomnienia nie przenoszą również loginów i numerów kart."""
+    if rodzaj := zawiera_sekret(tekst):
+        return rodzaj
+    for m in _DANE_LOGOWANIA.finditer(tekst):
+        if re.match(r'login to (?:the )?[\w.-]+\s+(?:takes|requires|is|was|fails)\b|'
+                    r'token (?:kosztuje|costs|price)\s+[\d.,]+\s+(?:usd|eur|pln)\b|'
+                    r'has[łl]o:\s*sejf niedostępny\b', tekst[m.start():], re.I):
+            continue
+        return "dane logowania"
+    for m in _NUMER_KARTY.finditer(tekst):
+        if not 13 <= len(m[0]) <= 37 or re.search(r'\b(?:IMEI|EAN)\s*[:=]?\s*$', tekst[max(0, m.start()-15):m.start()], re.I):
+            continue
+        cyfry = [int(c) for c in reversed(m[0]) if c.isdigit()]
+        if 13 <= len(cyfry) <= 19 and sum(c if i % 2 == 0 else (c * 2 - 9 if c > 4 else c * 2) for i, c in enumerate(cyfry)) % 10 == 0:
+            return "numer karty"
+    return None
+
+
 # Treść w kodzie jest dosłowna. Poza nim podkreślenie ma parę i nie jest częścią ścieżki ani rozszerzenia.
 _WYROZNIENIE = re.compile(r"`([^`\n]+)`|(?<![\w/\\])(_{1,2})(?![\s_])([^`\n]+?)(?<![\s_])\2(?![\w/\\]|\.\w)|\*+|`")
 
@@ -2958,7 +2986,7 @@ def sprawdz_wpisy(wpisy, limit: int, skaner=None) -> list[str]:
             raise BladPamieci("zly_wpis", f"wpis {i + 1} ma znak „§” w osobnej linii (to separator wpisów)", indeks=i)
         if w in czyste:
             raise BladPamieci("zly_wpis", f"wpis {i + 1} powtarza wpis {czyste.index(w) + 1}", indeks=i)
-        if (sekret := zawiera_sekret(w)):
+        if (sekret := sekret_pamieci(w)):
             raise BladPamieci("zly_wpis", f"wpis {i + 1} zawiera sekret ({sekret}); sekrety tylko w sejfie", indeks=i)
         if skaner is not None and (powod := skaner(w)):
             raise BladPamieci("zly_wpis", f"wpis {i + 1}: {powod}", indeks=i)
@@ -3100,7 +3128,7 @@ def tresc_notatki_pamieci(profil: str | Path, cel: str, p: dict, agent: str, met
     kto = "Jarvo" if agent == PROFIL_TOZSAMOSCI else nazwy_agenta(agent, meta)[2]
     limit = limity_pamieci(profil)[cel]
     plik = f"profiles/{Path(profil).name}/memories/{PLIKI_PAMIECI[cel]}"
-    wpisy = ["(wpis z sekretem: pominięty w skarbcu)" if zawiera_sekret(w) else w for w in p["wpisy"]]
+    wpisy = ["(wpis z sekretem: pominięty w skarbcu)" if sekret_pamieci(w) else w for w in p["wpisy"]]
     lista = "\n".join("- " + w.replace("\n", "\n  ") for w in wpisy) or "_Pusto._"
     body = (f"# {tytul}\n\n**{opis} (`{plik}`): {_liczba(len(wpisy), 'wpis', 'wpisy', 'wpisów')}, {p['uzyte']} z {limit} znaków. "
             f"{kto} czyta je na starcie każdej rozmowy; zmiana w Mózgu (Zmień) działa od następnej rozmowy.**\n\n"
@@ -3204,7 +3232,7 @@ def _odchudz_pamiec(profil: str | Path, cel: str, w_skarbcu: list[str]) -> tuple
             for w in wpisy[:-1]:
                 if uzyte <= po:
                     break
-                if w in znane and (not chronione or _skrot_wpisu(w) not in chronione) and not zawiera_sekret(w):
+                if w in znane and (not chronione or _skrot_wpisu(w) not in chronione) and not sekret_pamieci(w):
                     zostaja.remove(w)
                     uzyte -= len(w) + len(SEPARATOR_PAMIECI)
                     zdjete.append(w)
@@ -3279,7 +3307,7 @@ def synchronizuj_pamiec(sk: "Skarbiec", profil: str | Path, agent: str, marka: s
             stary = moj.get(cel) if isinstance(moj.get(cel), dict) else {}
             if stary.get("wersja") != p["wersja"]:
                 znane = set(stary.get("skroty") or [])
-                nowe = [w for w in p["wpisy"] if _skrot_wpisu(w) not in znane and not zawiera_sekret(w)]
+                nowe = [w for w in p["wpisy"] if _skrot_wpisu(w) not in znane and not sekret_pamieci(w)]
                 if nowe:
                     _dopisz_szkic_pamieci(sk, agent, cel, nowe, marka)
                     wynik["wpisow"] += len(nowe)
@@ -3293,7 +3321,7 @@ def synchronizuj_pamiec(sk: "Skarbiec", profil: str | Path, agent: str, marka: s
                 if nieudane:
                     wynik["ponow"] = True
                 elif zdjete and po is not None:
-                    dodatkowe = [w for w in po["wpisy"] if _skrot_wpisu(w) not in znane_przed and not zawiera_sekret(w)]
+                    dodatkowe = [w for w in po["wpisy"] if _skrot_wpisu(w) not in znane_przed and not sekret_pamieci(w)]
                     if dodatkowe:
                         _dopisz_szkic_pamieci(sk, agent, cel, dodatkowe, marka)
                         wynik["wpisow"] += len(dodatkowe)
@@ -4044,7 +4072,7 @@ def zapisz_szkic(sk: Skarbiec, typ: str, tytul: str, tresc: str, zrodlo: str, ag
     if not zrodlo.strip():
         raise ValueError("szkic musi mieć źródło (karta, rozmowa, plik, adres)")
     syg = sygnatury({"sygnatury": list(sygnatury_bledu or [])})
-    sekret = zawiera_sekret("\n".join([tytul, tresc, temat, *syg]))
+    sekret = sekret_pamieci("\n".join(map(str, (tytul, tresc, temat, zrodlo, skad, agent, marka, *syg, *(tagi or ()), *(linki or ())))))
     if sekret:
         raise ValueError(f"szkic zawiera sekret ({sekret}); sekrety nigdy nie trafiają do skarbca")
     if typ == "blad":
@@ -4182,7 +4210,7 @@ def dodaj_orzeczenie(sk: Skarbiec, kogo: str, tresc: str, zrodlo: str) -> str:
     tresc = " ".join(tresc.split())
     if not tresc or len(tresc) > 400:
         raise ValueError("orzeczenie to jedno zdanie do 400 znaków")
-    sekret = zawiera_sekret(tresc)
+    sekret = sekret_pamieci(tresc + "\n" + zrodlo)
     if sekret:
         raise ValueError(f"orzeczenie zawiera sekret ({sekret})")
     rel, etykieta = adresat_orzeczenia(sk, kogo)

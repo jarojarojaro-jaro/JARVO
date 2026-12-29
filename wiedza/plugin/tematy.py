@@ -305,7 +305,7 @@ def zapisz(lib, sk, marka, agent, sid, czas, tytul, tekst, *, sekcja='decyzja', 
     """Jedna publikacja na turę. Blokada obejmuje odczyt i podmianę, nie wywołanie modelu."""
     tytul = ' '.join(tytul.split())[:70]
     tekst = tekst.strip()
-    if not tytul or not tekst or lib.zawiera_sekret('\n'.join((tytul, tekst, propozycja))):
+    if not tytul or not tekst or lib.sekret_pamieci('\n'.join((tytul, tekst, propozycja, *powiazane))):
         raise ValueError('Brak treści tematu albo sekret w źródle')
     rel = f'{katalog(marka)}/{lib.nazwa_pliku(tytul)}'
     if sk.rel(sk.plik(rel)) != rel:

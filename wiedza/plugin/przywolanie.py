@@ -12,38 +12,13 @@ _DROBNE = frozenset('ok okay okej oki tak nie dzieki dziekuje bardzo wielkie swi
                     'thx thanks thank you very much yes yep yeah cool great perfect hello hi sure'.split())
 _NAWIAZANIE = re.compile(r'\b(?:to|tamto|tego|nadal|dalej|znowu|wczesniej|powyz(?:ej|sze)|tamten|ponownie|'
                           r'it|this|that|them|these|those|again|same|above|still|previous|earlier)\b')
-_POUFNE = re.compile(r'\b(?:has[łl]o|password|passwd|passphrase|pin|token|secret|klucz api|api[ _-]?key|'
-                     r'authorization|bearer|login|username|nazwa użytkownika)\b'
-                     r'(?:[ \t]+(?:(?:dla|do|for|on|w)\s+[^\s:=]+|\([^()\n]{1,40}\)|(?!(?:the|this|that|a|an)\b)[\w.-]+)){0,2}?'
-                     r'(?:[ \t]*[:=]|[ \t]+(?:to|is|jest)\s+(?!(?:w sejfie|in the vault|required|necessary|optional)\b)\S+|'
-                     r'[ \t]+(?:\S*[@!#$%^&*]\S*|\S*\d\S*))', re.I)
-_NUMER = re.compile(r'(?<![\w/])\d+(?:[ -]\d+)*\b')
 PYTANIE_O_CYTAT = re.compile(r'\b(?:(?:co|kiedy) (?:dokładnie |dokladnie )?(?:m[oó]wi|pisa|powiedzia)[łl][ea]m|'
                              r'dosłownie|cytuj|cytat|(?:when|what) (?:exactly )?did i (?:say|write)|verbatim|exact words|quote me)\b', re.I)
 
 
-def poufne(lib, tekst):
-    if lib.zawiera_sekret(tekst):
-        return True
-    for m in _POUFNE.finditer(tekst):
-        if re.match(r'login to (?:the )?[\w.-]+\s+(?:takes|requires|is|was|fails)\b|'
-                    r'token (?:kosztuje|costs|price)\s+[\d.,]+\s+(?:usd|eur|pln)\b', tekst[m.start():], re.I):
-            continue
-        return True
-    for m in _NUMER.finditer(tekst):
-        if re.search(r'\b(?:IMEI|EAN)\s*[:=]?\s*$', tekst[max(0, m.start()-15):m.start()], re.I):
-            continue
-        if not 13 <= len(m[0]) <= 37:
-            continue
-        cyfry = [int(c) for c in reversed(m[0]) if c.isdigit()]
-        if 13 <= len(cyfry) <= 19 and sum(c if i % 2 == 0 else (c * 2 - 9 if c > 4 else c * 2) for i, c in enumerate(cyfry)) % 10 == 0:
-            return True
-    return False
-
-
 def zapytanie(lib, tekst, poprzednie=()):
     """Historia tylko tego samego rozmówcy, od najnowszej. Nigdy nie dokładaj odpowiedzi modelu."""
-    if not tekst or tekst.lstrip().startswith('/') or poufne(lib, tekst):
+    if not tekst or tekst.lstrip().startswith('/') or lib.sekret_pamieci(tekst):
         return ''
     q = lib.bez_ogonkow(tekst.lower())
     if set(re.findall(r'\w+', q)) <= _DROBNE:
@@ -52,7 +27,7 @@ def zapytanie(lib, tekst, poprzednie=()):
         return tekst
     kontekst = []
     for wpis in poprzednie:
-        if not wpis or wpis == tekst or poufne(lib, wpis) or wpis.lstrip().startswith(('/', '[')):
+        if not wpis or wpis == tekst or lib.sekret_pamieci(wpis) or wpis.lstrip().startswith(('/', '[')):
             continue
         if set(re.findall(r'\w+', lib.bez_ogonkow(wpis.lower()))) <= _DROBNE:
             continue
@@ -68,7 +43,7 @@ def zapytanie(lib, tekst, poprzednie=()):
 def cytaty(stan, agent, pytanie, lib, tematy, wlasne, *, brak_notatek=False, omp=False, powrot=''):
     """Wyłącznie oryginalne wypowiedzi właściciela z aktywnego wątku uprawnionego rozmówcy."""
     jawne = PYTANIE_O_CYTAT.search(pytanie)
-    if not stan or not agent or not (jawne or brak_notatek or powrot) or poufne(lib, pytanie):
+    if not stan or not agent or not (jawne or brak_notatek or powrot) or lib.sekret_pamieci(pytanie):
         return []
     klucze = tematy.rdzenie(lib, PYTANIE_O_CYTAT.sub('', pytanie))
     baza = stan / 'rozmowy.db'
@@ -96,7 +71,7 @@ def cytaty(stan, agent, pytanie, lib, tematy, wlasne, *, brak_notatek=False, omp
                 if not isinstance(dane, dict) or dane.get('czat') or dane.get('cytaty') and 'wlasne' not in dane:
                     continue
                 s = wlasne(str(dane.get('wlasne', tekst) or ''))
-                if not s or poufne(lib, s) or PYTANIE_O_CYTAT.search(s) or pytanie.strip().startswith(s.strip()) or s.strip() == powrot:
+                if not s or lib.sekret_pamieci(s) or PYTANIE_O_CYTAT.search(s) or pytanie.strip().startswith(s.strip()) or s.strip() == powrot:
                     continue
                 kandydat = None
                 for zdanie in re.split(r'(?<=[.!?])\s+|\n+', s):
@@ -135,7 +110,7 @@ def zrodla(ix, lib, tematy, pytanie):
             continue
         linie = (x.strip() for x in n.tresc.splitlines() if x.strip() and not x.startswith(('#', '<!--')))
         linia = max(linie, key=lambda x: len(slowa & tematy.rdzenie(lib, x)), default='')
-        if not slowa.intersection(tematy.rdzenie(lib, linia)) or poufne(lib, linia):
+        if not slowa.intersection(tematy.rdzenie(lib, linia)) or lib.sekret_pamieci(linia):
             continue
         odpowiedzi.append({'sciezka': rel, 'fragment': linia[:480], 'data': tematy.opis(lib, n, pytanie)[0]})
         if len(odpowiedzi) == 3:
@@ -174,7 +149,7 @@ def poczatek(sesja, tura, tekst):
 
 def limit(sesja, tura, narzedzie):
     with _ZAMEK:
-        uzyte = _PYTANIA.get((sesja, tura))
+        uzyte = _PYTANIA.get((sesja, tura or ''))
         if uzyte is None:
             return None
         if narzedzie in ('wiedza_szukaj', 'wiedza_czytaj') and narzedzie not in uzyte:
