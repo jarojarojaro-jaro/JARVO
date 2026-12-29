@@ -155,6 +155,8 @@ XSync
 XTestQueryExtension
 ZipFile
 ZipInfo
+_RunLaunch
+_RunStream
 __aiter__
 __anext__
 __class__
@@ -166,6 +168,7 @@ _check_auth
 _current_frames
 _read_all
 _replace
+_reset_stream_delivery_tracking
 _running_agent_items
 abort
 accumulate
@@ -657,6 +660,7 @@ process_time
 pstdev
 pthread_getcpuclockid
 ptp
+publish_api_event
 put
 put_along_axis
 put_nowait
