@@ -6,8 +6,8 @@
         [--punkty 1,2,3]
 
 Python z paczką playwright (venv narzędzi instalacji: playwright 1.62 z locka infra/python/natywne/narzedzia.lock,
-albo osobny venv z tymi samymi sumami); przeglądarka: --przegladarka, potem CHROME_PATH z `<stan>/narzedzia.json`
-(chrome-headless-shell z manifestu), potem Chromium Playwrighta, na końcu Chrome albo Edge z systemu (--kanal).
+albo osobny venv z tymi samymi sumami); przeglądarka: --przegladarka, potem Google Chrome z otoczenia floty,
+potem Chromium Playwrighta, na końcu Chrome albo Edge z systemu (--kanal).
 Panel: http://127.0.0.1:<port> z JARVO_PANEL_PORT, `<stan>/ustawienia.json` albo 9119; korzeń jak w poleceniu
 jarvo (--korzen, JARVO_ROOT, domyślny katalog systemu). Uruchamia go CI na instalacji od zera (artefakty z --wyniki).
 
@@ -127,12 +127,8 @@ def port_panelu(u: sciezki.Uklad) -> int:
 
 
 def przegladarka_instalacji(u: sciezki.Uklad) -> str | None:
-    """CHROME_PATH z `<stan>/narzedzia.json` (chrome-headless-shell z manifestu, env narzędzia)."""
-    for wpis in srodowisko.narzedzia(u).values():
-        sciezka = ((wpis or {}).get("env") or {}).get("CHROME_PATH") if isinstance(wpis, dict) else None
-        if sciezka and Path(sciezka).is_file():
-            return sciezka
-    return None
+    """Ten sam Chrome z systemu, który instalator przekazuje profilom agentów."""
+    return srodowisko.srodowisko(u).get("CHROME_PATH")
 
 
 def zadanie(base: str, token: str, metoda: str, sciezka: str, cialo=None, czas: float = 20) -> tuple[int, object]:

@@ -574,6 +574,21 @@ def test_pierwsza_sesja_nie_zostawia_profilu_proby_w_pamieci(tmp_path):
             ix.zamknij()
 
 
+def test_panel_bierze_chrome_floty_zamiast_dawnego_narzedzia(e2e, tmp_path, monkeypatch):
+    panel = load_script("tests/live/natywnie_panel.py", "proba_chrome_panelu")
+    u = e2e.sciezki.uklad({"JARVO_ROOT": str(tmp_path / "jarvo")})
+    stary, obecny = tmp_path / "chrome-headless-shell", tmp_path / "Google Chrome"
+    stary.touch()
+    obecny.touch()
+    u.stan.mkdir(parents=True)
+    (u.stan / "narzedzia.json").write_text(json.dumps({"chromium": {"env": {"CHROME_PATH": str(stary)}}}),
+                                            encoding="utf-8")
+    monkeypatch.setenv("JARVO_CHROME_PROBA", str(obecny))
+    assert panel.przegladarka_instalacji(u) == str(obecny)
+    obecny.unlink()
+    assert panel.przegladarka_instalacji(u) is None
+
+
 def test_przegladarka_wymaga_odczytu_dla_wlasnej_sesji(e2e):
     wynik = dict(success=True, exit_code=0, session="e2e-karta", output="new_tab: id42 data:text/html,...\nJarvo-karta\n")
     assert e2e._odczyt_strony(json.dumps(wynik), "karta")

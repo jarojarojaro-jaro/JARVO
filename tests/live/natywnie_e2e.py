@@ -1344,9 +1344,8 @@ def _test_czatu_i_floty(inst: Instalacja, rap: Raport, art: Path, czas_karty: fl
     atrapa = Atrapa(art / "atrapa.jsonl")
     projekt = Path(tempfile.mkdtemp(prefix="jarvo-e2e-projekt-"))
     klucz_czat, klucz_spec, klucz_przegl = secrets.token_hex(32), secrets.token_hex(32), secrets.token_hex(32)
-    chrome = os.environ.get("JARVO_E2E_CHROME") or next(
-        (str(x) for x in [((w or {}).get("env") or {}).get("CHROME_PATH") for w in srodowisko.narzedzia(inst.u).values()
-                          if isinstance(w, dict)] if x and Path(str(x)).is_file()), "")
+    # Tak jak build profili: Chrome z systemu, nie dawny chrome-headless-shell z manifestu.
+    chrome = os.environ.get("JARVO_E2E_CHROME") or inst.env_jarva().get("CHROME_PATH", "")
     zgody_dir = inst.u.jarvo_dane / "workspaces" / "test-e2e"
     brama = Brama(inst.port_api())
     karty: list[str] = []
