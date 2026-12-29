@@ -1207,6 +1207,27 @@ def test_zapis_kluczy_w_limitach_bez_sekretow_posortowany(skarbiec):
     assert "sk-ant" not in tekst and json.loads(tekst)["pojecia/audyt strony"] == audyt
 
 
+def test_streszczenie_zachowuje_nazwy_takze_przy_odswiezeniu_starego_indeksu(skarbiec):
+    sk = skarbiec
+    rel = "projekty/odczyt"
+    notatka(sk, rel, "Moduł `__init__`", "Otwórz src/_dane/__init__.py, **`_kod_zrodla`** i `plik_`. _Gotowe_.")
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        with ix.db:
+            ix.db.execute("UPDATE pliki SET streszczenie = 'błędna nazwa' WHERE sciezka = ?", (rel,))
+            ix.db.execute("UPDATE meta SET wartosc = '6-classic' WHERE klucz = 'wersja'")
+    finally:
+        ix.zamknij()
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        r = ix.db.execute("SELECT tytul, streszczenie FROM pliki WHERE sciezka = ?", (rel,)).fetchone()
+        assert tuple(r) == ("Moduł __init__", "Otwórz src/_dane/__init__.py, _kod_zrodla i plik_. Gotowe.")
+    finally:
+        ix.zamknij()
+
+
 def test_stary_indeks_bez_kolumny_kluczy_przebudowuje_sie_raz(skarbiec, monkeypatch):
     """Indeks sprzed kluczy (wersja 4, FTS bez kolumny `klucze`): szukanie działa jeszcze przed odświeżeniem, pierwsze
     odświeżenie raz buduje tabelę od nowa (klucze w rankingu), a kolejny proces już niczego nie przebudowuje."""

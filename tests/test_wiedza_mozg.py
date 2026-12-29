@@ -115,6 +115,17 @@ def test_jedna_definicja_folderow():
     assert all("—" not in d["opis"] and "–" not in d["opis"] for d in w.FOLDERY_SKARBCA.values())
 
 
+@pytest.mark.parametrize("tekst, oczekiwane", [
+    ("_Ustaw_ `__name__` i _zmienna_1 w `src/_katalog/plik_`.", "Ustaw __name__ i _zmienna_1 w src/_katalog/plik_."),
+    ("__Run this__ with [[config|file_name]] and C:\\app\\_temp\\a_b.txt.", "Run this with file_name and C:\\app\\_temp\\a_b.txt."),
+    ("`_prefix` → `_new_key_` (`*.py`)", "_prefix → _new_key_ (*.py)"),
+])
+def test_nazwy_w_streszczeniu_i_tabeli(tekst, oczekiwane):
+    assert w.streszczenie_tresci(tekst) == oczekiwane
+    wiersz = tekst.replace("[[config|file_name]]", "file_name")
+    assert w.streszczenie_tresci(f"| Nr | Opcja |\n|---|---|\n| 1 | {wiersz} |") == "1, Opcja: " + oczekiwane
+
+
 def test_streszczenie_sekcji_z_sama_tabela():
     """Sekcja z samą tabelą (REKORDY Kernela) ma w przypomnieniu liczby, nie pusty opis (22.11)."""
     tekst = ("| metryka | rekord | data |\n|---|---|---|\n| sweep, mediana | **115.5 t/s** | 2026-10-15 |\n"

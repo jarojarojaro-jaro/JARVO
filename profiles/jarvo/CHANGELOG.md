@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+
+- Mózg zachowuje podkreślniki w nazwach plików i zmiennych w tytułach oraz streszczeniach, także w już zapisanych notatkach.
 - Aktualizacja sprawdza pracę na wszystkich tablicach i wycofuje zmianę, gdy po rozruchu odpowiada brama poza nadzorcą albo zadanie straciło wykonawcę.
 - Zawieszony pomiar maszyny nie blokuje sprawdzania pozostałych, a brak wiarygodnego pomiaru obciążenia nie oznacza wolnego miejsca.
 - Komputer zatrzymuje dalsze kroki, gdy strona doklei cyfry przed kwotą, a numer kierunkowy rozpoznaje tylko w polu telefonu.
