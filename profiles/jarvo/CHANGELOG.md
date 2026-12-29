@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Angielski Mózg wyświetla tytuł, licznik i nagłówek wpisów pamięci po angielsku, zachowując oryginalną treść właściciela.
+
 - Po cofnięciu jednej z kilku decyzji widać, której sprawy dotyczyła, a spis tematów pomija wygasły stan.
 - Jarvo podaje osobno ludzi i agentów, a po uwagach do krótkiego tekstu oddaje sam poprawiony szkic.
 

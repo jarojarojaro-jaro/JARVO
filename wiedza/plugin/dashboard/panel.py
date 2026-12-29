@@ -82,14 +82,17 @@ class Panel:
     def note(self, sciezka: str) -> dict:
         n = self.sk.wczytaj(sciezka)
         czeka = False
+        widok = {}
         cel = n.fm.get("pamiec")
         if self.dane and n.typ == "tozsamosc" and n.fm.get("edycja") == "pamiec" and cel in ("memory", "user"):
             # Frontmatter nie może sam wskazać pamięci innego profilu. Tylko własna notatka tego agenta.
             katalog, agent, meta = self._profil_pamieci(n.fm.get("profil", ""))
             if self.lib.notatka_pamieci(agent, cel, meta)[0] != n.sciezka:
                 raise ValueError("Notatka nie należy do tej pamięci")
-            stan = self.lib.czytaj_pamiec(self.lib.plik_pamieci(katalog, cel))
+            stan = self.lib.stan_pamieci(katalog, cel, meta)
             _, _, aktualna = self.lib.tresc_notatki_pamieci(katalog, cel, stan, agent, meta)
+            # Liczniki dotyczą pliku agenta, nie opóźnionej kopii. Same wpisy przechodzą tylko przez filtrowane lustro.
+            widok["stan_pamieci"] = {"ile": len(stan["wpisy"]), "uzyte": stan["uzyte"], "limit": stan["limit"], "plik": stan["plik"]}
             if n.tresc.strip() != aktualna.strip():
                 czeka = True
                 n.tresc = aktualna
@@ -112,7 +115,7 @@ class Panel:
         return {"sciezka": n.sciezka, "tytul": n.tytul, "streszczenie": n.streszczenie, "frontmatter": n.fm, "tresc": n.tresc,
                 "slowa": n.slowa, "hub": n.hub, "folder": n.folder, "linki_wy": wy,
                 "linki_we": [{"z": r["z"], "tytul": r["tytul"], "auto": bool(r["auto"])} for r in we],
-                "zrodla": zrodla, "historia": self.historia(n.sciezka), **({"lustro": False} if czeka else {})}
+                "zrodla": zrodla, "historia": self.historia(n.sciezka), **widok, **({"lustro": False} if czeka else {})}
 
     def historia(self, sciezka: str, n: int = 8) -> List[dict]:
         if not (self.sk.root / ".git").exists():
@@ -135,7 +138,15 @@ class Panel:
             graf = ix.graf()
         finally:
             ix.zamknij()
+        flota = None
         for w in graf["wezly"]:
+            if w["typ"] == "tozsamosc" and w.get("edycja") == "pamiec" and w.get("pamiec") in self.lib.PLIKI_PAMIECI:
+                kto = "Jarvo"
+                if profil := w.get("profil"):
+                    if flota is None:
+                        flota = self.lib.meta_agentow(self.sk.stan)
+                    kto = self.lib.nazwy_agenta(profil, flota.get(profil))[2]
+                w["tytul_en"] = f"What {kto} remembers about you" if w["pamiec"] == "user" else f"{kto}’s memory"
             m = TEMAT_RE.fullmatch(w["id"]) if w["typ"] == "temat" else None
             if m and w["status"] not in NIEAKTUALNY_TEMAT:
                 w.update(self._skrot_tematu(w["id"], m[1] or ""))

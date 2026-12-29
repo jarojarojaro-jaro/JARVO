@@ -3126,7 +3126,7 @@ def tresc_notatki_pamieci(profil: str | Path, cel: str, p: dict, agent: str, met
     """Ten sam widok bez sekretów w skarbcu i w panelu, nawet kiedy skarbiec jeszcze czeka na synchronizację."""
     rel, tytul, opis, hub = notatka_pamieci(agent, cel, meta)
     kto = "Jarvo" if agent == PROFIL_TOZSAMOSCI else nazwy_agenta(agent, meta)[2]
-    limit = limity_pamieci(profil)[cel]
+    limit = p['limit'] if 'limit' in p else limity_pamieci(profil)[cel]
     plik = f"profiles/{Path(profil).name}/memories/{PLIKI_PAMIECI[cel]}"
     wpisy = ["(wpis z sekretem: pominięty w skarbcu)" if sekret_pamieci(w) else w for w in p["wpisy"]]
     lista = "\n".join("- " + w.replace("\n", "\n  ") for w in wpisy) or "_Pusto._"

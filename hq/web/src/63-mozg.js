@@ -66,6 +66,7 @@ const mozgN = (p) => (p ? L(p[0], p[1]) : "");
 // „Jarvo”, choć hub w skarbcu ma tytuł roli („Main Judge”); notatek w skarbcu nie zmieniamy
 const MOZG_AGENCI = { jarvo: "Jarvo" };
 const mozgTytul = (n) => {
+  if (n.tytul_en && !isPL()) return n.tytul_en;
   const m = /^agenci\/([^/]+)\/_hub-/.exec(n.id);
   return m && MOZG_AGENCI[m[1]] ? MOZG_AGENCI[m[1]] : String(n.tytul || n.id);
 };
@@ -271,6 +272,20 @@ function mozgPodziel(tekst) {
   const bloki = wstep.join("\n").trim().split(/\n[ \t]*\n/);
   return { skrot: (bloki[0] || "").trim(), wiecej: bloki.slice(1).join("\n\n").trim(),
     sekcje: sekcje.map((s) => ({ tytul: s.tytul, tresc: s.linie.join("\n").trim() })).filter((s) => s.tresc) };
+}
+
+// Tłumaczymy opis generowany przez Mózg, nigdy tekst właściciela ani plik w skarbcu.
+function mozgOpisNotatki(n, tekst) {
+  const p = mozgPodziel(tekst), stan = n?.stan_pamieci;
+  if (stan && !isPL()) {
+    p.skrot = `**${stan.ile} ${stan.ile === 1 ? "entry" : "entries"}, ${stan.uzyte} of ${stan.limit} characters.** \`${stan.plik}\``;
+    const lista = p.sekcje[0];
+    if (lista && lista.tytul === "Wpisy") {
+      lista.tytul = "Entries";
+      if (!stan.ile) lista.tresc = "_Empty._";
+    }
+  }
+  return p;
 }
 
 // „Wstecz”: poprzedni widok Mózgu z historii przeglądarki (wpis oznaczony przy wejściu, history.back), a bez niego
@@ -509,7 +524,7 @@ function MozgDymek({ d, z, dane, mapa, pamiec, nazwaMiejsca, nazwaKat, barwa, sz
     let zywy = true;
     const t = setTimeout(() => (z.rodzaj === "skarbiec" ? zadanie("GET", `/note?path=${encodeURIComponent(d.id)}`, undefined, MOZG_WIEDZA)
       : zadanie("GET", `/mozg/${encodeURIComponent(z.klucz)}/notatka?id=${encodeURIComponent(d.id)}`)).then((n) => {
-      pamiec.current.set(d.id, mozgCzysty(mozgPodziel(String(n.tresc || "").replace(/^\s*#\s[^\n]*\n/, "")).skrot));
+      pamiec.current.set(d.id, mozgCzysty(mozgOpisNotatki(n, String(n.tresc || "").replace(/^\s*#\s[^\n]*\n/, "")).skrot));
       if (zywy) odswiez((x) => x + 1);
     }, () => {}), 150);
     return () => { zywy = false; clearTimeout(t); };
@@ -585,11 +600,11 @@ function MozgStrona({ z, id, dane, mapa, href, cel, nazwaMiejsca, barwa, wstecz,
   const tresc = useMemo(() => n && !n.blad && mozgWiki(String(n.tresc || "").replace(/^\s*#\s[^\n]*\n/, ""), cel), [n]);
   // streszczenie na górze, reszta w zwijanych częściach (zamknięte; „Rozwiń wszystko”); bez treści: opis z grafu
   const czesci = useMemo(() => {
-    const p = mozgPodziel(tresc || ""), ile = new Map();
+    const p = mozgOpisNotatki(n, tresc || ""), ile = new Map();
     const sekcje = [...(p.wiecej ? [{ tytul: p.sekcje.length ? L("Wstęp", "Introduction") : L("Cała treść", "Full text"), tresc: p.wiecej }] : []), ...p.sekcje];
     // klucz części z tytułu (powtórzony tytuł z numerem): po zmianie treści otwarte zostają te same części
     return { skrot: p.skrot || w.opis || "", sekcje: sekcje.map((s) => { const nr = ile.get(s.tytul) || 0; ile.set(s.tytul, nr + 1); return { ...s, k: `${s.tytul}#${nr}` }; }) };
-  }, [tresc]);
+  }, [tresc, n, isPL()]);
   const [otwarte, setOtwarte] = useState(() => new Set());
   const przelacz = (k, on) => setOtwarte((s) => { const x = new Set(s); if (on) x.add(k); else x.delete(k); return x; });
   const wszystkieOtwarte = czesci.sekcje.length > 0 && czesci.sekcje.every((s) => otwarte.has(s.k));

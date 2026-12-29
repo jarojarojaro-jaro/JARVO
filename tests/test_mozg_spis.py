@@ -272,8 +272,13 @@ def test_dwie_pamieci_roznych_agentow_i_profil_spoza_floty(swiat):
     with ThreadPoolExecutor(2) as pula:
         a, b = pula.map(zmien, ["jarvo", "jarvo-web"])
     assert (a.status_code, b.status_code) == (200, 200)
-    for agent in ("jarvo", "jarvo-web"):
-        assert s.c.get(f"/p/pamiec?profil={agent}").json()["user"]["wpisy"] == [agent]
+    graf = {w["id"]: w for w in s.c.get("/p/graph").json()["wezly"]}
+    for agent, kto in (("jarvo", "Jarvo"), ("jarvo-web", "Web")):
+        pamiec = s.c.get(f"/p/pamiec?profil={agent}").json()["user"]
+        assert pamiec["wpisy"] == [agent]
+        assert graf[pamiec["notatka"]]["tytul_en"] == f"What {kto} remembers about you"
+        n = s.c.get("/p/note", params={"path": pamiec["notatka"]}).json()
+        assert n["stan_pamieci"] == {"ile": 1, "uzyte": len(agent), "limit": pamiec["limit"], "plik": pamiec["plik"]}
     assert "Brief o 07:50" in s.plik.read_text(encoding="utf-8")
 
 
