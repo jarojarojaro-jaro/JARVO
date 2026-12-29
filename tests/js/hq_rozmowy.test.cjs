@@ -135,27 +135,67 @@ async function proba(browser, lang, pierwsza, telefon) {
     const przewijanie = page.locator(".j-watek-s");
     await przewijanie.evaluate((el) => { el.scrollTop = 500; });
     await page.locator(".j-dodolu").waitFor();
+    await page.waitForTimeout(600);       // okno osi rośnie w górę, więc liczy się miejsce dymka na ekranie, nie scrollTop
+    const widoczny = async () => {
+      const id = await przewijanie.evaluate((el) => [...el.querySelectorAll("[data-pozycja]")]
+        .find((x) => x.getBoundingClientRect().top >= el.getBoundingClientRect().top).dataset.pozycja);
+      const gora = () => page.locator(`[data-pozycja="${id}"]`).evaluate((el) => el.getBoundingClientRect().top), y = await gora();
+      return async () => await gora() - y;
+    };
+    const odCzytanego = await widoczny();
     osie[A].push(wpis(1021, "FIN"));
     const zmianaOsi = (n) => sse.write(`id: e.${n}\nevent: watek.os\ndata: ${JSON.stringify({ watek_id: A })}\n\n`);
     zmianaOsi(3);
     await log.getByText("FIN", { exact: true }).waitFor();
-    const skok = await przewijanie.evaluate((el) => el.scrollTop - 500);
-    // Przewinięcie w górę rozpoczyna starszą stronę. Przed nią dociera nowa wiadomość.
-    const historia = page.waitForRequest((req) => req.url().includes("/os?przed="));
-    await przewijanie.evaluate((el) => { el.scrollTop = 90; });
-    await historia;
-    const kotwica = page.locator('[data-pozycja="m941"]');
-    const y = await kotwica.evaluate((el) => el.getBoundingClientRect().top);
+    const skok = await odCzytanego();
+    // Rozmowa składa tylko okno osi: ruch w górę odsłania najpierw to, co już pobrane, a blisko góry prosi o starszą
+    // stronę. Przed nią dociera nowa wiadomość.
+    const wGore = async (koniec) => {
+      for (let i = 0; i < 40 && !(await koniec()); i++) {
+        await przewijanie.evaluate((el) => { el.scrollTop = Math.max(90, el.scrollTop - el.clientHeight); });
+        await page.waitForTimeout(60);
+      }
+    };
+    await wGore(() => !!oddajHistorie);
+    assert.ok(oddajHistorie, "przewijanie prosi o starszą stronę");
+    await page.waitForTimeout(300);
+    const odStarszych = await widoczny();
     osie[A].push(wpis(1022, "FIN 2"));
     zmianaOsi(4);
     await log.getByText("FIN 2", { exact: true }).waitFor();
     oddajHistorie();
-    await page.locator('[data-pozycja="m939"]').waitFor();
-    const skokHistorii = await kotwica.evaluate((el) => el.getBoundingClientRect().top) - y;
+    await page.waitForTimeout(900);
+    const skokHistorii = await odStarszych();
+    const starsza = page.locator('[data-pozycja="m939"]');
+    await wGore(() => starsza.count());
+    await starsza.waitFor();
     console.log(JSON.stringify({ lang, pierwsza, czas, powrot, skok, skokHistorii, pobrania, bledy }));
-    assert.equal(skok, 0);
+    assert.ok(Math.abs(skok) <= 1);
     assert.ok(Math.abs(skokHistorii) <= 1);
     assert.ok(czas <= 300 && powrot <= 500);
+    if (pierwsza === "model") {
+      const wyslane = [];
+      page.on("request", (r) => { if (r.url().endsWith("/szkic")) wyslane.push(r.postDataJSON().tekst); });
+      const pole = page.locator(".j-komp-pole:visible").first();
+      const zwykly = pl ? "Czerwony tramwaj w centrum" : "A red tram near the station";
+      const poufny = pl ? "Hasło do serwera to TylkoPrzyklad" : "Password for the server is JustAnExample";
+      const probny = pl ? "To jest tylko próba" : "This is only a trial";
+      await pole.fill(zwykly);
+      await page.waitForFunction(([k, t]) => JSON.parse(localStorage.getItem("jarvo.szkice.v1"))?.[k]?.tekst === t, [A, zwykly]);
+      assert.deepEqual(wyslane, [zwykly]);
+      await pole.fill(poufny);
+      await page.waitForFunction((k) => !JSON.parse(localStorage.getItem("jarvo.szkice.v1"))?.[k], A);
+      assert.deepEqual(wyslane, [zwykly, ""]);
+      await page.goto(`http://127.0.0.1:${server.address().port}/#/nowa?proba=1`);
+      await page.waitForFunction(() => !document.querySelector(".j-komp-pole:focus")?.value);
+      await pole.fill(probny);
+      await page.waitForTimeout(1150);
+      assert.equal(await pole.inputValue(), probny);
+      assert.ok(!wyslane.includes(probny));
+      assert.ok(!await page.evaluate((s) => JSON.stringify(localStorage).includes(s), probny));
+      await page.goto(`http://127.0.0.1:${server.address().port}/#/nowa`);
+      await page.waitForFunction(() => [...document.querySelectorAll(".j-komp-pole")].some(e => e.offsetWidth && !e.value));
+    }
     assert.deepEqual(bledy, []);
   } catch (e) {
     console.error(lang, pierwsza, pobrania, bledy, (await page.locator("body").innerText()).slice(-300));

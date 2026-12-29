@@ -62,8 +62,9 @@ function stanPoczatkowy() {
     raporty: { nieprzeczytane: 0, wersja: 0 },
     adresaci: {},      // "<panel>:<wątek|nowa>" → agent na jedną wiadomość (wybór w kompozytorze)
     os: {},            // wątek → {pozycje, przed, po, pelny, laduje}
+    rozmowa_zapas: null, // klucz rozmówcy, którego rozmowę telefon składa schowaną zaraz po starcie
     watki: {},         // wątek → Watek (pełny, otwarte wątki)
-    przebiegi: {},     // id → Przebieg + tekst, kroki, komentarze, _kursor migawki (+ zgoda_wygasla, zgoda_odp)
+    przebiegi: {},     // id → Przebieg + tekst, kroki, _kursor migawki (+ zgoda_wygasla, zgoda_odp)
     wysylane: {},      // wątek (albo „nowa”) → wiadomości w drodze [{klucz, tekst, pliki, obrazy, adresaci, ts, stan, blad}]
     podglad: null,     // plik w oknie podglądu {path, name, kind, …}
     pytanie: null,     // okno z pytaniem (praca w toku przy archiwum i koszu, trwałe usunięcie, wysyłka do wielu) + odpowiedz(wartość)
@@ -82,7 +83,11 @@ function stanPoczatkowy() {
 
 const sklep = utworzSklep(stanPoczatkowy());
 
-// zapis do localStorage tylko zmienionych gałęzi; szkice z opóźnieniem 500 ms (pisanie)
+function poufnySzkic(t) {
+  return /(?:\b(?:has[łl]o|password|passwd|passphrase|pin|token|secret|klucz api|api[ _-]?key|authorization|bearer|login|username|nazwa użytkownika)\b|\b(?:sk-|gh[pousr]_|AKIA|AIza)|(?:^|[^\w/])(?:\d[ -]?){12,18}\d\b)/i.test(t);
+}
+
+// Przygotowanie pamięci nie zapisuje tekstu. Przeglądarka zachowuje tylko niepoufne szkice do odzyskania.
 (() => {
   let byl = sklep.stan(), czasSzkicow = null;
   sklep.subskrybuj(() => {
@@ -92,7 +97,10 @@ const sklep = utworzSklep(stanPoczatkowy());
     if (s.inne_otwarte !== byl.inne_otwarte) Pamiec.daj("jarvo.inne_rozmowy", s.inne_otwarte || null);
     if (s.szkice !== byl.szkice) {
       clearTimeout(czasSzkicow);
-      czasSzkicow = setTimeout(() => Pamiec.daj("jarvo.szkice.v1", sklep.stan().szkice), 500);
+      czasSzkicow = setTimeout(() => {
+        const trwale = Object.entries(sklep.stan().szkice).filter(([id, sz]) => !id.startsWith("wp_") && !poufnySzkic(sz.tekst));
+        Pamiec.daj("jarvo.szkice.v1", Object.fromEntries(trwale));
+      }, 500);
     }
     byl = s;
   });
