@@ -14,8 +14,9 @@
 - **Raporty rutyn** (`raporty`, z archiwum Aktualizacji): raport rozmówcy floty idzie do jego wątku jako
   wpis systemu `{typ: rutyna, agent, nazwa}` (oś: `rutyna`), raz na raport (klucz `raport:<id>`),
   z aktywnością i nieprzeczytanymi jak odpowiedź agenta. Patrol (`TYLKO_DECYZJE`) zostaje w Aktualizacjach, a do wątku
-  idzie tylko jego linia „Do decyzji: …” (`do_rozmowy`).
-Testy: tests/test_rozmowcy.py.
+  idzie tylko jego linia „Do decyzji: …” (`do_rozmowy`). Przypomnienie założone w rozmowie (`sesja` raportu,
+  przypomnienia.py) wraca do niej, także agenta spoza listy rozmówców, a po jej usunięciu do głównej rozmowy agenta.
+Testy: tests/test_raporty_w_rozmowach.py, tests/test_przypomnienia.py.
 """
 
 from __future__ import annotations
@@ -41,18 +42,33 @@ _BLAD_KLASA = re.compile(r"^\s*(?:[\w.]+(?:Error|Exception|Timeout|Interrupt)):\
 _MODEL_MILCZY = re.compile(r"unresponsive|no response|timed? ?out|stale", re.I)
 _SLAD_LINIA = re.compile(r'^(?:Traceback\b|File\s+")', re.I)
 _MYSLNIK_RE = re.compile(r"\s*[\u2014\u2013]\s*")
+# błąd przypomnienia (raport z rozmowy albo jednorazowy) w języku jego polecenia: (model milczy, powód, bez powodu, potem)
+_BLAD_PRZYPOMNIENIA = {
+    "pl": ("nie zrobiłem tego, bo model nie odpowiadał.", "nie zrobiłem tego ({}).", "nie zrobiłem tego.",
+           " Spróbuję przy następnym terminie."),
+    "en": ("not done, because the model did not respond.", "not done ({}).", "not done.",
+           " I will try again at the next scheduled time."),
+}
 
 
 def zdanie_bledu(rap: Mapping) -> str:
     """Błąd rutyny jednym zdaniem zamiast śladu stosu Pythona (11.12 Mac właściciela: w rozmowie Jarva stał
     „Traceback … cron/scheduler.py …”); pełny tekst zostaje w pliku raportu (`dane.plik`, „Szczegóły”)."""
+    nazwa = str(rap.get("nazwa") or "Rutyna")
+    przypomnienie = bool(rap.get("sesja") or rap.get("jednorazowa"))
+    if przypomnienie and str(rap.get("tekst") or "").startswith(f"{nazwa}: "):
+        return str(rap["tekst"])               # gotowe zdanie (przypomnienia.przepadle): nie ruszyło albo się przerwało
     linie = [x.strip() for x in str(rap.get("tekst") or "").splitlines() if x.strip()]
     i = next((j for j in range(len(linie) - 1, -1, -1) if _BLAD_KLASA.match(linie[j])), len(linie) - 1)
     ostatnia = _BLAD_KLASA.sub("", " ".join(linie[i:])) if linie else ""
     if _SLAD_LINIA.match(ostatnia):
         ostatnia = ""
     ostatnia = _MYSLNIK_RE.sub(": ", ostatnia).strip()
-    nazwa = str(rap.get("nazwa") or "Rutyna")
+    if przypomnienie:
+        milczy, z_powodem, bez, potem = _BLAD_PRZYPOMNIENIA["en" if rap.get("jezyk") == "en" else "pl"]
+        if _MODEL_MILCZY.search(ostatnia):
+            return f"{nazwa}: {milczy}{'' if rap.get('jednorazowa') else potem}"
+        return f"{nazwa}: {z_powodem.format(ostatnia[:160].rstrip('. ')) if ostatnia else bez}"
     if _MODEL_MILCZY.search(ostatnia):
         return f"{nazwa}: nie zrobiłem jej, bo model nie odpowiadał. Spróbuję przy następnym terminie."
     return f"{nazwa}: nie zrobiłem jej ({ostatnia[:160].rstrip('. ')})." if ostatnia else f"{nazwa}: nie zrobiłem jej."
@@ -133,6 +149,15 @@ class Serwis:
         return out
 
     # ------------------------------------------------------------------------------------------- raporty rutyn
+    def _rozmowa_raportu(self, rap: Mapping, r: Mapping | None) -> str | None:
+        """Rozmowa, w której powstało przypomnienie; bez niej, po usunięciu albo w koszu główna rozmowa agenta."""
+        if rap.get("sesja"):
+            z_sesji = self.db.watek_sesji(str(r["cel"] if r else rap.get("profil")), str(rap["sesja"]))
+            w = self.db.watek(z_sesji[0]) if z_sesji else None
+            if w and not w.get("usuniety_at"):
+                return w["id"]
+        return r["watek_id"] if r and not r.get("usuniety_at") else None
+
     def raporty(self, raporty: Iterable[Mapping]) -> int:
         """Raporty rutyn (raporty.Archiwum: {id, profil, rodzaj, nazwa, ts, tekst, blad}) do wątków rozmówców floty.
         Zwraca liczbę dodanych wpisów. Rutyny z TYLKO_DECYZJE (patrol) zostają w Aktualizacjach; do wątku idzie samo
@@ -142,24 +167,29 @@ class Serwis:
         for rap in sorted(raporty, key=lambda x: float(x["ts"])):
             k = rozmowcy.get(rap.get("profil"))
             r = self.db.rozmowca(k["klucz"]) if k else None
-            if not r or not r.get("watek_id") or r.get("usuniety_at"):
-                continue
-            tekst = do_rozmowy(rap)
+            wid = self._rozmowa_raportu(rap, r)
+            tekst = do_rozmowy(rap) if wid else ""
             if not tekst:
                 continue
-            wid = r["watek_id"]
+            agent, nazwa = (r["cel"], r["nazwa"]) if r else (rap["profil"], rap["profil"])
             ostatni = self.db.wpisy(wid, limit=1)            # czas rośnie z `seq`: oś scala wpisy po czasie
             at = max([float(rap["ts"])] + [float(w["utworzony_at"]) for w in ostatni])
+            # raport zapisany w trakcie tury agenta, a wpisany po niej: późniejszy niż „widział do”, inaczej agent
+            # nie dostałby go w bloku kontekstu następnej wiadomości
+            czlonek = self.db.czlonek(wid, agent)
+            if czlonek and float(czlonek.get("widzial_at") or 0) >= at:
+                at = float(czlonek["widzial_at"]) + 0.001
             profil, zadanie, stem = str(rap["id"]).split("/", 2)
+            plik = self.dane / "profiles" / profil / "cron" / "output" / zadanie / f"{stem}.md"
             w = self.db.dodaj_raport(
                 wid, tekst=tekst, klucz=f"raport:{rap['id']}", at=at, otwarty=wid in self.hub.subskrybowane_watki(),
-                podglad=f"{r['nazwa']} · {rap['nazwa']}: {' '.join(tekst.split())[:120]}",
-                dane={"typ": "rutyna", "agent": r["cel"], "nazwa": rap["nazwa"], "blad": bool(rap.get("blad")),
-                      "plik": str(self.dane / "profiles" / profil / "cron" / "output" / zadanie / f"{stem}.md")})
+                podglad=f"{nazwa} · {rap['nazwa']}: {' '.join(tekst.split())[:120]}",
+                dane={"typ": "rutyna", "agent": agent, "nazwa": rap["nazwa"], "blad": bool(rap.get("blad")),
+                      **({"plik": str(plik)} if plik.is_file() else {})})   # brak startu nie zostawia zapisu
             if not w:
                 continue
             dodane += 1
-            self.hub.nadaj("watek.os", {"watek_id": wid, "agent": r["cel"]}, watek_id=wid)
+            self.hub.nadaj("watek.os", {"watek_id": wid, "agent": agent}, watek_id=wid)
             self.hub.nadaj("watek.zmiana", {"watek": {k: w.get(k) for k in (
                 "id", "aktywnosc_at", "nieprzeczytane", "status", "podglad")}})
         if dodane:

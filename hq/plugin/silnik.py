@@ -438,8 +438,10 @@ class Silnik:
             return
         if not self._raporty_po_starcie:     # raporty z ostatniej doby zebrane przed startem (klucz wpisu: bez dubla)
             self._raporty_po_starcie = True
-            self._raporty_do_rozmow(self.raporty.lista(od=self.raporty.zegar() - RAPORTY_WSTECZ_S,
-                                                       limit=100)["raporty"])
+            doba = self.raporty.dla_rozmow_od(self.raporty.zegar() - RAPORTY_WSTECZ_S)
+            # przypomnienie oddane w swojej rozmowie, potem usuniętej, wróciłoby po restarcie do głównej; niedoręczone
+            # i tak ponawia `runda`
+            self._raporty_do_rozmow([r for r in doba if not r.get("sesja")])
         nowe = self.raporty.runda(po_nowych=self._raporty_do_rozmow)
         if nowe:
             self.hub.nadaj("raporty.nowe", nowe)

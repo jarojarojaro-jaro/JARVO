@@ -1956,6 +1956,11 @@ prowadzą); Historia bez dnia otwiera ostatni dzień z raportami (tego rodzaju p
   Patrol floty (`rozmowcy.TYLKO_DECYZJE`) zostaje w Aktualizacjach,
   a do rozmowy z Jarvem idzie tylko jego linia „Do decyzji: …”; bez niej raport patrolu do rozmowy nie trafia.
   Agent dostaje raport w bloku kontekstu jako linię systemu ze ścieżką pliku.
+- **Przypomnienie z rozmowy** (`przypomnienia.py`, przy zakładaniu `zgody/plugin/przypomnienia.py`): zadanie założone
+  w rozmowie ma jej narzędzia, a w `origin` jej sesję, więc wynik wraca do tej rozmowy (po usunięciu do głównej rozmowy
+  agenta), raz, także po restarcie panelu. Jednorazowe zawsze coś oddaje: cisza to „Sprawdziłem: nic nowego.”,
+  zatrzymany albo nieudany przebieg powód, a brak startu 3 minuty po terminie i praca przerwana bez zapisu jedno
+  zdanie (tylko dla terminów z ostatniej doby). Zdania są w języku polecenia (polski albo angielski).
 
 ### Mózg (`#/mozg`)
 

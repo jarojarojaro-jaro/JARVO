@@ -237,6 +237,23 @@ sys.path[:0] = [{HERMES_SRC!r}]
 import cron.scheduler_tick as t
 print("uruchomione", t.tick(verbose=False))
 """
+    # takt sam wstaje bramę tego HERMES_HOME i oddaje jej przebieg; po teście ma nie zostać
+    koniec = f"""
+import os, signal, sys, time
+from pathlib import Path
+sys.path[:0] = [{HERMES_SRC!r}]
+from gateway.status import live_gateway_pid_for_home
+pid = live_gateway_pid_for_home(Path({str(home)!r}))
+if pid:
+    os.kill(pid, signal.SIGTERM)
+for _ in range(100):
+    if not live_gateway_pid_for_home(Path({str(home)!r})):
+        break
+    time.sleep(0.3)
+else:
+    os.kill(pid, 9)
+print("koniec", pid)
+"""
     env = {**{k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}, "HERMES_HOME": str(home),
            "PYTHONDONTWRITEBYTECODE": "1", "OPENAI_API_KEY": "atrapa"}
 
@@ -265,4 +282,5 @@ print("uruchomione", t.tick(verbose=False))
         assert "dziala-42" in odpowiedz
         assert json.loads(jobs.read_text(encoding="utf-8"))["jobs"][0]["state"] == "completed"
     finally:
+        uruchom(koniec)
         serwer.shutdown()

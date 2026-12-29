@@ -1,0 +1,321 @@
+"""Przypomnienie założone w rozmowie wraca do niej wynikiem albo jednym zdaniem, czego zabrakło (hq/plugin/przypomnienia.py,
+raporty.Archiwum, rozmowcy.Serwis.raporty). Prawdziwe pliki crona, rozmowy.db i raporty.db; atrapą jest tylko strumień."""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from datetime import datetime
+
+import pytest
+
+from conftest import load_script
+
+rz = load_script("hq/plugin/rozmowy.py", "jarvo_test_prz_rozmowy")
+rp = load_script("hq/plugin/raporty.py", "jarvo_test_prz_raporty")
+ag = load_script("hq/plugin/agenci.py", "jarvo_test_prz_agenci")
+rc = load_script("hq/plugin/rozmowcy.py", "jarvo_test_prz_rozmowcy")
+sc = load_script("hq/plugin/scalanie.py", "jarvo_test_prz_scalanie")
+kt = load_script("hq/plugin/kontekst.py", "jarvo_test_prz_kontekst")
+pr = load_script("hq/plugin/przypomnienia.py", "jarvo_test_prz_przypomnienia")
+sl = load_script("hq/plugin/silnik.py", "jarvo_test_prz_silnik")
+osf = load_script("hq/plugin/os_floty.py", "jarvo_test_prz_os")
+
+T = 1_798_052_100.0
+
+
+class Agenci:
+    def rozmowcy(self, wpisy=None):
+        return ag.rozmowcy_floty([{"name": "jarvo", "nazwa": "Jarvo", "rodzaj": "orchestrator"}])
+
+
+class Hub:
+    def nadaj(self, typ, dane, watek_id=None):
+        pass
+
+    def subskrybowane_watki(self):
+        return set()
+
+
+class Czytnik:
+    """Sesje Hermesa bez wiadomości: na osi zostają same wpisy panelu."""
+
+    def linia(self, agent, sesje):
+        return []
+
+
+def iso(t):
+    return datetime.fromtimestamp(t).astimezone().isoformat()
+
+
+def zadanie(id_, sesja="s-boczna", *, termin=T, prompt="Sprawdź, czy Andre odpisał.", nazwa="Sprawdź DM", **pola):
+    return {"id": id_, "name": nazwa, "prompt": prompt, "enabled": False, "state": "completed", "catch_up": True,
+            "schedule": {"kind": "once", "run_at": iso(termin)},
+            "origin": {"platform": "api_server", "chat_id": sesja} if sesja else None, **pola}
+
+
+class Swiat:
+    def __init__(self, tmp):
+        self.tmp, self.teraz = tmp, T + 60
+        self.profil = tmp / "dane" / "profiles" / "jarvo"
+        (self.profil / "cron" / "output").mkdir(parents=True)          # Hermes zakłada go przy zapisie zadania
+        self.start()
+        self.glowna = self.db.rozmowca("f:jarvo")["watek_id"]
+        self.boczna = self.db.utworz_watek(tytul="DM", at=T - 3600)["id"]
+        self.db.ustaw_sesje(self.boczna, "jarvo", "s-boczna")
+
+    def start(self):
+        """Panel od nowa na tych samych plikach (także po restarcie)."""
+        self.db = rz.Rozmowy(self.tmp / "state" / "rozmowy.db", zegar=lambda: self.teraz)
+        self.db.migruj()
+        self.rozmowcy = rc.Serwis(db=self.db, agenci=Agenci(), hub=Hub(), dane=self.tmp / "dane", zegar=lambda: self.teraz)
+        self.rozmowcy.synchronizuj()
+        self.archiwum = rp.Archiwum(self.tmp / "dane", self.tmp / "state" / "raporty.db", zegar=lambda: self.teraz)
+
+    def restart(self):
+        self.db.zamknij()
+        self.start()
+
+    def zadania(self, *lista):
+        (self.profil / "cron" / "jobs.json").write_text(json.dumps({"jobs": lista}), encoding="utf-8")
+
+    def zapis(self, id_, tresc, ts=T + 30, stem="2026-12-23_20-00-00"):
+        p = self.profil / "cron" / "output" / id_ / f"{stem}.md"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(tresc, encoding="utf-8")
+        os.utime(p, (ts, ts))
+
+    def odpowiedz(self, id_, tekst, **kw):
+        self.zapis(id_, f"# Cron Job: Sprawdź DM\n\n## Prompt\n\nx\n\n## Response\n\n{tekst}\n", **kw)
+
+    def wykonanie(self, id_, job, stan, start=T, koniec=None):
+        with sqlite3.connect(self.profil / "cron" / "executions.db") as db:
+            db.execute("CREATE TABLE IF NOT EXISTS executions (id TEXT PRIMARY KEY, job_id TEXT, status TEXT, "
+                       "claimed_at TEXT, started_at TEXT, finished_at TEXT)")
+            db.execute("INSERT OR REPLACE INTO executions VALUES (?,?,?,?,?,?)",
+                       (id_, job, stan, iso(start), iso(start), iso(koniec) if koniec else None))
+        db.close()
+
+    def runda(self, plus=60):
+        self.teraz += plus
+        self.archiwum.runda(po_nowych=self.rozmowcy.raporty)
+
+    def teksty(self, watek):
+        return [w["tekst"] for w in self.db.wpisy(watek)]
+
+
+@pytest.fixture
+def s(tmp_path):
+    swiat = Swiat(tmp_path)
+    yield swiat
+    swiat.db.zamknij()
+
+
+def test_wynik_wraca_raz_do_rozmowy_w_ktorej_powstal_takze_po_restarcie(s):
+    dlugi = "Andre odpisał.\n\n" + "Szczegóły rozmowy. " * 60 + "\n\nKoniec: spotkanie w piątek o 9."
+    s.zadania(zadanie("abcdef012345"))
+    s.odpowiedz("abcdef012345", dlugi)
+    s.runda()
+    assert s.teksty(s.glowna) == []
+    s.restart()
+    s.runda()
+    s.runda()
+    poz = sc.os_watku(s.db, Czytnik(), s.boczna)["pozycje"]
+    assert [(p["rodzaj"], p["agent"], p["rutyna"]) for p in poz] == [("rutyna", "jarvo", {"nazwa": "Sprawdź DM"})]
+    assert poz[0]["tekst"] == dlugi                               # z końcówką, bez skrótu
+    assert s.db.watek(s.boczna)["nieprzeczytane"] == 1
+
+    # właściciel wraca, cytuje wynik i pisze: agent dostaje w kontekście raport z plikiem całej treści
+    w = s.db.dodaj_wpis(s.boczna, rodzaj="wlasciciel", tekst="> Koniec: spotkanie w piątek o 9.\n\nPotwierdź.",
+                        adresaci=["jarvo"])
+    s.restart()
+    assert s.teksty(s.boczna) == [dlugi, "> Koniec: spotkanie w piątek o 9.\n\nPotwierdź."]
+    blok = kt.przegapione(sc.pozycje_kontekstu(s.db, Czytnik(), s.boczna), agent="jarvo", wpis_id=w["id"])
+    assert len(blok) == 1 and "Andre odpisał." in blok[0]["tekst"]
+    assert blok[0]["pliki"][0].endswith("2026-12-23_20-00-00.md")
+
+
+def test_raport_zapisany_w_trakcie_tury_agenta_trafia_do_jego_kontekstu(s):
+    s.zadania(zadanie("abcdef012345"))
+    s.odpowiedz("abcdef012345", "Andre odpisał.")
+    s.db.zmien_czlonka(s.boczna, "jarvo", widzial_at=T + 45)       # tura ruszyła po zapisie, a przed rundą zbierania
+    s.runda()
+    pozycje = sc.pozycje_kontekstu(s.db, Czytnik(), s.boczna)
+    assert len(kt.przegapione(pozycje, agent="jarvo", widzial_at=T + 45)) == 1
+
+
+@pytest.mark.parametrize("trwale", [False, True])
+def test_po_usunieciu_rozmowy_wynik_idzie_do_glownej(s, trwale):
+    s.zadania(zadanie("abcdef012345"))
+    s.odpowiedz("abcdef012345", "Andre odpisał.")
+    s.db.usun(s.boczna, trwale=trwale)
+    s.runda()
+    assert s.teksty(s.glowna) == ["Andre odpisał."]
+
+
+def test_restart_silnika_nie_przenosi_oddanego_wyniku_do_glownej_rozmowy(s):
+    """Wynik oddany w rozmowie, którą właściciel potem usunął, nie wraca po restarcie jako nowy w głównej."""
+    s.zadania(zadanie("abcdef012345"))
+    s.odpowiedz("abcdef012345", "Andre odpisał.")
+
+    def silnik():
+        x = sl.Silnik.__new__(sl.Silnik)
+        x.raporty, x.rozmowcy, x.hub, x.log = s.archiwum, s.rozmowcy, Hub(), print
+        x._raporty_po_starcie = False
+        return x
+    silnik()._raporty()
+    assert s.teksty(s.boczna) == ["Andre odpisał."]
+    s.db.usun(s.boczna)
+    s.teraz += 60
+    s.restart()
+    silnik()._raporty()
+    assert s.teksty(s.glowna) == []
+
+
+def test_dlugie_przypomnienie_jest_na_osi_floty_i_zamyka_je_ten_sam_raport(s):
+    zbieracz = osf.Zbieracz(s.tmp / "os.db", dane=s.tmp / "dane", rozmowy_db=s.tmp / "state" / "rozmowy.db",
+                            kanban_db=s.tmp / "brak.db", raporty_db=s.tmp / "state" / "raporty.db",
+                            telefony=s.tmp / "brak.json", zegar=lambda: s.teraz)
+
+    def na_osi():
+        s.teraz += 60                                              # nowe katalogi baz przegląda co jakiś czas
+        zbieracz.zbierz(s.teraz)
+        return [(w["tytul"], w["stan"], w["start_at"], w["watek_id"], w["wynik"])
+                for w in map(dict, zbieracz._baza().execute("SELECT * FROM zadania"))]
+    s.zadania(zadanie("abcdef012345", enabled=True, state="scheduled"))
+    s.wykonanie("e1", "abcdef012345", "running")
+    s.teraz = T + 200
+    assert na_osi() == []
+    s.teraz = T + 300
+    assert na_osi() == [("Sprawdź DM", "w_toku", T, s.boczna, "")]
+    s.odpowiedz("abcdef012345", "Andre odpisał.", ts=s.teraz)
+    s.wykonanie("e1", "abcdef012345", "completed", koniec=s.teraz)
+    s.runda()
+    assert na_osi() == [("Sprawdź DM", "gotowe", T, s.boczna, "Andre odpisał.")]
+    assert s.teksty(s.boczna) == ["Andre odpisał."]
+
+
+def test_agent_spoza_listy_rozmowcow_oddaje_wynik_w_rozmowie(s):
+    s.db.ustaw_sesje(s.boczna, "jarvo-web", "s-web")
+    s.profil = s.profil.parent / "jarvo-web"
+    (s.profil / "cron").mkdir(parents=True)
+    s.zadania(zadanie("abcdef012345", "s-web"))
+    s.odpowiedz("abcdef012345", "Strona działa.")
+    s.runda()
+    assert s.teksty(s.boczna) == ["Strona działa."] and s.teksty(s.glowna) == []
+
+
+@pytest.mark.parametrize("tresc,pl,en", [
+    ("## Response\n\n[SILENT]\n", "Sprawdziłem: nic nowego.", "I checked: nothing new."),
+    ("**Status:** silent (empty output)\n", "Sprawdziłem: nic nowego.", "I checked: nothing new."),
+    ("Script gate returned `wakeAgent=false` — agent skipped.\n", "Sprawdziłem: nic nowego.", "I checked: nothing new."),
+    ("## Response\n\n(No response generated)\n", "DM: nie zrobiłem tego, bo model nie odpowiadał.",
+     "DM: not done, because the model did not respond."),
+    ("**Status:** BLOCKED (configuration)\n\nThe check found a problem.\n\n**Reason:** no model configured\n\nTry again.",
+     "DM: nie zrobiłem tego (no model configured).", "DM: not done (no model configured)."),
+    ("**Status:** monitor source failed\n\nHTTP 500\n", "DM: nie zrobiłem tego (HTTP 500).", "DM: not done (HTTP 500)."),
+    ("## Error\n\n```\nTraceback (most recent call last):\n  File \"x.py\", line 1\nValueError: zły plik\n```\n",
+     "DM: nie zrobiłem tego (zły plik).", "DM: not done (zły plik)."),
+])
+def test_jednorazowe_przypomnienie_nigdy_nie_milczy(s, tresc, pl, en):
+    s.zadania(zadanie("aaaaaaaaaaaa", nazwa="DM"),
+              zadanie("bbbbbbbbbbbb", nazwa="DM", prompt="Check whether Andre has replied to my message."))
+    s.zapis("aaaaaaaaaaaa", f"# Cron Job: DM\n\n**Job ID:** a\n\n{tresc}")
+    s.zapis("bbbbbbbbbbbb", f"# Cron Job: DM\n\n**Job ID:** b\n\n{tresc}")
+    s.runda()
+    assert sorted(s.teksty(s.boczna)) == sorted([pl, en])
+
+
+def test_nieudany_start_ma_nazwe_przypomnienia_a_nie_identyfikator():
+    r = pr.nic_nowego("# Cron Job: abcdef012345 (FAILED)\n\nworker exited early\n", "Sprawdź DM")
+    assert r == {"nazwa": "Sprawdź DM", "tekst": "worker exited early", "blad": True}
+    r = pr.nic_nowego("# Cron Job: Sprawdź DM\n\nError: script timed out\n", "Sprawdź DM")
+    assert r["blad"] and r["tekst"] == "script timed out"
+    assert pr.nic_nowego("  \n", "Sprawdź DM") is None             # plik jeszcze pusty: następna runda
+
+
+def test_cykliczna_rutyna_z_rozmowy_milczy_gdy_nic_nowego_a_ten_sam_wynik_oddaje_za_kazdym_razem(s):
+    s.zadania(zadanie("abcdef012345", schedule={"kind": "interval", "minutes": 60}, enabled=True))
+    s.odpowiedz("abcdef012345", "[SILENT]", stem="1")
+    s.runda()
+    for stem in "23":
+        s.odpowiedz("abcdef012345", "Weź lek.", stem=stem, ts=s.teraz)
+        s.runda()
+    assert s.teksty(s.boczna) == ["Weź lek.", "Weź lek."]
+
+
+def test_brak_startu_i_przerwana_praca_daja_jedno_zdanie_raz(s):
+    s.zadania(zadanie("aaaaaaaaaaaa", nazwa="Czeka", enabled=True, state="scheduled"),
+              zadanie("bbbbbbbbbbbb", nazwa="Minęło"), zadanie("cccccccccccc", nazwa="Padło"),
+              zadanie("dddddddddddd", nazwa="Puste"), zadanie("eeeeeeeeeeee", nazwa="Trwa", enabled=True),
+              zadanie("ffffffffffff", nazwa="Zatrzymane"), zadanie("111111111111", nazwa="Wstrzymane", state="paused"))
+    s.wykonanie("e2", "bbbbbbbbbbbb", "missed", koniec=T + 130)
+    s.wykonanie("e3", "cccccccccccc", "unknown", koniec=T + 60)
+    s.wykonanie("e4", "dddddddddddd", "completed", koniec=T + 60)
+    s.wykonanie("e5", "eeeeeeeeeeee", "running")
+    s.wykonanie("e6", "ffffffffffff", "cancelled", koniec=T + 60)
+    s.runda()
+    assert s.teksty(s.boczna) == []                                # harmonogram ma jeszcze czas na start i zapis
+    s.runda(600)
+    g = datetime.fromtimestamp(T).strftime("%H:%M")
+    oczekiwane = sorted([f"Czeka: nie ruszyło o {g}. Zrobię to, gdy tylko harmonogram znów zadziała.",
+                         f"Minęło: nie ruszyło o {g}, więc tego nie zrobiłem.",
+                         "Padło: praca przerwała się w trakcie, więc nie mam wyniku.",
+                         "Puste: praca skończyła się bez odpowiedzi."])
+    assert sorted(s.teksty(s.boczna)) == oczekiwane
+    s.restart()
+    s.runda(600)
+    assert sorted(s.teksty(s.boczna)) == oczekiwane
+    # brama wróciła i nadrobiła spóźnione przypomnienie: wynik i tak przychodzi
+    s.odpowiedz("aaaaaaaaaaaa", "Andre odpisał.", ts=s.teraz)
+    s.runda()
+    assert s.teksty(s.boczna)[-1] == "Andre odpisał."
+
+
+def test_po_wspolnym_starcie_brama_ma_czas_nadrobic(s):
+    """Komputer był wyłączony o 20:00 i wstał po godzinie: panel nie ogłasza braku startu, zanim ruszy harmonogram."""
+    z = pr.zadania(s.profil)
+    assert z == {}
+    s.zadania(zadanie("abcdef012345", enabled=True, state="scheduled"))
+    z = pr.zadania(s.profil)
+    assert pr.przepadle(s.profil, z, T + 3630, od=T + 3600) == []
+    assert [p["klucz"] for p in pr.przepadle(s.profil, z, T + 3800, od=T + 3600)] == [f"nie-ruszylo-{int(T)}"]
+    assert pr.przepadle(s.profil, z, T + 86_500) == []             # dawny termin to historia
+
+
+def test_przestawione_przypomnienie_nie_bierze_starego_wykonania(s):
+    s.zadania(zadanie("abcdef012345", enabled=True, state="scheduled"))
+    s.wykonanie("stare", "abcdef012345", "failed", start=T - 7200, koniec=T - 7100)
+    assert [p["klucz"] for p in pr.przepadle(s.profil, pr.zadania(s.profil), T + 600)] == [f"nie-ruszylo-{int(T)}"]
+
+
+def test_nieczytelna_ksiega_wykonan_to_nie_brak_startu(s):
+    s.zadania(zadanie("abcdef012345", enabled=True, state="scheduled"))
+    (s.profil / "cron" / "executions.db").write_bytes(b"to nie jest baza" * 100)
+    with pytest.raises(sqlite3.Error):
+        pr.przepadle(s.profil, pr.zadania(s.profil), T + 600)
+    s.runda(600)
+    assert s.teksty(s.boczna) == []
+
+
+def test_rutyna_z_repo_i_innego_kanalu_nie_ma_rozmowy(s):
+    s.zadania(zadanie("jarvo-patrol", None), zadanie("abcdef012345", origin={"platform": "telegram", "chat_id": "1"}),
+              "śmieć", {"name": "bez id"})
+    assert {k: v["sesja"] for k, v in pr.zadania(s.profil).items()} == {"jarvo-patrol": None, "abcdef012345": None}
+
+
+@pytest.mark.parametrize("tekst,jezyk", [
+    ("Check whether Andre has replied", "en"), ("Remind me to call mom at 5pm", "en"),
+    ("Sprawdź DM", "pl"), ("sprawdz dm na instagramie", "pl"), ("DM", "pl"), ("Take the Żabka order", "pl"),
+])
+def test_jezyk_zdania_z_polecenia(tekst, jezyk):
+    assert pr.jezyk(tekst) == jezyk
+
+
+def test_krotkie_polecenie_bierze_jezyk_wlasciciela(s):
+    s.zadania(zadanie("abcdef012345", nazwa="DM", prompt="DM Andre"), zadanie("0123456789ab", prompt="Sprawdź DM"))
+    assert pr.zadania(s.profil)["abcdef012345"]["jezyk"] == "pl"
+    user = s.tmp / "dane" / "jarvo" / "knowledge" / "user" / "USER.md"
+    user.parent.mkdir(parents=True)
+    user.write_text("# Owner\n- Language: English\n", encoding="utf-8")
+    assert {k: v["jezyk"] for k, v in pr.zadania(s.profil).items()} == {"abcdef012345": "en", "0123456789ab": "pl"}
