@@ -6,8 +6,10 @@ import asyncio
 import http.server
 import importlib.util
 import json
+import os
 import sqlite3
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -19,7 +21,8 @@ import yaml
 
 REPO = Path(__file__).resolve().parent.parent
 PLUGIN = REPO / "hq" / "plugin"
-HERMES_DIR = Path("/home/jaro/.local/share/jarvo/program/hermes/f97608f178d1")
+HERMES_SRC = os.environ.get("JARVO_TEST_HERMES_SRC")
+HERMES_PY = os.environ.get("JARVO_HERMES_PYTHON")
 
 
 def _zaladuj_plugin(nazwa: str):
@@ -625,47 +628,37 @@ def test_komenda_tryb_i_blokada_wzmianki_w_lekkim(tmp_path, monkeypatch):
     assert wpisy[1]["dane"]["typ"] == "tryb_flota" and "trybu pełnego" in wpisy[1]["tekst"]
 
 
-@pytest.mark.skipif(not HERMES_DIR.is_dir(), reason="brak lokalnego checkoutu Hermesa")
-def test_pomiar_promptu_lekkiego_ponizej_2000_tokenow(tmp_path, monkeypatch):
+POMIAR_LEKKIEGO = r"""
+import json
+from hermes_cli.prompt_size import _build_inspection_agent
+from hermes_cli.config import load_config
+from tools.toolsets import _get_platform_tools
+from agent.system_prompt import build_system_prompt_parts
+
+agent = _build_inspection_agent("api_server")
+czesci = build_system_prompt_parts(agent)
+prompt = "\n\n".join(c for c in czesci.values() if c)
+print("WYNIK " + json.dumps({"zestawy": sorted(_get_platform_tools(load_config(), "api_server")),
+                             "narzedzia": len(agent.tools), "prompt": prompt}))
+"""
+
+
+@pytest.mark.skipif(not (HERMES_SRC and HERMES_PY), reason="ustaw JARVO_TEST_HERMES_SRC i JARVO_HERMES_PYTHON")
+def test_pomiar_promptu_lekkiego_ponizej_2000_tokenow(tmp_path):
+    """Osobny interpreter Hermesa, bez wtyczek i modułów wczytanych w innych próbach."""
     from jarvo import lekki_profil
     u = _uklad(tmp_path)
     lekki_profil.zapewnij(u, d_local_ai={"wlaczony": True, "adres": "http://127.0.0.1:8080/v1"},
                           lista={"qwen3-1-7b": {"context_length": 65536}})
     kat = lekki_profil.katalog(u)
-    cfg = yaml.safe_load((kat / "config.yaml").read_text(encoding="utf-8"))
-
-    if str(HERMES_DIR) not in sys.path:
-        sys.path.insert(0, str(HERMES_DIR))
-    monkeypatch.setenv("HERMES_HOME", str(kat))
-    monkeypatch.chdir(kat)
-
-    # inny test w tym samym procesie mógł zająć nazwę `agent` modułem, który nie jest pakietem Hermesa (dogrywka `testy`)
-    ag = sys.modules.get("agent")
-    if ag is not None and not hasattr(ag, "__path__"):
-        pytest.skip("moduł `agent` w tym procesie nie jest pakietem Hermesa")
-    from hermes_cli.tools_config import _get_platform_tools
-    from model_tools import get_tool_definitions
-    from agent.system_prompt import build_system_prompt_parts
-
-    ts = sorted(_get_platform_tools(cfg, "api_server"))
-    assert ts == []
-    defs = get_tool_definitions(enabled_toolsets=ts, quiet_mode=True)
-    assert defs == []
-
-    agent = SimpleNamespace(
-        model="qwen3-1-7b", provider="local-ai", base_url="http://127.0.0.1:8080/v1",
-        platform="api_server", valid_tool_names=set(), tools=[], enabled_toolsets=[], disabled_toolsets=[],
-        load_soul_identity=True, skip_context_files=False, pass_session_id=False,
-        ephemeral_system_prompt=None, _memory_enabled=False, _user_profile_enabled=False,
-        _memory_store=None, _memory_manager=None, _environment_probe=False, _bot_mode_protocol=False,
-        _task_completion_guidance=False, _parallel_tool_call_guidance=False, _tool_use_enforcement=False,
-        _execution_guidance=False, _platform_hint_overrides=cfg["platform_hints"],
-        _session_title_hint=None, _session_started_at=None, session_id="t-lekki-v1", session_db=None,
-        context_compressor=SimpleNamespace(context_length=65536),
-        _plugin_system_prompt_sections_snapshot=(), _auto_load_skills=[], _agent_home_override=kat, _config=cfg,
-    )
-    parts = build_system_prompt_parts(agent)
-    calosc = "\n\n".join(v for v in parts.values() if v)
+    env = {k: v for k, v in os.environ.items() if not k.endswith(("_API_KEY", "_TOKEN"))}
+    env.update(HERMES_HOME=str(kat), HOME=str(tmp_path), PYTHONPATH=str(Path(HERMES_SRC).resolve()), PYTHONUTF8="1")
+    wyjscie = subprocess.run([HERMES_PY, "-c", POMIAR_LEKKIEGO], cwd=kat, env=env, capture_output=True,
+                             text=True, encoding="utf-8", timeout=300, check=True).stdout
+    wynik = json.loads(next(l for l in wyjscie.splitlines() if l.startswith("WYNIK "))[len("WYNIK "):])
+    assert wynik["zestawy"] == [] and wynik["narzedzia"] == 0
+    calosc = wynik["prompt"]
+    assert lekki_profil.SOUL.strip() in calosc
     szac_tok = (len(calosc) + 3) // 4
     assert szac_tok < 1000
     assert "AGENTS.md" not in calosc
