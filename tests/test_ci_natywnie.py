@@ -552,6 +552,28 @@ def test_bez_sekretow_maskuje(e2e, monkeypatch):
     assert "API_SERVER_KEY=<ukryty>" in wynik and "Bearer <ukryty>" in wynik and "max_tokens: 4096" in wynik
 
 
+def test_pierwsza_sesja_nie_zostawia_profilu_proby_w_pamieci(tmp_path):
+    from atrapa_wektorow import MODEL, usluga_atrapy
+    panel = load_script("tests/live/natywnie_panel.py", "proba_pamieci_panelu")
+    u = panel.sciezki.uklad({"JARVO_ROOT": str(tmp_path / "test")})
+    lib = panel.wiedza_cli.wiedza_lib(REPO)
+    sk = lib.Skarbiec(panel.wiedza_cli.skarbiec(u), panel.wiedza_cli.stan_skarbca(u))
+    sk.zapisz_plik("user/USER", "# Użytkownik\n\n**Borówka**\n")
+    stan = panel.Stan(u, tmp_path)
+    sk.zapisz_plik("user/USER", "# Test\n\n**Malinowy eksperyment**\n")
+    with usluga_atrapy(sk.stan):
+        ix = lib.Indeks(sk)
+        try:
+            ix.odswiez()
+            ix.odswiez_wektory(lib.KlientWektorow(sk.stan))
+            assert ix.szukaj("Malinowy")
+            assert not stan.przywroc()
+            assert not ix.szukaj("Malinowy") and ix.szukaj("Borówka")
+            assert lib.pokrycie_wektorow(ix.db, MODEL) == (1, 1)
+        finally:
+            ix.zamknij()
+
+
 def test_przegladarka_wymaga_odczytu_dla_wlasnej_sesji(e2e):
     wynik = dict(success=True, exit_code=0, session="e2e-karta", output="new_tab: id42 data:text/html,...\nJarvo-karta\n")
     assert e2e._odczyt_strony(json.dumps(wynik), "karta")

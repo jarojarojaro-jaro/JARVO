@@ -61,7 +61,7 @@ REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-from jarvo import hermes, sciezki, srodowisko  # noqa: E402
+from jarvo import hermes, sciezki, srodowisko, wiedza_cli  # noqa: E402
 
 GLOS_CICHO = json.dumps({"glos": "meski", "tempo": "normalnie", "cisza": True})
 STRUMIEN = re.compile(r"/api/plugins/jarvo-hq/strumien\?")
@@ -165,6 +165,7 @@ class Stan:
 
     def __init__(self, u: sciezki.Uklad, katalog: Path):
         jd = u.jarvo_dane
+        self.u = u
         self.pliki = {"user_md": jd / "knowledge" / "user" / "USER.md",
                       "config_jarvo": u.dane / "profiles" / "jarvo" / "config.yaml",
                       "pierwsza": jd / "state" / "pierwsza-sesja.json"}
@@ -203,6 +204,22 @@ class Stan:
                     c.commit()
         except (OSError, sqlite3.Error) as e:
             bledy.append(f"nawyki.db: {e}")
+        # Pierwsza rozmowa indeksuje profil próbny. Sam powrót pliku nie usuwa go z FTS i wektorów.
+        stan = wiedza_cli.stan_skarbca(self.u)
+        if (stan / "wiedza.db").is_file():
+            lib = wiedza_cli.wiedza_lib(REPO)
+            ix = lib.Indeks(lib.Skarbiec(wiedza_cli.skarbiec(self.u), stan))
+            try:
+                ix.odswiez()
+                klient = lib.KlientWektorow(stan, 10.0)
+                if klient.dostepny:
+                    w = ix.odswiez_wektory(klient)
+                    if w["przerwane"] or w["wektorow"] != w["notatek"]:
+                        bledy.append("Nie przywrócono wektorów skarbca po próbie.")
+                elif ix.db.execute("SELECT 1 FROM wektory LIMIT 1").fetchone():
+                    bledy.append("Nie można odświeżyć wektorów: brak usługi.")
+            finally:
+                ix.zamknij()
         return bledy
 
 
@@ -754,6 +771,10 @@ def main(argv=None) -> int:
                     status = f"{type(e).__name__}"
                 raport["sprzatanie_watku"] = status
             raport["sprzatanie_bledy"] = stan.przywroc()
+            if watek and status != 204:
+                raport["sprzatanie_bledy"].append(f"Usunięcie wątku: {status}")
+            if raport["sprzatanie_bledy"]:
+                raport["punkty"].append({"punkt": "sprzątanie", "ok": False, "blad": "; ".join(raport["sprzatanie_bledy"])})
     if raport.get("401"):
         raport["punkty"].append({"punkt": "401", "ok": False, "blad": f"odpowiedzi 401: {raport['401'][:5]}"})
     raport["ok"] = bool(raport["punkty"]) and all(p["ok"] for p in raport["punkty"]) and "blad" not in raport
