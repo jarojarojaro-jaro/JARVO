@@ -59,10 +59,14 @@ from pathlib import Path
 _REPO = Path(__file__).resolve().parents[1]
 URL = re.compile(r"https?://[^\s<>\"')\]|]+")
 SEKCJA_LINKOW = "## Linki od właściciela (wpisywane automatycznie)"
+_SEKCJA_EN = "## Links from the owner (added automatically)"
 NAGLOWEK_TABELI = ("| źródło | wersja / data | raport, notatka | werdykt | liczby | następnym razem |\n"
                    "|---|---|---|---|---|---|")
 CZEKA = "czeka na analizę"
 BEZ_ANALIZY = "bez analizy w wiki"
+_CZEKA_EN = "pending analysis"
+_BEZ_ANALIZY_EN = "not yet reviewed in the wiki"
+_OCZEKUJACE = (CZEKA, BEZ_ANALIZY, _CZEKA_EN, _BEZ_ANALIZY_EN)
 POWTORZEN_LINKU = 3                  # tyle przypomnień dostaje link bez analizy, potem tylko dziennik
 WYCIAG = 240                         # znaków odpowiedzi w werdykcie wiersza bez analizy
 STRESZCZENIE = 200                   # znaków streszczenia notatki w bloku
@@ -250,6 +254,10 @@ def szukaj(cfg: Konfig, ix, q: str, wektory=None, pomijaj: set[str] | None = Non
         out, _ = _tematy().w_pamieci(lib, ix.sk, '', q, out)
     gotowe = []
     for t in out:
+        if t['typ'] == 'temat' and 'tematy' not in cfg.pomin:
+            # w_pamieci właśnie odczytało decyzje z pliku, nie z indeksu.
+            gotowe.append({**t, 'data': ''})
+            continue
         try:
             n = ix.sk.wczytaj(t['sciezka'].partition('#')[0])
         except (OSError, ValueError):
@@ -322,25 +330,38 @@ def _komorka(s: str) -> str:
     return " ".join(str(s).replace("|", "/").split())
 
 
+def _poczatek_linkow(linie: list[str]) -> int | None:
+    for i, linia in enumerate(linie):
+        if linia in (SEKCJA_LINKOW, _SEKCJA_EN):
+            return i + 1
+    return None
+
+
 def dopisz_wiersz(cfg: Konfig, url: str, kanal: str, data: str) -> str:
     """Wiersz zastępczy w rejestrze (sekcja SEKCJA_LINKOW przed „## Powiązane”, tworzona przy pierwszym linku);
     zwraca dopisaną linię."""
-    wiersz = f"| {_komorka(url)} ({kanal} {data}) | {data} | – | {CZEKA} | – | – |"
+    en = _tematy().angielski(skarbiec(cfg))
+    wiersz = f"| {_komorka(url)} ({kanal} {data}) | {data} | – | {_CZEKA_EN if en else CZEKA} | – | – |"
     p = cfg.zrodla
     tekst = p.read_text(encoding="utf-8") if p.exists() else ""
     linie = tekst.splitlines()
-    if SEKCJA_LINKOW in linie:
-        i = linie.index(SEKCJA_LINKOW) + 1
+    i = _poczatek_linkow(linie)
+    if i is not None:
         while i < len(linie) and not linie[i].startswith("## "):
             i += 1
         while i > 0 and not linie[i - 1].strip():
             i -= 1
         linie.insert(i, wiersz)
     else:
-        blok = ["", SEKCJA_LINKOW, "", "Link od właściciela trafia tu sam (skrzynka, przed turą). Po analizie zamień "
-                f"werdykt „{CZEKA}” na wniosek i dopisz notatkę; wiersz z analizą gdzie indziej znika sam.", "",
-                *NAGLOWEK_TABELI.splitlines(), wiersz]
-        gdzie = next((i for i, l in enumerate(linie) if l.strip() == "## Powiązane"), len(linie))
+        opis = ("Owner links are added automatically. Replace the pending verdict with your conclusion and add a note. "
+                "Rows with an analysis elsewhere disappear automatically." if en else
+                "Link od właściciela trafia tu sam (skrzynka, przed turą). Po analizie zamień "
+                f"werdykt „{CZEKA}” na wniosek i dopisz notatkę; wiersz z analizą gdzie indziej znika sam.")
+        naglowek = NAGLOWEK_TABELI.splitlines()
+        if en:
+            naglowek[0] = "| source | version / date | report, note | verdict | numbers | next time |"
+        blok = ["", _SEKCJA_EN if en else SEKCJA_LINKOW, "", opis, "", *naglowek, wiersz]
+        gdzie = next((i for i, l in enumerate(linie) if l.strip() in ("## Powiązane", "## Related")), len(linie))
         while gdzie > 0 and not linie[gdzie - 1].strip():
             gdzie -= 1
         linie[gdzie:gdzie] = blok + ([""] if gdzie < len(linie) else [])
@@ -352,10 +373,11 @@ def _wiersz_rejestru(cfg: Konfig, klucz: str) -> tuple[int, str] | None:
     if cfg.zrodla is None or not cfg.zrodla.exists():
         return None
     linie = cfg.zrodla.read_text(encoding="utf-8").splitlines()
-    if SEKCJA_LINKOW not in linie:
+    poczatek = _poczatek_linkow(linie)
+    if poczatek is None:
         return None
     igla = _igla(klucz).lower()
-    for i in range(linie.index(SEKCJA_LINKOW) + 1, len(linie)):
+    for i in range(poczatek, len(linie)):
         if linie[i].startswith("## "):
             break
         if linie[i].startswith("| ") and igla in linie[i].lower():
@@ -403,7 +425,7 @@ def stan_linku(cfg: Konfig, url: str, pliki: list[Path] | None = None) -> dict:
     wiersz = _wiersz_rejestru(cfg, k)
     if wiersz is not None:
         c = _komorki(wiersz[1])
-        czeka = len(c) < 4 or c[3].startswith((CZEKA, BEZ_ANALIZY))
+        czeka = len(c) < 4 or c[3].startswith(_OCZEKUJACE)
         return {"url": url, "klucz": k, "stan": "czeka" if czeka else "znany",
                 "gdzie": f"{_rel_rejestru(cfg)}:{wiersz[0] + 1}", "linia": wiersz[1][:300]}
     g = gdzie_link(cfg, k, pliki)
@@ -482,16 +504,17 @@ def _sprawdz_linki(cfg: Konfig, wiadomosci: list[dict], odpowiedz: str) -> dict:
         wiersz = _wiersz_rejestru(cfg, k)
         gdzie = gdzie_link(cfg, k, pliki, poza_wierszem=wiersz[1] if wiersz else "")
         werdykt = _komorki(wiersz[1])[3] if wiersz and len(_komorki(wiersz[1])) >= 4 else ""
-        if wiersz is None or gdzie is not None or (werdykt and not werdykt.startswith((CZEKA, BEZ_ANALIZY))):
-            if wiersz is not None and gdzie is not None and werdykt.startswith((CZEKA, BEZ_ANALIZY)):
+        if wiersz is None or gdzie is not None or (werdykt and not werdykt.startswith(_OCZEKUJACE)):
+            if wiersz is not None and gdzie is not None and werdykt.startswith(_OCZEKUJACE):
                 _zmien_wiersz(cfg, wiersz[0], None)                     # analiza leży gdzie indziej: bez dubla
                 pliki = _pliki_bazy(cfg)
             wynik["gotowe"].append(k)
             czek.pop(k)
             continue
-        if d.pop("swiezy", False) and werdykt.startswith(CZEKA) and wyciag:
+        if d.pop("swiezy", False) and werdykt.startswith((CZEKA, _CZEKA_EN)) and wyciag:
             c = _komorki(wiersz[1])
-            c[3] = f"{BEZ_ANALIZY}; odpowiedź {data}: {wyciag}"
+            c[3] = (f"{_BEZ_ANALIZY_EN}; reply {data}: {wyciag}" if werdykt.startswith(_CZEKA_EN) else
+                    f"{BEZ_ANALIZY}; odpowiedź {data}: {wyciag}")
             _zmien_wiersz(cfg, wiersz[0], "| " + " | ".join(c) + " |")
         if d.get("przypomnien", 0) >= POWTORZEN_LINKU:
             wynik["porzucone"].append(k)
@@ -573,16 +596,20 @@ def blok(cfg: Konfig, notatki: list[dict], linki: list[dict], czekajace: list[di
         ll = ['## Links from this message' if en else '## Linki z tej wiadomości']
         for l in linki:
             if l["stan"] == "znany":
-                ll.append(f"- {l['url']}: już w bazie, `{l['gdzie']}`: {l['linia'][:200]} (badaj tylko deltę)")
+                opis = (f"already recorded in `{l['gdzie']}`: {l['linia'][:200]} (review only the changes)" if en else
+                        f"już w bazie, `{l['gdzie']}`: {l['linia'][:200]} (badaj tylko deltę)")
             elif l["stan"] == "czeka":
-                ll.append(f"- {l['url']}: wiersz w `{l['gdzie']}` czeka na Twój werdykt")
+                opis = (f"the row in `{l['gdzie']}` awaits your verdict" if en else
+                        f"wiersz w `{l['gdzie']}` czeka na Twój werdykt")
             else:
-                ll.append(f"- {l['url']}: nowy, wiersz w `{l['gdzie'] or 'rejestrze'}` z werdyktem „{CZEKA}”: "
-                          "po analizie wpisz tam wniosek i notatkę")
+                opis = (f"new, row in `{l['gdzie'] or 'the register'}` marked “{_CZEKA_EN}”: add your conclusion and note after review"
+                        if en else f"nowy, wiersz w `{l['gdzie'] or 'rejestrze'}` z werdyktem „{CZEKA}”: po analizie wpisz tam wniosek i notatkę")
+            ll.append(f"- {l['url']}: {opis}")
         czesci.append("\n".join(ll))
     if czekajace:
-        czesci.append("## Linki od właściciela bez analizy w bazie (zapisz wniosek: notatka albo werdykt w wierszu)\n"
-                      + "\n".join(f"- {d['url']} (od {d.get('od', '?')})" for d in czekajace))
+        tytul = ("## Owner links awaiting review (record a note or verdict in the register)" if en else
+                 "## Linki od właściciela bez analizy w bazie (zapisz wniosek: notatka albo werdykt w wierszu)")
+        czesci.append(tytul + "\n" + "\n".join(f"- {d['url']} ({'since' if en else 'od'} {d.get('od', '?')})" for d in czekajace))
     return "<memory-context>\n" + "\n\n".join(czesci) + "\n</memory-context>" if czesci else ""
 
 

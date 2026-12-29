@@ -1481,7 +1481,7 @@ class SkarbiecProvider(MemoryProvider):
                     n = sk.wczytaj(rel)
                 except (ValueError, OSError):
                     continue
-                data, s = _tematy().opis(lib, n, query)
+                data, s = _tematy().opis(lib, n, query, en=en)
                 if data:
                     linia += f" ({data})"
                 if _rdzen(n.tytul) != _rdzen(rel.rsplit("/", 1)[-1]):

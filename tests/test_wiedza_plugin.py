@@ -102,6 +102,35 @@ def test_przypomnienie_po_dopisaniu_korekty(srodowisko, cel, typ):
     assert nowy in blok and stary not in blok
 
 
+@pytest.mark.parametrize("dawniej,teraz,pytanie", [
+    ("Dawniej: odbiór w piątek. Magazyn Polna kod STARY.", "Magazyn Polna kod NOWY.", "Jaki kod ma magazyn Polna?"),
+    ("Previously: pickup Friday. Polna warehouse code STARY.", "Polna warehouse code NOWY.", "Polna warehouse code?"),
+])
+@pytest.mark.parametrize("lista", [False, True])
+def test_archiwalna_linia_nie_wygrywa_przypomnienia_ani_wyszukiwania(srodowisko, dawniej, teraz, pytanie, lista):
+    _, _, sk, p = srodowisko
+    body = (f"- {dawniej}\n- {teraz}" if lista else
+            f"**Polna**\n\n{dawniej}\n\n{'Opis. ' * 60}\n{teraz}")
+    sk.zapisz_plik("pojecia/polna", w.sklej({"typ": "fakt", "status": "aktualna"}, "# Polna\n\n" + body))
+    tekst = p.prefetch(pytanie)
+    assert "NOWY" in tekst and "STARY" not in tekst
+    wyniki = json.loads(p.handle_tool_call("wiedza_szukaj", {"zapytanie": pytanie}))["wyniki"]
+    rekord = next(r for r in wyniki if r["sciezka"] == "pojecia/polna")
+    assert "STARY" not in rekord["streszczenie"]
+    assert dawniej in sk.wczytaj("pojecia/polna").tresc
+
+
+def test_przypomnienie_zmienia_jezyk_przed_odbudowa_promptu(srodowisko):
+    _, _, sk, p = srodowisko
+    p.sync_turn("Załóż temat Magazyn. Wysyłka trwa 3 dni.", "")
+    sk.zapisz_plik("user/USER", "# USER\r\n\r\n- Language: English\r\n")
+    odp = p.prefetch("Magazyn?")
+    assert "Owner:" in odp and "Właściciel:" not in odp and "Wysyłka trwa 3 dni." in odp
+    wynik = json.loads(p.handle_tool_call("wiedza_szukaj", {"zapytanie": "Magazyn?"}))
+    assert "Owner:" in wynik["wyniki"][0]["streszczenie"]
+    assert "Wysyłka trwa 3 dni." in wynik["swieze"][0]["cytat_wlasciciela"]
+
+
 def test_dodatkowy_fakt_zostawia_streszczenie_podmiotu(srodowisko):
     _, _, sk, p = srodowisko
     opis = "Higgsfield to platforma wideo AI."

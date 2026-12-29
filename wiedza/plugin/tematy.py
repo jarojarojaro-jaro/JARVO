@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import os
 import re
 
 
@@ -31,14 +32,16 @@ PROJEKT_TEKSTU = re.compile(r'^(?:(?:proszę|czy możesz|możesz|please|can you|
                             r'(?:przygotuj|wyślij|wysłać|przygotować|send|prepare)\s+(?:(?:mi|me|an?|the)\s+)?(?:e-?mail\w*|mail\w*|wiadomość|sms|post|message|text))\b', re.I)
 _POLA = ('czas_decyzji', 'cytat_wlasciciela', 'propozycja', 'wycofana', 'zrodlo', 'przedmiot')
 _ZRODLO = re.compile(r'zrodla/decyzje/\d{4}-\d\d-\d\d-[\da-f]{20}')
+_DAWNIEJ = re.compile(r'(?:^|[;.!?]\s)[\s*•-]*(?:Dawniej|Wcześniej|Previously)\b', re.I)
 
 
 def angielski(sk):
     try:
         profil = sk.plik('user/USER').read_text(encoding='utf-8', errors='replace')[:20000]
     except OSError:
-        return False
-    return bool(re.search(r'^\s*-?\s*(?:Język|Language):\s*(?:angielski|english|en)\b', profil, re.I | re.M))
+        profil = ''
+    jezyk = re.search(r'^[ \t]*-?[ \t]*(?:Język|Language):[ \t]*(\w+)', profil, re.I | re.M)
+    return (jezyk[1] if jezyk else os.environ.get('JARVO_JEZYK', '')).strip().lower() in {'angielski', 'english', 'en'}
 
 
 def czesci(tekst):
@@ -163,7 +166,7 @@ def spis(sk, marka):
             n = sk.wczytaj(rel)
         except (OSError, ValueError):
             continue
-        if n.typ == 'temat' and n.fm.get('status') not in ('przestarzala', 'wycofana', 'sprzeczna', 'do-sprawdzenia'):
+        if n.typ == 'temat' and n.fm.get('status') not in ('nieaktualne', 'przestarzala', 'wycofana', 'sprzeczna', 'do-sprawdzenia'):
             linie.append(f'- `{rel}`')
     if not linie:
         return ''
@@ -430,29 +433,37 @@ def w_pamieci(lib, sk, marka, pytanie, wyniki, folder=None):
     zwykle = []
     for r in wyniki:
         if r['typ'] != 'temat':
+            # Wyszukiwanie zwraca streszczenie z indeksu, także gdy zaczyna się od archiwalnej listy.
+            if _DAWNIEJ.search(r['streszczenie']):
+                try:
+                    n = sk.wczytaj(r['sciezka'].partition('#')[0])
+                except (ValueError, OSError):
+                    continue
+                r = {**r, 'streszczenie': opis(lib, n, pytanie)[1]}
             zwykle.append(r)
             continue
         rel = r['sciezka'].split('#')[0]
         if rel not in tematy:
             tematy.append(rel)
     nowe, decyzje, klucze = [], [], []
+    en = angielski(sk) if tematy else False
     for rel in tematy:
         try:
             n = sk.wczytaj(rel)
         except (ValueError, OSError):
             continue
-        if n.typ != 'temat' or n.fm.get('status') in lib.NIEPOTWIERDZONE or (marka and (
+        if n.typ != 'temat' or n.fm.get('status') == 'nieaktualne' or n.fm.get('status') in lib.NIEPOTWIERDZONE or (marka and (
                 n.fm.get('marka') != marka or not n.sciezka.startswith(katalog(marka) + '/'))):
             continue
         try:
-            streszczenie = opis(lib, n, pytanie)[1]
+            streszczenie = opis(lib, n, pytanie, en=en)[1]
         except (ValueError, TypeError):
             continue
         dane = dict(sciezka=rel, tytul=n.tytul, typ=n.typ, streszczenie=streszczenie, zmieniono=n.fm.get('zmieniono'))
         nowe.append(dane)
         if n.fm.get('czas_decyzji'):
             for r in _wg_pytania(lib, n, pytanie):
-                decyzje.append({**dane, 'tresc': _wpis(r, angielski(sk)), **r})
+                decyzje.append({**dane, 'tresc': _wpis(r, en), **r})
             if klucz := rdzenie(lib, n.tytul):
                 klucze.append(klucz)
     if klucze:
@@ -470,30 +481,44 @@ def _wg_pytania(lib, n, pytanie):
                   reverse=True)
 
 
-def opis(lib, n, pytanie):
+def opis(lib, n, pytanie, *, en=None):
     """Data źródła, nie edycji. Przy długiej notatce wybieramy zdanie z największą liczbą słów pytania."""
     daty = re.findall(r'\b\d{4}-\d{2}-\d{2}\b', str(n.fm.get('zrodlo') or ''))
     data = max(daty, default=str(n.fm.get('utworzono') or '')[:10])
     if n.typ == 'temat':
         sekcje = _sekcje(n)
         reguly = _wg_pytania(lib, n, pytanie)
-        en = n.fm.get('jezyk_tematu') == 'en' or '## Decisions' in n.tresc.splitlines()
+        if en is None:
+            en = n.fm.get('jezyk_tematu') == 'en' or '## Decisions' in n.tresc.splitlines()
+        mial_stan = bool(sekcje['stan'])
         _odswiez_stan(sekcje, lib.dzis())
         tekst = ' · '.join(f"{r['czas_decyzji']} · {_wpis(r, en)} [[{r['zrodlo']}]]" for r in reguly)
         stan = ' · '.join(w.removeprefix('- ') for w in sekcje['stan'][:5])
-        tekst = ' · '.join(x for x in (tekst, stan) if x) or (n.tytul if n.fm.get('jezyk_tematu') else n.streszczenie or n.tytul)
+        tekst = ' · '.join(x for x in (tekst, stan) if x)
+        if not tekst:
+            tekst = n.tytul if mial_stan or n.fm.get('jezyk_tematu') or _DAWNIEJ.search(n.streszczenie) else n.streszczenie or n.tytul
         for klucz in ('plan', 'lekcja', 'otwarte'):
             if sekcje[klucz] and rdzenie(lib, pytanie) & rdzenie(lib, ' '.join(SEKCJE[klucz])):
                 tekst += ' · ' + sekcje[klucz][0].removeprefix('- ')
         return '', tekst
     streszczenie = n.streszczenie
-    if len(n.tresc) > 300:
+    archiwalne = _DAWNIEJ.search(streszczenie)
+    if archiwalne:
+        streszczenie = streszczenie[:archiwalne.start()].rstrip()
+    if len(n.tresc) > 300 or archiwalne:
         slowa = rdzenie(lib, pytanie)
-        ocena = len(slowa & rdzenie(lib, streszczenie))
-        for zdanie in re.split(r'(?<=[.!?])\s+|\n+', n.tresc):
-            if zdanie.startswith(('#', '- [[', '- hub:', '**')) or zdanie.lstrip(' -*').startswith(('Dawniej', 'Wcześniej', 'Previously')):
+        ocena = len(slowa & rdzenie(lib, streszczenie)) if streszczenie else -1
+        for linia in n.tresc.splitlines():
+            linia = linia.strip()
+            if not linia or linia.startswith(('#', '- [[', '- hub:', '<!--', '```')):
                 continue
-            wynik = len(slowa & rdzenie(lib, zdanie))
-            if wynik > ocena:
-                ocena, streszczenie = wynik, zdanie.strip(' -*')
+            # Cały dawny opis może mieć kilka zdań. Usuń go przed podziałem na zdania.
+            if m := _DAWNIEJ.search(linia):
+                linia = linia[:m.start()]
+            if not linia or (linia.startswith('**') and not archiwalne):
+                continue
+            for zdanie in re.split(r'(?<=[.!?])\s+', linia):
+                wynik = len(slowa & rdzenie(lib, zdanie))
+                if wynik > ocena:
+                    ocena, streszczenie = wynik, zdanie.strip(' -*')
     return data, streszczenie

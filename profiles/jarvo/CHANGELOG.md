@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Przypomnienia pomijają dawne opisy także w listach i w kolejnych zdaniach, a zmiana języka obejmuje od razu decyzje oraz obsługę linków bez utraty otwartych spraw.
+
 - Mózg stosuje tę samą ochronę danych logowania przy zapisie z panelu, tworzeniu szkiców i przenoszeniu raportów z zakończonych zadań.
 
 - Aktualizacja cofa przełączenie, gdy kontrola zwróci pusty lub niespójny wynik, pominie wcześniejszą kontrolę bramy albo nadal wykrywa jej awarię.

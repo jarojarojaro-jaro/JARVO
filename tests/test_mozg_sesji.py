@@ -116,6 +116,17 @@ def test_nawiazanie_uwzglednia_tylko_baze_wlasnej_sesji(tmp_path, wiki):
     assert 'llm/inkling-2-mini' not in M.przypomnienie(cfg, [{'tekst':'To nadal nie działa'}])
 
 
+@pytest.mark.parametrize("stan,tytul", [("Stan teraz", "Plantacja"), ("Now", "Plantation")])
+def test_wygasly_stan_nie_wraca_z_opisu_tematu_bez_edycji(tmp_path, wiki, stan, tytul):
+    cfg = cfg_z(tmp_path, wiki)
+    rel = "tematy/" + tytul.lower()
+    plik = notatka(wiki, rel, tytul, "ARCHIWUM42", f"## {stan}\n- 2020-03-16 · ARCHIWUM42", typ="temat")
+    blok = M.przypomnienie(cfg, [{"tekst": tytul + "?"}], zapisz=False)
+    assert rel in blok and "ARCHIWUM42" not in blok and "ARCHIWUM42" in plik.read_text()
+    notatka(wiki, rel, tytul, "ARCHIWUM42", typ="temat", status="nieaktualne")
+    assert rel not in M.przypomnienie(cfg, [{"tekst": tytul + "?"}], zapisz=False)
+
+
 def test_dlugi_temat_nie_znika_z_krotkiego_bloku(tmp_path, wiki):
     cfg = cfg_z(tmp_path, wiki, znakow=300)
     notatka(wiki, 'tematy/optymalizacja', 'Optymalizacja', 'Kryterium: bezstratne.',
@@ -157,6 +168,27 @@ def test_linki_nowy_znany_i_obieg_po_turze(tmp_path, wiki):
     r = M.sprawdz_linki(cfg, [], "")
     assert r["gotowe"] == ["status/2122702684985938356"] and "?s=52 (Telegram" not in zrodla.read_text()
     assert json.loads((tmp_path / "stan" / M.CZEKAJACE).read_text()) == {}
+
+
+def test_angielska_sesja_bez_profilu_i_zmiana_jezyka_z_otwartym_linkiem(tmp_path, wiki, monkeypatch):
+    cfg = cfg_z(tmp_path, wiki)
+    monkeypatch.setenv("JARVO_JEZYK", "en")
+    nowy = "https://example.org/dispatch"
+    znany = "https://github.com/Niko1221/Strata/releases/tag/v0.2.17"
+    m = {"tekst": f"{nowy} {znany}", "zrodlo": "panel"}
+    blok = M.przypomnienie(cfg, [m])
+    assert "Links from this message" in blok and "already recorded" in blok and "pending analysis" in blok
+    assert "awaits your verdict" in M.przypomnienie(cfg, [m])
+    assert M.sprawdz_linki(cfg, [m], "Reading")["czeka"] == ["example.org/dispatch"]
+    assert "Owner links awaiting review" in M.przypomnienie(cfg, [{"tekst": "What next?"}])
+    plik = wiki / "ZRODLA.md"
+    assert "not yet reviewed in the wiki; reply" in plik.read_text()
+    notatka(wiki, "user/USER", "Profil", "Ustawienia", "- Język: polski")
+    assert "czeka na Twój werdykt" in M.przypomnienie(cfg, [m])
+    assert plik.read_text().count(nowy) == 1
+    notatka(wiki, "llm/dispatch", "Dispatch", "Wniosek.", nowy)
+    assert M.sprawdz_linki(cfg, [], "")["gotowe"] == ["example.org/dispatch"]
+    assert nowy not in plik.read_text() and (wiki / "llm/dispatch.md").is_file()
 
 
 def test_werdykt_od_modelu_konczy_czekanie_i_porzucenie(tmp_path, wiki):
