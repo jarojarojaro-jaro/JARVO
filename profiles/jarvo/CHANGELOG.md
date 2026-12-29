@@ -1,6 +1,9 @@
 # Changelog: jarvo
 
 ## Niewydane
++- Classic: Mózg pokazuje aktualną decyzję z datą i cytatem, a w porannym briefie można wrócić do dnia i historii odpowiedzi.
++- Classic: w rozmowie widać postęp i wynik jej własnych prac, a po przerwaniu wysyłki kolejka sprawdza, czy agent już przyjął wiadomość.
++- Classic: panel przygotowuje wybór modelu podczas otwierania rozmowy i odświeża odpowiedź również wtedy, gdy czytasz inną rozmowę.
 - Mózg znajduje także „Łódź” po wpisaniu „lodz”, szuka w wybranym folderze i przygotowuje pytanie podczas pisania bez zapisywania szkicu w skarbcu.
 - Wysiłek myślenia jest dostępny z licznika rozmowy, a jego odświeżanie nie pobiera już całej historii kroków.
 - Sprzątanie starych wersji po `jarvo update` nigdy nie usuwa działającego środowiska Hermesa.
