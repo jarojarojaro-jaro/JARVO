@@ -495,12 +495,23 @@ function wierszeUzycia(d) {
 function SekcjaUzycie() {
   const [d, setD] = useState(null);
   const [trwa, setTrwa] = useState(true);
-  const wczytaj = async (swieze) => {
-    setTrwa(true);
-    try { setD(await api.limity(swieze && 2)); } catch (_) { setD((x) => x || { blad: true }); }
+  const zywy = useRef(true), pytanie = useRef(0);
+  const wczytaj = async (swieze, cicho) => {
+    const ten = ++pytanie.current;                  // wolniejszy, starszy odczyt nie nadpisuje nowszego
+    if (!cicho) setTrwa(true);
+    let r = null;
+    try { r = await api.limity(swieze && 2); } catch (_) { /* zostaje poprzedni stan */ }
+    if (!zywy.current || ten !== pytanie.current) return;
+    setD((x) => r || x || { blad: true });
+    if (r) Zasoby.wez("limityOdczytane")?.(r);
     setTrwa(false);
   };
-  useEffect(() => { wczytaj(false).then(() => wczytaj(true)); }, []);
+  useEffect(() => {
+    zywy.current = true;
+    wczytaj(false).then(() => zywy.current && wczytaj(true));
+    const t = setInterval(() => { if (!document.hidden) wczytaj(false, true); }, 60 * 1000);
+    return () => { zywy.current = false; clearInterval(t); };
+  }, []);
   const wiersze = wierszeUzycia(d);
   return html`<${Naglowek} id="uzycie"/>
     <div class="j-sz-akcje"><${Przycisk} maly ikona="repeat" data-akcja="odswiez" disabled=${trwa} onClick=${() => wczytaj(true)}>${T("ui.odswiez")}</${Przycisk}>

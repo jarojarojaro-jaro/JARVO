@@ -2836,6 +2836,8 @@ test("tryb lekki: klucze i18n PL/EN oraz reduktor zTrybem i TrybWybor w stopce",
   assert.strictEqual(ctx.ST.zTrybem(s1, "w1", info), s1, "ta sama wartość nie zmienia referencji sklepu");
   const w = ctx.ST.TrybWybor({ info, onWybierz: () => {} });
   assert.ok(JSON.stringify(w).includes("1,7 mld"), "wysuwka pokazuje powód trybu lekkiego");
+  const pelny = ctx.ST.TrybWybor({ info: { tryb: "pelny", wybor: "pelny", powod: "Pełny Jarvo", ostrzezenie: "Uwaga: 47 tys." }, onWybierz: () => {} });
+  assert.ok(!JSON.stringify(pelny).includes("47 tys."), "tryb pełny bez ostrzeżenia");
 });
 
 test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
@@ -2854,7 +2856,7 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
   assert.strictEqual(ctxW.WT.BanerTrybu({ watek: "w1" }), null, "baner trybu ukryty gdy lokalny=false");
   stanSklepu = { tryby: { w1: { tryb: "lekki", lokalny: true, powod: "Tryb lekki", ostrzezenie: "" } } };
   assert.ok(ctxW.WT.BanerTrybu({ watek: "w1" }) !== null, "baner trybu widoczny dla lokalnego modelu");
-  stanSklepu = { tryby: { w1: { tryb: "pelny", wybor: "pelny", lokalny: true, nieznany_rozmiar: true, powod: "Pełny Jarvo" } } };
+  stanSklepu = { tryby: { w1: { tryb: "pelny", wybor: "pelny", lokalny: true, nieznany_rozmiar: true, powod: "Pełny Jarvo", ostrzezenie: "Uwaga: 47 tys." } } };
   assert.strictEqual(ctxW.WT.BanerTrybu({ watek: "w1" }), null, "pełny tryb na modelu lokalnym bez ostrzeżenia");
 
   // 2. ModelStartu renderuje pigułkę gdy wybrano model lokalny, nawet bez domyślnego o.model
@@ -2955,7 +2957,7 @@ test("Stopka / useLimity (33-stopka.js): na widoku co minutę, po końcu tury do
         return () => { zdarzenia[typ] = (zdarzenia[typ] || []).filter((x) => x !== fn); };
       },
     },
-    api: { limity: (swieze) => { wywolania.push({ t: teraz, swieze: !!swieze }); return Promise.resolve({ dostawcy: [] }); }, rozmowy: {} },
+    api: { limity: (swieze) => { wywolania.push({ t: teraz, swieze: +swieze || 0 }); return Promise.resolve({ dostawcy: [] }); }, rozmowy: {} },
     Komendy: {}, Komunikaty: {}, akcje: {}, Wysuwka: () => null, Ikona: () => null,
     document: doc,
     setInterval: (f, ms) => { const id = interwaly.length + 1; interwaly.push({ id, f, ms, aktywny: true }); return id; },
@@ -2994,7 +2996,7 @@ test("Stopka / useLimity (33-stopka.js): na widoku co minutę, po końcu tury do
   for (const tm of timery) if (tm.aktywny && tm.at <= teraz) { tm.aktywny = false; tm.f(); }
   await mikro();
   assert.strictEqual(wywolania.length, 3, "po przebieg.koniec odświeża");
-  assert.strictEqual(wywolania[2].swieze, true, "po końcu tury z ?swieze=1");
+  assert.strictEqual(wywolania[2].swieze, 1, "po końcu tury z ?swieze=1");
   // koniec tury spoza panelu (`rozmowca.stan`: pracuje -> wolny) również odświeża
   teraz += 10_000;
   zdarzenia["rozmowca.stan"].forEach((f) => f({ klucz: "s:op", stan: "pracuje" }));
@@ -3004,7 +3006,7 @@ test("Stopka / useLimity (33-stopka.js): na widoku co minutę, po końcu tury do
   for (const tm of timery) if (tm.aktywny && tm.at <= teraz) { tm.aktywny = false; tm.f(); }
   await mikro();
   assert.strictEqual(wywolania.length, 4, "po rozmowca.stan pracuje->wolny odświeża");
-  assert.strictEqual(wywolania[3].swieze, true);
+  assert.strictEqual(wywolania[3].swieze, 1);
   // ukryta karta + brak tury + powrót po 10 s: zero zapytań
   teraz += 10_000;
   doc.hidden = true;
@@ -3020,7 +3022,7 @@ test("Stopka / useLimity (33-stopka.js): na widoku co minutę, po końcu tury do
   (docSluchacze.visibilitychange || []).forEach((f) => f());
   await mikro();
   assert.strictEqual(wywolania.length, 5, "powrót do karty po 40 s odświeża");
-  assert.strictEqual(wywolania[4].swieze, true, "po powrocie z ?swieze=1");
+  assert.strictEqual(wywolania[4].swieze, 2, "po powrocie prosto od dostawcy");
   // ukryta karta + koniec tury w tle -> odświeżenie natychmiast po powrocie do karty
   doc.hidden = true;
   zdarzenia["przebieg.koniec"].forEach((f) => f({ watek_id: "w-inny", stan: "gotowe" }));
@@ -3029,7 +3031,15 @@ test("Stopka / useLimity (33-stopka.js): na widoku co minutę, po końcu tury do
   (docSluchacze.visibilitychange || []).forEach((f) => f());
   await mikro();
   assert.strictEqual(wywolania.length, 6, "po powrocie po turze w tle odświeża");
-  assert.strictEqual(wywolania[5].swieze, true);
+  assert.strictEqual(wywolania[5].swieze, 1);
+  // stuknięcie w limit tuż przed schowaniem karty nie słabnie przez turę skończoną w tle
+  doc.hidden = true;
+  ctx.ST.limityWczytaj(2);
+  zdarzenia["przebieg.koniec"].forEach((f) => f({ watek_id: "w-inny", stan: "gotowe" }));
+  doc.hidden = false;
+  (docSluchacze.visibilitychange || []).forEach((f) => f());
+  await mikro();
+  assert.strictEqual(wywolania[6].swieze, 2);
   sprzatania.forEach((f) => f());
 });
 

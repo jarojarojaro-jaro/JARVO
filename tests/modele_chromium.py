@@ -3,10 +3,12 @@ Kompozytor panelu z prawdziwymi trasami, silnikiem, skrzynką sesji omp (atrapa 
 wybór modelu i wysiłku bez czekania na odświeżanie, wycofany model, limit i reset konta, po polsku i angielsku."""
 import json
 import os
+import re
 import shutil
 import socket
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -38,9 +40,12 @@ def strona_js(zrodla: Path) -> str:
     return js + """
 function Widok() {
   const [w, setW] = useState(new URLSearchParams(location.search).get("w"));
-  window.pokaz = setW;
+  const [koord, setKoord] = useState("jarvo");
+  window.pokaz = setW; window.koordynuj = setKoord;
+  const [ust, setUst] = useState(false);
+  window.ustawienia = setUst;
   return html`<div class="jarvo-app" style=${{ height: "100vh", display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
-    <${Kompozytor} key=${w || "start"} watek=${w || null} start=${!w} staly=${!!w} koordynator="jarvo"/><${Toasty}/></div>`;
+    <${Kompozytor} key=${w || "start"} watek=${w || null} start=${!w} staly=${!!w} koordynator=${koord}/>${ust && html`<${SekcjaUzycie}/>`}<${Toasty}/></div>`;
 }
 ReactDOM.createRoot(document.querySelector('main')).render(React.createElement(Widok));
 })();"""
@@ -63,9 +68,9 @@ def s(tmp_path, monkeypatch):
                        f"[ \"$2\" = --history ] && echo '{{\"entries\":[]}}' && exit 0\ncat {raport}\n", encoding="utf-8")
     program.chmod(0o700)
 
-    def zuzycie(*okna):
+    def zuzycie(*okna, sprzed_s=0):
         raport.write_text(json.dumps({"accountsWithoutUsage": [], "reports": [
-            {"provider": "fortytwo-api", "fetchedAt": time.time() * 1000, "metadata": {"email": "wl@x.pl"}, "limits": [
+            {"provider": "fortytwo-api", "fetchedAt": (time.time() - sprzed_s) * 1000, "metadata": {"email": "wl@x.pl"}, "limits": [
                 {"scope": {}, "window": {"id": i, **({"resetsAt": (time.time() + za) * 1000} if za else {})},
                  "amount": {"usedFraction": p / 100}} for i, p, za in okna]}]}), encoding="utf-8")
     zuzycie(("5h", 97, 9000), ("7d", 60, 90000))
@@ -107,6 +112,29 @@ def s(tmp_path, monkeypatch):
             watek.join(timeout=5)
             c.zamknij()
             d.http.shutdown()
+
+
+def _do(page, warunek, czas_s=15) -> None:
+    """Czeka na warunek po stronie testu, a zdarzenia przeglądarki idą dalej."""
+    koniec = time.monotonic() + czas_s
+    while not warunek():
+        assert time.monotonic() < koniec, "nie doczekałem się"
+        page.wait_for_timeout(100)
+
+
+@contextmanager
+def _strona(s, w, **kw):
+    with sync_playwright() as pw:
+        przegladarka = pw.chromium.launch(executable_path=os.environ.get("CHROME") or shutil.which("chromium"))
+        try:
+            page = przegladarka.new_page(viewport={"width": 1280, "height": 860}, timezone_id="Europe/Warsaw")
+            page.set_default_timeout(8000)
+            for wzor, trasa in kw.get("trasy", {}).items():
+                page.route(wzor, trasa)
+            page.goto(f"{s.url}?w={w}")
+            yield page
+        finally:
+            przegladarka.close()
 
 
 def _otworz_mierzac(page, przycisk, gotowe) -> dict:
@@ -193,7 +221,8 @@ def test_modele_wysilek_i_limit(s, jezyk, szerokosc):
             limit.click()
             reset = page.locator("[data-reset]")
             reset.wait_for()
-            assert reset.inner_text().startswith(L("reset wykorzystany ", "reset used "))
+            assert re.fullmatch(L(r"reset wykorzystany \d{1,2} \S+, (ok\. )?\d\d:\d\d", r"reset used .*\d.*, (around )?\d.*\d\d.*"),
+                                reset.inner_text()), reset.inner_text()
             limit.get_by_text("0% · 0%").wait_for(state="attached")
             assert "usage invalidate" in s.wolane.read_text()
             page.reload()
@@ -234,14 +263,15 @@ def test_awaria_listy_w_oknie_i_powrot(s):
             przegladarka.close()
 
 
-def test_komenda_po_zerwanym_polaczeniu_z_przegladarki(s):
+def test_komenda_po_zerwanym_polaczeniu_z_przegladarki(s, monkeypatch):
     """Odpowiedź na wybór modelu ginie w sieci: karta ponawia to samo żądanie, wybór zostaje, a właściciel nie widzi błędu."""
     with sync_playwright() as pw:
         przegladarka = pw.chromium.launch(executable_path=os.environ.get("CHROME") or shutil.which("chromium"))
         try:
             page = przegladarka.new_page(viewport={"width": 1280, "height": 860})
             page.set_default_timeout(8000)
-            klucze = []
+            klucze, zapisy, ustaw = [], [], M.omp_sesje.ustaw_model_skrzynki
+            monkeypatch.setattr(M.omp_sesje, "ustaw_model_skrzynki", lambda w, m: (zapisy.append(m), ustaw(w, m))[1])
 
             def zgub(r):
                 klucze.append(r.request.post_data_json["klucz"])
@@ -254,11 +284,157 @@ def test_komenda_po_zerwanym_polaczeniu_z_przegladarki(s):
             page.goto(f"{s.url}?w={s.op}")
             page.locator(".j-pig-w .j-pig").first.click()
             page.locator(".j-wm-m", has_text="qwen4").click()
-            page.wait_for_timeout(200)
-            while len(klucze) < 2:
-                page.wait_for_timeout(200)
+            _do(page, lambda: len(klucze) == 2)
             page.locator(".j-pig-w .j-pig", has_text="Qwen4").wait_for()
             assert klucze[0] == klucze[1] and M.omp_sesje.model_skrzynki(s.w) == "fortytwo-api/qwen/qwen4-35b-a3b"
-            assert not page.locator(".j-toast").count()
+            assert zapisy == ["fortytwo-api/qwen/qwen4-35b-a3b"] and not page.locator(".j-toast").count()
+
+            # /compact z okna kontekstu, tak samo zerwany: jedna kompresja, jeden wpis z wynikiem w rozmowie
+            klucze.clear()
+            page.locator(".j-pig-k").click()
+            page.get_by_role("button", name="Skompresuj teraz").click()
+            wpisy = lambda: [w for w in s.c.sil.db.wpisy(s.op) if (w.get("dane") or {}).get("komenda") == "compact"]    # noqa: E731
+            _do(page, lambda: len(klucze) == 2 and wpisy() and not wpisy()[0]["dane"].get("trwa"))
+            rpc = [json.loads(x) for x in (s.c.atrapa_omp / "rpc.jsonl").read_text(encoding="utf-8").splitlines()]
+            assert sum(x.get("type") == "compact" for x in rpc) == 1 and [w["dane"]["ok"] for w in wpisy()] == [True]
         finally:
             przegladarka.close()
+
+
+def test_wysilek_a_zaraz_po_nim_model_zanim_skonczy_sie_pierwszy_zapis(s):
+    """313/144: odwrotna kolejność i zapisy, które się nakładają."""
+    zadania = []
+    with _strona(s, s.op, trasy={"**/komendy": zadania.append}) as page:
+        page.locator(".j-pig.is-zb").first.click()
+        suwak = page.locator(".j-ww-suwak")
+        suwak.wait_for()
+        suwak.focus()
+        page.keyboard.press("End")
+        page.keyboard.press("Enter")
+        page.locator(".j-pig-w .j-pig").first.click()
+        page.locator(".j-wm-m", has_text="qwen4").click()
+        for i in range(2):                                  # pierwszy zapis kończy się dopiero po drugim wyborze
+            _do(page, lambda n=i: len(zadania) > n)
+            zadania[i].continue_()
+        _do(page, lambda: M.omp_sesje.model_skrzynki(s.w) == "fortytwo-api/qwen/qwen4-35b-a3b")
+        assert M.omp_sesje.opcje_skrzynki(s.w)["myslenie"] == "xhigh"
+
+
+def test_limit_gdy_dostawca_milczy_i_po_kluczu_innego_konta(s):
+    """316/1 i 318/12: godzina odczytu przy starych liczbach, a po zapisie klucza limit poprzedniego konta znika od razu."""
+    s.zuzycie(("5h", 40, 9000), sprzed_s=400)
+    with _strona(s, s.op) as page:
+        limit = page.locator(".j-pig-l")
+        limit.click()
+        page.get_by_text(re.compile(r"stan z \d\d:\d\d, dostawca teraz nie odpowiada")).wait_for()
+        page.keyboard.press("Escape")
+        stoj = threading.Event()
+        page.route("**/limity**", lambda _r: stoj.set())        # nowy odczyt jeszcze trwa
+        page.route("**/omp/klucze", lambda r: r.fulfill(json={"wynik": {"sesja": "op", "nazwa": "Operator", "dostawca_omp": "openai",
+                                                                        "zmienna": "OPENAI_API_KEY", "models_yml": False}}))
+        page.locator(".j-pig-w .j-pig").first.click()
+        page.get_by_text("Dodaj model").click()
+        page.locator(".j-ko input[type=password], .j-ko textarea, .j-ko input").first.wait_for()
+        for pole in page.locator(".j-ko input").all():
+            if pole.is_visible() and pole.get_attribute("type") != "radio" and not pole.input_value():
+                pole.fill("proba-klucz-1234567890")
+        page.locator(".j-ko button[type=submit]").click()
+        limit.wait_for(state="detached")
+        assert stoj.is_set()
+
+
+def _opcje_agenta(model, *modele):
+    return {"zaplecze": "hermes", "model": model, "dostawca": "anthropic", "wysilek": "", "poziomy": [], "fast": None,
+            "fast_dostepny": False, "sesja": None, "niepelne": False, "agent": "", "agent_nazwa": "", "agent_floty": True,
+            "grupy": [{"slug": "anthropic", "nazwa": "Claude", "rodzaj": "subskrypcja"}],
+            "modele": [{"model": m, "provider": "anthropic", "grupa": "anthropic", "nazwa": m, "okno": 0, "myslenie": False,
+                        "biezacy": m == model} for m in modele]}
+
+
+def test_spozniona_odpowiedz_poprzedniego_agenta_nie_zawiesza_okna(s):
+    """325/1: zmiana adresata przed końcem odczytu listy. Błąd nowego jest widoczny i ponawiany, a jego lista dochodzi."""
+    czekaja, stan = [], {"blad": True}
+
+    def trasa(r):
+        u = r.request.url
+        if "tylko=model" in u:
+            r.fulfill(json={"opcje": {"model": "claude-opus-5", "dostawca": "anthropic"}})
+        elif "agent=jarvo-web" in u:
+            r.abort() if stan["blad"] else r.fulfill(json={"opcje": _opcje_agenta("claude-opus-5", "claude-opus-5", "claude-web")})
+        else:
+            czekaja.append(r)
+    with _strona(s, "", trasy={"**/opcje?agent=*": trasa}) as page:
+        _do(page, lambda: czekaja)
+        page.evaluate("koordynuj('jarvo-web')")
+        page.get_by_role("button", name="Opus 5").click()
+        blad = page.get_by_text("Nie udało się pobrać listy modeli. Próbuję ponownie…")
+        blad.wait_for()
+        for r in czekaja:
+            r.fulfill(json={"opcje": _opcje_agenta("claude-opus-5", "claude-opus-5", "claude-jarvo")})
+        page.wait_for_timeout(300)
+        assert blad.is_visible()
+        stan["blad"] = False
+        page.locator(".j-wm-m", has_text="claude-web").wait_for()
+
+
+def test_domyslny_model_zmieniony_gdzie_indziej_da_sie_cofnac(s):
+    """325/1: karta pamięta listę ze starym domyślnym modelem. Okno zaznacza ten z pigułki, a wybór starego działa."""
+    domyslny, pytania = ["claude-opus-5"], []
+
+    def trasa(r):
+        tylko = "tylko=model" in r.request.url
+        if not tylko:
+            pytania.append(r)
+            if len(pytania) > 1:
+                return                                      # nowsza lista jeszcze nie doszła
+        r.fulfill(json={"opcje": {"model": domyslny[0], "dostawca": "anthropic"} if tylko
+                        else _opcje_agenta(domyslny[0], "claude-opus-5", "claude-sonnet-5")})
+    with _strona(s, "", trasy={"**/opcje?agent=*": trasa}) as page:
+        page.get_by_role("button", name="Opus 5").click()
+        page.locator(".j-wm-m", has_text="claude-sonnet-5").wait_for()
+        page.keyboard.press("Escape")
+        domyslny[0] = "claude-sonnet-5"
+        page.evaluate(f"pokaz('{s.op}')")
+        page.get_by_role("button", name="1017").wait_for()
+        page.evaluate("pokaz(null)")
+        page.get_by_role("button", name="Sonnet 5").click()
+        page.locator(".j-wm-wybrany", has_text="claude-sonnet-5").wait_for()
+        page.locator(".j-wm-m", has_text="claude-opus-5").click()
+        page.get_by_role("button", name="Opus 5").wait_for()
+        _do(page, lambda: len(pytania) == 2)
+
+
+def test_ten_sam_model_u_dwoch_dostawcow_wycofany_u_jednego(s):
+    """326/1: ostrzeżenie na pigułce dotyczy dostawcy rozmowy, nie samej nazwy modelu."""
+    def trasa(r):
+        odp = r.fetch()
+        d = odp.json()
+        m = next(x for x in d["opcje"]["modele"] if x["biezacy"])
+        d["opcje"]["modele"].append({**m, "grupa": "inny", "provider": "inny", "biezacy": False, "wycofany": True})
+        r.fulfill(json=d)
+    with _strona(s, s.op, trasy={"**/opcje": trasa}) as page:
+        pigulka = page.locator(".j-pig-w .j-pig").first
+        pigulka.click()
+        page.locator(".j-wm-m").first.wait_for()
+        assert "is-uwaga" not in pigulka.get_attribute("class")
+
+
+def test_uzycie_w_ustawieniach_i_pasek_pokazuja_ten_sam_odczyt(s):
+    """307/1: odczyt z Ustawień jest od razu w pasku, a wyjście przed końcem pierwszego nie pyta drugi raz."""
+    with _strona(s, s.op) as page:
+        limit = page.locator(".j-pig-l")
+        limit.get_by_text("97% · 60%").wait_for()
+        s.zuzycie(("5h", 0, 18000), ("7d", 5, 90000))
+        page.evaluate("ustawienia(true)")
+        page.locator(".j-uz-k").first.wait_for()
+        limit.get_by_text("0% · 5%").wait_for()
+        page.evaluate("ustawienia(false)")
+        pytania = []
+
+        page.route("**/limity**", pytania.append)
+        page.evaluate("ustawienia(true)")
+        _do(page, lambda: pytania)
+        page.evaluate("ustawienia(false)")
+        pytania[0].continue_()
+        page.wait_for_timeout(1000)
+        assert len(pytania) == 1 and "swieze" not in pytania[0].request.url

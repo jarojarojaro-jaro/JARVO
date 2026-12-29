@@ -369,7 +369,7 @@ function limityWczytaj(teraz) {
   });
 }
 function limityPoTurze() {
-  if (document.hidden) { LIMITY.brudne = true; return; }
+  if (document.hidden) { LIMITY.brudne = Math.max(1, +LIMITY.brudne); return; }
   if (!LIMITY.timerKonca) LIMITY.timerKonca = setTimeout(() => { LIMITY.timerKonca = 0; limityWczytaj(true); }, 300);
 }
 function useLimity() {
@@ -448,19 +448,21 @@ const opcjeZPamieci = (klucz) => (OPCJE.get(klucz) || {}).o || null;
 // z odpowiedzi serwera, nie z pamięci karty.
 function useListaOpcji(klucz, pobierz, otwarte, wolno) {
   const [stan, setStan] = useState(null);             // {klucz, o, nowa, blad} po każdej próbie, więc efekt niżej liczy od nowa
-  const zywy = useRef(true);
+  const zywy = useRef(true), ktory = useRef(klucz);     // spóźniona odpowiedź dla poprzedniego agenta nie zmienia tej listy
+  ktory.current = klucz;
   const proby = useRef(0);
   const wczytaj = () => {
     if (!wolno()) return;
     const znana = opcjeZPamieci(klucz);
-    pobierz().then((o) => zywy.current && o === opcjeZPamieci(klucz) && setStan({ klucz, o, nowa: o !== znana, blad: false }),
-      () => zywy.current && setStan({ klucz, o: opcjeZPamieci(klucz), nowa: false, blad: true }));
+    const tenSam = () => zywy.current && ktory.current === klucz;
+    pobierz().then((o) => tenSam() && o === opcjeZPamieci(klucz) && setStan({ klucz, o, nowa: o !== znana, blad: false }),
+      () => tenSam() && setStan({ klucz, o: opcjeZPamieci(klucz), nowa: false, blad: true }));
   };
   useEffect(() => { zywy.current = true; return () => { zywy.current = false; }; }, []);
   useEffect(() => { proby.current = 0; }, [klucz, otwarte]);
   useEffect(() => {
     const x = OPCJE.get(klucz), n = proby.current;
-    if (!x || !(x.odswieza || (stan && stan.blad && otwarte)) || n >= (otwarte ? 24 : 4)) return undefined;
+    if (!x || !(x.odswieza || (stan && stan.klucz === klucz && stan.blad && otwarte)) || n >= (otwarte ? 24 : 4)) return undefined;
     const t = setTimeout(() => { proby.current++; wczytaj(); }, (otwarte ? Math.min(1 + n, 5) : 5 * (1 + n)) * 1000);
     return () => clearTimeout(t);
   }, [klucz, otwarte, stan]);
@@ -481,11 +483,13 @@ const podlaczLokalny = (adres) => zadanie("POST", "/app/lokalne", { adres }).the
   for (const w of OPCJE.keys()) odnowOpcje(w);
   return r;
 });
+// ten sam model może mieć dwóch dostawców
+const slugModelu = (v) => String(v || "").replace(/^custom:/, "");
+const modelRozmowy = (m, d) => m.model === d.model && (!d.dostawca || slugModelu(m.provider || m.grupa) === slugModelu(d.dostawca));
 // stan z licznika (zmiana z terminala albo przed chwilą z panelu) wygrywa z zapamiętanymi opcjami
 function zLicznikiem(o, d) {
   if (!o) return o;
-  const slug = (v) => String(v || "").replace(/^custom:/, "");
-  const pasuje = (m) => m.model === d.model && (!d.dostawca || slug(m.provider || m.grupa) === slug(d.dostawca));
+  const pasuje = (m) => modelRozmowy(m, d);
   const wybrany = o.modele.find((m) => m.biezacy && pasuje(m)) || o.modele.find(pasuje);
   if (o.model === d.model && o.wysilek === d.wysilek && o.fast === d.fast
       && o.modele.every((m) => !!m.biezacy === (m === wybrany))) return o;
@@ -542,6 +546,7 @@ function Stopka({ watek }) {
   const { lista, blad: bladListy, wczytaj: przygotuj } = useListaOpcji(watek, () => opcjeWatku(watek),
     !!(menu && menu.co === "model"), () => !zapisyStopki.has(watek));
   const odswiez = () => { odnowOpcje(watek); przygotuj(); };
+  const poKoncie = () => { limityInnegoKonta(null); limityWczytaj(true); odswiez(); };
   const numerWyboru = useRef(0);
   useEffect(() => () => { numerWyboru.current++; }, [watek]);
   useEffect(przygotuj, [watek, nr]);
@@ -673,7 +678,7 @@ function Stopka({ watek }) {
     kom(Komendy.komendaModelu(m));
   };
   const o = menu && menu.co !== "wysilek" && zLicznikiem(lista, d);
-  const wycofany = !!(lista && lista.modele.some((m) => m.wycofany && m.model === d.model));
+  const wycofany = !!(lista && lista.modele.some((m) => m.wycofany && modelRozmowy(m, d)));
   const wczytuje = (tytul, teraz) => html`<div class="j-wys-g"><span class="j-wys-t">${tytul}</span><span class="j-wys-teraz">${teraz}</span></div>
     <p class="j-wm-pusto" role="status">${L("Wczytuję…", "Loading…")}</p>`;
   const trybPowod = dTryb ? ((isPL() ? dTryb.powod : dTryb.powod_en || dTryb.powod) || "") : "";
@@ -709,7 +714,7 @@ function Stopka({ watek }) {
     ${menu && menu.co === "klucz" && o && o.sesja && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Klucz API sesji", "Session API key")} klasa="is-model is-klucz">
       <${Leniwy} pakiet="kluczomp" nazwa="KluczOmp" sesja=${o.sesja} zastepczy=${wczytuje(L("Klucz API", "API key"), o.sesja.nazwa)}
         onWroc=${() => setMenu((m) => m && { ...m, co: "model" })}
-        onZapisano=${odswiez}/></${Wysuwka}>`}
+        onZapisano=${poKoncie}/></${Wysuwka}>`}
     ${menu && menu.co === "lokalny" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Model na tym komputerze", "Model on this computer")} klasa="is-model is-klucz">
       <${Leniwy} pakiet="kluczomp" nazwa="ModelLokalny" zastepczy=${wczytuje(L("Na tym komputerze", "On this computer"), "")}
         onWroc=${() => setMenu((m) => m && { ...m, co: "model" })}
@@ -746,7 +751,7 @@ function ModelStartu({ agent }) {
   const [menu, setMenu] = useState(null);              // {kotwica, co: "model"|"lokalny"}
   const wybor = useSklep((s) => s.model_startu || null);
   const url = `/opcje?agent=${encodeURIComponent(agent || "")}`;
-  const { lista, nowa, blad: bladListy, wczytaj } = useListaOpcji(url, () => listaOpcji(url, () => zadanie("GET", url)),
+  const { lista: zPamieci, nowa, blad: bladListy, wczytaj } = useListaOpcji(url, () => listaOpcji(url, () => zadanie("GET", url)),
     !!(menu && menu.co === "model"), () => true);
   const [bladNazwy, setBladNazwy] = useState(false);
   const pytanie = useRef(0), numerWyboru = useRef(0);
@@ -766,6 +771,10 @@ function ModelStartu({ agent }) {
   }, [agent]);
   // lista prosto z serwera też niesie bieżący domyślny model
   useEffect(() => { if (nowa && nowa.model) { pytanie.current++; setBladNazwy(false); setO(nowa); } }, [nowa]);
+  // Lista z pamięci karty może znać poprzedni domyślny model: okno zaznacza ten z pigułki, a lista idzie od nowa
+  const inny = !!(o && o.model && zPamieci && (zPamieci.model !== o.model || slugModelu(zPamieci.dostawca) !== slugModelu(o.dostawca)));
+  const lista = inny ? zLicznikiem(zPamieci, { model: o.model, dostawca: o.dostawca, wysilek: zPamieci.wysilek, fast: zPamieci.fast }) : zPamieci;
+  useEffect(() => { if (inny) { odnowOpcje(url); wczytaj(); } }, [inny, url]);
   if (o && !o.model && !(wybor && wybor.model)) return html`<span class="j-rozpych"></span>`;
   const model = wybor ? wybor.model : o ? o.model : "";
   const napis = model ? krotkiModel(model) : bladNazwy ? L("Model niepotwierdzony", "Model not confirmed") : L("Sprawdzam model…", "Checking model…");
@@ -813,11 +822,19 @@ function ModelStartu({ agent }) {
         onZapisano=${() => { odnowOpcje(url); wczytaj(); }}/></${Wysuwka}>`}`;
 }
 
-function limityPoZapisie(wynik) {
-  LIMITY.zmiana = {};
+// Ustawienia › Użycie: ten sam odczyt od razu w pasku rozmowy
+function limityOdczytane(wynik) {
   LIMITY.d = wynik;
   LIMITY.t = wynik ? Date.now() : 0;
   LIMITY.sluchacze.forEach((f) => f());
+}
+// odczyt zaczęty przed zmianą konta już się nie liczy
+function limityInnegoKonta(wynik) {
+  LIMITY.zmiana = {};
+  limityOdczytane(wynik);
+}
+function limityPoZapisie(wynik) {
+  limityInnegoKonta(wynik);
   OPCJE.clear();
 }
-Zasoby.daj({ Stopka, ModelStartu, limityPoZapisie });
+Zasoby.daj({ Stopka, ModelStartu, limityPoZapisie, limityOdczytane });
