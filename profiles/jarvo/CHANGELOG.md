@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Gdy brakuje potwierdzenia decyzji albo ktoś odpowiedział w innym oknie, panel prosi o sprawdzenie wyniku i nie twierdzi, że polecenie się nie wykonało.
+
 - Cofnięte, wygasłe lub nieczytelne potwierdzenie płatności nie działa jak nowe polecenie właściciela.
 
 - W wąskim oknie przyciski adresata i modelu nie nachodzą na siebie, a odznaka w menu telefonu ma większe pole dotyku.

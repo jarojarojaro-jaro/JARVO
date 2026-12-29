@@ -357,7 +357,7 @@ class KlientBramy:
             cialo["execution_generation"] = pokolenie
         odp = self._json(await self._zadanie("POST", agent, f"/v1/runs/{_przebieg(run_id)}/approval", json_=cialo))
         if odp.get("status") == "already_resolved":
-            raise BladBramy("konflikt", "prośba już rozstrzygnięta", status=409, typ="approval_not_pending")
+            raise BladBramy("konflikt", "prośba już rozstrzygnięta", status=409, typ="already_resolved", dotarlo=True)
         return odp
 
     async def dopisz(self, agent: str, run_id: str, tekst: str) -> dict:

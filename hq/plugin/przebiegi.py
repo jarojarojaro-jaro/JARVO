@@ -2443,7 +2443,9 @@ class Rejestr:
             return p
         if rid:
             self._wygasle[rid] = self.zegar()
-            self._decyzje.pop(rid, None)
+            if rid in self._decyzje:
+                # Upływ czasu nie dowodzi, że wysłana decyzja nie dotarła.
+                return self._zdejmij(p, z)
         zostaja = [x for x in prosby(p) if x["request_id"] != rid]
         z = {**z, "wygasla": True}
         if zostaja:                                      # panel dostaje wygasłą, a po niej te, które dalej czekają
@@ -2465,15 +2467,16 @@ class Rejestr:
                        "The run has stopped or is stopping. The decision was not forwarded.")
         wyslana = self._decyzje.get(request_id)
         niepewna = request_id in self._decyzje and wyslana is None
-        brak_potwierdzenia = Blad(409, "brak_potwierdzenia", "Nie udało się potwierdzić decyzji. Sprawdź wynik pracy agenta.",
-                                  "The decision could not be confirmed. Check the result of the agent's work.")
+        def brak_potwierdzenia(status: int = 409) -> Blad:
+            return Blad(status, "brak_potwierdzenia", "Nie udało się potwierdzić decyzji. Sprawdź wynik pracy agenta.",
+                        "The decision could not be confirmed. Check the result of the agent's work.")
         if p["stan"] != "czeka_na_zgode" or z is None:
             if wyslana:
                 return self._decyzja_doszla(p, wyslana, wybor)
-            raise brak_potwierdzenia if niepewna else wygasla
+            raise brak_potwierdzenia() if niepewna else wygasla
         if self.zegar() >= float(z["wygasa_at"]):
             self._wygas(p, z)
-            raise brak_potwierdzenia if niepewna else wygasla
+            raise brak_potwierdzenia() if niepewna else wygasla
         if wybor not in (z.get("wybory") or []):
             raise Blad(422, "zly_wybor", "Taki wybór nie był proponowany.", "That choice was not offered.")
         if request_id in self._odpowiadane:
@@ -2495,10 +2498,12 @@ class Rejestr:
                 if niepewna:
                     if czeka:
                         self._po_zgodzie(q, z)
-                    raise brak_potwierdzenia from None
+                    raise brak_potwierdzenia() from None
                 if czeka:
                     self._wygas(q, z)
                 raise wygasla from None
+            if niepewna:
+                raise brak_potwierdzenia(503) from None
             raise Blad(503, "brama", "Jarvo chwilowo nie odpowiada, spróbuj jeszcze raz.",
                        "Jarvo is not responding right now, try again.") from None
         except BaseException:

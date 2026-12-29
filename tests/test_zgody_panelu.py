@@ -195,6 +195,36 @@ def test_ponowienie_po_zgubionej_odpowiedzi_nie_udaje_ze_czas_minal(swiat):
     assert swiat.brama.przebiegi[swiat.p(pid)["run_id"]].odpowiedz.count("zgoda:once") == 1
 
 
+@pytest.mark.parametrize("odpowiedz_bramy", ["timeout", "already_resolved"])
+def test_nieznany_wynik_nie_zamienia_sie_w_wygasniecie(swiat, monkeypatch, odpowiedz_bramy):
+    pid, z = prosba(swiat)
+    zadanie = swiat.brama._zadanie
+    wyslane = []
+
+    async def bez_pokwitowania(metoda, sciezka, agent, dane, *reszta):
+        if sciezka.endswith("/approval"):
+            wyslane.append(dane["choice"])
+            if odpowiedz_bramy == "timeout":
+                raise httpx.ReadTimeout("Odpowiedź nie dotarła")
+            return 200, {"status": "already_resolved"}, {}
+        return await zadanie(metoda, sciezka, agent, dane, *reszta)
+
+    monkeypatch.setattr(swiat.brama, "_zadanie", bez_pokwitowania)
+    pierwsza = odpowiedz(swiat, pid, z, "once")
+    assert pierwsza.status_code == (503 if odpowiedz_bramy == "timeout" else 409)
+    if odpowiedz_bramy == "timeout":
+        swiat.sil.db.zmien_przebieg(pid, zgoda={**z, "wygasa_at": time.time() - 1})
+    for wybor in ("deny", "once"):
+        r = odpowiedz(swiat, pid, z, wybor)
+        assert r.status_code == 409 and r.json()["blad"]["kod"] == "brak_potwierdzenia"
+    assert wyslane == ["once"]
+    assert pierwsza.json()["blad"]["kod"] == "brak_potwierdzenia"
+    assert "Sprawdź wynik" in pierwsza.json()["blad"]["komunikat"]
+    assert "Check the result" in pierwsza.json()["blad"]["komunikat_en"]
+    assert not swiat.p(pid).get("zgoda")
+    assert not any(d["zgoda"].get("wygasla") for _, d in swiat.ramki("przebieg.zgoda") if d["id"] == pid)
+
+
 def test_timeout_i_odmowa_z_innego_urzadzenia_nie_potwierdzaja_zgody(swiat, monkeypatch):
     pid, z = prosba(swiat)
     poprzednie = swiat.brama._zadanie
