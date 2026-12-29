@@ -413,14 +413,10 @@ def _prace():
 def karty_w_toku(u: Uklad) -> list[dict]:
     """Karty `running` wszystkich tablic: `<dane>/kanban.db` (default) i `<dane>/kanban/boards/<tablica>/kanban.db`.
     Tablica, której nie da się odczytać, to OSError: nie wiadomo, czy ktoś nad nią pracuje."""
+    from .sprzatanie_kart import sciezki_tablic
+
     prace = _prace()
-    try:                                                 # nie glob: ten przemilcza katalog bez prawa odczytu
-        with os.scandir(u.dane / "kanban" / "boards") as wpisy:
-            tablice = sorted(w.path for w in wpisy if w.is_dir())
-    except FileNotFoundError:
-        tablice = []
-    bazy = [u.dane / "kanban.db", *(Path(t) / "kanban.db" for t in tablice)]
-    return [k for b in bazy for k in prace.karty_w_toku(b, scisle=True)]
+    return [k for b in sciezki_tablic(u.dane) for k in prace.karty_w_toku(b, scisle=True)]
 
 
 def _tury_w_toku(u: Uklad) -> list[str]:

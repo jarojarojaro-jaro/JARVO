@@ -1395,6 +1395,49 @@ def test_doctor_na_zainstalowanym(tmp_path, capsys, monkeypatch):
     assert panel["stan"] == "blad" and "JARVO_PANEL_PORT" in panel["rada"]
 
 
+@pytest.mark.parametrize("jezyk,opis", [("pl", "poza nadzorcą"), ("en", "outside")])
+def test_doctor_odroznia_odpowiadajaca_brame_od_procesu_nadzorcy(tmp_path, monkeypatch, jezyk, opis):
+    from jarvo import nadzorca
+    from test_natywne_nadzorca import atrapa_kontroli_bramy
+
+    monkeypatch.setenv("JARVO_JEZYK", jezyk)
+    u = _zainstalowane(tmp_path)
+    stan = AtrapaNadzorcy(dziala=True).status()["uslugi"]["brama"]
+    dane = {"kind": "hermes-gateway", "pid": 997, "hermes_home": str(u.dane)}
+    with atrapa_kontroli_bramy(u.dane, {"ok": True, "result": dane}):
+        assert nadzorca.zapytaj_brame(u.dane)["pid"] == 997
+        for brama in (stan, {}):
+            w = cli._nadzor_bramy(u, brama)
+            assert w["stan"] == "blad" and opis in w["opis"] and "997" in w["opis"] and w["rada"]
+        assert cli._nadzor_bramy(u, dict(stan, pidy=[997]))["stan"] == "ok"
+        assert cli._nadzor_bramy(u, dict(stan, pid=997, stan="ponowienie"))["stan"] == "blad"
+    assert cli._nadzor_bramy(u, stan)["stan"] == "blad"
+    assert cli._nadzor_bramy(u, {})["stan"] == "ok"
+
+
+@pytest.mark.parametrize("jezyk,opis", [("pl", "wykonawcy"), ("en", "worker")])
+def test_doctor_zadania_z_innej_tablicy_odroznia_rezerwacje_od_porzuconej_pracy(tmp_path, monkeypatch, jezyk, opis):
+    import sqlite3
+    from datetime import datetime, timezone
+
+    monkeypatch.setenv("JARVO_JEZYK", jezyk)
+    u = _zainstalowane(tmp_path)
+    tablica = u.dane / "kanban/boards/sklep"
+    tablica.mkdir(parents=True)
+    teraz = time.time()
+    with sqlite3.connect(tablica / "kanban.db") as db:
+        db.execute("CREATE TABLE tasks(id, status, worker_pid, worker_started_at, started_at, last_heartbeat_at, claim_expires)")
+        db.executemany("INSERT INTO tasks VALUES (?, 'running', ?, NULL, ?, ?, ?)", [
+            ("t_stara", None, teraz - 900, None, teraz - 600),
+            ("t_czeka", None, teraz - 900, None, teraz + 120),
+            ("t_dziala", os.getpid(), teraz - 900, None, None),
+            ("t_nowa", None, teraz - 900, teraz - 1, None)])
+    db.close()
+    w = cli._zadania_z_listy(u, {})
+    assert w["stan"] == "blad" and opis in w["opis"] and w["opis"].endswith(": t_stara")
+    assert cli._zadania_z_listy(u, {"gotowa_od": datetime.now(timezone.utc).isoformat()})["stan"] == "ok"
+
+
 def test_doctor_miejsce_zajete_i_wolne(tmp_path):
     """`jarvo doctor` „wolne miejsce”: ile zajmuje Jarvo (części korzenia) i ile jest wolnego; poniżej 10 GB uwaga
     z tym, ile zajmą narzędzia przy pierwszym użyciu (z manifestu), poniżej 2 GB błąd. Przed instalacją: potrzeba
