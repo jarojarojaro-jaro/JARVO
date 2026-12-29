@@ -320,7 +320,7 @@ Zgoda trafia do pliku dopiero razem z wiadomością do agenta. Gdy wiadomości n
 w rozmowie przybył wpis, zgoda od razu przepada, a panel mówi dlaczego. Po awarii panelu między tymi zapisami zgoda idzie
 do agenta przy starcie, raz; jeśli rozmowa, jej adresat albo decyzja się zmieniły, przepada. Zgody, którą agent już
 dostał, błąd bazy nie zabiera. Samo odtworzenie pliku zgód z kopii nie uruchamia zadania. Panel rozstrzyga jedną decyzję
-naraz: „Nie” kliknięte po zerwanym połączeniu czeka na trwającą zgodę i ją cofa.
+naraz. Odmowa odebrana podczas przygotowania zgody zatrzymuje jej przekazanie, a po przekazaniu cofa niewykorzystaną zgodę.
 „Nie” zamyka tę prośbę także w drugim oknie panelu. Cofnięcie niewykorzystanej zgody blokuje jej użycie.
 Jeżeli Komputer zdążył już zarezerwować próbę, panel informuje o konieczności sprawdzenia wyniku.
 Uszkodzony rejestr blokuje płatność i zapis kolejnych zgód. Ponowienie tego samego żądania

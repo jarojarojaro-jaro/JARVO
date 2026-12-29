@@ -243,6 +243,7 @@ c_uint
 c_ulong
 c_void_p
 calcsize
+call_soon
 call_soon_threadsafe
 call_sync
 callback

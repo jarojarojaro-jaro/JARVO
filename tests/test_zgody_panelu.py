@@ -400,12 +400,15 @@ def test_zgoda_przepada_gdy_baza_nie_zatwierdzi_wiadomosci(swiat, klikniecie):
     assert klikniecie.rejestr() == [] and klikniecie.wlasciciel() == [] and klikniecie.slady() == 0
 
 
-@pytest.mark.parametrize("chwila", ["odczyt rozmowy", "przed przekazaniem"])
+@pytest.mark.parametrize("chwila", ["przed odczytem", "po odczycie", "przed przekazaniem"])
 def test_nowa_wiadomosc_w_trakcie_klikniecia_zatrzymuje_zgode(swiat, klikniecie, monkeypatch, chwila):
-    cel, nazwa = (M.scalanie, "os_watku") if chwila == "odczyt rozmowy" else (zk(), "przygotuj_zgode_platnosci")
+    cel, nazwa = (zk(), "przygotuj_zgode_platnosci") if chwila == "przed przekazaniem" else (M.scalanie, "os_watku")
     oryginal = getattr(cel, nazwa)
 
     def z_wiadomoscia(*a, **kw):
+        if chwila == "przed odczytem":
+            klikniecie.napisz()
+            return oryginal(*a, **kw)
         wynik = oryginal(*a, **kw)
         klikniecie.napisz()
         return wynik
@@ -422,7 +425,7 @@ def test_nowa_wiadomosc_w_trakcie_klikniecia_zatrzymuje_zgode(swiat, klikniecie,
 
 
 def test_odmowa_po_zerwanym_polaczeniu_wygrywa_ze_zgoda(swiat, klikniecie, monkeypatch):
-    """Telefon zmienił sieć w połowie zgody, a właściciel kliknął „Nie”: odmowa czeka na zgodę i ją cofa."""
+    """Odmowa dociera do silnika podczas przygotowania zgody. Agent nie dostaje zlecenia zakupu nawet na chwilę."""
     oryginal, w_polowie, puszczaj = zk().przygotuj_zgode_platnosci, threading.Event(), threading.Event()
 
     def powoli(*a, **kw):
@@ -440,25 +443,38 @@ def test_odmowa_po_zerwanym_polaczeniu_wygrywa_ze_zgoda(swiat, klikniecie, monke
             zgoda.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await zgoda
-            odmowa = asyncio.create_task(k.post(klikniecie.adres + "/odmowa-platnosci", json=klikniecie.body))
-            await asyncio.sleep(0.3)
-            assert not odmowa.done()
-            puszczaj.set()
-            return await odmowa
+            wykonaj = swiat.sil.wykonaj
+
+            def po_wejsciu_odmowy(coro):
+                async def z_sygnalem():
+                    # Sygnalizuj po oddaniu pętli przez drugie żądanie, gdy już czeka na pierwsze.
+                    asyncio.get_running_loop().call_soon(puszczaj.set)
+                    return await coro
+                return wykonaj(z_sygnalem())
+
+            monkeypatch.setattr(swiat.sil, "wykonaj", po_wejsciu_odmowy)
+            return await k.post(klikniecie.adres + "/odmowa-platnosci", json=klikniecie.body)
 
     r = asyncio.run(przebieg())
     assert r.status_code == 200 and r.json()["odmowa"] is True
     z, = klikniecie.rejestr()
     assert "odmowa_at" in z and zk().zgoda_platnosci(swiat.home, SKLEP) is None
-    assert klikniecie.wlasciciel() == [ZGODA, f"Nie zgadzam się na płatność: 5 PLN, {SKLEP}."]
+    assert klikniecie.wlasciciel() == [f"Nie zgadzam się na płatność: 5 PLN, {SKLEP}."]
     assert kod(klikniecie.klik()) == (409, "rozstrzygnieta_prosba")
+    T.czekaj(lambda: swiat.brama.runs("jarvo"), 10, "odmowa dotarła do agenta")
+    wejscia = [p["cialo"]["input"] for p in swiat.brama.runs("jarvo")]
+    assert len(wejscia) == 1 and "Nie zgadzam się" in wejscia[0] and ZGODA not in wejscia[0]
 
 
 def test_blad_bazy_nie_zabiera_zgody_ktora_agent_dostal(swiat, klikniecie, monkeypatch):
     nadaj = swiat.hub.nadaj
 
+    def bez_odczytu(*_):
+        raise sqlite3.OperationalError("database is locked")
+
     def awaria(typ, *a, **kw):
         if typ == "watek.wpis":                                     # pierwsza czynność po zatwierdzeniu wiadomości
+            m.setattr(swiat.sil.db, "wpis_po_kluczu", bez_odczytu)
             raise sqlite3.OperationalError("disk I/O error")
         return nadaj(typ, *a, **kw)
 
@@ -467,9 +483,6 @@ def test_blad_bazy_nie_zabiera_zgody_ktora_agent_dostal(swiat, klikniecie, monke
         assert kod(klikniecie.klik()) == (503, "zapis_wysylki")
     z, = klikniecie.rejestr()
     assert zk().zgoda_platnosci(swiat.home, SKLEP) == z
-
-    def bez_odczytu(*_):
-        raise sqlite3.OperationalError("database is locked")
 
     with monkeypatch.context() as m:                                # ponowienie, a bazy nie da się zapytać o wpis
         m.setattr(swiat.sil.db, "wpis_po_kluczu", bez_odczytu)
@@ -506,6 +519,25 @@ def test_zgoda_po_awarii_panelu_idzie_do_agenta_albo_przepada(swiat, klikniecie,
         swiat.restart()
         time.sleep(0.3)
     assert len(prace()) == (0 if zmiana else 1)
+
+
+def test_odzyskanie_pomija_usuwana_probe_i_obsluguje_nastepna_rozmowe(swiat, klikniecie):
+    db = swiat.sil.db
+    proba = db.utworz_watek(probna=True)["id"]
+    db.ustaw_meta(M.rozmowy.proba.META + proba, "1")
+    for wid, sklep in ((proba, "test.test"), (klikniecie.wid, SKLEP)):
+        zrodlo = f"{wid}:m_1"
+        db.ustaw_meta(T.trasy._slad_klikniecia(zrodlo, "jarvo", "5 PLN", sklep), db.koniec_watku(wid))
+        zk().zapisz_zgode_platnosci(swiat.home, "5 PLN", sklep, zrodlo=zrodlo, adresat="jarvo")
+
+    async def odzyskaj():
+        await swiat.sil.wykonaj_fn(T.trasy.odzyskaj_zgody, swiat.sil)
+
+    asyncio.run(odzyskaj())
+    assert klikniecie.slady() == 0
+    assert zk().zgoda_platnosci(swiat.home, "test.test") is None
+    assert db.wpisy(proba) == []
+    assert klikniecie.wlasciciel() == [ZGODA]
 
 
 def test_wycofanie_zostawia_uzyta_i_cudza_zgode(tmp_path):

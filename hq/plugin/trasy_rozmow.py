@@ -74,7 +74,7 @@ import threading
 import unicodedata
 import weakref
 import zipfile
-from collections import deque
+from collections import Counter, deque
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Literal
@@ -182,7 +182,7 @@ def _odtworz_przekazanie(sil, zk, z: dict, wid: str, slad: str, koniec: str) -> 
     """Przebieg z brakującą wiadomością; None, gdy rozmowa, jej adresat albo decyzja zmieniły się od kliknięcia."""
     db = sil.db
     w = db.watek(wid)
-    if not w or w.get("usuniety_at") or w.get("archiwum"):
+    if not w or w.get("usuniety_at") or w.get("usuwanie") or w.get("archiwum"):
         return None
     agent = w.get("koordynator") or "jarvo"
     if w.get("rozmowca"):
@@ -886,8 +886,11 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             nowe, do_ogloszenia, dolaczyli = [], [], []
             zgoda = prz.get("zgoda")                # przekazanie zgody na płatność (przekaz_zgode)
             with db.zapis_wysylki():
-                if zgoda and db.koniec_watku(wid) != zgoda["koniec"]:
-                    raise zmiana_rozmowy()
+                if zgoda:
+                    if odmowy[zgoda["prosba"]]:
+                        raise blad_zgody(zgoda_karty().RozstrzygnietaProsba(), False)
+                    if db.koniec_watku(wid) != zgoda["koniec"]:
+                        raise zmiana_rozmowy()
                 w = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=body.tekst, tresc=tresc, adresaci=adresaci, tryb=tryb,
                                   zalaczniki=prz["zalaczniki"], obrazy=obrazy, dane=dane, klucz=body.klucz)
                 if blokada_floty and not w.get("powtorzony"):
@@ -1287,14 +1290,30 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
 
     zamki_platnosci: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()     # pętla silnika → zamek decyzji
 
+    odmowy = Counter()
+
+    @contextlib.asynccontextmanager
+    async def kolej_decyzji(prosba, odmowa):
+        # Zanim odmowa dostanie zamek, trwające przygotowanie musi już widzieć, że nie wolno ogłaszać zgody.
+        if odmowa:
+            odmowy[prosba] += 1
+        try:
+            async with zamki_platnosci.setdefault(asyncio.get_running_loop(), asyncio.Lock()):
+                yield
+        finally:
+            if odmowa:
+                odmowy[prosba] -= 1
+                if not odmowy[prosba]:
+                    del odmowy[prosba]
+
     async def rozstrzygnij_platnosc(sil, wid: str, body: ZgodaPlatnosciBody, odmowa: bool) -> dict:
-        """Na pętli silnika, jedna decyzja naraz i do końca także po zerwanym połączeniu: odmowa kliknięta w trakcie
-        zgody czeka na jej wynik i ją cofa."""
-        async with zamki_platnosci.setdefault(asyncio.get_running_loop(), asyncio.Lock()):
+        """Na pętli silnika, jedna decyzja naraz i do końca także po zerwanym połączeniu."""
+        chce = {"kwota": " ".join(body.kwota.split()), "odbiorca": body.odbiorca.strip().lower()}
+        prosba = (asyncio.get_running_loop(), wid, body.pozycja, chce["kwota"], chce["odbiorca"])
+        async with kolej_decyzji(prosba, odmowa):
             zk = zgoda_karty()
             w = sprawdz_watek(sil.db.watek(wid), kosz=False)
             adresat = adresat_rozmowcy(sil, w) or w.get("koordynator") or "jarvo"
-            chce = {"kwota": " ".join(body.kwota.split()), "odbiorca": body.odbiorca.strip().lower()}
             slad = _slad_klikniecia(f"{wid}:{body.pozycja}", adresat, **chce)
             decyzja = await asyncio.to_thread(zapisz_decyzje, sil, wid, body.pozycja, chce, adresat, slad, odmowa)
             if decyzja is None:
@@ -1308,7 +1327,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                 prz = przygotuj_wysylke(msg, w.get("koordynator") or "jarvo", adresat)
                 wynik = await wyslij_na_silniku(sil, wid, msg, prz)
                 return {"odmowa": True, "wpis": wynik["wpis"]["id"]}
-            przekazanie = {"koniec": "", "nowa": zgoda if nowa else None, "zapisana": False}
+            przekazanie = {"koniec": "", "nowa": zgoda if nowa else None, "zapisana": False, "prosba": prosba}
             try:
                 przekazanie["koniec"] = sil.db.meta(slad) or ""
                 wynik = await przekaz_zgode(sil, wid, w, zgoda, adresat, przekazanie)
@@ -1371,6 +1390,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                 # Stare okno może nadal pokazywać przycisk po nowszej wiadomości właściciela. Ponowienie zapisanego
                 # kliknięcia zwraca dotychczasowy wynik i liczy zmiany od pierwszego.
                 if nowsza_wiadomosc:
+                    if sil.db.koniec_watku(wid) != koniec:
+                        raise zmiana_rozmowy()
                     raise zk.NieaktualnaProsba("Po prośbie wpłynęła wiadomość właściciela")
                 sil.db.ustaw_meta(slad, koniec)
             return zk.przygotuj_zgode_platnosci(sil.home, **pola)
@@ -1398,6 +1419,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         if wynik is None:
             return await _wyslij_na_silniku(sil, wid, msg, {**prz, "zgoda": przekazanie})
         # Awaria po INSERT wpisu i przed INSERT przebiegu. Odtwarzamy tylko brakujące zlecenie.
+        if odmowy[przekazanie["prosba"]]:
+            raise blad_zgody(zgoda_karty().RozstrzygnietaProsba(), False)
         wpis = wynik["wpis"]
         if wpis["tekst"] == msg.tekst and wpis["adresaci"] == prz["adresaci"] and len(prz["adresaci"]) == 1:
             p = sil.rejestr.zlec(watek_id=wid, wpis_id=wpis["id"], agent=prz["adresaci"][0],

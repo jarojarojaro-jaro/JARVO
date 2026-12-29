@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Odmowa podczas przygotowywania zgody zatrzymuje zlecenie, a usuwana próba nie przerywa przywracania pozostałych rozmów.
+
 - Gdy brakuje potwierdzenia decyzji albo ktoś odpowiedział w innym oknie, panel prosi o sprawdzenie wyniku i nie twierdzi, że polecenie się nie wykonało.
 
 - Cofnięte, wygasłe lub nieczytelne potwierdzenie płatności nie działa jak nowe polecenie właściciela.
