@@ -178,14 +178,15 @@ def _wybuch(_tekst, scope):
 def test_zapis_czeka_gdy_kontrola_nie_odpowiada(swiat, monkeypatch, funkcja):
     s = swiat
     przed = s.plik.read_bytes()
+    wersja = s.c.get("/p/pamiec").json()["memory"]["wersja"]
     with monkeypatch.context() as m:
         ustaw_skaner(m, funkcja)
-        r = _put(s, ["Patrol co 30 minut", "Brief o 08:00"])
+        r = _put(s, ["Patrol co 30 minut", "Brief o 08:00"], wersja)
         b = r.json()["blad"]
         assert r.status_code == 503 and b["kod"] == "skaner_niedostepny"
         assert "nic nie zostało zapisane" in b["komunikat"] and "nothing was saved" in b["komunikat_en"]
         assert s.plik.read_bytes() == przed
-    assert _put(s, ["Patrol co 30 minut", "Brief o 08:00"]).status_code == 200      # ten sam zapis, gdy kontrola wróci
+    assert _put(s, ["Patrol co 30 minut", "Brief o 08:00"], wersja).status_code == 200
     assert s.plik.read_text(encoding="utf-8") == "Patrol co 30 minut\n§\nBrief o 08:00"
 
 
@@ -226,6 +227,74 @@ def test_dwie_sesje_zapisuja_naraz(swiat):
     assert przegrana["kod"] == "zmieniona" and przegrana["aktualna"]["wpisy"] == listy[wygrana]
     # odpowiedź na udany zapis nie doszła i karta ponawia go ze starą wersją: sukces, nie „ktoś zmienił”
     assert _put(s, listy[wygrana], wersja).status_code == 200
+    assert _put(s, ["Późniejsza zmiana"]).status_code == 200
+    assert _put(s, listy[wygrana], wersja).status_code == 409
+    for niepoprawne in (None, {}, [1]):
+        r = _put(s, niepoprawne, wersja)
+        assert r.status_code == 400 and r.json()["blad"]["kod"] == "zly_wpis"
+    assert s.plik.read_text(encoding="utf-8") == "Późniejsza zmiana"
+
+
+def test_ponowienie_po_awarii_kontroli_nie_nadpisuje_zmian(swiat, monkeypatch):
+    s = swiat
+    wersja = s.c.get("/p/pamiec").json()["memory"]["wersja"]
+    with monkeypatch.context() as m:
+        ustaw_skaner(m, _wybuch)
+        assert _put(s, ["Mój szkic"], wersja).status_code == 503
+    s.plik.write_text("Zmiana w drugiej karcie", encoding="utf-8")
+    assert _put(s, ["Mój szkic"], wersja).status_code == 409
+    assert s.plik.read_text(encoding="utf-8") == "Zmiana w drugiej karcie"
+
+
+def test_dwie_pamieci_roznych_agentow_i_profil_spoza_floty(swiat):
+    s = swiat
+    s.sk.stan.mkdir(parents=True, exist_ok=True)
+    (s.sk.stan / "wiedza-agenci.json").write_text('{"jarvo-web":{},"jarvo-ads":{}}', encoding="utf-8")
+    (s.dane / "profiles/jarvo-web/memories").mkdir(parents=True)
+    assert s.c.get("/p/pamiec?profil=obcy").status_code == 400
+    assert s.c.get("/p/pamiec?profil=jarvo-ads").status_code == 404
+
+    def zmien(profil):
+        p = s.c.get(f"/p/pamiec?profil={profil}").json()["user"]
+        return s.c.put(f"/p/pamiec/user?profil={profil}", headers=H, json={"wersja": p["wersja"], "wpisy": [profil]})
+
+    with ThreadPoolExecutor(2) as pula:
+        a, b = pula.map(zmien, ["jarvo", "jarvo-web"])
+    assert (a.status_code, b.status_code) == (200, 200)
+    for agent in ("jarvo", "jarvo-web"):
+        assert s.c.get(f"/p/pamiec?profil={agent}").json()["user"]["wpisy"] == [agent]
+    assert "Brief o 07:50" in s.plik.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("awaria", ["zajete", "log", "git", "indeks"])
+def test_plik_zapisany_mimo_awarii_dalszych_krokow(swiat, monkeypatch, awaria):
+    s, panel = swiat, swiat.api.PANEL
+    katalog = s.plik.parents[1]
+    s.lib.synchronizuj_pamiec(s.sk, katalog, "jarvo")
+    sciezka = s.lib.notatka_pamieci("jarvo", "memory")[0]
+
+    def przerwij(*_a, **_kw):
+        if awaria == "git":
+            raise subprocess.CalledProcessError(1, ["git", "commit"])
+        raise RuntimeError(awaria)
+
+    with monkeypatch.context() as m:
+        if awaria == "zajete":
+            m.setattr(s.lib, "synchronizuj_pamiec", lambda *_: {"zajete": True})
+        elif awaria == "indeks":
+            m.setattr(panel, "_ix", przerwij)
+        else:
+            m.setattr(s.sk, "punkt_zapisu" if awaria == "git" else "dopisz_log", przerwij)
+        r = _put(s, ["Odbiór w piątek"])
+        assert r.status_code == 200 and r.json()["lustro"] is False
+    assert s.plik.read_text(encoding="utf-8") == "Odbiór w piątek"
+    n = s.c.get("/p/note", params={"path": sciezka}).json()
+    assert "Odbiór w piątek" in n["tresc"] and "07:50" not in n["tresc"]
+    if awaria == "zajete":
+        assert n["lustro"] is False and "07:50" in s.sk.wczytaj(sciezka).tresc
+    s.lib.synchronizuj_pamiec(s.sk, katalog, "jarvo")
+    n = s.c.get("/p/note", params={"path": sciezka}).json()
+    assert n.get("lustro", True) and "Odbiór w piątek" in n["tresc"]
 
 
 def test_awaria_lustra_nie_udaje_bledu_zapisu(swiat, monkeypatch):

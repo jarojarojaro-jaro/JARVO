@@ -294,14 +294,15 @@ function mozgPamiec(wpisy, limit) {
   return { wpisy: w, uzyte, ponad: Math.max(0, uzyte - limit), zly: w.findIndex((x) => /(^|\n)§(\n|$)/.test(x)) };
 }
 const MOZG_BLEDY_PAMIECI = {
-  zmieniona: ["W międzyczasie ktoś zmienił tę pamięć (na przykład Jarvo w rozmowie). Wczytaj ponownie i nanieś zmianę jeszcze raz.",
-    "Someone changed this memory in the meantime (for example Jarvo in a chat). Reload it and make your change again."],
+  zmieniona: ["Pamięć zmieniła się w innym oknie lub rozmowie. Wczytaj nowy zapis i porównaj go ze swoim szkicem.",
+    "Memory changed in another window or chat. Reload the current entries and compare them with your draft."],
+  odswiez: ["Nie udało się sprawdzić, czy wpisy są aktualne.", "Could not check whether these entries are up to date."],
   limit: ["Za dużo tekstu jak na limit pamięci. Skróć albo usuń któryś wpis.", "Too much text for the memory limit. Shorten or remove an entry."],
   pusty_wpis: ["Ten wpis jest pusty. Wpisz treść albo go usuń.", "This entry is empty. Type something or remove it."],
-  zly_wpis: ["Jarvo nie przyjmie tego wpisu: jest powtórzony, wygląda na hasło albo klucz, ma linię z samym znakiem § albo nie przeszedł kontroli bezpieczeństwa. Popraw go albo usuń.",
-    "Jarvo will not accept this entry: it is a duplicate, looks like a password or key, has a line with just § or failed the safety check. Fix or remove it."],
+  zly_wpis: ["Nie można przyjąć wpisu: powtarza się, wygląda na hasło albo klucz, ma linię z samym znakiem § albo nie przeszedł kontroli bezpieczeństwa. Popraw go albo usuń.",
+    "The entry is a duplicate, looks like a password or key, has a line with just § or failed the safety check. Fix or remove it."],
   paragraf: ["Wpis nie może mieć linii z samym znakiem §: nim pamięć oddziela wpisy.", "An entry cannot have a line with just §: it separates entries."],
-  zajeta: ["Jarvo właśnie zapisuje pamięć. Spróbuj za chwilę.", "Jarvo is writing to his memory right now. Try again in a moment."],
+  zajeta: ["Trwa inny zapis pamięci. Spróbuj za chwilę.", "Another memory save is in progress. Try again shortly."],
   skaner_niedostepny: ["Kontrola bezpieczeństwa wpisów nie odpowiada, więc nic nie zostało zapisane. Spróbuj jeszcze raz za chwilę.",
     "The entry safety check is not responding, so nothing was saved. Try again in a moment."],
   wczytaj: ["Nie udało się wczytać pamięci.", "Could not load the memory."],
@@ -387,62 +388,103 @@ const MozgWstecz = ({ w, sama }) => w && html`<a class=${cx("j-mozg-wstecz", sam
 // edytor wpisów pamięci (`klucz`: memory|user, `profil`: agent floty, puste = Jarvo): lista pól, dodaj/usuń, licznik
 // z limitem, Zapisz/Anuluj, 409 = wczytaj ponownie. Esc bez zmian zamyka edytor (ze zmianami nic nie robi, żeby nie
 // zgubić tekstu), Ctrl+Enter zapisuje.
-function MozgPamiec({ klucz, profil, onZapis, onKoniec }) {
+function MozgPamiec({ klucz, profil, odsw, przedWyjsciem, onZapis, onKoniec }) {
   const [st, setSt] = useState(null), [wpisy, setWpisy] = useState([]), [blad, setBlad] = useState(""), [trwa, setTrwa] = useState(false);
-  const [wiersz, setWiersz] = useState(-1);   // pole wskazane przez serwer (400 z `indeks`)
-  const lista = useRef(null), nr = useRef(0), dodano = useRef(false);
+  const [wiersz, setWiersz] = useState(-1), [proba, ponow] = useState(0), [kopia, setKopia] = useState(null);
+  const [wyjscie, setWyjscie] = useState(null);
+  const lista = useRef(null), nr = useRef(0), dodano = useRef(false), aktualny = useRef(null), zapis = useRef(false);
   const q = profil ? `?profil=${encodeURIComponent(profil)}` : "";
-  const wczytaj = () => {
-    setSt(null); setBlad(""); setTrwa(false); setWiersz(-1);
-    zadanie("GET", `/pamiec${q}`, undefined, MOZG_WIEDZA).then((d) => {
-      const p = d && d[klucz];
-      if (!p || !Array.isArray(p.wpisy)) throw new Error(klucz);
-      setSt(p); setWpisy((p.wpisy.length ? p.wpisy : [""]).map((t) => [++nr.current, t]));
-    }).catch(() => setBlad("wczytaj"));
+  const sp = mozgPamiec(wpisy.map((x) => x[1]), st ? st.limit : Infinity);
+  const zmiana = !!st && JSON.stringify(sp.wpisy) !== JSON.stringify(st.wpisy);
+  const chron = zmiana || !!kopia;
+  const zamknij = (wyjdz) => {
+    if (zapis.current) return;
+    if (chron) setWyjscie(() => wyjdz);
+    else wyjdz();
   };
-  useEffect(wczytaj, [profil, klucz]);
+  // Czytanie zainicjowane przed pierwszym znakiem może wrócić po nim. Liczy się bieżący szkic.
+  React.useLayoutEffect(() => {
+    aktualny.current = { st, zmiana };
+    przedWyjsciem.current = zamknij;
+    return () => { aktualny.current = null; przedWyjsciem.current = null; };
+  });
+  useEffect(() => {
+    if (zapis.current) return;
+    let zywy = true;
+    zadanie("GET", `/pamiec${q}`, undefined, MOZG_WIEDZA).then((d) => {
+      if (!zywy || !aktualny.current || zapis.current) return;
+      const p = d && d[klucz], teraz = aktualny.current;
+      if (!p || !Array.isArray(p.wpisy)) throw new Error(klucz);
+      if (teraz.st?.wersja === p.wersja) {
+        setBlad((b) => b === "odswiez" ? "" : b);
+        return;
+      }
+      if (teraz.zmiana) { setBlad("zmieniona"); return; }
+      setSt(p); setWpisy((p.wpisy.length ? p.wpisy : [""]).map((t) => [++nr.current, t]));
+      setBlad(""); setWiersz(-1);
+    }).catch(() => {
+      if (zywy && aktualny.current && !zapis.current) setBlad(aktualny.current.st ? "odswiez" : "wczytaj");
+    });
+    return () => { zywy = false; };
+  }, [profil, klucz, odsw, proba]);
+  const wczytaj = () => {
+    if (zmiana) setKopia(wpisy.map((x) => x[1]));
+    setSt(null); setBlad(""); setWiersz(-1); ponow((x) => x + 1);
+  };
   useEffect(() => {
     if (!dodano.current) return;
     dodano.current = false;
     const pola = lista.current ? lista.current.querySelectorAll("textarea") : [];
     if (pola.length) pola[pola.length - 1].focus();
   }, [wpisy.length]);
-  const sp = mozgPamiec(wpisy.map((x) => x[1]), st ? st.limit : Infinity);
   // numer wpisu z serwera (`indeks`) i ze sprawdzenia „§” liczy tylko niepuste; pole na liście ma swój numer
   const niepuste = wpisy.map((x, i) => (x[1].trim() ? i : -1)).filter((i) => i >= 0), zlyWiersz = sp.zly >= 0 ? niepuste[sp.zly] : wiersz;
-  const zmiana = !!st && JSON.stringify(sp.wpisy) !== JSON.stringify(st.wpisy);
   const mozna = zmiana && !sp.ponad && sp.zly < 0 && !trwa;
   const zapisz = () => {
-    if (!mozna) return;
+    if (!mozna || zapis.current) return;
+    zapis.current = true;
     setTrwa(true); setBlad(""); setWiersz(-1);
-    zadanie("PUT", `/pamiec/${klucz}${q}`, { wpisy: sp.wpisy, wersja: st.wersja }, MOZG_WIEDZA).then((r) => onZapis(!!r && r.lustro === false), (e) => {
+    zadanie("PUT", `/pamiec/${klucz}${q}`, { wpisy: sp.wpisy, wersja: st.wersja }, MOZG_WIEDZA).then((r) => {
+      if (aktualny.current) onZapis(r.lustro === false);
+    }, (e) => {
+      if (!aktualny.current) return;
+      zapis.current = false;
       const ix = e && e.dane && e.dane.indeks;
       setTrwa(false); setBlad(mozgBladPamieci(e)); setWiersz(Number.isInteger(ix) && niepuste[ix] !== undefined ? niepuste[ix] : -1);
     });
   };
   const klawisz = (e) => {
-    if (e.key === "Escape") { e.stopPropagation(); if (!zmiana) onKoniec(); }
+    if (e.key === "Escape") { e.stopPropagation(); if (!chron) zamknij(onKoniec); }
     else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); zapisz(); }
   };
   const komunikat = (k) => html`<p role="alert" class="j-mozg-pam-blad">${zlyWiersz >= 0 && k !== "zmieniona" && L(`Wpis ${zlyWiersz + 1}: `, `Entry ${zlyWiersz + 1}: `)}${mozgN(MOZG_BLEDY_PAMIECI[k])}
-    ${(k === "zmieniona" || k === "wczytaj") && html` <button type="button" class="j-mozg-wiecej" onClick=${wczytaj}>${L("Wczytaj ponownie", "Reload")}</button>`}</p>`;
-  if (!st) return html`<div class="j-mozg-pam">${blad ? komunikat(blad) : html`<${Spinner}/>`}</div>`;
+    ${["zmieniona", "wczytaj", "odswiez"].includes(k) && html` <button type="button" class="j-mozg-wiecej" onClick=${wczytaj}>${L("Wczytaj ponownie", "Reload")}</button>`}</p>`;
+  const anuluj = html`<${Przycisk} maly disabled=${trwa} onClick=${() => zamknij(onKoniec)}>${L("Anuluj", "Cancel")}</${Przycisk}>`;
+  const zostan = () => setWyjscie(null);
+  const ochrona = html`${wyjscie && html`<${Okno} tytul=${L("Odrzucić szkic?", "Discard the draft?")} onZamknij=${zostan} stopka=${html`
+    <${Przycisk} data-fokus="" onClick=${zostan}>${L("Wróć do edycji", "Keep editing")}</${Przycisk}>
+    <${Przycisk} rodzaj="niebezpieczny" onClick=${wyjscie}>${L("Odrzuć szkic", "Discard draft")}</${Przycisk}>`}>
+    <p class="j-okno-p">${L("Niezapisane zmiany zostaną utracone.", "Unsaved changes will be lost.")}</p></${Okno}>`}
+    ${kopia && html`<div class="j-mozg-info" data-szkic=""><b>${L("Twój szkic sprzed odświeżenia", "Your draft before reloading")}</b>
+      ${kopia.map((tekst, i) => html`<p key=${i} style=${{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>${tekst}</p>`)}</div>`}`;
+  if (!st) return html`<div class="j-mozg-pam" onKeyDown=${klawisz}>${ochrona}${blad ? komunikat(blad) : html`<${Spinner}/>`}${anuluj}</div>`;
   return html`<div class="j-mozg-pam" role="group" aria-label=${L("Zmiana pamięci", "Edit memory")} onKeyDown=${klawisz}>
+    ${ochrona}
     <p class="j-mozg-opis">${profil ? L("Jeden wpis to jedna rzecz, którą agent ma pamiętać. Zmiana działa od następnej rozmowy z nim.",
       "One entry is one thing for the agent to remember. The change works from its next chat.")
       : L("Jeden wpis to jedna rzecz, którą Jarvo ma pamiętać. Zmiana działa od następnej rozmowy z Jarvem.",
       "One entry is one thing for Jarvo to remember. The change works from Jarvo's next chat.")}</p>
     <ol ref=${lista}>${wpisy.map(([k, t], i) => html`<li key=${k}>
-      <textarea rows="2" value=${t} aria-label=${L(`Wpis ${i + 1}`, `Entry ${i + 1}`)} aria-invalid=${i === zlyWiersz ? "true" : undefined}
+      <textarea rows="2" value=${t} disabled=${trwa} aria-label=${L(`Wpis ${i + 1}`, `Entry ${i + 1}`)} aria-invalid=${i === zlyWiersz ? "true" : undefined}
         onInput=${(e) => { const v = e.target.value; setWpisy((l) => l.map((x) => (x[0] === k ? [k, v] : x))); }}></textarea>
-      <${Przycisk} rodzaj="cichy" maly ikona="trash" etykieta=${L(`Usuń wpis ${i + 1}`, `Remove entry ${i + 1}`)} onClick=${() => { setWiersz(-1); setWpisy((l) => l.filter((x) => x[0] !== k)); }}/>
+      <${Przycisk} rodzaj="cichy" maly disabled=${trwa} ikona="trash" etykieta=${L(`Usuń wpis ${i + 1}`, `Remove entry ${i + 1}`)} onClick=${() => { setWiersz(-1); setWpisy((l) => l.filter((x) => x[0] !== k)); }}/>
     </li>`)}</ol>
-    <button type="button" class="j-mozg-wiecej" onClick=${() => { dodano.current = true; setWpisy((l) => [...l, [++nr.current, ""]]); }}>+ ${L("Dodaj wpis", "Add entry")}</button>
+    <button type="button" class="j-mozg-wiecej" disabled=${trwa} onClick=${() => { dodano.current = true; setWpisy((l) => [...l, [++nr.current, ""]]); }}>+ ${L("Dodaj wpis", "Add entry")}</button>
     <p class=${cx("j-mozg-pam-licz", sp.ponad > 0 && "is-ponad")} aria-live="polite">${L(`${sp.uzyte} z ${st.limit} znaków`, `${sp.uzyte} of ${st.limit} characters`)}${sp.ponad > 0 && L(`: o ${sp.ponad} za dużo`, `: ${sp.ponad} too many`)}</p>
     ${(blad || sp.zly >= 0) && komunikat(sp.zly >= 0 ? "paragraf" : blad)}
     <div class="j-mozg-akcje">
       <${Przycisk} rodzaj="glowny" maly disabled=${!mozna} onClick=${zapisz}>${trwa ? L("Zapisuję…", "Saving…") : L("Zapisz", "Save")}</${Przycisk}>
-      <${Przycisk} maly onClick=${onKoniec}>${L("Anuluj", "Cancel")}</${Przycisk}>
+      ${anuluj}
     </div>
   </div>`;
 }
@@ -522,16 +564,16 @@ const kluczNotatki = (z, id, w) => JSON.stringify([z.klucz, id, w.zmieniono, w.s
 function pobierzNotatke(z, id, w) {
   return czytajRaz(notatkiMozgu, kluczNotatki(z, id, w), () => z.rodzaj === "skarbiec"
     ? zadanie("GET", `/note?path=${encodeURIComponent(id)}`, undefined, MOZG_WIEDZA)
-    : zadanie("GET", `/mozg/${encodeURIComponent(z.klucz)}/notatka?id=${encodeURIComponent(id)}`));
+    : zadanie("GET", `/mozg/${encodeURIComponent(z.klucz)}/notatka?id=${encodeURIComponent(id)}`), () => false);
 }
-function MozgStrona({ z, id, dane, mapa, href, cel, nazwaMiejsca, barwa, wstecz, sekcja, odsw, onOdswiez, onClose }) {
+function MozgStrona({ z, id, dane, mapa, href, cel, nazwaMiejsca, barwa, wstecz, sekcja, odsw, onOdswiez, onClose, przedWyjsciem, ostrzezenie }) {
   const [swieza, setN] = useState(null), [wszystkie, setWszystkie] = useState(false), [edytor, setEdytor] = useState(""), [zapisano, setZapisano] = useState(false);
   const ref = useRef(null), info = useRef(null);
   const skarbiec = z.rodzaj === "skarbiec", w = dane.byId.get(id) || {}, url = mozgUrl(z, id);
   const klucz = kluczNotatki(z, id, w);
   // podczas odświeżania stoi poprzednia treść tej samej notatki (widok ma klucz z id); „Edytuj” czeka tylko na pierwszą
   // odpowiedź serwera, bo wyłączony w chwili odświeżania gubiłby kliknięcie (edytor pamięci i tak czyta świeży stan)
-  const n = swieza ? swieza.dane : notatkiMozgu.get(klucz)?.dane;
+  const n = swieza?.dane;
   useEffect(() => { ref.current.focus(); setEdytor(""); setZapisano(false); }, [id]);
   useEffect(() => {
     let zywy = true;
@@ -574,7 +616,7 @@ function MozgStrona({ z, id, dane, mapa, href, cel, nazwaMiejsca, barwa, wstecz,
   // skarbca = uwaga do Jarva, notatka źródła z rozmówcą (Kernel) = szkic prośby w jego rozmowie
   const pam = skarbiec && edycja === "pamiec" && (pamiec === "memory" || pamiec === "user");
   const edytuj = !skarbiec ? (z.rozmowca ? () => mozgPoprosRozmowce(z.rozmowca, `${id}.md`) : null)
-    : pam ? () => { setZapisano(false); setEdytor("pamiec"); }
+    : pam ? () => { setZapisano(false); setEdytor({ klucz: pamiec, profil }); }
     : edycja === "repo" ? () => mozgPopros(plik || id)
     : () => setEdytor("uwaga");
   const kto = !skarbiec ? L("Zmianę wnosi agent, który prowadzi te notatki", "The agent who keeps these notes applies the change")
@@ -582,7 +624,7 @@ function MozgStrona({ z, id, dane, mapa, href, cel, nazwaMiejsca, barwa, wstecz,
     : edycja === "repo" ? L("Plik Jarva: zmienia go Jarvo na Twoją prośbę", "Jarvo's file: he changes it when you ask") : "";
   return html`<article ref=${ref} tabIndex="-1" class="j-mozg-strona" aria-labelledby="j-mozg-tytul" style=${{ "--c": barwa }}>
     <div class="j-mozg-strona-gora">
-      <${MozgWstecz} w=${wstecz} sama=${!!gd}/>
+      <${MozgWstecz} w=${edytor?.klucz ? null : wstecz} sama=${!!gd}/>
       ${gd && html`<span class="j-mozg-miejsce"><i aria-hidden="true"></i><span>${nazwaMiejsca(gd)}</span></span>`}
       ${edytuj && !edytor && html`<${Przycisk} maly ikona="pen" klasa="j-mozg-edytuj" disabled=${!!(skarbiec || z.tresc) && (!swieza || !!n?.blad)} onClick=${edytuj}>${L("Edytuj", "Edit")}</${Przycisk}>`}
       <button type="button" class="j-mozg-x" aria-label=${L("Zamknij notatkę", "Close the note")} onClick=${onClose}>×</button>
@@ -593,13 +635,13 @@ function MozgStrona({ z, id, dane, mapa, href, cel, nazwaMiejsca, barwa, wstecz,
       ${(w.status === "wycofana" || fm.status === "wycofana") && html`<p class="j-mozg-info is-wycofana">${L("Wycofana", "Retired")}${fm.wycofano ? ` ${mozgData(fm.wycofano)}` : ""}${fm.powod ? `: ${String(fm.powod).replace(/[.\s]+$/, "")}` : ""}.
         ${zast && html` ${L("Zastąpiona przez: ", "Replaced by: ")}${zc ? html`<a href=${zc[0]}>${zc[1]}</a>` : zast}.`} ${L("Jarvo już z niej nie korzysta.", "Jarvo no longer uses it.")}</p>`}
       ${kto && !edytor && html`<p class="j-mozg-wd j-mozg-kto">${kto}</p>`}
-      ${zapisano && html`<p ref=${info} tabIndex="-1" class="j-mozg-info" role="status">${profil ? L("Zapisano. Agent zobaczy zmianę od następnej rozmowy.", "Saved. The agent will see the change from its next chat.")
-        : L("Zapisano. Jarvo zobaczy zmianę od następnej rozmowy.", "Saved. Jarvo will see the change from his next chat.")}${zapisano === "czeka" && L(" Ta notatka pokaże ją przy najbliższym odświeżeniu.", " This note will show it at the next refresh.")}</p>`}
+      ${ostrzezenie}
+      ${zapisano && html`<p ref=${info} tabIndex="-1" class="j-mozg-info" role="status">${zapisano.profil ? L("Zapisano. Agent zobaczy zmianę od następnej rozmowy.", "Saved. The agent will see the change from its next chat.")
+        : L("Zapisano. Jarvo zobaczy zmianę od następnej rozmowy.", "Saved. Jarvo will see the change from his next chat.")}</p>`}
+      ${(!edytor && (n?.lustro === false || (zapisano?.czeka && !n))) && html`<p class="j-mozg-info" role="status" data-lustro="">${L("Kopia w skarbcu czeka na synchronizację z pamięcią agenta. Samo odświeżenie strony jej nie zapisze.", "The vault copy is waiting to sync with agent memory. Reloading the page will not save that copy.")}</p>`}
       ${edytor === "uwaga" && html`<${MozgUwaga} id=${id} onKoniec=${() => setEdytor("")}/>`}
-      ${edytor === "pamiec" ? html`<${MozgPamiec} klucz=${pamiec} profil=${profil} onKoniec=${() => setEdytor("")} onZapis=${(czeka) => {
-        // Po udanym zapisie nie pokazuj starego licznika i wpisów pod potwierdzeniem.
-        if (!czeka) setN(null);
-        setEdytor(""); setZapisano(czeka ? "czeka" : "ok"); onOdswiez();
+      ${edytor?.klucz ? html`<${MozgPamiec} klucz=${edytor.klucz} profil=${edytor.profil} odsw=${odsw} przedWyjsciem=${przedWyjsciem} onKoniec=${() => setEdytor("")} onZapis=${(czeka) => {
+        setN(null); setEdytor(""); setZapisano({ profil: edytor.profil, czeka }); onOdswiez();
       }}/>`
         : html`
         ${(skarbiec || z.tresc) && !n && (!w.opis || zapisano) ? html`<${Spinner}/>` : n && n.blad ? html`<p role="alert">${L("Nie udało się otworzyć notatki.", "Could not open the note.")} <button type="button" class="j-mozg-wiecej" onClick=${onOdswiez}>${L("Spróbuj ponownie", "Try again")}</button></p>` : html`
@@ -684,7 +726,12 @@ function MozgWidok() {
   };
 
   // ×, Esc i klik w tło przy otwartej notatce: poziom notatki, a gdy przyszła prosto ze spisu albo z szukania na nim, spis
-  const zamknij = () => wGore(/^#\/mozg(\?|$)/.test(poprz) && !mozgStan(poprz).k && !mozgStan(poprz).o ? { ...s, k: "", g: "", o: "" } : { ...s, o: "" });
+  const przedWyjsciem = useRef(null);
+  const zamknij = () => {
+    const wyjdz = () => wGore(/^#\/mozg(\?|$)/.test(poprz) && !mozgStan(poprz).k && !mozgStan(poprz).o ? { ...s, k: "", g: "", o: "" } : { ...s, o: "" });
+    if (przedWyjsciem.current) przedWyjsciem.current(wyjdz);
+    else wyjdz();
+  };
 
   useEffect(() => {
     let zywy = true;
@@ -832,6 +879,7 @@ function MozgWidok() {
   const przelaczWbud = () => { Pamiec.daj(MOZG_WBUD, !wbud || null); setWbud(!wbud); };
 
   const ponow = html`<button type="button" class="j-mozg-wiecej" onClick=${odswiez}>${L("Spróbuj ponownie", "Try again")}</button>`;
+  const ostrzezenie = blad && dane && html`<p class="j-mozg-info" role="status">${L("Nie udało się odświeżyć. To stan z poprzedniego wczytania.", "Could not refresh. This is what was loaded before.")} ${ponow}</p>`;
   const dotknijNotatki = (e) => {
     const link = e.target.closest("a.j-mozg-wiersz");
     if (!link || !dane || Zasoby.oszczednie() || !(z.tresc || z.rodzaj === "skarbiec")) return;
@@ -857,6 +905,7 @@ function MozgWidok() {
         <input type="search" value=${q} placeholder=${L("Szukaj w całym mózgu…", "Search the whole brain…")} aria-label=${L("Szukaj notatki", "Search notes")} role="combobox"
           aria-expanded=${szukam} aria-controls="j-mozg-wyniki" aria-autocomplete="list" aria-activedescendant=${szukam && opcje[i] ? `j-mozg-${i}` : undefined}
           onInput=${(e) => setQ(e.target.value)} onKeyDown=${szukajKlawisz}/>
+        ${!wejscie && !s.o && ostrzezenie}
         ${szukam && !mapa && !blad && html`<p class="j-mozg-opis j-mozg-czekam" role="status">${L("Wczytuję notatki, wyniki pokażą się za chwilę.", "Loading notes, results will appear in a moment.")}</p>`}
         ${szukam && mapa && html`<div class="j-mozg-przewin">
           <p class="j-mozg-opis" role="status">${ileTytulow + ileTresci ? L(`Znalezione: ${ileTytulow + ileTresci}`, `Found: ${ileTytulow + ileTresci}`) : L("Nic nie pasuje.", "Nothing matches.")}</p>
@@ -875,7 +924,7 @@ function MozgWidok() {
         ${link && html`<a class="j-mozg-przeglad" href=${link}>${L("Przegląd tej części", "Overview of this part")} →</a>`}
       </div>`}
       ${wejscie && html`<${MozgWejscie} wezly=${wid.wezly} mapa=${mapa} href=${href} hrefNotatki=${hrefNotatki} nazwaKat=${nazwaKat} barwa=${barwaCzesci} przeglad=${link}>
-        ${blad && html`<p class="j-mozg-info" role="status">${L("Nie udało się odświeżyć. To stan z poprzedniego wczytania.", "Could not refresh. This is what was loaded before.")} ${ponow}</p>`}
+        ${ostrzezenie}
         ${pusto && html`<p class="j-mozg-pusto">${L("Mózg rośnie z rozmów: pierwsze notatki o Tobie, markach i projektach powstają po pierwszym spotkaniu i pierwszej sesji.",
           "The brain grows from your talks: the first notes about you, your brands and projects appear after the first meeting and the first session.")}</p>`}
         ${wid.wbudowane > 0 && html`<button type="button" class="j-mozg-wbud" aria-pressed=${wbud} onClick=${przelaczWbud}
@@ -888,7 +937,7 @@ function MozgWidok() {
           ${g === grupa && html`<ul>${g.wezly.map((n) => html`<li key=${n.id}><a href=${hrefNotatki(n.id)}>${n._t}</a></li>`)}</ul>`}</li>`)}</ul>`}</li>`)}</ul></nav>`}
       ${s.o && dane && mapa && html`<${MozgStrona} key=${z.klucz + s.o} z=${z} id=${s.o} dane=${wid.byId.has(s.o) ? wid : dane} mapa=${mapa} href=${hrefNotatki} cel=${celLinku}
         nazwaMiejsca=${nazwaMiejsca} barwa=${barwaCzesci((mapa.gdzie.get(s.o) || {}).kat)} wstecz=${wstecz} sekcja=${sekcja[0] === s.o ? sekcja[1] : ""} odsw=${odsw}
-        onOdswiez=${odswiez} onClose=${zamknij}/>`}
+        onOdswiez=${odswiez} onClose=${zamknij} przedWyjsciem=${przedWyjsciem} ostrzezenie=${ostrzezenie}/>`}
     </div>
   </div>`;
 }

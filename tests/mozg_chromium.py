@@ -4,6 +4,7 @@ w sieci), pełna notatka zasad i zapis pamięci, gdy kontrola wpisów nie odpowi
 
 Uruchamiany osobno przez pytest: Chromium w CHROME, Playwright, uvicorn oraz react i react-dom 18 w NODE_MODULES.
 MOZG_ZRZUTY=<katalog> zapisuje obrazy."""
+from urllib.parse import quote
 import os
 import shutil
 import socket
@@ -37,6 +38,7 @@ def mozg(swiat, tmp_path, monkeypatch):  # noqa: F811
         if not s.kontrola:
             raise RuntimeError("kontrola nie odpowiada")
     ustaw_skaner(monkeypatch, skaner)
+    s.panel = api.PANEL
     s.odczyt = threading.Event()
     s.odczyt.set()
     czytaj = api.PANEL.note
@@ -240,3 +242,117 @@ def test_mozg(mozg, jezyk, szerokosc):
             assert bledy == []
         finally:
             b.close()
+
+
+@pytest.mark.parametrize("jezyk,szerokosc", [("pl", 390), ("en", 1280)])
+def test_druga_karta_i_spoznione_lustro(mozg, monkeypatch, jezyk, szerokosc):
+    pl = jezyk == "pl"
+    agent = "jarvo-web"
+    (mozg.sk.stan / "wiedza-agenci.json").write_text('{"jarvo-web":{"short":"Web"}}', encoding="utf-8")
+    katalog = mozg.panel.dane / "profiles" / agent
+    plik = katalog / "memories/MEMORY.md"
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_text("Początek", encoding="utf-8")
+    mozg.lib.synchronizuj_pamiec(mozg.sk, katalog, agent)
+    nazwa = mozg.panel.pamiec(agent)["memory"]["notatka"]
+    url = mozg.adres + "#/mozg?o=" + quote(nazwa, safe="")
+    przed = mozg.pamiec.read_bytes()
+    trasa = "**/jarvo-wiedza/pamiec?profil=jarvo-web"
+    zapisy = "**/jarvo-wiedza/pamiec/memory?profil=jarvo-web"
+
+    def przycisk(p, polska, angielska):
+        return p.get_by_role("button", name=polska if pl else angielska, exact=True)
+
+    def pole(p):
+        return p.locator(".j-mozg-pam textarea").first
+
+    def wroc(p):
+        with p.expect_response(trasa):
+            p.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=os.environ.get("CHROME") or shutil.which("chromium"))
+        ctx = b.new_context(viewport={"width": szerokosc, "height": 860})
+        ctx.add_init_script(f"localStorage.setItem('hermes-locale','{jezyk}')")
+        bledy = []
+        a, druga = ctx.new_page(), ctx.new_page()
+        for p in (a, druga):
+            p.on("pageerror", lambda e: bledy.append(str(e)))
+            p.set_default_timeout(6000)
+            p.goto(url)
+            przycisk(p, "Edytuj", "Edit").click()
+            expect(pole(p)).to_have_value("Początek")
+        zapisz = przycisk(druga, "Zapisz", "Save")
+        anuluj = przycisk(druga, "Anuluj", "Cancel")
+        alarm = druga.locator(".j-mozg-pam-blad")
+        # Zmiana w innej karcie: bez szkicu odczyt, ze szkicem ostrzeżenie i nadal stara wersja do PUT.
+        pole(a).fill("Zmiana A")
+        przycisk(a, "Zapisz", "Save").click()
+        expect(a.locator(".j-mozg-strona .j-mozg-info").first).to_contain_text("Zapisano" if pl else "Saved")
+        wroc(druga)
+        expect(pole(druga)).to_have_value("Zmiana A")
+        pole(druga).fill("Drugi szkic")
+        druga.route("**/jarvo-wiedza/note?*", lambda r: r.fulfill(status=500, body="{}"))
+        przycisk(a, "Edytuj", "Edit").click()
+        pole(a).fill("Zmiana B")
+        przycisk(a, "Zapisz", "Save").click()
+        expect(a.locator(".j-mozg-strona .j-mozg-info").first).to_contain_text("Zapisano" if pl else "Saved")
+        wroc(druga)
+        expect(alarm).to_contain_text("innym oknie" if pl else "another window")
+        expect(pole(druga)).to_have_value("Drugi szkic")
+        with druga.expect_response(zapisy) as r:
+            zapisz.click()
+        assert r.value.status == 409 and "Jarvo" not in alarm.inner_text()
+        druga.unroute("**/jarvo-wiedza/note?*")
+        przycisk(druga, "Wczytaj ponownie", "Reload").click()
+        expect(pole(druga)).to_have_value("Zmiana B")
+        szkic = druga.locator("[data-szkic]")
+        expect(szkic).to_contain_text("Drugi szkic")
+        _zrzut(druga, f"szkic-{jezyk}")
+        for wyjdz in (anuluj.click, druga.locator(".j-mozg-x").click, lambda: druga.locator(".j-mozg-strona").press("Escape")):
+            wyjdz()
+            przycisk(druga, "Wróć do edycji", "Keep editing").click()
+            expect(szkic).to_contain_text("Drugi szkic")
+        pole(druga).fill("Wspólna poprawka")
+        druga.route(zapisy, lambda r: r.fulfill(status=500, body="{}"))
+        zapisz.click()
+        expect(alarm).to_contain_text("Nie udało się zapisać" if pl else "Could not save")
+        expect(pole(druga)).to_have_value("Wspólna poprawka")
+        druga.unroute(zapisy)
+        oczekuje = []
+        druga.route(zapisy, lambda r: oczekuje.append(r))
+        with monkeypatch.context() as m:
+            m.setattr(mozg.lib, "synchronizuj_pamiec", lambda *_: {"zajete": True})
+            with druga.expect_request(zapisy):
+                zapisz.click()
+            expect(anuluj).to_be_disabled()
+            expect(pole(druga)).to_be_disabled()
+            druga.locator(".j-mozg-x").click()
+            expect(pole(druga)).to_be_visible()
+            oczekuje[0].continue_()
+            expect(druga.locator("[data-lustro]")).to_contain_text("synchronizację" if pl else "sync")
+            expect(druga.locator(".j-mozg-strona")).to_contain_text("Agent zobaczy" if pl else "The agent will see")
+            assert "Wspólna poprawka" == plik.read_text(encoding="utf-8")
+            assert "Zmiana B" in mozg.sk.wczytaj(nazwa).tresc
+            druga.reload()
+            expect(druga.locator("[data-lustro]")).to_be_visible()
+            druga.locator(".j-mozg-czesc summary").first.click()
+            expect(druga.locator(".j-mozg-strona")).to_contain_text("Wspólna poprawka")
+            expect(druga.locator(".j-mozg-strona")).not_to_contain_text("Zmiana B")
+            _zrzut(druga, f"lustro-{jezyk}")
+        assert mozg.pamiec.read_bytes() == przed
+        mozg.lib.synchronizuj_pamiec(mozg.sk, katalog, agent)
+        druga.evaluate("window.dispatchEvent(new Event('online'))")
+        expect(druga.locator("[data-lustro]")).to_have_count(0)
+        druga.route(trasa, lambda r: r.fulfill(status=500, body="{}"))
+        przycisk(druga, "Edytuj", "Edit").click()
+        expect(alarm).to_contain_text("wczytać pamięci" if pl else "load the memory")
+        anuluj.click()
+        expect(druga.locator(".j-mozg-pam")).to_have_count(0)
+        druga.locator(".j-mozg-x").click()
+        druga.route("**/jarvo-wiedza/graph", lambda r: r.fulfill(status=500, body="{}"))
+        druga.goto(mozg.adres + "#/mozg?k=jarvo")
+        druga.evaluate("window.dispatchEvent(new Event('online'))")
+        expect(druga.locator(".j-mozg-szukaj .j-mozg-info")).to_contain_text("Nie udało się odświeżyć" if pl else "Could not refresh")
+        assert not bledy
+        b.close()

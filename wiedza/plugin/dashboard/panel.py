@@ -8,6 +8,7 @@ import importlib.util
 import json
 import re
 import sqlite3
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -80,6 +81,21 @@ class Panel:
 
     def note(self, sciezka: str) -> dict:
         n = self.sk.wczytaj(sciezka)
+        czeka = False
+        cel = n.fm.get("pamiec")
+        if self.dane and n.typ == "tozsamosc" and n.fm.get("edycja") == "pamiec" and cel in ("memory", "user"):
+            # Frontmatter nie może sam wskazać pamięci innego profilu. Tylko własna notatka tego agenta.
+            katalog, agent, meta = self._profil_pamieci(n.fm.get("profil", ""))
+            if self.lib.notatka_pamieci(agent, cel, meta)[0] != n.sciezka:
+                raise ValueError("Notatka nie należy do tej pamięci")
+            stan = self.lib.czytaj_pamiec(self.lib.plik_pamieci(katalog, cel))
+            _, _, aktualna = self.lib.tresc_notatki_pamieci(katalog, cel, stan, agent, meta)
+            if n.tresc.strip() != aktualna.strip():
+                czeka = True
+                n.tresc = aktualna
+                n.streszczenie = self.lib.streszczenie_tresci(aktualna, aktualna.index("\n"))[:240]
+                n.slowa = len(re.findall(r"\w+", aktualna))
+                n.linki = self.sk._linki(aktualna)
         ix = self._ix()
         try:
             we = [dict(r) for r in ix.db.execute("SELECT l.z, p.tytul, l.auto FROM linki l JOIN pliki p ON p.sciezka = l.z WHERE l.do_ = ? AND l.rozwiazany = 1 ORDER BY l.auto, l.z", (n.sciezka,))]
@@ -96,7 +112,7 @@ class Panel:
         return {"sciezka": n.sciezka, "tytul": n.tytul, "streszczenie": n.streszczenie, "frontmatter": n.fm, "tresc": n.tresc,
                 "slowa": n.slowa, "hub": n.hub, "folder": n.folder, "linki_wy": wy,
                 "linki_we": [{"z": r["z"], "tytul": r["tytul"], "auto": bool(r["auto"])} for r in we],
-                "zrodla": zrodla, "historia": self.historia(n.sciezka)}
+                "zrodla": zrodla, "historia": self.historia(n.sciezka), **({"lustro": False} if czeka else {})}
 
     def historia(self, sciezka: str, n: int = 8) -> List[dict]:
         if not (self.sk.root / ".git").exists():
@@ -261,7 +277,7 @@ class Panel:
             self.lib.zapisz_pamiec(katalog, cel, wpisy, e.dane["aktualna"]["wersja"], skaner, meta)
         try:
             lustro = self._odbij_pamiec(katalog, agent, cel, meta, przed)
-        except (OSError, ValueError, sqlite3.Error) as e:
+        except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError, RuntimeError) as e:
             print(f"jarvo-wiedza: pamięć zapisana, lustro w skarbcu nie ({type(e).__name__})", file=sys.stderr)
             lustro = False
         wynik = self.lib.stan_pamieci(katalog, cel, meta)

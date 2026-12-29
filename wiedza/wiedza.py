@@ -3084,9 +3084,16 @@ def zapisz_notatke_pamieci(sk: "Skarbiec", profil: str | Path, cel: str, p: dict
     """Lustro pliku pamięci agenta w skarbcu (notatka_pamieci: Jarvo `jarvo/pamięć jarva` i `user/pamięć jarva o tobie`,
     inny agent `agenci/<agent>/pamięć <k>[ o tobie]` z `profil: <agent>`), wpisy jako lista (wpis z sekretem jako
     dopisek), `zmieniono` = data pliku. True = zapisana."""
+    p = p or czytaj_pamiec(plik_pamieci(profil, cel))
+    rel, plik, body = tresc_notatki_pamieci(profil, cel, p, agent, meta)
+    return _zapisz_tozsamosc(sk, rel, body, p["zmieniono"][:10], plik, "pamiec", cel,
+                             profil="" if agent == PROFIL_TOZSAMOSCI else agent)
+
+
+def tresc_notatki_pamieci(profil: str | Path, cel: str, p: dict, agent: str, meta: dict | None) -> tuple[str, str, str]:
+    """Ten sam widok bez sekretów w skarbcu i w panelu, nawet kiedy skarbiec jeszcze czeka na synchronizację."""
     rel, tytul, opis, hub = notatka_pamieci(agent, cel, meta)
     kto = "Jarvo" if agent == PROFIL_TOZSAMOSCI else nazwy_agenta(agent, meta)[2]
-    p = p or czytaj_pamiec(plik_pamieci(profil, cel))
     limit = limity_pamieci(profil)[cel]
     plik = f"profiles/{Path(profil).name}/memories/{PLIKI_PAMIECI[cel]}"
     wpisy = ["(wpis z sekretem: pominięty w skarbcu)" if zawiera_sekret(w) else w for w in p["wpisy"]]
@@ -3095,8 +3102,7 @@ def zapisz_notatke_pamieci(sk: "Skarbiec", profil: str | Path, cel: str, p: dict
             f"{kto} czyta je na starcie każdej rozmowy; zmiana w Mózgu (Zmień) działa od następnej rozmowy.**\n\n"
             f"## Wpisy\n{lista}\n\n## Powiązane\n- hub: {hub}\n"
             + (f"- [[user/{HUBY['user'][0]}|Ty]]\n" if cel == "user" and agent == PROFIL_TOZSAMOSCI else ""))
-    return _zapisz_tozsamosc(sk, rel, body, p["zmieniono"][:10], plik, "pamiec", cel,
-                             profil="" if agent == PROFIL_TOZSAMOSCI else agent)
+    return rel, plik, body
 
 
 def _skrot_wpisu(w: str) -> str:
