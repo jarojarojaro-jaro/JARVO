@@ -175,6 +175,48 @@ def test_polaczenie_uzywa_sprawdzonego_adresu_i_nie_blokuje_calego_192_0(monkeyp
     assert cele == [('192.0.40.2', 443)]
 
 
+@pytest.mark.parametrize('lokalny', ['::ffff:127.0.0.1', 'fec0::1', '2002:7f00:1::', '224.0.0.1', '192.0.0.1', '192.0.2.1'])
+def test_adresy_niepubliczne_nie_docieraja_do_transportu(monkeypatch, lokalny):
+    monkeypatch.setattr(P.socket, 'getaddrinfo', lambda *a, **k: [(0, 0, 0, '', (lokalny, 0))])
+    monkeypatch.setattr(P.socket, 'create_connection', lambda *a: pytest.fail('nie wolno łączyć'))
+    with pytest.raises(P.Blad, match='lokalnej'):
+        P.pobierz('https://www.example.org/')
+
+
+@pytest.mark.parametrize('cel', ['', 'http://user@example.com/', 'http://local.invalid/'])
+def test_http_od_odczytu_do_przekierowania(monkeypatch, cel):
+    import socket
+    nazwy, polaczenia = [], []
+    with socket.socket() as gniazdo:
+        gniazdo.bind(('127.0.0.1', 0))
+        gniazdo.listen(1)
+        klient = socket.create_connection(gniazdo.getsockname(), timeout=2)
+        strona, _ = gniazdo.accept()
+        strona.settimeout(2)
+    def dns(host, *a, **k):
+        nazwy.append(host)
+        ip = '192.0.40.2' if host == 'www.example.org' and len(nazwy) == 1 else '127.0.0.1'
+        return [(0, 0, 0, '', (ip, 0))]
+    def serwer(adres, *a):
+        polaczenia.append(adres)
+        assert len(polaczenia) == 1
+        return klient
+    monkeypatch.setenv('http_proxy', 'http://private.invalid:8888')
+    monkeypatch.setattr(P.socket, 'getaddrinfo', dns)
+    monkeypatch.setattr(P.socket, 'create_connection', serwer)
+    with klient, strona:
+        if cel:
+            strona.sendall(f'HTTP/1.1 302 Found\r\nLocation: {cel}\r\nContent-Length: 0\r\n\r\n'.encode())
+            with pytest.raises(P.Blad, match='lokalnej|przekierowania'):
+                P.pobierz('http://www.example.org/test')
+        else:
+            strona.sendall(b'HTTP/1.1 200 OK\r\nContent-Length: 4\r\nContent-Type: text/plain\r\n\r\nmini')
+            assert P.pobierz('http://www.example.org/test') == (b'mini','text/plain','http://www.example.org/test')
+        assert b'Host: www.example.org\r\n' in strona.recv(4096)
+        assert polaczenia == [('192.0.40.2',80)]
+        assert nazwy == (['www.example.org','local.invalid'] if 'local.invalid' in cel else ['www.example.org'])
+
+
 def test_blad_sieci_w_wyniku_a_reszta_dziala(monkeypatch, tmp_path):
     """Błąd jednego linku (404, awaria) trafia do jego pola `blad`; pozostałe linki idą dalej, skrypt nie pada."""
     def pobierz(url, **_kw):

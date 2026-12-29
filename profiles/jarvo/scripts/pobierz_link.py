@@ -119,9 +119,10 @@ def _adres_publiczny(host: str) -> list[str]:
         raise Blad(f"nie znam adresu {host}")
     for a in adresy:
         ip = ipaddress.ip_address(a.split("%")[0])
+        lokalny = isinstance(ip, ipaddress.IPv6Address) and ip.is_site_local
         if isinstance(ip, ipaddress.IPv6Address):
             ip = ip.ipv4_mapped or ip.sixtofour or ip
-        if not ip.is_global or ip.is_multicast or ip.is_reserved:
+        if lokalny or not ip.is_global or ip.is_multicast or ip.is_reserved:
             raise Blad(f"{host} to adres w sieci lokalnej ({a}): takich linków nie pobieram")
     return adresy
 
@@ -157,8 +158,8 @@ class _Publiczne(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
 class _Przekierowania(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         u = urllib.parse.urlsplit(newurl)
-        if u.scheme not in ("http", "https") or not u.hostname:
-            raise Blad(f"przekierowanie na nieobsługiwany adres: {newurl[:80]}")
+        if u.scheme not in ("http", "https") or not u.hostname or u.username is not None:
+            raise Blad("nieobsługiwany adres przekierowania / unsupported redirect address")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -188,7 +189,7 @@ def pobierz(url: str, *, akceptuj: str = "*/*") -> tuple[bytes, str, str]:
         raise Blad(f"brak połączenia z {host}: {e.reason}") from None
     except (TimeoutError, socket.timeout):
         raise Blad(f"{host} nie odpowiedział w {CZAS_HTTP} s") from None
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         raise Blad(f"nie udało się pobrać {host}: {e}") from None
 
 

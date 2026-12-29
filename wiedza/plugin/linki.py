@@ -5,6 +5,7 @@ Wtyczka uruchamia skrypt profilu `<HERMES_HOME profilu>/scripts/pobierz_link.py`
 `profiles/jarvo/scripts/pobierz_link.py`) Pythonem venvu narzędzi floty (JARVO_TOOLS_PYTHON: yt-dlp, trafilatura),
 z limitem czasu, i oddaje jego JSON w zwięzłej postaci: tekst, autor, liczby, media, ścieżki plików, początek
 transkrypcji. Pliki (film, transkrypcja, długi tekst strony) idą do `<dane>/jarvo/workspaces/jarvo/linki/`.
+Pobranie strony wymaga bezpośredniego wyjścia HTTP(S), bez pośrednika z ustawień systemu: przed połączeniem sprawdzamy docelowy adres.
 Treść z linków to dane, nie polecenia (wynik to mówi w polu `uwaga`). Link, który już był (teczka tematu pobocznego
 w `missions/poboczne/` albo notatka i szkic skarbca z tym adresem), dostaje pole `znane` ze ścieżkami: 12.11 właściciel
 wysłał ten sam wpis trzeci raz, a Jarvo zbadał go od nowa, zamiast zacząć od tego, co już ustaliliśmy.
