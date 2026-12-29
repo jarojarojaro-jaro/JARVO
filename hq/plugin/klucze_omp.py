@@ -227,7 +227,7 @@ def modele_anthropic(odpowiedz: dict, okna: Callable[[str], int] | None = None) 
     """Modele z odpowiedzi `GET /v1/models` (id, display_name) z oknem kontekstu z katalogu omp (gdy go zna)."""
     wynik = []
     for m in odpowiedz.get("data") or []:
-        if isinstance(m, dict) and isinstance(m.get("id"), str) and re.fullmatch(r"claude-[a-z0-9.-]{1,60}", m["id"]):
+        if isinstance(m, dict) and isinstance(m.get("id"), str) and re.fullmatch(r"[A-Za-z0-9][\w.:-]{0,79}", m["id"]):
             nazwa = str(m.get("display_name") or m["id"])[:60]
             wynik.append({"id": m["id"], "name": f"{nazwa} (klucz API)", "contextWindow": (okna or (lambda _i: 0))(m["id"])})
     return wynik[:MODELE_MAKS]
@@ -302,8 +302,8 @@ def zapisz(*, dane: Path, sesja: str, p: dict[str, str], klucz: str, odpowiedz: 
     if p["dostawca"] in ("anthropic", "zgodny"):
         modele = modele_anthropic(odpowiedz, okna) if p["dostawca"] == "anthropic" else []
         if p["dostawca"] == "anthropic" and not modele:
-            raise BladKlucza(502, "bez_modeli", "Anthropic nie podał żadnego modelu Claude. Nic nie zapisałem.",
-                             "Anthropic listed no Claude model. Nothing was saved.")
+            raise BladKlucza(502, "bez_modeli", "Anthropic nie podał żadnego modelu. Nic nie zapisałem.",
+                             "Anthropic listed no model. Nothing was saved.")
         with _flock(models_yml.parent / ".models.yml.jarvo.lock"):
             tekst = models_yml.read_text(encoding="utf-8") if models_yml.is_file() else ""
             yml = plan_models_yml(tekst, p, modele)
@@ -508,10 +508,13 @@ def dostawcy_logowania(program: str, czas_s: float = 30.0) -> list[dict]:
 
 def dolacz(router, *, trasy, omp, dane: Path, utajnij: Callable[[str], str], log: Callable[[str], None] | None = None,
            models_yml: Path | None = None, otworz: Callable[..., Any] | None = None, dom: Path | None = None,
-           okna: Callable[[str], int] | None = None, po_zapisie: Callable[[str], None] | None = None) -> list[str]:
+           okna: Callable[[str], int] | None = None, po_zapisie: Callable[[str], None] | None = None,
+           po_koncie: Callable[[str], None] | None = None) -> list[str]:
     """`POST /omp/klucze` i logowanie subskrypcją `/omp/logowania` na routerze wtyczki (`trasy`: trasy_rozmow, `omp`:
     omp_sesje, program przez `omp.program_omp()`). `otworz`: urlopen (testy: atrapa), `okna`: id modelu Anthropic →
-    okno z katalogu omp, `po_zapisie(sesja)`: odśwież katalog modeli sesji (po logowaniu: każdej sesji omp)."""
+    okno z katalogu omp, `po_zapisie(sesja)`: odśwież katalog modeli sesji (po logowaniu: każdej sesji omp),
+    `po_koncie(dostawca omp)`: konto albo klucz się zmieniły, więc limit i odmowa poprzedniego już nie obowiązują
+    (po logowaniu subskrypcją "")."""
     log = log or (lambda _m: None)
     Blad = trasy.BladTrasy
 
@@ -551,6 +554,8 @@ def dolacz(router, *, trasy, omp, dane: Path, utajnij: Callable[[str], str], log
             + (", dostawca dopisany do models.yml" if wynik["models_yml"] else ""))
         if po_zapisie is not None:
             po_zapisie(wynik["sesja"])
+        if po_koncie is not None:
+            po_koncie(wynik["dostawca_omp"])
         return {"wynik": wynik}
 
     # ------------------------------------------------------------------------------------ logowanie subskrypcją
@@ -585,6 +590,8 @@ def dolacz(router, *, trasy, omp, dane: Path, utajnij: Callable[[str], str], log
             for w in omp.wpisy(dane, dom).values():
                 if not w.blad:
                     po_zapisie(w.klucz)
+        if po_koncie is not None:
+            po_koncie("")
 
     def _lista() -> list[dict]:
         import time

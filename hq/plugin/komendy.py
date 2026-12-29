@@ -35,11 +35,13 @@ samymi drogami co Hermes:
   (`thinking` modelu i `off`).
 - **Licznik** (`Wykonawca.licznik`): model, wysiłek, tryb szybki, kontekst (tokeny i % okna), tokeny wejścia
   i wyjścia, cache, koszt. omp: `omp_sesje.licznik` (skrzynka odświeża go w trakcie tury; bez niej plik sesji czytany
-  przyrostowo), okno bez skrzynki z katalogu modeli omp (`katalog_omp`, w tle co 6 h), `koszt_dzis` = koszt odpowiedzi
+  przyrostowo), okno bez skrzynki z katalogu modeli omp (`katalog_omp`, w tle), `koszt_dzis` = koszt odpowiedzi
   z dzisiaj (koszt sesji to równoważnik cen API). Hermes: liczniki i koszt z wierszy `sessions` rodowodu członka
   (`czytnik.zuzycie`, Hermes pisze je w trakcie tury; dolnym progiem jest suma `usage` przebiegów rozmowy), kontekst
   szacowany z rozmiaru aktywnych wierszy najnowszej sesji (znaki / 4, `szacunek`), okno z metadanych modelu Hermesa
-  (`okno_modelu`). `Wykonawca.opcje` (stopka po kliknięciu): modele do wyboru, poziomy wysiłku, tryb szybki.
+  (`okno_modelu`). `Wykonawca.opcje` (stopka): modele do wyboru, poziomy wysiłku, tryb szybki. Wybór nie czeka na
+  odświeżanie: lista, którą panel ma, idzie od razu, a `niepelne` (omp) albo `odswiezana` (Hermes) mówi karcie, że
+  nowsza przyjdzie za chwilę. Listy dostawców omp z models.yml odświeża odswiezanie_omp.py.
 
 Wynik w rozmowie to wpis systemowy `{typ: "komenda", polecenie, agent, ok, wynik, wynik_en, wybor}` (scalanie nie
 daje go do bloku kontekstu agenta), poza rozmową (ekran startu) tylko odpowiedź trasy. Trasy: `GET /komendy`
@@ -50,6 +52,7 @@ bez drugiego wykonania. Testy: tests/test_komendy.py.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import functools
 import hashlib
 import json
@@ -78,6 +81,11 @@ KOMENDA_CZEKAJ_S = 2.0           # tyle trasa czeka na wynik komendy skrzynki om
 KOMENDA_MAKS_S = 900.0           # dłużej komenda skrzynki nie może trwać (potem wpis „nie skończyła się”)
 OKNO_PAMIEC_S = 600.0            # okno kontekstu modelu pamiętane 10 min (metadane Hermesa mogą pytać sieci)
 KATALOG_OMP_S = 3600.0           # katalog modeli omp (okna, poziomy myślenia): po zmianie konfiguracji albo co godzinę
+KATALOG_OMP_PONOW_S = 30.0       # po nieudanym odczycie katalogu omp następna próba
+KATALOG_OMP_CZEKAJ_S = 2.5       # tyle najwyżej okno wyboru czeka na pierwszy katalog omp, potem pokazuje, że się wczytuje
+OPCJE_SWIEZE_S = 30.0            # lista modeli Hermesa z pamięci bez pytania bramy; starsza idzie od razu i odświeża się w tle
+OPCJE_ZMIANA_S = 1.0             # po zmianie logowania albo config.yaml profilu tyle najwyżej czekamy na nową listę
+GOTOWE_KOMENDY = 200             # tyle odpowiedzi pamięta `POST /komendy` dla powtórzonych żądań (także cichych)
 KATALOG_OMP_WYBOR_S = 300.0      # otwarcie okna wyboru modelu odświeża katalog starszy niż 5 min (model dodany na
                                  # serwerze lokalnym nie zmienia plików konfiguracji)
 LICZNIK_ZERO = {"model": "", "kontekst": 0, "okno": 0, "procent": 0.0, "wejscie": 0, "wyjscie": 0, "cache_odczyt": 0,
@@ -515,11 +523,10 @@ def modele_omp(program: str | None, env: Mapping[str, str] | None = None) -> lis
     """`omp models --json`: [{model: selektor dostawca/id, provider, nazwa, okno (contextWindow), myslenie (poziomy
     thinking)}] (czat; bez sieci poza katalogiem omp). `env`: klucze sesji (`panel.sekrety`), bo omp listuje tylko
     modele dostawców z kluczem."""
-    odswiez_dostawcow_omp(program, env)
     r = subprocess.run([program or "omp", "models", "--json"], capture_output=True, text=True, timeout=60,
                        encoding="utf-8", errors="replace", env={**os.environ, **env} if env else None)
-    if r.returncode != 0:
-        raise RuntimeError((r.stderr or r.stdout or "omp models").strip()[:200])
+    if r.returncode != 0:                      # wyjście procesu z kluczami sesji nie idzie do odpowiedzi
+        raise RuntimeError(f"omp models: kod {r.returncode}")
     d = json.loads(r.stdout or "{}")
     out = []
     for m in d.get("models") or []:
@@ -711,7 +718,7 @@ def sprawdz_dostawce_hermesa(profil: str, slug: str, wiersz: Mapping | None = No
 class Wykonawca:
     """Wykonanie komend na pętli silnika (`sil.wykonaj`); blokujące rzeczy (omp, pliki, config.yaml) w wątkach."""
 
-    def __init__(self, *, m, zapis_globalny: Callable[[Path, str, str], None] | None = None,
+    def __init__(self, *, m, odswiezanie=None, zapis_globalny: Callable[[Path, str, str], None] | None = None,
                  lista_omp: Callable[[], list[dict]] | None = None, rejestr: Callable[[], list[dict]] | None = None,
                  okno: Callable[[str, Mapping | None], dict] | None = None, czekaj_s: float = KOMENDA_CZEKAJ_S,
                  maks_s: float = KOMENDA_MAKS_S, odstep_s: float = 0.5,
@@ -724,13 +731,19 @@ class Wykonawca:
         self.okno = okno or okno_modelu
         self.opcje_profilu = opcje_profilu or opcje_modeli_hermesa
         self.lokalne = lokalne                       # lokalne.Lokalne: serwery na tym komputerze; None = bez sekcji
+        self.odswiezanie = odswiezanie               # odswiezanie_omp.Odswiezanie: listy dostawców z models.yml omp
         self._sprawdz_dostawce_fn = sprawdz_dostawce
         self.czekaj_s, self.maks_s, self.odstep_s = czekaj_s, maks_s, odstep_s
-        self._okna: dict[tuple, tuple[float, dict]] = {}
+        self._okna: dict[tuple, tuple[float, dict, tuple]] = {}
         # katalog modeli omp (okno, myślenie, nazwa, dostawca) w pamięci: "" = katalog panelu, klucz sesji = katalog
         # z kluczami jej `panel.sekrety` (omp listuje tylko dostawców z kluczem): {kat, at, trwa}
         self._omp_katalogi: dict[str, dict] = {}
         self._zamek_katalogu = threading.Lock()
+        # model, wysiłek i tryb szybki to jeden zapis (model.json skrzynki, meta rozmowy): dwa wybory naraz nie mogą
+        # czytać tej samej starej treści, bo drugi zapis zgubiłby pierwszy
+        self._zamek_wyboru = threading.Lock()
+        self._opcje: dict[tuple, dict] = {}          # (agent, model, dostawca) → {dane, at, odcisk}: ostatnia pełna lista
+        self._opcje_trwa: dict[tuple, asyncio.Task] = {}
         self._omp_trwa: set[tuple] = set()          # (sesja omp, komenda) w toku: druga taka sama nie idzie do skrzynki
         # 9.12 (Hacker bez deepseek-v4.1-flash w oknie MODEL): zwykłe otwarcie okna czyta katalogi dostawców tylko z
         # pamięci profilu, a pusta pamięć daje krótką listę zapasową dostawcy; raz na KATALOG_ODSWIEZ_S na profil brama
@@ -758,20 +771,24 @@ class Wykonawca:
 
     def _stan_katalogu(self, w) -> dict:
         kl = w.klucz if w is not None and getattr(w, "sekrety", None) else ""
-        return self._omp_katalogi.setdefault(kl, {"kat": {}, "at": 0.0, "trwa": None, "konfig": None})
+        return self._omp_katalogi.setdefault(kl, {"kat": {}, "at": 0.0, "trwa": None, "konfig": None, "blad": False})
 
     def katalog_omp(self, w=None, *, najstarszy_s: float = KATALOG_OMP_S) -> dict[str, dict]:
         """Katalog modeli omp z pamięci (okno kontekstu, poziomy myślenia, lista do wyboru); `omp models --json`
         uruchamiane jest w tle po zmianie konfiguracji modeli albo gdy katalog jest starszy niż `najstarszy_s`
         (stopka: godzina, okno wyboru modelu: 5 min)."""
-        konfig = _odcisk_konfigu_omp(w)
+        return self._migawka_omp(w, najstarszy_s)[0]
+
+    def _migawka_omp(self, w, najstarszy_s: float) -> tuple[dict[str, dict], threading.Thread | None]:
+        """(katalog, trwający odczyt albo None) z jednej chwili: „pełna lista” ma dotyczyć tych samych modeli."""
+        konfig = _odcisk_konfigu_omp(w) + (self.odswiezanie.odcisk() if self.odswiezanie is not None else ())
         with self._zamek_katalogu:
             s = self._stan_katalogu(w)
-            if not s["trwa"] and (not s["at"] or konfig != s["konfig"] or time.monotonic() - s["at"] > najstarszy_s):
-                t = threading.Thread(target=self._czytaj_katalog_omp, args=(s, w, konfig), name="omp-katalog", daemon=True)
-                t.start()
-                s["trwa"] = t
-            return s["kat"]
+            wiek = time.monotonic() - s["at"]
+            if not s["trwa"] and (not s["at"] or konfig != s["konfig"] or wiek > (KATALOG_OMP_PONOW_S if s["blad"] else najstarszy_s)):
+                s["trwa"] = threading.Thread(target=self._czytaj_katalog_omp, args=(s, w, konfig), name="omp-katalog", daemon=True)
+                s["trwa"].start()
+            return s["kat"], s["trwa"]
 
     def _czytaj_katalog_omp(self, s: dict, w, konfig: tuple) -> None:
         kat = {}
@@ -779,18 +796,20 @@ class Wykonawca:
             env = self._env_sesji(w)
             lista = self.lista_omp(env) if env else self.lista_omp()
             kat = {x["model"]: x for x in lista if x.get("model")}
-        except (OSError, ValueError, subprocess.SubprocessError):
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
             pass
         finally:
             with self._zamek_katalogu:
-                s["kat"] = kat or s["kat"]
+                s["kat"], s["blad"] = kat or s["kat"], not kat
                 s["at"], s["konfig"], s["trwa"] = time.monotonic(), konfig, None
 
     def zapomnij_katalog(self, sesja: str) -> None:
         """Klucz dopisany sesji (klucze_omp.py): jej katalog i katalog panelu czytane od nowa przy następnym pytaniu."""
         with self._zamek_katalogu:
-            for kl in (sesja, ""):
-                self._omp_katalogi.pop(kl, None)
+            for kl in (sesja, ""):               # nowy wpis: odczyt zaczęty ze starym kluczem nie nadpisze nowego
+                stary = self._omp_katalogi.pop(kl, None)
+                if stary is not None and stary["kat"]:
+                    self._omp_katalogi[kl] = {**stary, "at": 0.0, "trwa": None, "blad": False}
 
     def bez_klucza(self, w) -> set[str]:
         """Dostawcy z models.yml, których `apiKey` to zmienna, której sesja nie ma (ani w `panel.sekrety`, ani
@@ -873,6 +892,16 @@ class Wykonawca:
         return Wynik(trwa=True).linia(f"{_kod('/' + nazwa)} trwa w sesji omp {k.nazwa}.",
                                       f"{_kod('/' + nazwa)} is running in {k.nazwa}'s omp session.")
 
+    def dokoncz_po_starcie(self, k: Kontekst, nazwa: str) -> bool:
+        """Komenda skrzynki, której wynik miał dopisać poprzedni proces panelu: skrzynka pracowała dalej, więc wynik
+        jest w jej pliku albo zaraz będzie. False = tę samą komendę dokańcza już ten proces."""
+        trwa = (getattr(k.wpis_omp, "klucz", "") or id(k.wpis_omp), nazwa)
+        if trwa in self._omp_trwa:
+            return False
+        self._omp_trwa.add(trwa)
+        k.sil.rejestr.zadanie(self._dokoncz_omp(k, nazwa, k.klucz, trwa, po_starcie=True))
+        return True
+
     async def _czekaj_na_komende(self, w, klucz: str, ile_s: float) -> dict | None:
         koniec = time.monotonic() + ile_s
         while True:
@@ -886,8 +915,12 @@ class Wykonawca:
                 return None
             await asyncio.sleep(self.odstep_s)
 
-    async def _dokoncz_omp(self, k: Kontekst, nazwa: str, klucz: str, trwa: tuple) -> None:
+    async def _dokoncz_omp(self, k: Kontekst, nazwa: str, klucz: str, trwa: tuple, po_starcie: bool = False) -> None:
         try:
+            if po_starcie and (await asyncio.to_thread(self.m.omp_sesje.wynik_komendy, k.wpis_omp, klucz)).get("stan") == "brak":
+                k.po_czasie(blad(f"{_kod('/' + nazwa)}: przerwał ją restart, skrzynka nie ma już tej komendy. Wyślij ją jeszcze raz.",
+                                 f"{_kod('/' + nazwa)}: interrupted by a restart, the inbox no longer has it. Send it again."))
+                return
             st = await self._czekaj_na_komende(k.wpis_omp, klucz, self.maks_s)
         finally:
             self._omp_trwa.discard(trwa)
@@ -927,6 +960,10 @@ class Wykonawca:
                 wybor = await asyncio.to_thread(self.m.omp_sesje.model_skrzynki, k.wpis_omp)
                 if wybor and wybor != out["model"]:
                     out.update(model=wybor, okno=0)
+                if not d.get("myslenie") or d.get("fast") is None:   # sesja bez pierwszej tury: wybór panelu już widać
+                    o = await asyncio.to_thread(self.m.omp_sesje.opcje_skrzynki, k.wpis_omp)
+                    d = {**d, "myslenie": d.get("myslenie") or o["myslenie"],
+                         "fast": o["fast"] if d.get("fast") is None else d["fast"]}
             if not out["okno"] and out["model"]:     # bez skrzynki RPC okno zna tylko katalog modeli omp
                 out["okno"] = int(self.model_omp(str(out["model"]), k.wpis_omp).get("okno") or 0)
                 out["procent"] = round(100.0 * int(out["kontekst"]) / out["okno"], 1) if out["okno"] else 0.0
@@ -937,14 +974,16 @@ class Wykonawca:
                     "kompresja": d.get("kompresja") if isinstance(d.get("kompresja"), dict) else None}
         wid = k.watek["id"] if k.watek else None
         wybrany = k.sil.db.model_czlonka(wid, k.agent) if wid else None
+        # odcisk config.yaml: domyślny model zmieniony w Ustawieniach albo przez `--global` widać od razu, nie po 10 min
         klucz_okna = (k.agent, (wybrany or {}).get("model"), (wybrany or {}).get("provider"))
+        konfig = _odcisk_pliku(self._profil(k) / "config.yaml") if self._profil(k) else ()
         teraz = time.monotonic()
         jest = self._okna.get(klucz_okna)
-        if jest is None or teraz - jest[0] > OKNO_PAMIEC_S:
+        if jest is None or teraz - jest[0] > OKNO_PAMIEC_S or jest[2] != konfig:
             try:
-                jest = (teraz, await asyncio.to_thread(self.okno, k.agent, wybrany))
+                jest = (teraz, await asyncio.to_thread(self.okno, k.agent, wybrany), konfig)
             except Exception:
-                jest = (teraz, {"model": (wybrany or {}).get("model") or "", "okno": 0})
+                jest = (teraz, {"model": (wybrany or {}).get("model") or "", "okno": 0}, konfig)
             self._okna[klucz_okna] = jest
         m = jest[1]
         tryb_info = None
@@ -1024,12 +1063,17 @@ class Wykonawca:
         return list(self.m.przebiegi.WYSILKI_HERMESA)
 
     def _ustaw_opcje(self, k: Kontekst, **zmiany) -> str:
-        if k.zaplecze == "omp":
-            self.m.omp_sesje.ustaw_opcje_skrzynki(k.wpis_omp, **{"myslenie" if x == "wysilek" else x: v
-                                                                 for x, v in zmiany.items()})
-            return "od następnej tury skrzynki (terminal zostaje przy swoim)"
-        self.m.przebiegi.ustaw_opcje_czlonka(k.sil.db, k.watek["id"], k.agent, **zmiany)
+        with self._zamek_wyboru:
+            if k.zaplecze == "omp":
+                self.m.omp_sesje.ustaw_opcje_skrzynki(k.wpis_omp, **{"myslenie" if x == "wysilek" else x: v
+                                                                     for x, v in zmiany.items()})
+                return "od następnej tury skrzynki (terminal zostaje przy swoim)"
+            self.m.przebiegi.ustaw_opcje_czlonka(k.sil.db, k.watek["id"], k.agent, **zmiany)
         return "od następnej wiadomości"
+
+    def _ustaw_model_omp(self, w, model: str | None) -> None:
+        with self._zamek_wyboru:
+            self.m.omp_sesje.ustaw_model_skrzynki(w, model)
 
     def _bez_opcji(self, k: Kontekst) -> Wynik | None:
         if not k.watek:
@@ -1104,11 +1148,8 @@ class Wykonawca:
             inf = await asyncio.to_thread(pobierz)
             pl = str(inf.get("powod") or "Pełny Jarvo")
             en = str(inf.get("powod_en") or "Full Jarvo")
-            w = Wynik().linia(f"{pl}. Zmień: {_kod('/tryb lekki')}, {_kod('/tryb pelny')} albo {_kod('/tryb auto')}.",
-                              f"{en}. Change: {_kod('/tryb lekki')}, {_kod('/tryb pelny')} or {_kod('/tryb auto')}.")
-            if inf.get("ostrzezenie"):
-                w.linia(str(inf["ostrzezenie"]), str(inf.get("ostrzezenie_en") or inf["ostrzezenie"]))
-            return w
+            return Wynik().linia(f"{pl}. Zmień: {_kod('/tryb lekki')}, {_kod('/tryb pelny')} albo {_kod('/tryb auto')}.",
+                                 f"{en}. Change: {_kod('/tryb lekki')}, {_kod('/tryb pelny')} or {_kod('/tryb auto')}.")
         if a in ("lekki", "light"):
             nowy = "lekki"
         elif a in ("pelny", "pełny", "full"):
@@ -1134,11 +1175,8 @@ class Wykonawca:
                 "The local model only sees conversation text (without tool outputs from full mode).")
             return w
         if nowy == "pelny":
-            w = Wynik().linia("Pełny Jarvo włączony od następnej wiadomości.",
-                              "Full Jarvo enabled from the next message.")
-            if inf.get("ostrzezenie"):
-                w.linia(str(inf["ostrzezenie"]), str(inf.get("ostrzezenie_en") or inf["ostrzezenie"]))
-            return w
+            return Wynik().linia("Pełny Jarvo włączony od następnej wiadomości.",
+                                 "Full Jarvo enabled from the next message.")
         pl = str(inf.get("powod") or "Pełny Jarvo")
         en = str(inf.get("powod_en") or "Full Jarvo")
         return Wynik().linia(f"Tryb automatyczny: teraz **{pl}**.",
@@ -1166,26 +1204,88 @@ class Wykonawca:
                 dzialaja.append(dost)
         return dzialaja, niezal
 
+    @staticmethod
+    def _profil(k: Kontekst) -> Path | None:
+        dom = getattr(k.sil, "home", None)
+        return Path(dom) / "profiles" / k.agent if dom else None
+
+    def _odcisk_logowan(self, k: Kontekst) -> tuple:
+        """Sam `stat` plików, po których zmianie lista dostawców profilu jest inna (treści nikt tu nie czyta)."""
+        profil = self._profil(k)
+        return () if profil is None else tuple(_odcisk_pliku(p / n) for p in (profil, Path(k.sil.home))
+                                               for n in ("config.yaml", "auth.json", ".env"))
+
     async def opcje(self, k: Kontekst) -> dict:
-        """Stopka rozmowy po kliknięciu (`GET /rozmowy/{id}/opcje`): modele do wyboru (Hermes: tylko działający
-        dostawcy bramy, omp: cały katalog omp), poziomy wysiłku, bieżący wysiłek i tryb szybki. Model niesie `grupa`
-        (slug dostawcy), a `grupy` opisują dostawców jako subskrypcje, klucze API, lokalne albo zewnętrzne (ACP);
-        niezalogowani dostawcy stoją w `grupy` z `zalogowany: False` bez klikalnych modeli."""
+        """Lista do stopki i ekranu startu (`_zbuduj_opcje`). Dla Hermesa ostatnia pełna lista idzie od razu,
+        a starsza niż OPCJE_SWIEZE_S odświeża się w tle (`odswiezana`: karta zapyta jeszcze raz). Gdy brama nie
+        odpowiada, zostaje poprzednia lista. Bieżący wysiłek i tryb szybki są zawsze z teraz."""
         d = await self.licznik(k)
+        if k.zaplecze == "omp":
+            return await self._zbuduj_opcje(k, d)
+        klucz = (k.agent, d["model"], d["dostawca"])
+        odcisk = self._odcisk_logowan(k)
+        jest = self._opcje.get(klucz)
+        zmiana = jest is None or jest["odcisk"] != odcisk
+        swieza = not zmiana and time.monotonic() - jest["at"] < OPCJE_SWIEZE_S
+        if not swieza:
+            t = self._opcje_trwa.get(klucz)
+            if t is None:
+                t = self._opcje_trwa[klucz] = asyncio.create_task(self._odswiez_opcje(k, d, klucz, odcisk))
+                t.add_done_callback(lambda x: (self._opcje_trwa.pop(klucz, None), x.cancelled() or x.exception()))
+            if jest is None:
+                return await asyncio.shield(t)
+            if zmiana:
+                await asyncio.wait({t}, timeout=OPCJE_ZMIANA_S)
+                swieza = self._opcje[klucz] is not jest
+                jest = self._opcje[klucz]
+        teraz = {x: d[x] for x in ("wysilek", "fast", "fast_dostepny")}
+        return {**jest["dane"], **teraz, "agent_nazwa": k.nazwa, **({} if swieza else {"odswiezana": True})}
+
+    async def _odswiez_opcje(self, k: Kontekst, d: dict, klucz: tuple, odcisk: tuple) -> dict:
+        dane = await self._zbuduj_opcje(k, d)
+        if not dane["niepelne"]:
+            self._opcje[klucz] = {"dane": dane, "at": time.monotonic(), "odcisk": odcisk}
+        return dane
+
+    def podgrzej(self, silnik: Callable[[], Any], agent: str = "jarvo") -> None:
+        """Po starcie panelu (wątek): katalogi omp jego sesji po kolei i lista modeli koordynatora, zanim właściciel
+        otworzy pierwszą rozmowę."""
+        koniec = time.monotonic() + 60
+        while (sil := silnik()) is None or not sil.dziala():
+            if time.monotonic() > koniec:
+                return
+            time.sleep(0.5)
+        omp = getattr(sil.rejestr, "omp", None)
+        for w in (omp.wpisy(sil.home).values() if omp is not None else ()):
+            trwa = None if getattr(w, "blad", "") else self._migawka_omp(w, KATALOG_OMP_S)[1]
+            if trwa is not None:
+                trwa.join(90)
+        try:
+            asyncio.run_coroutine_threadsafe(self.opcje(Kontekst(sil, None, agent, agent)), sil.loop).result(60)
+        except Exception:                            # noqa: BLE001 - brama jeszcze wstaje: pierwsze otwarcie zapyta samo
+            pass
+
+    async def _zbuduj_opcje(self, k: Kontekst, d: dict) -> dict:
+        """Modele do wyboru (Hermes: tylko działający dostawcy bramy, omp: cały katalog omp), poziomy wysiłku, bieżący
+        wysiłek i tryb szybki. Model niesie `grupa` (slug dostawcy), a `grupy` opisują dostawców jako subskrypcje,
+        klucze API, lokalne albo zewnętrzne (ACP); niezalogowani dostawcy stoją w `grupy` z `zalogowany: False` bez
+        klikalnych modeli. omp: `niepelne` = lista właśnie się odświeża, `wycofany` przy modelu rozmowy, którego
+        dostawca już nie ma, `blad_konta` przy dostawcy, który odmówił."""
         modele: list[dict] = []
         nazwy: dict[str, str] = {}
         zewnetrzni: set[str] = set()
         niezalogowani: list[dict] = []
+        niepelne = brak_modelu = False
         if k.zaplecze == "omp":
             w = k.wpis_omp
-            kat = self.katalog_omp(w, najstarszy_s=KATALOG_OMP_WYBOR_S)
-            if not kat:
-                # Pierwsze otwarcie korzysta z tego samego odczytu co stopka, również na drugiej pętli.
-                with self._zamek_katalogu:
-                    trwa = self._stan_katalogu(w)["trwa"]
-                if trwa:
-                    await asyncio.to_thread(trwa.join)
-                kat = self.katalog_omp(w)
+            odswieza = self.odswiezanie is not None and await asyncio.to_thread(self.odswiezanie.zlec)
+            kat, trwa = self._migawka_omp(w, KATALOG_OMP_WYBOR_S)
+            if not kat and trwa is not None:         # pierwsze otwarcie korzysta z tego samego odczytu co stopka
+                await asyncio.to_thread(trwa.join, KATALOG_OMP_CZEKAJ_S)
+                kat, trwa = self._migawka_omp(w, KATALOG_OMP_WYBOR_S)
+            niepelne = odswieza or trwa is not None
+            brak_modelu = not niepelne and d["model"] not in kat and any(
+                x.get("provider") == d["dostawca"] for x in kat.values())
             ukryte = await asyncio.to_thread(self.bez_klucza, w)
             for x in kat.values():
                 id_ = x["model"].split("/", 1)[-1]
@@ -1199,10 +1299,9 @@ class Wykonawca:
             if d["model"] and not any(x["biezacy"] for x in modele):
                 m = self.model_omp(d["model"], w)
                 modele.insert(0, {"model": d["model"], "provider": "", "grupa": d["model"].split("/", 1)[0],
-                                  "nazwa": m.get("nazwa") or d["model"], "okno": int(m.get("okno") or 0),
+                                  "nazwa": m.get("nazwa") or d["model"].split("/", 1)[-1], "okno": int(m.get("okno") or 0),
                                   "myslenie": bool(m.get("myslenie")), "biezacy": True})
         opisy: dict[str, tuple[str, str]] = {}
-        niepelne = False
         aktywny_slug = _bazowy_slug(d.get("dostawca") or "")
         if k.zaplecze != "omp":
             opcje = await self._opcje_hermesa(k, dostawca=aktywny_slug)
@@ -1299,9 +1398,12 @@ class Wykonawca:
                 wpis["biezacy"] = True
             grupy.append(wpis)
             grupy_widz.add(sl_n)
+        if k.zaplecze == "omp" and self.odswiezanie is not None:
+            self.odswiezanie.oznacz(modele, grupy, brak_modelu)
         sesja = {"klucz": k.wpis_omp.klucz, "nazwa": k.nazwa, "zmienne": sorted(k.wpis_omp.sekrety or {})} \
             if k.zaplecze == "omp" and k.wpis_omp is not None and not getattr(k.wpis_omp, "blad", "") else None
-        return {"zaplecze": k.zaplecze, "model": d["model"], "modele": modele, "grupy": grupy, "wysilek": d["wysilek"],
+        return {"zaplecze": k.zaplecze, "model": d["model"], "dostawca": d["dostawca"], "modele": modele, "grupy": grupy,
+                "wysilek": d["wysilek"],
                 "poziomy": self._poziomy(k, d["model"]), "fast": d["fast"], "fast_dostepny": d["fast_dostepny"],
                 "sesja": sesja, "niepelne": niepelne, "agent": k.agent, "agent_nazwa": k.nazwa,
                 "agent_floty": k.zaplecze == "hermes"}
@@ -1527,6 +1629,20 @@ class Wykonawca:
             f"Model of this conversation: {opis(cel)}{' (agent default)' if domyslny_wybor else ''}. Applies from the "
             f"next message. Permanently: {na_stale}.")
 
+    async def _modele_do_wyboru(self, w, pasuje: Callable[[list[dict]], Any]) -> list[dict]:
+        """Lista dla `/model`: z pamięci (klik w oknie wyboru działa od razu), a gdy `pasuje` nic w niej nie znajdzie,
+        prosto z omp i na końcu po odświeżeniu serwerów z `discovery`."""
+        modele = list(self.katalog_omp(w).values())
+        if modele and pasuje(modele):
+            return modele
+        env = await asyncio.to_thread(self._env_sesji, w)
+        lista = functools.partial(self.lista_omp, env) if env else self.lista_omp
+        modele = await asyncio.to_thread(lista)
+        if not pasuje(modele) and await asyncio.to_thread(dostawcy_odkrywani_omp):
+            await asyncio.to_thread(odswiez_dostawcow_omp, self.m.omp_sesje.program_omp(), env)
+            modele = await asyncio.to_thread(lista)
+        return modele
+
     async def _model_omp(self, k: Kontekst, a: ArgModelu) -> Wynik:
         omp, w = self.m.omp_sesje, k.wpis_omp
         if w is None or w.blad:
@@ -1538,15 +1654,19 @@ class Wykonawca:
         sesja = await asyncio.to_thread(omp.podsumowanie_sesji, w)
         ostatni = f"{sesja['dostawca']}/{sesja['model']}" if sesja["model"] else ""
         biezacy = wybrany or _model_z_argumentow(w.omp_arg) or ostatni
+        c, u_kogo = a.cel.lower(), a.dostawca.lower()
+
+        def pasujace_do(lista: list[dict]) -> list[dict]:
+            lista = [x for x in lista if not u_kogo or x["provider"].lower() == u_kogo]
+            return ([x for x in lista if c in (x["model"].lower(), x["model"].split("/", 1)[-1].lower())]
+                    or [x for x in lista if c in x["model"].lower() or c in x["nazwa"].lower()])
         try:
-            env = await asyncio.to_thread(self._env_sesji, w)
-            modele = await asyncio.to_thread(self.lista_omp, env) if env else await asyncio.to_thread(self.lista_omp)
+            modele = await self._modele_do_wyboru(w, pasujace_do)
         except Exception as exc:
             return blad(f"omp nie podał listy modeli ({str(exc)[:120] or type(exc).__name__}).",
                         f"omp did not return the model list ({str(exc)[:120] or type(exc).__name__}).")
-        if a.dostawca:
-            modele = [x for x in modele if x["provider"].lower() == a.dostawca.lower()]
         if not a.cel:
+            modele = pasujace_do(modele)             # bez nazwy: wszystkie modele dostawcy z `--provider`
             r = Wynik()
             r.linia(f"Model sesji omp: **{biezacy or 'domyślny omp'}**"
                     + (", wybrany w panelu." if wybrany else ".")
@@ -1567,9 +1687,7 @@ class Wykonawca:
                     f"{_kod('/model <pattern>')} switches the model of the session's next turns ({_kod('provider/model')} "
                     "or part of the name).")
             return r
-        c = a.cel.lower()
-        dokladne = [x for x in modele if c in (x["model"].lower(), x["model"].split("/", 1)[-1].lower())]
-        pasujace = dokladne or [x for x in modele if c in x["model"].lower() or c in x["nazwa"].lower()]
+        pasujace = pasujace_do(modele)
         if len(pasujace) != 1:
             if pasujace:
                 r = blad(f"„{a.cel}” pasuje do kilku modeli, wybierz jeden:", f"“{a.cel}” matches several models, pick one:")
@@ -1578,7 +1696,7 @@ class Wykonawca:
             return blad(f"omp nie zna modelu „{a.cel}”. Lista: {_kod('/model')}.",
                         f"omp does not know the model “{a.cel}”. List: {_kod('/model')}.")
         cel = pasujace[0]["model"]
-        await asyncio.to_thread(omp.ustaw_model_skrzynki, w, None if cel == _model_z_argumentow(w.omp_arg) else cel)
+        await asyncio.to_thread(self._ustaw_model_omp, w, None if cel == _model_z_argumentow(w.omp_arg) else cel)
         return Wynik().linia(f"Model sesji omp: **{cel}**. Działa od następnej tury skrzynki (terminal zostaje przy "
                              "swoim).",
                              f"omp session model: **{cel}**. Applies from the mailbox's next turn (the terminal keeps "
@@ -1793,6 +1911,35 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, hub, log: Cal
         cicho: bool = False
 
     w_locie: dict[tuple, asyncio.Future] = {}          # (wątek, klucz) → wykonanie komendy w toku
+    gotowe: dict[tuple, dict] = {}                     # (wątek, klucz) → odpowiedź, także komend bez wpisu w rozmowie
+    sprawdzone: set[str] = set()                       # rozmowy, w których ten proces szukał komend sprzed restartu
+
+    def powtorka(jest: Mapping) -> dict:
+        d = jest["dane"]
+        return {"wynik": {**{x: d.get(x) for x in ("ok", "wynik", "wynik_en", "wybor")}, "polecenie": d.get("polecenie"),
+                          "agent": d.get("agent"), **({"trwa": True} if d.get("trwa") else {})}, "wpis": jest}
+
+    def dopisz_wynik(k: Kontekst, wspolne: Mapping, wynik: Wynik) -> None:
+        """Wynik komendy, która skończyła się po odpowiedzi trasy (kompresja omp): ten sam wpis rozmowy przechodzi
+        z „trwa” w wynik, więc komenda to jedna pozycja (28.11: „trwa” i wynik stały jako dwie karty)."""
+        wid, db = k.watek["id"], k.sil.db
+        dane = {**wspolne, "agent": k.agent, **wynik.dane(), "koniec_at": time.time()}
+        jest = db.wpis_po_kluczu(wid, k.klucz)
+        w = db.zmien_dane_wpisu(jest["id"], dane) if jest else \
+            db.dodaj_wpis(wid, rodzaj="system", tekst=str(wspolne["polecenie"]), dane=dane, klucz=k.klucz)
+        hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": w}, watek_id=wid)
+        log(f"jarvo-hq: komenda /{wspolne['komenda']} {k.agent} ({k.zaplecze}) skończona → {'ok' if wynik.ok else 'odmowa'}")
+
+    async def dokoncz_sprzed_restartu(k: Kontekst) -> None:
+        """Wpisy, które po restarcie panelu zostały na „trwa” (na pętli silnika, raz na rozmowę i proces)."""
+        for wpis in await asyncio.to_thread(k.sil.db.wpisy, k.watek["id"], limit=100):
+            d = wpis.get("dane") or {}
+            if d.get("typ") != "komenda" or not d.get("trwa") or not wpis.get("klucz"):
+                continue
+            wspolne = {x: d.get(x) for x in ("typ", "komenda", "polecenie")}
+            k2 = dataclasses.replace(k, klucz=wpis["klucz"])
+            k2.po_czasie = functools.partial(dopisz_wynik, k2, wspolne)
+            wyk.dokoncz_po_starcie(k2, str(d.get("komenda") or ""))
 
     def tylko_panel(request: Request) -> None:
         skad = (request.headers.get("sec-fetch-site") or "").strip().lower()
@@ -1817,6 +1964,9 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, hub, log: Cal
         tylko_panel(request)
         sil = s()
         k, _ = await asyncio.to_thread(kontekst, sil, wid, None)
+        if wid not in sprawdzone and k.zaplecze == "omp" and k.wpis_omp is not None:
+            sprawdzone.add(wid)
+            await sil.wykonaj(dokoncz_sprzed_restartu(k))
         return {"licznik": await wyk.licznik(k)}
 
     @trasa("GET", "/rozmowy/{wid}/opcje")
@@ -1832,12 +1982,16 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, hub, log: Cal
 
     @trasa("GET", "/opcje")
     @obsluga
-    async def opcje_startu(request: Request, agent: str = ""):
+    async def opcje_startu(request: Request, agent: str = "", tylko: str = ""):
         """Wybór modelu na ekranie startu, przed założeniem rozmowy (ta sama lista co stopka rozmowy, dla agenta, który
-        poprowadzi rozmowę); wybór idzie z `POST /rozmowy` jako `model` (trasy_rozmow.model_startu)."""
+        poprowadzi rozmowę); wybór idzie z `POST /rozmowy` jako `model` (trasy_rozmow.model_startu). `tylko=model`:
+        sam domyślny model na pigułkę, bez czekania na listę."""
         tylko_panel(request)
         sil = s()
         k, _ = await asyncio.to_thread(kontekst, sil, None, agent or None)
+        if tylko == "model":
+            d = await sil.wykonaj(wyk.licznik(k))
+            return {"opcje": {"model": d["model"], "dostawca": d["dostawca"]}}
         return {"opcje": await sil.wykonaj(wyk.opcje(k))}
 
     @trasa("POST", "/komendy")
@@ -1853,9 +2007,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, hub, log: Cal
             jest = await asyncio.to_thread(sil.db.wpis_po_kluczu, body.watek, body.klucz) \
                 if ochrona.WATEK_RE.fullmatch(body.watek) else None
             if jest is not None:                   # powtórzone żądanie: ten sam wpis, bez drugiego wykonania
-                return {"wynik": {**{k: jest["dane"].get(k) for k in ("ok", "wynik", "wynik_en", "wybor")},
-                                  "polecenie": jest["dane"].get("polecenie"), "agent": jest["dane"].get("agent")},
-                        "wpis": jest}
+                return powtorka(jest)
         nazwa, args = p
         k, args = await asyncio.to_thread(kontekst, sil, body.watek, body.agent, args)
         if k.watek and k.watek.get("usuniety_at"):
@@ -1864,21 +2016,13 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, hub, log: Cal
         polecenie = " ".join(body.tekst.split())[:200]
         k.klucz = body.klucz
         wspolne = {"typ": "komenda", "komenda": getattr(_PANEL.get(nazwa), "nazwa", nazwa), "polecenie": polecenie}
-
-        def po_czasie(wynik: Wynik) -> None:
-            """Wynik komendy, która skończyła się po odpowiedzi trasy (kompresja omp): ten sam wpis rozmowy przechodzi
-            z „trwa” w wynik, więc komenda to jedna pozycja (28.11: „trwa” i wynik stały jako dwie karty)."""
-            wid = k.watek["id"]
-            dane = {**wspolne, "agent": k.agent, **wynik.dane(), "koniec_at": time.time()}
-            jest = sil.db.wpis_po_kluczu(wid, body.klucz)
-            w = sil.db.zmien_dane_wpisu(jest["id"], dane) if jest else \
-                sil.db.dodaj_wpis(wid, rodzaj="system", tekst=polecenie, dane=dane, klucz=body.klucz)
-            hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": w}, watek_id=wid)
-            log(f"jarvo-hq: komenda /{nazwa} {k.agent} ({k.zaplecze}) skończona → {'ok' if wynik.ok else 'odmowa'}")
-
-        k.po_czasie = po_czasie if k.watek else None
+        k.po_czasie = functools.partial(dopisz_wynik, k, wspolne) if k.watek else None
 
         async def _r():
+            if k.watek:                            # pierwsza komenda mogła się skończyć między sprawdzeniem wyżej a tym
+                jest = await asyncio.to_thread(sil.db.wpis_po_kluczu, k.watek["id"], body.klucz)
+                if jest is not None:
+                    return powtorka(jest)
             try:
                 wynik = await wyk.wykonaj(k, nazwa, args)
             except m.brama.BladBramy as e:
@@ -1895,15 +2039,21 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, hub, log: Cal
             return {"wynik": {**wynik.dane(), "polecenie": polecenie, "agent": k.agent}, "wpis": w}
 
         async def _raz():
-            # ten sam klucz w trakcie wykonania (ponowione żądanie, gdy komenda skrzynki czeka do 2 s): to samo
-            # wykonanie, bez drugiej komendy
-            if not k.watek:
-                return await _r()
-            klucz = (k.watek["id"], body.klucz)
+            # ten sam klucz w trakcie wykonania (ponowione żądanie, gdy komenda skrzynki czeka do 2 s) albo zaraz po
+            # nim: to samo wykonanie, bez drugiej komendy
+            klucz = (k.watek["id"] if k.watek else "", body.klucz)
+            if klucz in gotowe:
+                return gotowe[klucz]
             f = w_locie.get(klucz)
             if f is None:
+                def koniec(x: asyncio.Future) -> None:
+                    w_locie.pop(klucz, None)
+                    if not x.cancelled() and x.exception() is None:
+                        gotowe[klucz] = x.result()
+                        if len(gotowe) > GOTOWE_KOMENDY:
+                            del gotowe[next(iter(gotowe))]
                 f = w_locie[klucz] = asyncio.ensure_future(_r())
-                f.add_done_callback(lambda _f: w_locie.pop(klucz, None))
+                f.add_done_callback(koniec)
             return await asyncio.shield(f)
 
         return await sil.wykonaj(_raz())

@@ -561,7 +561,6 @@ def tryb_dla(model: str, dostawca: str, wybor: str = "", info: Mapping[str, Any]
     rozm_pl = _etykieta_rozmiaru(param, akt, szac, pl=True)
     rozm_en = _etykieta_rozmiaru(param, akt, szac, pl=False)
 
-    # Najpierw ocena automatyczna (potrzebna też do ostrzeżenia przy ręcznym /tryb pelny na małym modelu)
     nieznany = False
     if dost != DOSTAWCA:
         auto_tryb, auto_kod = "pelny", "chmura"
@@ -595,7 +594,6 @@ def tryb_dla(model: str, dostawca: str, wybor: str = "", info: Mapping[str, Any]
         auto_pl = f"Pełny Jarvo ({rozm_pl})" if rozm_pl else "Pełny Jarvo"
         auto_en = f"Full Jarvo ({rozm_en})" if rozm_en else "Full Jarvo"
 
-    ostrzezenie_pl = ostrzezenie_en = ""
     if wyb == "lekki":
         tryb, zrodlo, kod = "lekki", "reczny", "reczny_lekki"
         pl = f"Tryb lekki (wybrany ręcznie{': ' + rozm_pl if rozm_pl else ''})"
@@ -606,13 +604,6 @@ def tryb_dla(model: str, dostawca: str, wybor: str = "", info: Mapping[str, Any]
         pl = f"Pełny Jarvo (wybrany ręcznie{': ' + rozm_pl if rozm_pl else ''})"
         en = f"Full Jarvo (manual{': ' + rozm_en if rozm_en else ''})"
         nieznany = False
-        if auto_tryb == "lekki":
-            ostrzezenie_pl = (
-                "Uwaga: pełny Jarvo wysyła modelowi ok. 47 tys. tokenów instrukcji i narzędzi. "
-                "Na małym modelu lokalnym czytanie może trwać kilka minut.")
-            ostrzezenie_en = (
-                "Warning: full Jarvo sends about 47k tokens of instructions and tools. "
-                "On a small local model reading the prompt may take several minutes.")
     else:
         tryb, zrodlo, kod, pl, en = auto_tryb, "auto", auto_kod, auto_pl, auto_en
 
@@ -623,8 +614,6 @@ def tryb_dla(model: str, dostawca: str, wybor: str = "", info: Mapping[str, Any]
         "powod_kod": kod,
         "powod": pl,
         "powod_en": en,
-        "ostrzezenie": ostrzezenie_pl,
-        "ostrzezenie_en": ostrzezenie_en,
         "parametry_mld": param,
         "aktywne_mld": akt if akt is not None else param,
         "okno": okno,

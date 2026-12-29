@@ -218,10 +218,16 @@ def _odswiez_w_tle(w, z: dict, teraz: float, wymus: bool = False) -> None:
     if (wymus or (teraz - float(z.get("t") or 0) >= UZYCIE_S and teraz - proba >= UZYCIE_S)) and teraz - proba >= 30:
         plik = w.skrzynka / "uzycie.json"
         rdzen.zapisz_atomowo(plik, {**z, "proba": teraz})
-        threading.Thread(target=_odswiez_uzycie, args=(plik,), daemon=True).start()
+        threading.Thread(target=_odswiez_uzycie, args=(plik, w), daemon=True).start()
 
 
-def _odswiez_uzycie(plik: Path) -> None:
+def _plik_resetow(w) -> Path | None:
+    """`limity-resety.json` instalacji, z której jest wpis (`<dane>/jarvo/konfig/sesje.json`); wspólny z panelem."""
+    konfig = getattr(w, "konfig", None)
+    return limity.plik_resetow(Path(konfig).parents[2]) if konfig else None
+
+
+def _odswiez_uzycie(plik: Path, w=None) -> None:
     program = rdzen.program_omp()
     if not program:
         return
@@ -232,6 +238,16 @@ def _odswiez_uzycie(plik: Path) -> None:
         return
     rdzen.zapisz_atomowo(plik, {"t": time.time(), "dane": {"reports": [
         {"provider": x.get("provider"), "limits": x.get("limits")} for x in dane.get("reports") or []]}})
+    if (resety := _plik_resetow(w)) is not None:
+        def historia() -> dict | None:
+            try:
+                h = subprocess.run([program, "usage", "--history", "--json", "--days", "7"], capture_output=True, text=True,
+                                   timeout=45)
+                d = json.loads(h.stdout)
+            except (OSError, subprocess.TimeoutExpired, ValueError):
+                return None
+            return d if isinstance(d, dict) else None
+        limity.zapisz_resety(resety, dane, historia)
 
 
 # 1.12 właściciel: „zmieniłem na Opus 5.5, więc limit tutaj jest inny; powinieneś to jakoś wiedzieć, czego używasz”.
@@ -302,8 +318,9 @@ def _kiedy(ts: float, teraz: float) -> str:
 def linia_modelu(w, model: str = "", myslenie: str = "", fast: bool | None = None, teraz: float | None = None) -> str:
     """`[Model tej tury: Opus 5.5, myślenie high; konto Claude: 5 h 58% (odnowa 17:20), tydzień 72% (odnowa 6.12
     01:00)]`. Model i myślenie z wyboru panelu (model.json), potem z `omp_arg`, potem z procesu (`model`, `myslenie`,
-    `fast` z get_state); limit z pamięci `uzycie.json` (bez czekania, starsza odświeża się w tle). Brak danych limitu
-    = sama nazwa modelu, nieznany model = "" (brak linii)."""
+    `fast` z get_state); limit z pamięci `uzycie.json` (bez czekania, starsza odświeża się w tle), a za nim reset konta
+    użyty przed terminem, rozpoznany przez sesję albo panel. Brak danych limitu = sama nazwa modelu, nieznany model =
+    "" (brak linii)."""
     teraz = time.time() if teraz is None else teraz
     model = model_tury(w) or model
     if not model:
@@ -316,11 +333,15 @@ def linia_modelu(w, model: str = "", myslenie: str = "", fast: bool | None = Non
     dostawca = dostawca_modelu(model)
     z = _pamiec_uzycia(w)
     okna, stare = okna_modelu(z.get("dane") or {}, dostawca, model, teraz)
-    _odswiez_w_tle(w, z, teraz, wymus=stare)
+    resety = _plik_resetow(w)
+    reset = limity.aktualny_reset(limity.wczytaj_resety(resety), dostawca, teraz) if resety else None
+    _odswiez_w_tle(w, z, teraz, wymus=stare or bool(reset and reset["kiedy"] > float(z.get("t") or 0)))
     if okna:
         tekst += f"; konto {limity.NAZWY.get(dostawca, dostawca)}: " + ", ".join(
             f"{x['etykieta']} {round(x['procent'])}%" + (f" (odnowa {_kiedy(x['reset'], teraz)})" if x["reset"] else "")
             for x in okna)
+    if reset:
+        tekst += f", {limity.opis_resetu(reset)}" if okna else f"; {limity.opis_resetu(reset)}"
     return f"[{tekst}]"
 
 

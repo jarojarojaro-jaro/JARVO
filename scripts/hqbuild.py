@@ -74,6 +74,8 @@ PLUGIN_FILES = ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "e
                 "bledy_en.py",
                 # limity planów modeli w pasku (docs/HQ.md „Limity planów”): `omp usage --json`
                 "limity.py",
+                # listy modeli dostawców z models.yml omp, odświeżane w tle (docs/HQ.md „Klucz API dla sesji omp”)
+                "odswiezanie_omp.py",
                 # podgląd na żywo telefonów floty i Komputera Jarva (docs/HQ.md „Podgląd na żywo”): WebSocket z obrazem
                 "podglad_zywo.py")
 

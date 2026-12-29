@@ -185,7 +185,7 @@ def czesc_wiedza(u: Uklad, ot, _wolaj: Wolaj, _teraz: float) -> list[str]:
     return w
 
 
-def czesc_flota(u: Uklad, _ot, _wolaj: Wolaj, _teraz: float) -> list[str]:
+def czesc_flota(u: Uklad, _ot, _wolaj: Wolaj, teraz: float) -> list[str]:
     w = []
     modele: dict[str, list[str]] = {}
     for p in sorted((u.dane / "profiles").glob("*/config.yaml")):
@@ -206,8 +206,19 @@ def czesc_flota(u: Uklad, _ot, _wolaj: Wolaj, _teraz: float) -> list[str]:
               f"podagentów Jarva naraz {dzieci}" if dzieci else ""]
     if any(limity):
         w.append("limity: " + ", ".join(x for x in limity if x))
+    w += _resety_kont(u, teraz)
     w += _zadania(u.dane / "kanban.db")
     return w
+
+
+def _resety_kont(u: Uklad, teraz: float) -> list[str]:
+    """Reset limitu konta użyty przed terminem, dopóki trwa okno, które zaczął (plik piszą panel i sesje omp)."""
+    if not (u.jarvo_dane / "state" / "limity-resety.json").is_file():
+        return []
+    from .sesje_omp import limity  # noqa: PLC0415 - jedna definicja z panelem, wczytywana tylko, gdy jest co czytać
+    resety = limity.wczytaj_resety(limity.plik_resetow(u.dane))
+    return [f"limit konta {limity.NAZWY.get(d, d)}: {limity.opis_resetu(r)}"
+            for d in sorted({r["dostawca"] for r in resety}) if (r := limity.aktualny_reset(resety, d, teraz))]
 
 
 def _zadania(baza: Path) -> list[str]:

@@ -326,6 +326,7 @@ class Serwis:
             if stary != st or powiadom:
                 zdarzenie = {"klucz": r["klucz"], "stan": st["stan"], "stan_od": r.get("stan_od"),
                              "czeka": st.get("czeka", 0), "powod": st.get("powod") or "",
+                             "limit_do": st.get("limit_do"),
                              "terminal_od": st.get("terminal_od"), "powiadom": powiadom}
                 self.hub.nadaj("rozmowca.stan", zdarzenie)
                 zmienione.append(zdarzenie)

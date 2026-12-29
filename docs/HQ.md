@@ -1497,7 +1497,9 @@ innych kanałów etap 6.
   dłuższa kompresja od razu wpis z `trwa` (linia z kółkiem i licznikiem czasu, jak „Compacting context…” w terminalu
   omp), a po końcu ten sam wpis dostaje wynik (`zmien_dane_wpisu`, liczby `kompresja` {przed, po, procent}), więc
   `/compact` to jedna linia; zdarzenie kompresji z pliku sesji w czasie tej komendy oś pomija; druga taka sama komenda
-  w trakcie pierwszej nie idzie do skrzynki, tylko odpowiada „już trwa”), komendy zgłoszone przez skrzynkę (`komendy_omp`),
+  w trakcie pierwszej nie idzie do skrzynki, tylko odpowiada „już trwa”; po zerwanym połączeniu karta ponawia to samo
+  żądanie z tym samym `klucz`, a serwer oddaje wynik bez drugiego wykonania; wpis, który został na `trwa` po restarcie
+  panelu, dostaje wynik przy pierwszym otwarciu rozmowy), komendy zgłoszone przez skrzynkę (`komendy_omp`),
   `/stop`, `/usage`, `/context` i `/status`, `/help`. Niedostępne: `/compress` dla Hermesa (brama API nie ma
   kompresji na żądanie, a ręczna kompresja `_run_manual_compression` żyje tylko w GatewayRunnerze kanałów: tymczasowy
   AIAgent z poświadczeniami profilu, blokada kompresji, rotacja sesji; potrzebna trasa bramy, np.
@@ -1743,8 +1745,19 @@ innych kanałów etap 6.
 W stopce bloczka wpisywania, obok pierścienia kontekstu: limit konta, na którym pracuje rozmówca (`dostawca` z licznika:
 Hermes z modelu profilu, omp z prefiksu modelu), dwa cienkie paski 5 h i tygodnia z procentami, od 80% bursztyn, od 95%
 czerwień; klik = wysuwka z planem i czasem odnowienia. Serwer (`hq/plugin/limity.py`, `GET /limity`) pyta źródła
-najwyżej raz na 30 s, przeglądarka trzyma jedną odpowiedź dla wszystkich rozmów i odświeża ją co 30 s; otwarcie
-wysuwki limitu i powrót do panelu pytają z `?swieze=1` (stan nie starszy niż 5 s). Odpowiedź: `{dostawcy, konta,
+najwyżej raz na 45 s (Grok i Gemini raz na 5 min), przeglądarka trzyma jedną odpowiedź dla wszystkich rozmów i odświeża
+ją co minutę, gdy panel jest na widoku; koniec tury pyta z `?swieze=1` (stan nie starszy niż 5 s). omp trzyma raport
+dostawcy ok. 5 min, więc stuknięcie w limit, powrót do panelu i „Odśwież” w Ustawieniach pytają z `?swieze=2`: serwer
+unieważnia tę pamięć (`omp usage invalidate`, najwyżej co 30 s) i czyta stan prosto od dostawcy. Konto, którego dostawca
+chwilowo nie oddał, zostaje z ostatnimi liczbami do 15 min, z godziną odczytu (`stan_z`); konto wylogowane, zamienione
+na inne albo na klucz API znika od razu (`accountsWithoutUsage` raportu omp, a po zmianie w panelu `Limity.po_zapisie`).
+
+Reset przed terminem: każdy odczyt kont omp, z panelu i z sesji omp, jest porównywany z poprzednim. Zużycie okna niższe
+o co najmniej 5 punktów przed jego odnową = wykorzystany reset, zapisany w `<dane>/jarvo/state/limity-resety.json`
+(30 dni, konto jako skrót), także gdy dostawca dla nieużytego okna nie podaje godziny odnowy. Pierwszy odczyt nadrabia
+7 dni z godzinowej historii `omp usage --history`; wtedy godzinę wyznacza początek nowego okna 5 h i stoi przy niej
+„ok.”. Do końca rozpoczętego okna reset widać w wysuwce limitu i w Użyciu (`konta[].reset_uzyty`), w linii modelu sesji
+omp i w `jarvo stan flota`. Odpowiedź: `{dostawcy, konta,
 czas}`; konto = `{id, nazwa, plan, okna: [{id: 5h|7d, procent, reset}], konto?, model?}` (`konto`: nazwa konta albo
 adres skrócony do dwóch znaków przed @, `model`: gdy dostawca nie podaje liczb). Pasek bierze `dostawcy` (konta floty
 i omp z oknami, jak przed 1.12), Ustawienia › Użycie bierze `konta` (każde konto, także Grok i Gemini).
@@ -1813,6 +1826,17 @@ z tymi zmiennymi w środowisku (omp listuje tylko dostawców z kluczem), odświe
 których zmiennej sesja nie ma, nie pokazują modeli (omp wysłałby samą nazwę zmiennej jako klucz). Wartość klucza nie
 wraca w odpowiedzi, w dzienniku (`jarvo-hq: klucz omp dla sesji …`) ani w błędzie (`ochrona.utajnij`).
 
+**Listy modeli odświeżają się same** (`odswiezanie_omp.py`): dostawcy z `models.yml` (z listą `models:` i z `discovery`)
+są pytani w tle co 6 h, a przy otwarciu okna wyboru, gdy lista ma ponad godzinę (serwer z `discovery`: 5 min). Nowe
+modele rozmowy dochodzą do listy, wycofane stają się komentarzem `# jarvo:retired` i wracają z ręcznymi ustawieniami,
+gdy wróci do nich dostawca; reszta pliku zostaje. Panel wpisuje tylko to, co dostawca podał: Fortytwo daje same
+identyfikatory, więc okno i myślenie bierze omp ze swojego katalogu. Przy awarii, niepełnej odpowiedzi i zmianie pliku
+w trakcie pytania lista zostaje, a próby rzadną do doby. Okno wyboru na to nie czeka: `GET /rozmowy/{id}/opcje` oddaje
+listę z pamięci i `niepelne: true`, karta dopytuje. `wycofany` przy modelu rozmowy = ostrzeżenie na pigułce i w oknie,
+`blad_konta` przy dostawcy = odmowa 401, 402, 403 albo 412. Stan: `<katalog omp>/.models.jarvo.json`, bez kluczy.
+Lista Hermesa: ostatnia pełna idzie od razu, starsza niż 30 s z `odswiezana: true` i odświeżeniem w tle;
+`GET /opcje?tylko=model` daje sam domyślny model na pigułkę ekranu startu.
+
 **Logowanie subskrypcją** (przełącznik „Zaloguj subskrypcją” w tym samym formularzu): `GET /omp/logowania` pyta omp
 (`omp --mode rpc --no-session`, `get_login_providers`) i pokazuje wszystkie jego logowania z szukaniem: najpierw
 „Z telefonu” (`klucze_omp.SUBSKRYPCJE`: Claude Pro/Max, ChatGPT Plus/Pro kodem urządzenia, Grok, Kimi Code, Cursor)
@@ -1838,7 +1862,7 @@ W Ustawieniach › Rozmówcy przycisk „Nowy agent” prowadzi do tego formular
 - **Użycie** (`#/ustawienia/uzycie`, `SekcjaUzycie` w `62-ustawienia.js`): wiersz na każde konto z `konta` (nazwa
   dostawcy, plan i konto bez pełnego adresu), okna 5 h i tygodnia z procentem, paskiem (od 80% bursztyn, od 95%
   czerwień) i czasem odnowienia; bez liczb jedno zdanie („Podłączone, dostawca nie podaje zużycia.” albo „Zalogowany,
-  model X.”). **Odśwież** pyta z `?swieze=1`, obok godzina stanu. Świeża instalacja z samym ChatGPT ma jeden wiersz.
+  model X.”). **Odśwież** pyta z `?swieze=2`, obok godzina stanu. Świeża instalacja z samym ChatGPT ma jeden wiersz.
 - **Eksport** (`#/ustawienia/eksport`, `SekcjaEksport`): pola wyboru z danych instalacji: rozmówcy (stała rozmowa,
   `GET /rozmowcy`) i agenci spoza rozmówców (rozmowy, w których brali udział, `GET /agenci`, bez agentów testowych
   i w archiwum), skróty **Tylko Jarvo** (rozmówca albo agent `kind: orchestrator`; zdejmuje też pozostałe rozmowy)
@@ -2466,8 +2490,7 @@ samą multipleksowaną bramę Hermesa pod `/p/jarvo-lekki/…`. Specjaliści, ka
 w trybie pełnym.
 
 Reguła wyboru trybu (`hq/plugin/lokalne.py: tryb_dla`, decyzja zapisana w `payload["tryb"]` przed `cialo_sha`):
-- ręczny wybór wątku (`/tryb lekki` albo `/tryb pelny`) zawsze wygrywa (ręczny `pelny` na małym modelu lokalnym
-  wyświetla ostrzeżenie o długim czytaniu instrukcji);
+- ręczny wybór wątku (`/tryb lekki` albo `/tryb pelny`) zawsze wygrywa, a pełny nie ma ostrzeżenia;
 - dostawca inny niż `local-ai` -> `pelny`;
 - model lokalny poniżej 8 mld parametrów (dla MoE liczy się liczba aktywnych parametrów na token, np.
   `MiniCPM5-15B-A2.5B` = 2,5 mld aktywnych) albo okno poniżej 64 000 tokenów -> `lekki`;

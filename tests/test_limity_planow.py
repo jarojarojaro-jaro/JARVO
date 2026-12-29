@@ -43,9 +43,9 @@ def test_bez_omp_pusto_i_jedno_zapytanie_na_okres(monkeypatch):
 
 
 def test_swiezy_stan_na_zadanie_karty(monkeypatch):
-    """W spoczynku odpowiedź żyje 5 min (CZAS_S = 300 s), a żądanie `?swieze=1` (koniec tury, wysuwka limitu,
-    przycisk Odśwież) daje stan nie starszy niż SWIEZE_S (5 s)."""
-    assert limity.CZAS_S == 300.0
+    """Zwykłe pytanie karty (co minutę) dostaje świeży stan, a kilka kart w tej samej minucie jeden odczyt; żądanie
+    `?swieze=1` (koniec tury) daje stan nie starszy niż SWIEZE_S (5 s)."""
+    assert limity.CZAS_S < 60
     wywolania, czas = [], [1000.0]
     monkeypatch.setattr(limity.time, "time", lambda: czas[0])
     l = limity.Limity(program=lambda: "omp", opcjonalne=())
@@ -396,9 +396,9 @@ def test_zrodla_opcjonalne_nie_trzymaja_odpowiedzi(monkeypatch):
     assert w["konta"] == [gemini] and w["dostawcy"] == []          # pasek rozmowy: tylko flota i omp, jak dotąd
 
 
-def test_spoczynek_5_min_bez_ponownych_podprocesow_omp_i_groka(monkeypatch):
-    """W spoczynku (10 zapytań w ciągu 4,5 min) `omp usage --json` i `grok models` uruchamiają się tylko 1 raz;
-    ponownie dopiero po 5 minutach (CZAS_S = 300 s), a ręczne `?swieze=1` odświeża od razu po SWIEZE_S."""
+def test_omp_co_minute_a_grok_co_5_min(monkeypatch):
+    """307/1: karta pyta co minutę i za każdym razem dostaje nowy odczyt omp, a cięższe `grok models` rusza raz na 5 min;
+    `?swieze=1` odświeża oba po SWIEZE_S."""
     czas = [1000.0]
     omp_biegi, grok_biegi = [], []
     monkeypatch.setattr(limity.time, "time", lambda: czas[0])
@@ -417,17 +417,189 @@ def test_spoczynek_5_min_bez_ponownych_podprocesow_omp_i_groka(monkeypatch):
     l = limity.Limity(program=lambda: "/x/omp", opcjonalne=(
         lambda swieze=False: limity.z_groka(program=lambda: "/x/grok", wyjscie=fake_grok_wyjscie,
                                             ekran=bez_ekranu, swieze=swieze),))
-    for _ in range(10):
-        l.pobierz()
-        czas[0] += 30.0
-    assert len(omp_biegi) == 1, f"omp usage uruchomił się {len(omp_biegi)} razy w spoczynku"
+    for _ in range(5):
+        l.pobierz(); l.pobierz()                # dwie karty naraz: jeden odczyt
+        czas[0] += 60.0
+    assert len(omp_biegi) == 5
     assert sum(1 for a in grok_biegi if a == ["models"]) == 1, f"grok models uruchomił się {grok_biegi} w spoczynku"
-    # po przekroczeniu 5 minut (300 s) oba źródła odświeżają się drugi raz
     l.pobierz()
-    assert len(omp_biegi) == 2
+    assert len(omp_biegi) == 6
     assert sum(1 for a in grok_biegi if a == ["models"]) == 2
-    # ręczne odświeżenie (przycisk Odśwież / koniec tury) odświeża po SWIEZE_S bez czekania 5 min
     czas[0] += limity.SWIEZE_S + 1.0
     l.pobierz(swieze=True)
-    assert len(omp_biegi) == 3
+    assert len(omp_biegi) == 7
     assert sum(1 for a in grok_biegi if a == ["models"]) == 3
+
+
+# ----------------------------------------------------------------------------------------------- konto, awaria, reset
+
+T0 = 1_798_070_000.0
+
+
+class Omp:
+    """Program omp: `usage --json` oddaje ustawiony raport albo błąd, `invalidate` i `--history` są zapisywane."""
+
+    def __init__(self, monkeypatch):
+        self.czas, self.raport, self.historia, self.wolane = T0, {"reports": []}, {"entries": []}, []
+        self.w_trakcie = None
+        monkeypatch.setattr(limity.time, "time", lambda: self.czas)
+        monkeypatch.setattr(limity.subprocess, "run", self.run)
+
+    def run(self, argv, **_k):
+        import json
+        self.wolane.append(argv[2:])
+        if self.w_trakcie:
+            f, self.w_trakcie = self.w_trakcie, None
+            f()
+        d = self.historia if "--history" in argv else self.raport
+        return types.SimpleNamespace(returncode=0 if d is not None else 1, stdout=json.dumps(d).encode())
+
+    def konto(self, kto, *okna, dostawca="anthropic"):
+        return {"provider": dostawca, "fetchedAt": self.czas * 1000, "metadata": {"email": kto} if kto else {}, "limits": [
+            {"scope": {}, "window": {"id": oid, "resetsAt": reset and reset * 1000}, "amount": {"usedFraction": p / 100}}
+            for oid, p, reset in okna]}
+
+    def limity(self, dane=None):
+        return limity.Limity(program=lambda: "omp", opcjonalne=(), dane=dane)
+
+
+def _pasek(wynik):
+    return [(k["id"], k.get("konto"), [o["procent"] for o in k["okna"]], k.get("stan_z")) for k in wynik["paski"]["omp"]]
+
+
+def test_chwilowy_brak_odpowiedzi_dostawcy_zostawia_ostatni_stan_na_kwadrans(monkeypatch):
+    """316/1: pasek nie znika, gdy dostawca milczy: całe `omp usage` pada, konto wraca bez okien albo tylko na liście
+    kont bez zużycia. Po kwadransie od ostatnich liczb znika, a okno po swojej odnowie nie wraca wcale."""
+    omp = Omp(monkeypatch)
+    l = omp.limity()
+    omp.raport = {"reports": [omp.konto("ab@x.pl", ("5h", 27, T0 + 200), ("7d", 60, T0 + 90000))], "accountsWithoutUsage": []}
+    assert _pasek(l.pobierz()) == [("anthropic", "ab…@x.pl", [27.0, 60.0], None)]
+    for i, raport in enumerate((None, {"reports": [omp.konto("ab@x.pl")], "accountsWithoutUsage": []},
+                                {"reports": [], "accountsWithoutUsage": [{"provider": "anthropic", "type": "oauth", "email": "ab@x.pl"}]})):
+        omp.czas, omp.raport = T0 + 60 * (i + 1), raport
+        assert _pasek(l.pobierz()) == [("anthropic", "ab…@x.pl", [27.0, 60.0], T0)]
+    omp.czas = T0 + 300                                     # okno 5 h już się odnowiło: zostaje sam tydzień
+    assert _pasek(l.pobierz()) == [("anthropic", "ab…@x.pl", [60.0], T0)]
+    omp.czas = T0 + 901
+    assert _pasek(l.pobierz()) == []
+    omp.raport = {"reports": [omp.konto("ab@x.pl", ("5h", 3, T0 + 9000))]}
+    omp.czas += 60
+    assert _pasek(l.pobierz()) == [("anthropic", "ab…@x.pl", [3.0], None)]      # wrócił: świeży stan, jeden wiersz
+
+
+@pytest.mark.parametrize("nowe,oczekiwane", [
+    ({"reports": [], "accountsWithoutUsage": [{"provider": "anthropic", "type": "api_key"}]}, []),          # klucz API
+    ({"reports": [], "accountsWithoutUsage": []}, []),                                                     # wylogowane
+    ({"reports": [], "accountsWithoutUsage": [{"provider": "anthropic", "type": "oauth", "email": "abc@x.pl"}]}, []),
+])
+def test_po_zmianie_konta_w_terminalu_nie_ma_limitu_poprzedniego(monkeypatch, nowe, oczekiwane):
+    """318/12: konto zamienione poza panelem. Nowe konto o takim samym skrócie adresu („ab…@x.pl”) to dalej inne konto."""
+    omp = Omp(monkeypatch)
+    l = omp.limity()
+    omp.raport = {"reports": [omp.konto("ab@x.pl", ("5h", 97, T0 + 9000))], "accountsWithoutUsage": []}
+    assert len(_pasek(l.pobierz())) == 1
+    omp.czas, omp.raport = T0 + 60, nowe
+    wynik = l.pobierz()
+    assert _pasek(wynik) == oczekiwane and wynik["dostawcy"] == []
+
+
+def test_zmiana_konta_w_trakcie_odczytu_nie_oddaje_starego_limitu(monkeypatch):
+    """318/12: klucz zapisany w panelu, gdy `omp usage` jeszcze pyta o stare konto: odpowiedź niesie już nowe, a awaria
+    nowego odczytu nie wyciąga starego z pamięci."""
+    omp = Omp(monkeypatch)
+    l = omp.limity()
+    stare = {"reports": [omp.konto("stary@x.pl", ("5h", 97, T0 + 9000))]}
+    nowe = {"reports": [omp.konto("nowy@x.pl", ("5h", 1, T0 + 9000))]}
+
+    def zmien():
+        l.po_zapisie()
+        omp.raport = nowe
+    omp.raport, omp.w_trakcie = stare, zmien
+    assert _pasek(l.pobierz()) == [("anthropic", "no…@x.pl", [1.0], None)]
+    l.po_zapisie()
+    omp.raport = None
+    assert _pasek(l.pobierz()) == []
+
+
+def test_stukniecie_pyta_dostawce_z_pominieciem_pamieci_omp(monkeypatch):
+    """311/10: `?swieze=2` unieważnia raport omp, najwyżej raz na 30 s, a zwykłe pytania nigdy."""
+    omp = Omp(monkeypatch)
+    l = omp.limity()
+    l.pobierz()
+    l.pobierz(True, True)                                   # chwilę po zwykłym odczycie: omp mógł mieć stary raport
+    assert omp.wolane == [["--json"], ["invalidate"], ["--json"]]
+    l.pobierz(True, True)
+    assert len(omp.wolane) == 3
+    omp.czas += 31
+    l.pobierz(True, True)
+    assert omp.wolane[3:] == [["invalidate"], ["--json"]]
+
+
+def test_awaria_konta_floty_zostawia_liczby_z_powodem_a_zmiana_dostawcy_nie(monkeypatch):
+    czas = [T0]
+    monkeypatch.setattr(limity.time, "time", lambda: czas[0])
+    cc = {"id": "commandcode", "nazwa": "Command Code", "plan": "GOAT", "okna": [{"id": "5h", "procent": 20.0, "reset": T0 + 9000}]}
+    flota = [[cc]]
+    l = limity.Limity(program=lambda: None, flota=lambda: flota[0], opcjonalne=())
+    l.pobierz()
+    czas[0] += 60
+    flota[0] = [{**cc, "plan": None, "okna": [], "blad_odczytu": "HTTP 503"}]
+    (k,) = l.pobierz()["paski"]["hermes"]
+    assert k["okna"] == cc["okna"] and (k["blad_odczytu"], k["stan_z"]) == ("HTTP 503", T0)
+    czas[0] += 60
+    flota[0] = [{"id": "openrouter", "nazwa": "OpenRouter", "plan": None, "okna": []}]
+    assert l.pobierz()["paski"]["hermes"] == []
+
+
+def test_reset_przed_terminem_w_panelu_u_operatora_i_jarva(tmp_path, monkeypatch):
+    """311/8 i 311/10: właściciel użył resetu, dostawca dla pustych okien nie podaje godziny odnowy. Panel pokazuje reset
+    z godziną, sesja omp ma go w linii modelu, a `jarvo stan flota` w stanie; po końcu okna nikt go nie powtarza."""
+    from jarvo import sesje_omp, stan
+    omp = Omp(monkeypatch)
+    l = omp.limity(tmp_path)
+    tydzien = T0 + 3 * 86400
+    omp.raport = {"reports": [omp.konto("wl@x.pl", ("5h", 80, T0 + 9000), ("7d", 97, tydzien))]}
+    assert "reset_uzyty" not in l.pobierz()["paski"]["omp"][0]
+    omp.czas = T0 + 60
+    omp.raport = {"reports": [omp.konto("wl@x.pl", ("5h", 0, None), ("7d", 0, None))]}
+    k = l.pobierz()["paski"]["omp"][0]
+    assert k["reset_uzyty"] == {"kiedy": T0 + 60, "okolo": False} and [o["procent"] for o in k["okna"]] == [0.0, 0.0]
+    plik = limity.plik_resetow(tmp_path)
+    assert "wl@x.pl" not in plik.read_text(encoding="utf-8")
+
+    om = sesje_omp.rdzen
+    w = om.Wpis(klucz="op", nazwa="Operator", skrzynka=tmp_path / "skrzynka", sesje=tmp_path, sesja="abcdef-1234",
+                omp_arg=["--model", "anthropic/claude-opus-5-5"], konfig=tmp_path / "jarvo" / "konfig" / "sesje.json")
+    monkeypatch.setattr(sesje_omp, "_odswiez_w_tle", lambda *a, **k: None)
+    godz = time.strftime("%d.%m, %H:%M", time.localtime(T0 + 60))
+    assert sesje_omp.linia_modelu(w, teraz=T0 + 120).endswith(f"reset wykorzystany {godz}]")
+    u = types.SimpleNamespace(dane=tmp_path, jarvo_dane=tmp_path / "jarvo")
+    assert stan._resety_kont(u, T0 + 120) == [f"limit konta Claude: reset wykorzystany {godz}"]
+    assert stan._resety_kont(u, tydzien + 1) == [] and "reset" not in sesje_omp.linia_modelu(w, teraz=tydzien + 1)
+
+
+def test_zwykla_odnowa_i_zaokraglenie_to_nie_reset(tmp_path, monkeypatch):
+    omp = Omp(monkeypatch)
+    l = omp.limity(tmp_path)
+    tydzien = T0 + 3 * 86400
+    for ile, okna in ((0, (("5h", 80, T0 + 100), ("7d", 97, tydzien))), (200, (("5h", 0, T0 + 18200), ("7d", 96, tydzien)))):
+        omp.czas = T0 + ile
+        omp.raport = {"reports": [omp.konto("wl@x.pl", *okna)]}
+        assert "reset_uzyty" not in l.pobierz()["paski"]["omp"][0]
+
+
+def test_reset_sprzed_instalacji_z_historii_z_przyblizona_godzina(tmp_path, monkeypatch):
+    """Pierwszy odczyt nadrabia historię (godzinowe migawki): chwilę resetu wyznacza początek nowego okna 5 h, z „ok.”."""
+    omp = Omp(monkeypatch)
+    wpis = lambda t, oid, p, reset: {"recordedAt": t * 1000, "provider": "anthropic", "email": "WL@x.pl",  # noqa: E731
+                                     "limitId": f"anthropic:{oid}", "usedFraction": p / 100, "resetsAt": reset * 1000}
+    tydzien, nowe5 = T0 + 86400, T0 - 1800 + 5 * 3600                          # reset ok. pół godziny temu
+    omp.historia = {"entries": [wpis(T0 - 600, "5h", 1, nowe5), wpis(T0 - 600, "7d", 1, tydzien),
+                                wpis(T0 - 4200, "5h", 60, T0 + 3000), wpis(T0 - 4200, "7d", 88, tydzien)]}
+    omp.raport = {"reports": [omp.konto("wl@x.pl", ("5h", 2, nowe5), ("7d", 1, tydzien))]}
+    l = omp.limity(tmp_path)
+    assert l.pobierz()["paski"]["omp"][0]["reset_uzyty"] == {"kiedy": T0 - 1800, "okolo": True}
+    omp.czas += 60
+    l.pobierz()
+    assert sum("--history" in a for a in omp.wolane) == 1
+    assert limity.opis_resetu(limity.wczytaj_resety(limity.plik_resetow(tmp_path))[0]).split(", ")[1].startswith("ok. ")

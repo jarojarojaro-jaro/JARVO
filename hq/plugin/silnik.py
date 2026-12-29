@@ -580,14 +580,14 @@ class Silnik:
         return {"tryb": wybor or "pelny", "wybor": wybor or "auto", "zrodlo": "reczny" if wybor else "auto",
                 "powod_kod": "brak", "powod": "Tryb lekki" if wybor == "lekki" else "Pełny Jarvo",
                 "powod_en": "Light mode" if wybor == "lekki" else "Full Jarvo",
-                "ostrzezenie": "", "ostrzezenie_en": "", "parametry_mld": None, "aktywne_mld": None,
-                "okno": None, "szacunek": False, "nieznany_rozmiar": False, "lokalny": dost == "local-ai"}
+                "parametry_mld": None, "aktywne_mld": None, "okno": None, "szacunek": False,
+                "nieznany_rozmiar": False, "lokalny": dost == "local-ai"}
 
     def tryb_watku(self, wid: str, agent: str = "jarvo") -> dict:
         """Bieżący efektywny tryb (lekki / pelny) dla wątku (do tras, `/tryb`, blokady `@agent` i stopki)."""
         if agent != "jarvo" or self.db is None:
             return {"tryb": "pelny", "wybor": "auto", "zrodlo": "auto", "powod_kod": "nie_jarvo",
-                    "powod": "Pełny Jarvo", "powod_en": "Full Jarvo", "ostrzezenie": "", "ostrzezenie_en": "",
+                    "powod": "Pełny Jarvo", "powod_en": "Full Jarvo",
                     "parametry_mld": None, "aktywne_mld": None, "okno": None, "szacunek": False,
                     "nieznany_rozmiar": False, "lokalny": False}
         model = self.m.przebiegi.wybor_czlonka(self.db, wid, agent)

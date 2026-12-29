@@ -107,11 +107,15 @@ const ZEWNETRZNY_OPIS = () => L(
   "External agent: works with its own tools, without fleet tools (Jarvo terminal, phones, Computer, task list)"
 );
 
+const WYCOFANY_OPIS = () => L("Dostawca wycofał ten model. Wybierz inny.", "The provider retired this model. Choose another one.");
+
 // „Dodaj model”: w rozmowie z sesją omp (`onDodaj`) formularz klucza tej sesji (pakiet „kluczomp”, 33-klucz-omp.js),
 // inaczej sekcja Model w Ustawieniach (klucze floty Hermesa)
 function ModelWybor({ o, onWybierz, plany, dodatek = null, onDodaj = null, onLokalny = null, onZamknij = null }) {
   const [q, setQ] = useState("");
-  const [potw, setPotw] = useState(null);
+  // model do potwierdzenia zawsze z bieżącej listy: odświeżona mogła go już nie mieć
+  const [doPotwierdzenia, setPotw] = useState(null);
+  const potw = doPotwierdzenia && o.modele.find((m) => tenModel(m, doPotwierdzenia) && m.grupa === doPotwierdzenia.grupa);
   const telefon = useTelefon();
   const biezacy = o.modele.find((m) => m.biezacy);
   const grupa = biezacy && o.grupy.find((g) => g.slug === biezacy.grupa);
@@ -146,13 +150,14 @@ function ModelWybor({ o, onWybierz, plany, dodatek = null, onDodaj = null, onLok
   const idzDoModelu = () => { if (onZamknij) onZamknij(); Trasa.idz({ widok: "ustawienia", sekcja: "model" }); };
   const agentFloty = o.agent_floty !== false && o.zaplecze !== "omp";
   const klikModel = (m, g) => {
-    if (!m.biezacy && agentFloty && czyZewnetrzny(g)) { setPotw({ m, g }); return; }
+    if (!m.biezacy && agentFloty && czyZewnetrzny(g)) { setPotw(m); return; }
     setPotw(null);
     onWybierz(m);
   };
   return html`<div class="j-wm" ref=${ref} onKeyDown=${(e) => strzalki(e, ref.current, ".j-wm-m, .j-wm-g:not(.is-niezal)")}>
     <div class="j-wys-g j-wm-wybrany"><span class="j-wys-t">${L("Wybrany model", "Selected model")}</span>
       <strong>${biezacy ? bezRodziny(biezacy.nazwa) : o.model}</strong>
+      ${biezacy && biezacy.wycofany && html`<span class="is-uwaga" role="note">${WYCOFANY_OPIS()}</span>`}
       ${grupa && html`<span>${grupa.nazwa} · ${o.zaplecze === "omp" ? "omp" : "Hermes"}${plan ? ` · ${plan}`
         : grupa.rodzaj === "subskrypcja" ? L(" · plan niepotwierdzony", " · plan unconfirmed") : ""}</span>`}</div>
     ${dodatek}
@@ -161,10 +166,10 @@ function ModelWybor({ o, onWybierz, plany, dodatek = null, onDodaj = null, onLok
         aria-label=${L("Szukaj modelu", "Search models")} onInput=${(e) => { setQ(e.currentTarget.value); if (wyniki.size) setWyniki(new Map()); }}
         onKeyDown=${(e) => { if (e.key === "Enter") { const s0 = sekcje.find(({ g }) => rozwinieta(g)); if (s0) klikModel(s0.rodziny[0][1][0], s0.g); } }}/></label>
     ${potw && html`<div class="j-wm-potw" role="alertdialog" aria-label=${L("Potwierdzenie zewnętrznego agenta", "External agent confirmation")}>
-      <p class="j-wm-potw-t">${L(`Przełączyć ${o.agent_nazwa || "agenta"} na ${bezRodziny(potw.m.nazwa)}?`, `Switch ${o.agent_nazwa || "agent"} to ${bezRodziny(potw.m.nazwa)}?`)}</p>
+      <p class="j-wm-potw-t">${L(`Przełączyć ${o.agent_nazwa || "agenta"} na ${bezRodziny(potw.nazwa)}?`, `Switch ${o.agent_nazwa || "agent"} to ${bezRodziny(potw.nazwa)}?`)}</p>
       <p class="j-wm-potw-o">${ZEWNETRZNY_OPIS()}</p>
       <div class="j-wm-potw-b">
-        <button type="button" class="j-wm-potw-tak" data-potwierdz-zewn="" onClick=${() => { const x = potw.m; setPotw(null); onWybierz(x); }}>${L("Tak, przełącz", "Yes, switch")}</button>
+        <button type="button" class="j-wm-potw-tak" data-potwierdz-zewn="" onClick=${() => { setPotw(null); onWybierz(potw); }}>${L("Tak, przełącz", "Yes, switch")}</button>
         <button type="button" class="j-wm-potw-nie" onClick=${() => setPotw(null)}>${L("Anuluj", "Cancel")}</button>
       </div>
     </div>`}
@@ -180,6 +185,7 @@ function ModelWybor({ o, onWybierz, plany, dodatek = null, onDodaj = null, onLok
               ? L("klucz API · za tokeny", "API key · per token") : g.rodzaj === "lokalny" ? L("bez opłat", "free")
               : g === grupa && plan ? plan : g === grupa ? L("wybrany", "selected") : L("subskrypcja", "subscription")}</span>
             <span class="j-rozpych"></span><span class="j-wm-ile">${lista.length}</span></button>
+          ${g.blad_konta && html`<p class="j-wm-uwaga" role="note">${L("Dostawca odmówił dostępu. Sprawdź konto i klucz.", "The provider denied access. Check your account and key.")}</p>`}
           ${rozw && zewn && html`<p class="j-wm-uwaga" role="note">${ZEWNETRZNY_OPIS()}</p>`}
           ${rozw && rodziny.map(([r, ms]) => html`<div key=${r} class="j-wm-rod">
             <div class="j-wm-rn">${r}</div>
@@ -202,8 +208,10 @@ function ModelWybor({ o, onWybierz, plany, dodatek = null, onDodaj = null, onLok
       ${!sekcje.length && !niezalogowane.length && html`<p class="j-wm-pusto">${fraza
         ? L("Nie ma takiego modelu.", "No such model.")
         : L("Brak modeli do wyboru. Podłącz dostawcę albo zainstaluj model lokalny.", "No models available. Connect a provider or install a local model.")}</p>`}
-      ${o.niepelne && html`<p class="j-wm-pusto is-uwaga" role="status">${L("Brama Hermesa teraz nie odpowiada, więc lista jest niepełna. Otwórz okno za chwilę.",
-        "The Hermes gateway does not answer right now, so the list is incomplete. Open the window again shortly.")}</p>`}
+      ${o.niepelne && (o.zaplecze === "omp"
+        ? html`<p class="j-wm-pusto" role="status">${L("Odświeżam listę modeli…", "Refreshing the model list…")}</p>`
+        : html`<p class="j-wm-pusto is-uwaga" role="status">${L("Brama Hermesa teraz nie odpowiada, więc lista jest niepełna. Otwórz okno za chwilę.",
+          "The Hermes gateway does not answer right now, so the list is incomplete. Open the window again shortly.")}</p>`)}
     </div>
     ${onLokalny && html`<button type="button" class="j-wm-dodaj" data-lokalny="" onClick=${onLokalny}>
       <${Ikona} n="cpu" r=${14}/><span>${L("Zainstaluj model lokalny", "Install local model")}</span></button>`}
@@ -344,21 +352,26 @@ function KontekstWybor({ d, onKomenda }) {
 }
 
 // Limit planu rozmówcy (GET /limity): konto dostawcy z licznika, dwa paski (5 h, tydzień) z procentem; klik = wysuwka
-// z planem i odnowieniem. W spoczynku odświeżany co 5 min, a od razu po końcu tury dowolnego rozmówcy, po otwarciu
-// wysuwki i po powrocie do karty ze stanem starszym niż 30 s (limit zresetowany u dostawcy w innej karcie).
-const LIMITY_CO_MS = 5 * 60 * 1000;
+// z planem i odnowieniem. Na widoku odświeżany co minutę, a od razu po końcu tury dowolnego rozmówcy, po stuknięciu
+// w limit i po powrocie do karty ze stanem starszym niż 30 s (limit zresetowany u dostawcy w innej karcie). Te dwa
+// ostatnie pytają samego dostawcę (`NA_ZYWO`): omp trzyma raport ok. 5 min i po resecie pokazywał starą liczbę.
+const NA_ZYWO = 2;
+const LIMITY_CO_MS = 50 * 1000;                 // próg dla odpytania co minutę
 const LIMITY_PO_POWROCIE_MS = 30 * 1000;
 const LIMITY = { t: 0, d: null, w: null, sluchacze: new Set(), stany: {}, brudne: false, timerKonca: 0 };
 function limityWczytaj(teraz) {
-  if (document.hidden || LIMITY.w) { if (teraz) LIMITY.brudne = true; return; }
+  if (document.hidden || LIMITY.w) { if (teraz) LIMITY.brudne = Math.max(+teraz, +LIMITY.brudne); return; }
   if (!teraz && !LIMITY.brudne && Date.now() - LIMITY.t < LIMITY_CO_MS) return;
-  const swieze = teraz === true || LIMITY.brudne;
+  const swieze = Math.max(+teraz, +LIMITY.brudne);        // 0: z pamięci serwera, 1: po turze, 2: prosto od dostawcy
   LIMITY.brudne = false;
   const zmiana = LIMITY.zmiana;
-  LIMITY.w = (api.limity ? api.limity(swieze) : Promise.resolve(null)).then((x) => {
+  LIMITY.w = api.limity(swieze).then((x) => {
     if (LIMITY.zmiana === zmiana) { LIMITY.d = x; LIMITY.t = Date.now(); }
-  },
-    () => {}).finally(() => { LIMITY.w = null; LIMITY.sluchacze.forEach((f) => f()); if (LIMITY.brudne && !document.hidden) limityWczytaj(true); });
+  }, () => {}).finally(() => {
+    LIMITY.w = null;
+    LIMITY.sluchacze.forEach((f) => f());
+    if (LIMITY.brudne && !document.hidden) limityWczytaj(LIMITY.brudne);
+  });
 }
 function limityPoTurze() {
   if (document.hidden) { LIMITY.brudne = true; return; }
@@ -372,7 +385,7 @@ function useLimity() {
     const r0 = (typeof sklep !== "undefined" && sklep.stan && sklep.stan().rozmowcy) || [];
     for (const r of r0) if (r && r.klucz && !(r.klucz in LIMITY.stany)) LIMITY.stany[r.klucz] = r.stan;
     const tik = () => limityWczytaj(false);
-    const wrocil = () => limityWczytaj(!document.hidden && Date.now() - LIMITY.t > LIMITY_PO_POWROCIE_MS);
+    const wrocil = () => limityWczytaj(!document.hidden && Date.now() - LIMITY.t > LIMITY_PO_POWROCIE_MS && NA_ZYWO);
     tik();
     const t = setInterval(tik, 60 * 1000);
     const haki = typeof Strumien !== "undefined" && Strumien.naZdarzenie ? [
@@ -406,29 +419,66 @@ function LimitWybor({ konto }) {
       const p = Math.round(o.procent);
       return html`<div key=${o.id} class=${cx("j-wl-o", poziomLimitu(p))}>
         <span class="j-wl-n">${T(`limity.${o.id}_pelna`)}</span><b>${p}%</b>
-        <span class="j-wl-pasek" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${p}><i style=${{ width: `${Math.min(100, p)}%` }}></i></span>
+        <span class="j-wl-pasek" role="meter" aria-label=${T(`limity.${o.id}_pelna`)} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${p}><i style=${{ width: `${Math.min(100, p)}%` }}></i></span>
         <small>${o.reset ? T("limity.reset", { kiedy: `${Czas.data(o.reset)}, ${Czas.godzina(o.reset)}` }).replace(/^, /, "") : ""}</small></div>`;
     })}
+    ${konto.reset_uzyty && html`<small class="j-wl-dopisek" data-reset="">${Czas.resetUzyty(konto.reset_uzyty)}</small>`}
+    ${konto.stan_z && html`<small class="j-wl-dopisek">${T("limity.stan_z", { godzina: Czas.godzina(konto.stan_z) })}</small>`}
   </div>`;
 }
 
 // Lista modeli rusza razem z licznikiem. Każdy odczyt zapisuje tylko do swojego wpisu:
 // po zmianie modelu lub konta stary GET nie może już podmienić nowego katalogu.
 const OPCJE_MS = 30 * 1000;                        // 12.12: model dodany do serwera lokalnego ma być widać od razu
-const OPCJE = new Map();                             // wątek → {t, o, w: obietnica w toku}
-function opcjeWatku(watek) {
-  const x = OPCJE.get(watek) || {};
+const OPCJE = new Map();          // wątek albo adres listy startu → {t, o, odswieza: serwer ma zaraz nowszą, w: obietnica w toku}
+function listaOpcji(klucz, pobierz) {
+  const x = OPCJE.get(klucz) || {};
   if (x.w) return x.w;
   if (x.o && Date.now() - x.t < OPCJE_MS) return Promise.resolve(x.o);
-  x.w = api.rozmowy.opcje(watek).then(({ opcje }) => {
+  x.w = pobierz().then(({ opcje }) => {
     x.o = opcje;
-    x.t = opcje.niepelne || !opcje.modele?.length ? 0 : Date.now();
+    x.odswieza = !!(opcje.odswiezana || (opcje.niepelne && opcje.zaplecze === "omp"));
+    x.sprawdzona = false;
+    x.t = x.odswieza || opcje.niepelne || !opcje.modele?.length ? 0 : Date.now();
     return opcje;
   }).finally(() => { x.w = null; });
-  OPCJE.set(watek, x);
+  OPCJE.set(klucz, x);
   return x.w;
 }
-const opcjeZPamieci = (watek) => (OPCJE.get(watek) || {}).o || null;
+const opcjeWatku = (watek) => listaOpcji(watek, () => api.rozmowy.opcje(watek));
+const opcjeZPamieci = (klucz) => (OPCJE.get(klucz) || {}).o || null;
+// Lista pod przyciskiem: od razu ta z pamięci karty, a nowsza sama ją zastępuje, także w otwartym oknie. Dopytuje
+// tylko, gdy serwer właśnie odświeża swoją albo otwarte okno nie dostało żadnej, coraz rzadziej i do skutku.
+// `pobierz()`: listaOpcji tego klucza, `wolno()`: false wstrzymuje pytania (trwa zapis wyboru). `nowa`: lista
+// z odpowiedzi serwera, nie z pamięci karty.
+function useListaOpcji(klucz, pobierz, otwarte, wolno) {
+  const [stan, setStan] = useState(null);             // {klucz, o, nowa, blad} po każdej próbie, więc efekt niżej liczy od nowa
+  const zywy = useRef(true);
+  const proby = useRef(0);
+  const wczytaj = () => {
+    if (!wolno()) return;
+    const znana = opcjeZPamieci(klucz);
+    pobierz().then((o) => zywy.current && o === opcjeZPamieci(klucz) && setStan({ klucz, o, nowa: o !== znana, blad: false }),
+      () => zywy.current && setStan({ klucz, o: opcjeZPamieci(klucz), nowa: false, blad: true }));
+  };
+  useEffect(() => { zywy.current = true; return () => { zywy.current = false; }; }, []);
+  useEffect(() => { proby.current = 0; }, [klucz, otwarte]);
+  useEffect(() => {
+    const x = OPCJE.get(klucz), n = proby.current;
+    if (!x || !(x.odswieza || (stan && stan.blad && otwarte)) || n >= (otwarte ? 24 : 4)) return undefined;
+    const t = setTimeout(() => { proby.current++; wczytaj(); }, (otwarte ? Math.min(1 + n, 5) : 5 * (1 + n)) * 1000);
+    return () => clearTimeout(t);
+  }, [klucz, otwarte, stan]);
+  const moj = stan && stan.klucz === klucz ? stan : null;
+  return { lista: (moj && moj.o) || opcjeZPamieci(klucz), nowa: moj && moj.nowa ? moj.o : null, blad: !!(moj && moj.blad), wczytaj };
+}
+// Odświeżenie mogło wycofać model albo zmienić sposób podłączenia między pokazaniem listy a stuknięciem
+function nadalDostepny(klucz, m) {
+  const o = opcjeZPamieci(klucz);
+  if (o && o.modele.some((x) => !x.wycofany && tenModel(x, m) && x.grupa === m.grupa && x.podlacz === m.podlacz)) return true;
+  Komunikaty.pokaz(L("Lista modeli się zmieniła. Wybierz model ponownie.", "The model list changed. Choose a model again."), { rodzaj: "blad" });
+  return false;
+}
 const odnowOpcje = (watek) => OPCJE.set(watek, { o: opcjeZPamieci(watek), t: 0 });
 const zapisyStopki = new Map();
 // serwer modeli na tym komputerze do profili (lokalne.py); po nim opcje wszystkich rozmów pytane na nowo
@@ -444,8 +494,9 @@ function zLicznikiem(o, d) {
   const wybrany = o.modele.find((m) => m.biezacy && pasuje(m)) || o.modele.find(pasuje);
   if (o.model === d.model && o.wysilek === d.wysilek && o.fast === d.fast
       && o.modele.every((m) => !!m.biezacy === (m === wybrany))) return o;
-  return { ...o, model: d.model, wysilek: d.wysilek, fast: d.fast,
-    modele: o.modele.map((m) => (!!m.biezacy === (m === wybrany) ? m : { ...m, biezacy: m === wybrany })) };
+  return { ...o, model: d.model, wysilek: d.wysilek, fast: d.fast,     // wycofany model stoi na liście tylko, póki jest wybrany
+    modele: o.modele.filter((m) => !m.wycofany || m === wybrany)
+      .map((m) => (!!m.biezacy === (m === wybrany) ? m : { ...m, biezacy: m === wybrany })) };
 }
 // Model Local AI (llama-swap na serwerze GPU, jarvo/local_ai.py): Hermes podaje dostawcę `custom:local-ai` (albo
 // `local-ai`), omp model `local-ai/<id>`. Wynik: id modelu w llama-swap albo "" (inny dostawca)
@@ -469,7 +520,6 @@ function zTrybem(s, watek, tryb) {
 
 function TrybWybor({ info, onWybierz }) {
   const powod = (isPL() ? info.powod : info.powod_en || info.powod) || "";
-  const ostrz = (isPL() ? info.ostrzezenie : info.ostrzezenie_en || info.ostrzezenie) || "";
   const wybor = info.wybor || "auto";
   const opcje = [
     ["auto", T("tryb.auto"), T("tryb.opis_auto")],
@@ -479,12 +529,14 @@ function TrybWybor({ info, onWybierz }) {
   return html`<div class="j-wys-g"><span class="j-wys-t">${T("tryb.tytul")}</span>
       <span class="j-wys-teraz">${info.tryb === "lekki" ? T("tryb.lekki") : T("tryb.pelny")}</span></div>
     ${powod && html`<p class="j-tryb-powod">${powod}</p>`}
-    ${ostrz && html`<p class="j-tryb-ostrz">${ostrz}</p>`}
     <div class="j-tryb-lista">${opcje.map(([k, naz, opis]) => html`<button key=${k} type="button"
       class=${cx("j-tryb-opcja", wybor === k && "is-akt")} onClick=${() => onWybierz(k)}>
       <b>${naz}</b><span>${opis}</span></button>`)}</div>
     <p class="j-tryb-nota">${T("tryb.ciaglosc")}</p>`;
 }
+
+const BLAD_LISTY = () => html`<p class="j-wm-pusto" role="status">${L("Nie udało się pobrać listy modeli. Próbuję ponownie…",
+  "Could not load the model list. Trying again…")}</p>`;
 
 function Stopka({ watek }) {
   const praca = useSklep((s) => Os.doZatrzymania(Object.values(s.przebiegi).filter((p) => p.watek_id === watek)).length > 0);
@@ -492,14 +544,19 @@ function Stopka({ watek }) {
   const [nr, setNr] = useState(0);
   const odczyt = useRef(0);
   const [menu, setMenu] = useState(null);           // {co: model|wysilek|kontekst|limit, kotwica}
-  const [lista, setLista] = useState(() => opcjeZPamieci(watek));
-  const przygotuj = () => opcjeWatku(watek).then((o) => {
-    if (o === opcjeZPamieci(watek)) setLista(o);
-  });
-  const odswiez = () => { odnowOpcje(watek); przygotuj().catch(akcje._blad); };
+  const { lista, blad: bladListy, wczytaj: przygotuj } = useListaOpcji(watek, () => opcjeWatku(watek),
+    !!(menu && menu.co === "model"), () => !zapisyStopki.has(watek));
+  const odswiez = () => { odnowOpcje(watek); przygotuj(); };
+  const numerWyboru = useRef(0);
+  useEffect(() => () => { numerWyboru.current++; }, [watek]);
+  useEffect(przygotuj, [watek, nr]);
+  // Model zmieniony po cichu na innym urządzeniu: lista mówi o nim wcześniej niż zegar licznika
   useEffect(() => {
-    if (!zapisyStopki.has(watek)) przygotuj().catch(() => {});
-  }, [watek, nr]);
+    const x = OPCJE.get(watek);
+    if (!d || !lista || !x || x.o !== lista || x.sprawdzona || zapisyStopki.has(watek)) return;
+    x.sprawdzona = true;
+    if (lista.model !== d.model || (lista.dostawca != null && lista.dostawca !== d.dostawca)) setNr((n) => n + 1);
+  }, [lista]);
   const limity = useLimity();
   const telefon = useTelefon();
   useEffect(() => {
@@ -513,7 +570,7 @@ function Stopka({ watek }) {
         if (zapis) {
           await zapis;
           if (!zywy || n !== odczyt.current) return;
-          przygotuj().catch(() => {});
+          przygotuj();
         }
         ostatnio = Date.now();
         try {
@@ -590,13 +647,10 @@ function Stopka({ watek }) {
     const kotwica = e.currentTarget;
     if (menu && menu.kotwica === kotwica) { setMenu(null); return; }
     if (co === "fast") { kom(`/fast ${d.fast ? "off" : "on"}`); return; }
-    if (co === "limit" || (co === "model" && Date.now() - LIMITY.t > LIMITY_PO_POWROCIE_MS)) limityWczytaj(true);
-    if (co === "kontekst" || co === "limit" || co === "tryb") { setMenu({ co, kotwica }); return; }
+    if (co === "limit") limityWczytaj(NA_ZYWO);
+    else if (co === "model" && Date.now() - LIMITY.t > LIMITY_PO_POWROCIE_MS) limityWczytaj(true);
     setMenu({ co, kotwica });
-    if (co === "model" && !zapisyStopki.has(watek)) przygotuj().catch((er) => {
-      if (!lista) setMenu((m) => m?.co === co ? null : m);
-      akcje._blad(er);
-    });
+    if (co === "model") przygotuj();
   };
   const zaj = d.okno ? Math.round(d.procent) : null;
   const konto = kontoLimitu(limity, d);
@@ -604,29 +658,34 @@ function Stopka({ watek }) {
   // dotknięcie pigułki (pointerdown przed „click”) już pyta o opcje, jeśli pamięć jest pusta albo stara
   const pig = (co, tresc, tip, klasa) => html`<button type="button" class=${cx("j-pig", klasa, menu && menu.co === co && "is-otw")} title=${tip}
     aria-haspopup=${co === "fast" ? undefined : "dialog"} aria-expanded=${co === "fast" ? undefined : String(!!(menu && menu.co === co))}
-    onPointerDown=${co === "model" ? () => { if (!zapisyStopki.has(watek)) przygotuj().catch(() => {}); } : undefined}
+    onPointerDown=${co === "model" ? przygotuj : undefined}
     onClick=${(e) => otworz(co, e)}>${tresc}</button>`;
   const zamknij = () => setMenu(null);
   // model z serwera na tym komputerze, którego profile jeszcze nie znają (`podlacz`): najpierw podpięcie
   // (POST /app/lokalne, jarvo/local_ai.py), potem zwykłe /model
   const wybierz = async (m) => {
+    const ten = ++numerWyboru.current;
     if (m.biezacy) { zamknij(); return; }
+    if (!nadalDostepny(watek, m)) return;
     if (m.podlacz) {
       zamknij();
       try {
         const r = await podlaczLokalny(m.podlacz);
+        if (ten !== numerWyboru.current) return;     // w trakcie podłączania właściciel wybrał co innego albo wyszedł
         Komunikaty.pokaz(isPL() ? r.uwaga : r.uwaga_en || r.uwaga);
-      } catch (e) { akcje._blad(e); return; }
+      } catch (e) { if (ten === numerWyboru.current) akcje._blad(e); return; }
     }
     kom(Komendy.komendaModelu(m));
   };
   const o = menu && menu.co !== "wysilek" && zLicznikiem(lista, d);
+  const wycofany = !!(lista && lista.modele.some((m) => m.wycofany && m.model === d.model));
   const wczytuje = (tytul, teraz) => html`<div class="j-wys-g"><span class="j-wys-t">${tytul}</span><span class="j-wys-teraz">${teraz}</span></div>
     <p class="j-wm-pusto" role="status">${L("Wczytuję…", "Loading…")}</p>`;
   const trybPowod = dTryb ? ((isPL() ? dTryb.powod : dTryb.powod_en || dTryb.powod) || "") : "";
-  const trybKlasa = dTryb && (dTryb.tryb === "lekki" ? "is-lekki" : (dTryb.ostrzezenie || dTryb.nieznany_rozmiar) ? "is-uwaga" : "");
+  const trybKlasa = dTryb && dTryb.tryb === "lekki" ? "is-lekki" : "";
   return html`<span class="j-pig-w">
-      ${pig("model", krotkiModel(d.model), `${d.model}: ${L("kliknij, żeby zmienić model", "click to change the model")}`)}
+      ${pig("model", wycofany ? html`<${Ikona} n="alert" r=${12}/><span>${krotkiModel(d.model)}</span>` : krotkiModel(d.model),
+        `${d.model}: ${wycofany ? WYCOFANY_OPIS() : L("kliknij, żeby zmienić model", "click to change the model")}`, wycofany && "is-uwaga")}
       ${dTryb && dTryb.lokalny && pig("tryb", dTryb.tryb === "lekki" ? T("tryb.lekki") : T("tryb.pelny"),
         trybPowod || T("tryb.tytul"), cx("j-pig-tryb", trybKlasa))}
       ${pig("wysilek", html`<${Slupki} poziom=${d.wysilek}/><span>${d.wysilek || L("domyślne", "default")}</span>`,
@@ -651,7 +710,7 @@ function Stopka({ watek }) {
           dodatek=${telefon && html`<button type="button" class="j-wm-wys" onClick=${() => setMenu((m) => m && { ...m, co: "wysilek" })}>
             <${Slupki} poziom=${d.wysilek}/><span>${L("Wysiłek myślenia", "Thinking effort")}</span><span class="j-rozpych"></span>
             <b>${nazwaWysilku(d.wysilek)}</b><${Ikona} n="right" r=${12}/></button>`}/>`
-        : wczytuje(L("Wybrany model", "Selected model"), [d.dostawca, krotkiModel(d.model)].filter(Boolean).join(" · "))}</${Wysuwka}>`}
+        : bladListy ? BLAD_LISTY() : wczytuje(L("Wybrany model", "Selected model"), [d.dostawca, krotkiModel(d.model)].filter(Boolean).join(" · "))}</${Wysuwka}>`}
     ${menu && menu.co === "klucz" && o && o.sesja && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Klucz API sesji", "Session API key")} klasa="is-model is-klucz">
       <${Leniwy} pakiet="kluczomp" nazwa="KluczOmp" sesja=${o.sesja} zastepczy=${wczytuje(L("Klucz API", "API key"), o.sesja.nazwa)}
         onWroc=${() => setMenu((m) => m && { ...m, co: "model" })}
@@ -660,6 +719,7 @@ function Stopka({ watek }) {
       <${Leniwy} pakiet="kluczomp" nazwa="ModelLokalny" zastepczy=${wczytuje(L("Na tym komputerze", "On this computer"), "")}
         onWroc=${() => setMenu((m) => m && { ...m, co: "model" })}
         onRozmawiaj=${async (m) => {
+          numerWyboru.current++;
           const udane = await kom(Komendy.komendaModelu({ model: m.model, provider: m.provider || "local-ai" }));
           if (udane) Komunikaty.pokaz(L(`Rozmawiasz teraz z modelem ${m.nazwa || m.model}.`, `Now chatting with ${m.nazwa || m.model}.`));
         }}
@@ -685,43 +745,77 @@ const listaStartu = (o, wybor) => (wybor ? { ...o, modele: o.modele.map((m) => (
 
 function ModelStartu({ agent }) {
   const limity = useLimity();
+  // {model, dostawca} potwierdzone przez serwer. Domyślny model mógł się zmienić na innym urządzeniu, więc do
+  // odpowiedzi pigułka nie podaje nazwy z pamięci: pierwsza wiadomość poszłaby na innym modelu, niż widać
   const [o, setO] = useState(null);
   const [menu, setMenu] = useState(null);              // {kotwica, co: "model"|"lokalny"}
   const wybor = useSklep((s) => s.model_startu || null);
-  const wczytaj = () => zadanie("GET", `/opcje?agent=${encodeURIComponent(agent || "")}`).then((r) => setO(r.opcje), () => {});
+  const url = `/opcje?agent=${encodeURIComponent(agent || "")}`;
+  const { lista, nowa, blad: bladListy, wczytaj } = useListaOpcji(url, () => listaOpcji(url, () => zadanie("GET", url)),
+    !!(menu && menu.co === "model"), () => true);
+  const [bladNazwy, setBladNazwy] = useState(false);
+  const pytanie = useRef(0), numerWyboru = useRef(0);
+  const sprawdzNazwe = () => {
+    const ten = ++pytanie.current;
+    setBladNazwy(false);
+    zadanie("GET", `${url}&tylko=model`).then((r) => { if (ten === pytanie.current) setO(r.opcje); }, (e) => {
+      if (ten !== pytanie.current) return;
+      setBladNazwy(true);
+      if (!e.status || e.status >= 500) setTimeout(() => { if (ten === pytanie.current) sprawdzNazwe(); }, 5000);
+    });
+  };
   useEffect(() => {
-    let zywy = true;
-    zadanie("GET", `/opcje?agent=${encodeURIComponent(agent || "")}`).then((r) => { if (zywy) setO(r.opcje); }, () => {});
-    return () => { zywy = false; sklep.ustaw({ model_startu: null }); };
+    sprawdzNazwe();
+    wczytaj();
+    return () => { pytanie.current++; numerWyboru.current++; setO(null); setMenu(null); sklep.ustaw({ model_startu: null }); };
   }, [agent]);
-  if (!o || (!o.model && !(wybor && wybor.model))) return html`<span class="j-rozpych"></span>`;
-  const model = wybor ? wybor.model : o.model;
+  // lista prosto z serwera też niesie bieżący domyślny model
+  useEffect(() => { if (nowa && nowa.model) { pytanie.current++; setBladNazwy(false); setO(nowa); } }, [nowa]);
+  if (o && !o.model && !(wybor && wybor.model)) return html`<span class="j-rozpych"></span>`;
+  const model = wybor ? wybor.model : o ? o.model : "";
+  const napis = model ? krotkiModel(model) : bladNazwy ? L("Model niepotwierdzony", "Model not confirmed") : L("Sprawdzam model…", "Checking model…");
   const zamknij = () => setMenu(null);
+  const otworz = (e) => {
+    if (menu) { zamknij(); return; }
+    setMenu({ kotwica: e.currentTarget, co: "model" });
+    if (bladNazwy) sprawdzNazwe();
+    wczytaj();
+  };
   const wybierz = async (m) => {
-    setMenu(null);
+    const ten = ++numerWyboru.current;
+    if (m.biezacy) { zamknij(); return; }
+    if (!nadalDostepny(url, m)) return;
+    zamknij();
     if (m.podlacz) {
-      try { const r = await podlaczLokalny(m.podlacz); Komunikaty.pokaz(isPL() ? r.uwaga : r.uwaga_en || r.uwaga); } catch (e) { akcje._blad(e); return; }
+      try {
+        const r = await podlaczLokalny(m.podlacz);
+        if (ten !== numerWyboru.current) return;
+        Komunikaty.pokaz(isPL() ? r.uwaga : r.uwaga_en || r.uwaga);
+      } catch (e) { if (ten === numerWyboru.current) akcje._blad(e); return; }
     }
-    sklep.ustaw({ model_startu: wyborStartu(o, m) });
+    sklep.ustaw({ model_startu: wyborStartu(lista, m) });
   };
   const wczytuje = (tytul) => html`<div class="j-wys-g"><span class="j-wys-t">${tytul}</span></div>
     <p class="j-wm-pusto" role="status">${L("Wczytuję…", "Loading…")}</p>`;
   return html`<span class="j-pig-w"><button type="button" class=${cx("j-pig", menu && "is-otw")} aria-haspopup="dialog"
-      aria-expanded=${String(!!menu)} title=${`${model}: ${L("kliknij, żeby zmienić model", "click to change the model")}`}
-      onClick=${(e) => setMenu(menu ? null : { kotwica: e.currentTarget, co: "model" })}>${krotkiModel(model)}</button></span><span class="j-rozpych"></span>
+      aria-expanded=${String(!!menu)} title=${`${model || napis}: ${L("kliknij, żeby zmienić model", "click to change the model")}`}
+      onPointerDown=${wczytaj} onClick=${otworz}>${napis}</button></span><span class="j-rozpych"></span>
     ${menu && menu.co === "model" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wybór modelu", "Model picker")} klasa="is-model">
-      <${ModelWybor} o=${listaStartu(o, wybor)} plany=${limity?.plany} onWybierz=${wybierz} onZamknij=${zamknij}
-        onLokalny=${o.zaplecze === "omp" ? null : () => setMenu((m) => m && { ...m, co: "lokalny" })}/></${Wysuwka}>`}
+      ${lista ? html`<${ModelWybor} o=${listaStartu(lista, wybor)} plany=${limity?.plany} onWybierz=${wybierz} onZamknij=${zamknij}
+        onLokalny=${lista.zaplecze === "omp" ? null : () => setMenu((m) => m && { ...m, co: "lokalny" })}/>`
+        : bladListy ? BLAD_LISTY() : wczytuje(L("Wybór modelu", "Model picker"))}</${Wysuwka}>`}
     ${menu && menu.co === "lokalny" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Model na tym komputerze", "Model on this computer")} klasa="is-model is-klucz">
       <${Leniwy} pakiet="kluczomp" nazwa="ModelLokalny" zastepczy=${wczytuje(L("Na tym komputerze", "On this computer"))}
         onWroc=${() => setMenu((m) => m && { ...m, co: "model" })}
         onRozmawiaj=${(m) => {
+          numerWyboru.current++;
           zamknij();
           sklep.ustaw({ model_startu: { model: m.model, provider: m.provider || "local-ai" } });
+          odnowOpcje(url);
           wczytaj();
           Komunikaty.pokaz(L(`Wybrano model ${m.nazwa || m.model} na pierwszą wiadomość.`, `Selected ${m.nazwa || m.model} for your next message.`));
         }}
-        onZapisano=${wczytaj}/></${Wysuwka}>`}`;
+        onZapisano=${() => { odnowOpcje(url); wczytaj(); }}/></${Wysuwka}>`}`;
 }
 
 function limityPoZapisie(wynik) {

@@ -2884,7 +2884,7 @@ test("Model lokalny (33-model-lokalny.js): link HF w formacie MLX (Apple Silicon
 });
 
 test("tryb lekki: klucze i18n PL/EN oraz reduktor zTrybem i TrybWybor w stopce", () => {
-  for (const k of ["tryb.lekki", "tryb.pelny", "tryb.auto", "tryb.tytul", "tryb.ciaglosc", "tryb.przelacz_pelny", "tryb.przelacz_lekki"]) {
+  for (const k of ["tryb.lekki", "tryb.pelny", "tryb.auto", "tryb.tytul", "tryb.ciaglosc", "tryb.przelacz_pelny"]) {
     T.wymus = "pl";
     assert.ok(T(k) && T(k) !== k, `brak PL ${k}`);
     T.wymus = "en";
@@ -2949,6 +2949,8 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
   assert.strictEqual(ctxW.WT.BanerTrybu({ watek: "w1" }), null, "baner trybu ukryty gdy lokalny=false");
   stanSklepu = { tryby: { w1: { tryb: "lekki", lokalny: true, powod: "Tryb lekki", ostrzezenie: "" } } };
   assert.ok(ctxW.WT.BanerTrybu({ watek: "w1" }) !== null, "baner trybu widoczny dla lokalnego modelu");
+  stanSklepu = { tryby: { w1: { tryb: "pelny", wybor: "pelny", lokalny: true, nieznany_rozmiar: true, powod: "Pełny Jarvo" } } };
+  assert.strictEqual(ctxW.WT.BanerTrybu({ watek: "w1" }), null, "pełny tryb na modelu lokalnym bez ostrzeżenia");
 
   // 2. ModelStartu renderuje pigułkę gdy wybrano model lokalny, nawet bez domyślnego o.model
   const stopkaSrc = fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8");
@@ -2961,7 +2963,7 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
     useState: (v) => [stany[i++], () => {}], useRef: (v) => ({ current: v }), useEffect: () => {},
     useSklep: (sel) => sel({ model_startu: { model: "qwen3-4b", provider: "local-ai" } }),
     useTelefon: () => false, useWarstwa: () => {}, Ikona: () => null, Leniwy: () => null,
-    zadanie: () => Promise.resolve({ opcje: {} }), sklep: { ustaw: () => {} },
+    zadanie: () => Promise.resolve({ opcje: {} }), sklep: { ustaw: () => {} }, krotkiModel: (m) => m,
     Date, Math, JSON, Number, String, Object, Array, RegExp, Map, Set, setTimeout, clearTimeout,
   });
   vm.runInContext(stopkaSrc + "\n;globalThis.MS = { ModelStartu };", ctxS, { filename: "33-stopka.js" });
@@ -3021,7 +3023,7 @@ test("AudioMenu (44-audio.js): przy earshot === false chowa przycisk Wygeneruj e
   assert.ok(z.includes("Wygeneruj efekt"), "z earshot przycisk Wygeneruj efekt jest widoczny");
 });
 
-test("Stopka / useLimity (33-stopka.js): w spoczynku co 5 min, po końcu tury dowolnego rozmówcy od razu", async () => {
+test("Stopka / useLimity (33-stopka.js): na widoku co minutę, po końcu tury dowolnego rozmówcy od razu", async () => {
   const zrodlo = fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8");
   let teraz = 1_700_000_000_000;
   const wywolania = [], interwaly = [], timery = [], zdarzenia = {}, docSluchacze = {};
@@ -3063,18 +3065,22 @@ test("Stopka / useLimity (33-stopka.js): w spoczynku co 5 min, po końcu tury do
   const sprzatania = efekty.map((f) => f()).filter(Boolean);
   await mikro();
   assert.strictEqual(wywolania.length, 1, "start pobiera limity raz");
-  // 4 minuty spoczynku (co 15 s): zero dodatkowych zapytań /limity
+  // 4 minuty spoczynku (co 15 s): jedno zapytanie na minutę, z pamięci serwera
   for (let i = 0; i < 16; i++) {
     teraz += 15_000;
     for (const iv of interwaly) if (iv.aktywny && ((i + 1) * 15_000) % iv.ms === 0) iv.f();
     await mikro();
   }
-  assert.strictEqual(wywolania.length, 1, `w 4 min spoczynku zapytano /limity ${wywolania.length} razy`);
-  // po 5 minutach spoczynku: jedno odświeżenie
+  assert.strictEqual(wywolania.length, 5, `w 4 min spoczynku zapytano /limity ${wywolania.length} razy`);
+  assert.ok(wywolania.every((w) => !w.swieze));
+  // ukryta karta nie pyta
+  doc.hidden = true;
   teraz += 60_000;
   for (const iv of interwaly) if (iv.aktywny) iv.f();
   await mikro();
-  assert.strictEqual(wywolania.length, 2, "po 5 min spoczynku odświeża raz");
+  assert.strictEqual(wywolania.length, 5);
+  doc.hidden = false;
+  wywolania.length = 2;
   // koniec tury dowolnego rozmówcy (`przebieg.koniec`) odświeża od razu z swieze=true
   teraz += 10_000;
   assert.ok((zdarzenia["przebieg.koniec"] || []).length > 0, "useLimity słucha przebieg.koniec");

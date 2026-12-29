@@ -19,32 +19,48 @@
   Models” każdego konta; agy podaje, ile limitu ZOSTAŁO, więc procent zużycia to 100 minus ta liczba. Konto, które
   nie odpowiada, odpada. Plików kont ten moduł nie czyta.
 Źródła opcjonalne biegną w wątku tła (WTle): odpowiedź czeka na nie najwyżej OPCJA_CZEKAJ_S, wolniejsze dają wynik
-poprzedniego biegu, a brak programu = brak wiersza. Błąd źródła = brak jego kont. Wynik w pamięci przez CZAS_S, więc
-karta odpytuje często, a dostawcy dostają najwyżej jedno zapytanie na CZAS_S; `?swieze=1` (właściciel otworzył
-wysuwkę limitu, wrócił do karty albo kliknął „Odśwież” w Użyciu) skraca ten czas do SWIEZE_S.
+poprzedniego biegu, a brak programu = brak wiersza. Wynik w pamięci przez CZAS_S (źródła opcjonalne OPCJE_S), więc
+wiele kart daje najwyżej jedno zapytanie na CZAS_S. `?swieze=1` (koniec tury) skraca ten czas do SWIEZE_S, a
+`?swieze=2` (stuknięcie w limit, powrót do karty, „Odśwież” w Użyciu) pyta samego dostawcę: omp trzyma raport ok.
+5 min, więc najpierw `omp usage invalidate`, najwyżej raz na NA_ZYWO_S.
 
-Trasa: `GET /limity[?swieze=1]` (tylko z karty panelu: `Sec-Fetch-Site` same-origin/none) → {dostawcy: [konto floty
+Konto, którego dostawca chwilowo nie oddał, zostaje z ostatnimi liczbami (do ZNANE_S, z godziną odczytu `stan_z`).
+Konto wylogowane, zamienione na inne albo na klucz API znika od razu (`accountsWithoutUsage` raportu omp mówi, czy
+konto dalej jest zalogowane). Zużycie niższe przed odnową okna to reset użyty przed terminem (`zapisz_resety`).
+
+Trasa: `GET /limity[?swieze=1|2]` (tylko z karty panelu: `Sec-Fetch-Site` same-origin/none) → {dostawcy: [konto floty
 albo omp z oknami], konta: [każde konto], czas}; konto = {id, nazwa, plan, okna: [{id, procent, reset}], konto?,
-model?} (`konto`: nazwa konta albo adres skrócony do dwóch znaków przed @; `model`: gdy dostawca nie podaje liczb).
+model?, stan_z?, reset_uzyty?: {kiedy, okolo}} (`konto`: nazwa konta albo adres skrócony do dwóch znaków przed @;
+`model`: gdy dostawca nie podaje liczb).
 `dostawcy` zostaje dla paska rozmowy jak dotąd, `konta` pokazuje Ustawienia › Użycie. Testy: tests/test_limity_planow.py.
 """
 
 import asyncio
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable
 
-# Wynik źródeł żyje w spoczynku 5 min; koniec tury, wysuwka limitu i przycisk „Odśwież” pytają z `?swieze=1` (5 s).
-CZAS_S = 300.0                      # świeżość odpowiedzi źródeł w spoczynku (5 min)
+try:
+    import fcntl
+except ImportError:                 # Windows: sesje omp działają tylko na POSIX, wystarcza blokada w procesie
+    fcntl = None
+
+CZAS_S = 45.0                       # świeżość odpowiedzi: widoczna karta pyta co minutę
+OPCJE_S = 300.0                     # świeżość źródeł opcjonalnych (Grok, agy: osobne programy)
 SWIEZE_S = 5.0                      # świeżość, gdy karta prosi o aktualny stan (`?swieze=1`)
+NA_ZYWO_S = 30.0                    # najkrótsza przerwa między pytaniami samego dostawcy (`?swieze=2`)
+ZNANE_S = 900.0                     # tyle żyje ostatni znany stan konta, którego dostawca chwilowo nie oddał
 LIMIT_S = 45.0                      # najdłuższe czekanie na `omp usage`
 PROGRAM_S = 60.0                    # najdłuższy bieg programu źródła opcjonalnego (w wątku tła)
 OPCJA_CZEKAJ_S = 3.0                # tyle najwyżej odpowiedź czeka na źródła opcjonalne
@@ -117,6 +133,162 @@ def z_raportow(dane: dict, wszystkie: bool = False) -> list[dict]:
                                 "okna": [okna[i] for i in OKNA if i in okna]}, konto=bez_adresu(meta.get("email"))))
     return dostawcy
 
+
+# ----------------------------------------------------------------------------------- reset limitu przed terminem
+# Konto może mieć zapisany reset, którego właściciel używa, kiedy chce. Każdy odczyt `omp usage --json` (panel i sesje
+# omp, jeden plik) jest porównywany z poprzednim: zużycie niższe przed odnową okna = wykorzystany reset. Pierwszy
+# odczyt nadrabia 7 dni z godzinowej historii omp. Nieużyte okno bywa bez godziny odnowy.
+RESET_SPADEK = 5.0                  # punkty procentowe; mniejszy spadek to zaokrąglenie po stronie dostawcy
+RESET_LUZ_S = 60.0                  # odnowa bywa zaokrąglona: spadek tuż przed nią jest zwykłą odnową
+RESET_TEN_SAM_S = 3600.0            # dwa spadki tak blisko siebie to jeden reset widziany dwa razy
+RESET_DOKLADNY_S = 300.0            # przy rzadszych odczytach chwilę resetu wyznacza początek nowego okna 5 h
+RESET_PAMIEC_S = 30 * 86400.0
+OKNO_5H_S = 5 * 3600.0
+_ZAMEK_RESETOW = threading.Lock()
+
+
+def plik_resetow(dane: Path) -> Path:
+    return Path(dane) / "jarvo" / "state" / "limity-resety.json"
+
+
+def skrot_konta(adres: object) -> str:
+    """Konto do porównań i do pliku: skrót zamiast adresu właściciela."""
+    a = str(adres or "").strip().lower()
+    return hashlib.sha256(a.encode("utf-8")).hexdigest()[:12] if a else ""
+
+
+def _okno_do_porownania(oid: object, amount: object, reset: object) -> tuple[str, float, float] | None:
+    procent = _procent(amount) if isinstance(amount, dict) else None
+    if oid not in OKNA or procent is None:
+        return None
+    if isinstance(reset, (int, float)) and reset > 0:
+        return str(oid), procent, reset / 1000
+    return (str(oid), 0.0, 0.0) if procent == 0 else None
+
+
+def _odczyty_z_raportow(dane: dict) -> list[dict]:
+    odczyty = []
+    for r in dane.get("reports") or []:
+        if not isinstance(r, dict) or not isinstance(r.get("fetchedAt"), (int, float)):
+            continue
+        okna = {}
+        for lim in r.get("limits") or []:
+            if not isinstance(lim, dict) or (lim.get("scope") or {}).get("tier"):
+                continue
+            okno = lim.get("window") or {}
+            o = _okno_do_porownania(okno.get("id"), lim.get("amount"), okno.get("resetsAt"))
+            if o:
+                okna.setdefault(o[0], o)
+        odczyty.append({"t": r["fetchedAt"] / 1000, "dostawca": str(r.get("provider") or ""),
+                        "konto": skrot_konta((r.get("metadata") or {}).get("email")), "okna": list(okna.values())})
+    return odczyty
+
+
+def _odczyty_z_historii(dane: dict) -> list[dict]:
+    odczyty: dict[tuple, dict] = {}
+    for w in dane.get("entries") or []:
+        if not isinstance(w, dict) or not isinstance(w.get("recordedAt"), (int, float)):
+            continue
+        dostawca = str(w.get("provider") or "")
+        o = _okno_do_porownania(str(w.get("limitId") or "").removeprefix(f"{dostawca}:"), w, w.get("resetsAt"))
+        if o:
+            t, konto = w["recordedAt"] / 1000, skrot_konta(w.get("email"))
+            odczyty.setdefault((t, dostawca, konto), {"t": t, "dostawca": dostawca, "konto": konto, "okna": []})["okna"].append(o)
+    return sorted(odczyty.values(), key=lambda x: x["t"])
+
+
+def _porownaj_odczyt(ostatnie: dict, resety: list[dict], o: dict) -> None:
+    od, wazny_do, spadki = 0.0, 0.0, []
+    for oid, procent, reset in o["okna"]:
+        klucz = f"{o['dostawca']}/{o['konto']}/{oid}"
+        p = ostatnie.get(klucz)
+        if p is not None:
+            if o["t"] <= p["t"]:
+                continue
+            if o["t"] < p["reset"] - RESET_LUZ_S and p["procent"] - procent >= RESET_SPADEK:
+                od = p["t"]
+                wazny_do = max(wazny_do, reset or p["reset"])
+                spadki.append({"id": oid, "przed": round(p["procent"]), "po": round(procent)})
+        ostatnie[klucz] = {"t": o["t"], "procent": procent, "reset": reset}
+    if not spadki or any(r["dostawca"] == o["dostawca"] and r["konto"] == o["konto"]
+                         and o["t"] - r["kiedy"] < RESET_TEN_SAM_S for r in resety):
+        return
+    kiedy, okolo = o["t"], o["t"] - od > RESET_DOKLADNY_S
+    if okolo:                       # początek okna 5 h jest zaokrąglony w dół: może wypaść chwilę przed poprzednim odczytem
+        poczatek = next((reset - OKNO_5H_S for oid, _p, reset in o["okna"] if oid == "5h" and reset), None)
+        if poczatek is not None and od - 600 < poczatek <= o["t"]:
+            kiedy = max(poczatek, od)
+    resety.append({"dostawca": o["dostawca"], "konto": o["konto"], "kiedy": kiedy, "okolo": okolo, "do": wazny_do,
+                   "okna": spadki})
+
+
+def _stan_resetow(plik: Path) -> dict | None:
+    try:
+        d = json.loads(plik.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) and isinstance(d.get("ostatnie"), dict) and isinstance(d.get("resety"), list) else None
+
+
+@contextmanager
+def _zamek_resetow(plik: Path):
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    with _ZAMEK_RESETOW, open(plik.with_suffix(".lock"), "a") as f:
+        if fcntl is not None:
+            fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def zapisz_resety(plik: Path, raporty: dict, historia: Callable[[], dict | None]) -> list[dict]:
+    """Nowy odczyt `omp usage --json` do pliku; wynik: znane resety. `historia` jest pytana raz, gdy pliku nie ma
+    (potrafi trwać kilkadziesiąt sekund, więc poza blokadą). Błąd zapisu nie zabiera odczytu limitów."""
+    nowe = _odczyty_z_raportow(raporty)
+    if not nowe:
+        return wczytaj_resety(plik)
+    dawne = _odczyty_z_historii(historia() or {}) if _stan_resetow(plik) is None else []
+    resety: list[dict] = []
+    try:
+        with _zamek_resetow(plik):
+            stan = _stan_resetow(plik)
+            ostatnie, resety = (stan["ostatnie"], stan["resety"]) if stan else ({}, [])
+            przed = dict(ostatnie)
+            for o in (nowe if stan else dawne + nowe):
+                _porownaj_odczyt(ostatnie, resety, o)
+            if stan and ostatnie == przed:
+                return resety
+            teraz = max(o["t"] for o in nowe)
+            resety = [r for r in resety if teraz - r["kiedy"] < RESET_PAMIEC_S]
+            ostatnie = {k: p for k, p in ostatnie.items() if teraz - p["t"] < RESET_PAMIEC_S}
+            fd, tmp = tempfile.mkstemp(prefix=".limity-resety.", suffix=".tmp", dir=plik.parent)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump({"ostatnie": ostatnie, "resety": resety}, f, ensure_ascii=False)
+                os.replace(tmp, plik)
+            except BaseException:
+                Path(tmp).unlink(missing_ok=True)
+                raise
+    except OSError:
+        pass
+    return resety
+
+
+def wczytaj_resety(plik: Path) -> list[dict]:
+    stan = _stan_resetow(plik)
+    return stan["resety"] if stan else []
+
+
+def aktualny_reset(resety: list[dict], dostawca: str, teraz: float, konto: str | None = None) -> dict | None:
+    """Ostatni reset konta, dopóki trwa okno, które zaczął; `konto` None = dowolne konto dostawcy."""
+    pasuje = [r for r in resety if r["dostawca"] == dostawca and teraz < r["do"] and konto in (None, r["konto"])]
+    return max(pasuje, key=lambda r: r["kiedy"], default=None)
+
+
+def opis_resetu(r: dict) -> str:
+    """„reset wykorzystany 24.12, ok. 02:10” do linii modelu sesji omp i `jarvo stan flota`."""
+    return time.strftime(f"reset wykorzystany %d.%m, {'ok. ' if r['okolo'] else ''}%H:%M", time.localtime(r["kiedy"]))
+
+
+# ----------------------------------------------------------------------------------------------- konta floty
 
 def wartosc_zmiennej(profil: Path, nazwa: str) -> str | None:
     """Profil po zapisie w panelu jest nowszy niż środowisko odziedziczone przy starcie procesu."""
@@ -641,6 +813,32 @@ class WTle:
 OPCJONALNE = (z_groka, z_agy)
 
 
+def _z_ostatnio_znanymi(znane: dict, konta: list[tuple], nie_oddane: Callable[[tuple], bool], teraz: float) -> list[dict]:
+    """Konta tego odczytu, a za nimi te, których dostawca teraz nie oddał (`nie_oddane(klucz)`), z ostatnim stanem
+    sprzed najwyżej ZNANE_S. Okno, którego odnowa już minęła, nie wraca: jego liczba byłaby nieprawdą. `konta`:
+    [(klucz konta, wiersz)]; `znane` {klucz: (kiedy, wiersz)} zmienia się w miejscu."""
+    swieze = {k: (teraz, w) for k, w in konta if w.get("okna")}
+    wynik = list(konta)
+    for klucz, (kiedy, stary) in list(znane.items()):
+        if klucz in swieze:
+            continue
+        if teraz - kiedy >= ZNANE_S or not nie_oddane(klucz):
+            del znane[klucz]
+            continue
+        okna = [o for o in stary["okna"] if o.get("reset") is None or o["reset"] > teraz]
+        if not okna:
+            continue
+        i = next((i for i, (k, _w) in enumerate(wynik) if k == klucz), None)
+        blad = {} if i is None else {p: wynik[i][1][p] for p in ("blad", "blad_odczytu") if p in wynik[i][1]}
+        wiersz = (klucz, {**stary, "okna": okna, "stan_z": kiedy, **blad})
+        if i is None:
+            wynik.append(wiersz)
+        else:
+            wynik[i] = wiersz
+    znane.update(swieze)
+    return [w for _k, w in wynik]
+
+
 def _te_same_okna(a: list[dict], b: list[dict]) -> bool:
     """Czy dwa odczyty limitów to to samo konto: te same okna, zużycie do 1 punktu i odnowa do 2 minut (źródła
     pytają dostawcę w różnych chwilach)."""
@@ -657,28 +855,79 @@ def _te_same_okna(a: list[dict], b: list[dict]) -> bool:
 
 
 class Limity:
-    """Ostatnia odpowiedź źródeł w pamięci; jedno odpytanie naraz (równoległe karty czekają na ten sam wynik)."""
+    """Ostatnia odpowiedź źródeł w pamięci; jedno odpytanie naraz (równoległe karty czekają na ten sam wynik).
+    `dane`: korzeń danych (plik rozpoznanych resetów), None = bez rozpoznawania."""
 
     def __init__(self, program: Callable[[], str | None] = program_omp, czas_s: float = CZAS_S,
                  flota: Callable[[], list[dict]] | None = None, opcjonalne: tuple | list | None = None,
-                 czekaj_s: float = OPCJA_CZEKAJ_S):
+                 czekaj_s: float = OPCJA_CZEKAJ_S, dane: Path | None = None):
         self.program, self.czas_s, self.flota, self.czekaj_s = program, czas_s, flota, czekaj_s
+        self.dane = dane
         self.opcjonalne = [WTle(f) for f in (OPCJONALNE if opcjonalne is None else opcjonalne)]
         self._lock = threading.Lock()
         self._wynik: dict | None = None
         self._zmiana = self._odczyt = None
-        self._kiedy = 0.0
+        self._kiedy = self._zywo = self._opcje = 0.0
+        self._znane_floty: dict = {}
+        self._znane_omp: dict = {}
 
-    def _omp(self) -> list[dict]:
+    def _omp_usage(self, *argumenty: str) -> bytes | None:
+        """Wyjście `omp usage …` zakończonego kodem 0; brak programu, błąd albo przekroczony czas = None."""
         omp = self.program()
         if not omp:
+            return None
+        try:
+            p = subprocess.run([omp, "usage", *argumenty], capture_output=True, timeout=LIMIT_S, check=False,
+                               stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return p.stdout if p.returncode == 0 else None
+
+    def _omp_json(self, *argumenty: str) -> dict | None:
+        try:
+            d = json.loads(self._omp_usage(*argumenty) or b"")
+        except ValueError:
+            return None
+        return d if isinstance(d, dict) else None
+
+    def _omp(self) -> list[dict]:
+        if not self.program():
+            self._znane_omp.clear()
+            return []
+        dane = self._omp_json("--json")
+        teraz = time.time()
+        if dane is None:                          # cały odczyt się nie udał: każde konto z ostatnim stanem
+            return _z_ostatnio_znanymi(self._znane_omp, [], lambda _k: True, teraz)
+        raporty = [r for r in dane.get("reports") or [] if isinstance(r, dict)]
+        konta = z_raportow({"reports": raporty}, wszystkie=True)
+        klucze = [(k["id"], skrot_konta((r.get("metadata") or {}).get("email"))) for k, r in zip(konta, raporty)]
+        if self.dane is not None:
+            resety = zapisz_resety(plik_resetow(self.dane), dane,
+                                   lambda: self._omp_json("--history", "--json", "--days", "7"))
+            for konto, (dostawca, kto) in zip(konta, klucze):
+                if r := aktualny_reset(resety, dostawca, teraz, kto):
+                    konto["reset_uzyty"] = {"kiedy": r["kiedy"], "okolo": r["okolo"]}
+        # omp wymienia zalogowane konta, których dostawca nie oddał; konta spoza raportu i tej listy już nie ma
+        bez_raportu = dane.get("accountsWithoutUsage")
+        obecne = {k for k, konto in zip(klucze, konta) if not konto["okna"]}
+        if isinstance(bez_raportu, list):
+            obecne |= {(str(k.get("provider") or ""), skrot_konta(k.get("email"))) for k in bez_raportu
+                       if isinstance(k, dict) and k.get("type") != "api_key"}
+        else:                                     # starszy omp bez tej listy: ustępuje tylko innemu kontu tego dostawcy
+            inne = {k["id"] for k in konta if k["okna"]}
+            obecne |= {k for k in self._znane_omp if k[0] not in inne}
+        return _z_ostatnio_znanymi(self._znane_omp, list(zip(klucze, konta)), obecne.__contains__, teraz)
+
+    def _konta_floty(self) -> list[dict]:
+        if not self.flota:
             return []
         try:
-            p = subprocess.run([omp, "usage", "--json"], capture_output=True, timeout=LIMIT_S, check=False,
-                               stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            return z_raportow(json.loads(p.stdout or b"{}"), wszystkie=True) if p.returncode == 0 else []
-        except (OSError, subprocess.SubprocessError, ValueError):
-            return []
+            flota = self.flota()
+        except Exception:                         # noqa: BLE001 - źródło pomocnicze: błąd = ostatni znany stan
+            return _z_ostatnio_znanymi(self._znane_floty, [], lambda _k: True, time.time())
+        # dostawca dalej podpięty, ale bez liczb = odczyt się nie udał; zmiana dostawcy albo klucza zabiera stary stan
+        obecne = {k["id"] for k in flota if not k.get("okna")}
+        return _z_ostatnio_znanymi(self._znane_floty, [(k["id"], k) for k in flota], obecne.__contains__, time.time())
 
     def po_zapisie(self) -> None:
         # Zapis nie czeka na sieć. Odczyt rozpoczęty przed zmianą nie zapełni pamięci dla nowego konta.
@@ -686,10 +935,7 @@ class Limity:
 
     def _zapytaj(self) -> tuple[list[dict], list[dict], dict, dict]:
         """Dostawcy paska oraz wszystkie konta widoczne w Ustawieniach."""
-        try:
-            flota = self.flota() if self.flota else []
-        except Exception:                     # noqa: BLE001 - źródło pomocnicze: błąd = brak jego kont
-            flota = []
+        flota = self._konta_floty()
         ids = {d["id"] for d in flota}
         konta = list(flota)
         dostawcy = [d for d in flota if d.get("okna")]
@@ -704,6 +950,8 @@ class Limity:
                 if _te_same_okna(flota[i].get("okna") or [], d["okna"]):
                     # jedna subskrypcja widziana z dwóch stron: jeden wiersz, z planem i kontem z tego, kto je zna
                     konta[i] = {**d, **{k: v for k, v in flota[i].items() if v is not None}}
+                    if "stan_z" not in d or "stan_z" not in flota[i]:
+                        konta[i].pop("stan_z", None)    # te same liczby potwierdził świeży odczyt drugiej drogi
                     continue
                 konta[i] = {**flota[i], "nazwa": f'{flota[i]["nazwa"]} (Hermes)'}
                 konta.append({**d, "nazwa": f'{d["nazwa"]} (omp)'})
@@ -713,22 +961,36 @@ class Limity:
         paski = {s: [d for d in lista if d.get("okna")] for s, lista in zrodla.items()}
         return dostawcy, konta, plany, paski
 
-    def pobierz(self, swieze: bool = False) -> dict:
+    def pobierz(self, swieze: bool = False, na_zywo: bool = False) -> dict:
         """`dostawcy`: konta floty i omp z oknami (pasek rozmowy, jak dotąd); `konta`: one i konta bez liczb, potem
-        źródła opcjonalne (biegną od początku odpytania równolegle, czekanie najwyżej `czekaj_s`)."""
+        źródła opcjonalne. `na_zywo`: omp pyta dostawcę od nowa zamiast podać swój raport sprzed kilku minut."""
         with self._lock:
             teraz = time.time()
-            zmiana = self._zmiana
-            if self._wynik is None or self._odczyt is not zmiana or teraz - self._kiedy >= (min(self.czas_s, SWIEZE_S) if swieze else self.czas_s):
-                do = time.monotonic() + self.czekaj_s
-                for z in self.opcjonalne:
-                    z.uruchom(swieze)
-                dostawcy, konta, plany, paski = self._zapytaj()
-                konta.extend(d for z in self.opcjonalne for d in z.wynik(do))
-                self._wynik = {"dostawcy": dostawcy, "konta": konta, "plany": plany, "paski": paski, "czas": teraz}
-                self._odczyt = zmiana
-                self._kiedy = teraz
+            na_zywo = na_zywo and teraz - self._zywo >= NA_ZYWO_S
+            prog = min(self.czas_s, SWIEZE_S) if swieze else self.czas_s
+            if na_zywo or self._wynik is None or teraz - self._kiedy >= prog:
+                self._odpytaj(swieze or na_zywo, na_zywo)
+            while self._odczyt is not self._zmiana:      # konto albo klucz zmienione przed odczytem lub w jego trakcie
+                self._odpytaj(True, True)
             return self._wynik
+
+    def _odpytaj(self, swieze: bool, na_zywo: bool) -> None:
+        teraz, zmiana = time.time(), self._zmiana
+        if self._odczyt is not zmiana:                   # ostatnie znane stany należą do poprzedniego konta
+            self._znane_floty.clear()
+            self._znane_omp.clear()
+        do = time.monotonic() + self.czekaj_s
+        if swieze or teraz - self._opcje >= OPCJE_S:     # biegną równolegle, odpowiedź czeka najwyżej `czekaj_s`
+            self._opcje = teraz
+            for z in self.opcjonalne:
+                z.uruchom(swieze)
+        if na_zywo:
+            self._zywo = teraz
+            self._omp_usage("invalidate")
+        dostawcy, konta, plany, paski = self._zapytaj()
+        konta.extend(d for z in self.opcjonalne for d in z.wynik(do))
+        self._wynik = {"dostawcy": dostawcy, "konta": konta, "plany": plany, "paski": paski, "czas": teraz}
+        self._odczyt, self._kiedy = zmiana, time.time()
 
 
 def dolacz(router, *, limity: Limity, log: Callable[[str], None] | None = None) -> None:
@@ -746,4 +1008,5 @@ def dolacz(router, *, limity: Limity, log: Callable[[str], None] | None = None) 
             return JSONResponse({"blad": {"kod": "csrf", "komunikat": "Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.",
                                           "komunikat_en": "Read refused: the request did not come from the Jarvo dashboard."}},
                                 status_code=403)
-        return await asyncio.to_thread(limity.pobierz, request.query_params.get("swieze") == "1")
+        swieze = request.query_params.get("swieze")
+        return await asyncio.to_thread(limity.pobierz, swieze in ("1", "2"), swieze == "2")

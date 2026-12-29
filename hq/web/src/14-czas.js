@@ -50,5 +50,10 @@ const Czas = (() => {
     return { zostalo, tekst: trwanie(zostalo), minelo: zostalo === 0 };
   }
 
-  return { grupa, godzina, data, trwanie, odliczanie };
+  // reset limitu konta użyty przed terminem (GET /limity `reset_uzyty`): „reset wykorzystany 24 gru, ok. 02:10”
+  function resetUzyty(r) {
+    return r ? T(r.okolo ? "limity.reset_uzyty_ok" : "limity.reset_uzyty", { data: data(r.kiedy), godzina: godzina(r.kiedy) }) : "";
+  }
+
+  return { grupa, godzina, data, trwanie, odliczanie, resetUzyty };
 })();

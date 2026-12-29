@@ -2531,14 +2531,30 @@ trasy_rozmow.dolacz(router, m=roz, silnik=_silnik, hub=HUB, agenci=AGENCI, inbox
 # komendy po „/” w kompozytorze (komendy.py, docs/HQ.md „Komendy”): brama ich nie wykonuje, robi to panel
 # model na tym komputerze (lokalne.py, docs/HQ.md „Model na tym komputerze”): serwery na standardowych portach
 # 127.0.0.1 w oknie MODEL, podpięcie kodem `jarvo local-ai on`; pierwsze skanowanie w tle przy starcie panelu
-WYKONAWCA = roz.komendy.Wykonawca(m=roz, lokalne=LOKALNE)
+# listy modeli dostawców z models.yml omp (odswiezanie_omp.py): pytane w tle, okno wyboru na nie nie czeka
+ODSWIEZANIE_OMP = _load("jarvo_hq_odswiezanie_omp", "odswiezanie_omp.py").Odswiezanie(
+    klucze=roz.klucze_omp, wpisy=lambda: roz.omp_sesje.wpisy(HOME).values(), env=roz.omp_sesje.env_sekretow,
+    program=roz.omp_sesje.program_omp, log=_log_hq)
+WYKONAWCA = roz.komendy.Wykonawca(m=roz, lokalne=LOKALNE, odswiezanie=ODSWIEZANIE_OMP)
+if os.environ.get("JARVO_HQ_SILNIK", "1") != "0":
+    ODSWIEZANIE_OMP.uruchom()
+    threading.Thread(target=WYKONAWCA.podgrzej, args=(_silnik,), name="jarvo-modele-start", daemon=True).start()
 roz.komendy.dolacz(router, m=roz, trasy=trasy_rozmow, silnik=_silnik, agenci=AGENCI, hub=HUB, log=_log_hq,
                    wykonawca=WYKONAWCA)
+
+
+def _po_koncie_omp(dostawca: str) -> None:
+    """Nowy klucz albo logowanie w omp: pasek nie pokazuje limitu poprzedniego konta, a dostawca dostaje nową próbę."""
+    _limity_panelu.po_zapisie()
+    if dostawca:
+        ODSWIEZANIE_OMP.po_zapisie(dostawca)
+
+
 # „Dodaj model” w rozmowie z sesją omp (klucze_omp.py, docs/HQ.md „Klucz API dla sesji omp”): klucz tej sesji do
 # sejfu konfig/omp-klucze, `panel.sekrety` w sesje.json i (Anthropic, zgodny z OpenAI) models.yml omp
 roz.klucze_omp.dolacz(router, trasy=trasy_rozmow, omp=roz.omp_sesje, dane=HOME, utajnij=ochrona.utajnij, log=_log_hq,
                       okna=lambda i: int(WYKONAWCA.model_omp(f"anthropic/{i}").get("okno") or 0),
-                      po_zapisie=WYKONAWCA.zapomnij_katalog)
+                      po_zapisie=WYKONAWCA.zapomnij_katalog, po_koncie=_po_koncie_omp)
 # panel w sieci Tailscale (siec.py, docs/HQ.md „Panel w sieci”): drugi nasłuch tego dashboardu z logowaniem kluczem
 # jednorazowym, gdy <dane>/jarvo/konfig/panel-siec.json ma wlaczony (jarvo panel siec on); 127.0.0.1 bez zmian
 siec = _load("jarvo_hq_siec", "siec.py")
@@ -2608,7 +2624,7 @@ def _prace_sesji(klucz: str) -> list[dict] | None:
 OS_FLOTY.zrodlo_prac = _prace_sesji
 # limity planów modeli w pasku (limity.py, docs/HQ.md „Limity planów”): GET /limity z `omp usage --json`
 _limity = _load("jarvo_hq_limity", "limity.py")
-_limity_panelu = _limity.Limity(flota=lambda: _limity.z_floty(HOME / "profiles" / "jarvo", roz.aplikacja.dostawca))
+_limity_panelu = _limity.Limity(flota=lambda: _limity.z_floty(HOME / "profiles" / "jarvo", roz.aplikacja.dostawca), dane=HOME)
 _limity.dolacz(router, limity=_limity_panelu, log=_log_hq)
 # Podgląd na żywo (podglad_zywo.py, docs/HQ.md „Podgląd na żywo”): telefony floty (scrcpy-server przez adb) i Komputer
 # Jarva jednym WebSocketem /podglad/ws z uwierzytelnieniem WebSocketów dashboardu; strumień tylko, gdy ktoś patrzy

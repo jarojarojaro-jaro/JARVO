@@ -457,13 +457,15 @@ function SekcjaSystem() {
 }
 
 // ---- Użycie (GET /limity `konta`, hq/plugin/limity.py): każde podłączone konto modelu z oknami 5 h i tygodnia
-// (procent zużycia, odnowienie), bez liczb jednym zdaniem; „Odśwież” pyta z `?swieze=1`. Pasek pod rozmową zostaje
+// (procent zużycia, odnowienie), bez liczb jednym zdaniem; „Odśwież” pyta samego dostawcę (`?swieze=2`), a wejście
+// pokazuje najpierw liczby z pamięci. Reset użyty przed terminem stoi przy koncie. Pasek pod rozmową zostaje
 // przy `dostawcy` tej samej odpowiedzi.
 const poziomUzycia = (p) => (p >= 95 ? "is-blad" : p >= 80 ? "is-duzo" : "");
 // wiersze sekcji z odpowiedzi; serwer sprzed `konta` daje same `dostawcy`
 function wierszeUzycia(d) {
   return ((d && (d.konta || d.dostawcy)) || []).map((k) => ({
-    nazwa: k.nazwa || k.id, szczegol: [k.plan, k.konto].filter(Boolean).join(" · "),
+    nazwa: k.nazwa || k.id, szczegol: [k.plan, k.konto, Czas.resetUzyty(k.reset_uzyty),
+      k.stan_z && T("limity.stan_z", { godzina: Czas.godzina(k.stan_z) })].filter(Boolean).join(" · "),
     bez: k.blad ? T("uz.nie_dziala", { powod: k.blad }) : k.blad_odczytu ? T("uz.blad_odczytu", { powod: k.blad_odczytu })
       : (k.okna || []).length ? "" : T(k.model ? "uz.zalogowany" : "uz.bez_liczb", { model: k.model }),
     blad: !!(k.blad || k.blad_odczytu),
@@ -477,10 +479,10 @@ function SekcjaUzycie() {
   const [trwa, setTrwa] = useState(true);
   const wczytaj = async (swieze) => {
     setTrwa(true);
-    try { setD(await api.limity(swieze)); } catch (_) { setD((x) => x || { blad: true }); }
+    try { setD(await api.limity(swieze && 2)); } catch (_) { setD((x) => x || { blad: true }); }
     setTrwa(false);
   };
-  useEffect(() => { wczytaj(false); }, []);
+  useEffect(() => { wczytaj(false).then(() => wczytaj(true)); }, []);
   const wiersze = wierszeUzycia(d);
   return html`<${Naglowek} id="uzycie"/>
     <div class="j-sz-akcje"><${Przycisk} maly ikona="repeat" data-akcja="odswiez" disabled=${trwa} onClick=${() => wczytaj(true)}>${T("ui.odswiez")}</${Przycisk}>

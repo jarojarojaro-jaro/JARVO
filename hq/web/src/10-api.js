@@ -197,7 +197,7 @@ Object.assign(api, {
     zmien: (klucz, zmiana) => zadanie("PATCH", `/rozmowcy/${kodujUrl(klucz)}`, zmiana),   // {kolejnosc?}
   },
   // limity planów modeli w pasku (limity.py)
-  limity: (swieze) => zadanie("GET", swieze ? "/limity?swieze=1" : "/limity"),
+  limity: (swieze) => zadanie("GET", swieze ? `/limity?swieze=${swieze === 2 ? 2 : 1}` : "/limity"),   // 2 = prosto od dostawcy
   // REACTOR serwera GPU obok rozmowy Kernela i rozmowy z modelem Local AI (plugin_api.py GET /reactor; {ok: false}, gdy serwer nie działa)
   reaktor: () => zadanie("GET", "/reactor"),
   // Aktualizacje (aktualizacje.py): lista spraw redaktora i Historia (wszystkie wpisy, znacznik przeczytanych)

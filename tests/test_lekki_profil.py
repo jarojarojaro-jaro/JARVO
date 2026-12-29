@@ -300,12 +300,12 @@ def test_regula_tryb_dla():
     assert d_niezn["tryb"] == "pelny"
     assert d_niezn["nieznany_rozmiar"] is True
     assert "Nie znam rozmiaru" in d_niezn["powod"]
-    # Ręczny pełny na małym modelu -> wygrywa + ostrzeżenie
+    # Ręczny pełny na małym modelu -> wygrywa, bez ostrzeżenia (297/2)
     d_reczny_p = lokalne.tryb_dla("qwen3-1-7b", "local-ai", "pelny",
                                   {"parametry_mld": 1.7, "aktywne_mld": 1.7, "okno_uruchomione": 65536})
     assert d_reczny_p["tryb"] == "pelny"
     assert d_reczny_p["zrodlo"] == "reczny"
-    assert "47 tys." in d_reczny_p["ostrzezenie"]
+    assert "tokenów" not in d_reczny_p["powod"] and "ostrzezenie" not in d_reczny_p
     # 11.12 JARO: przy modelu w chmurze trybu nie ma (zawsze pełny, plakietka tylko przy modelu lokalnym)
     d_chmura = lokalne.tryb_dla("gpt-5", "openai-codex", "lekki")
     assert d_chmura["tryb"] == "pelny" and d_chmura["lokalny"] is False and d_chmura["zrodlo"] == "auto"
@@ -552,11 +552,11 @@ def test_komenda_tryb_i_blokada_wzmianki_w_lekkim(tmp_path, monkeypatch):
         assert r0.ok is True
         assert "Tryb lekki" in r0.dane()["wynik"]
 
-        # /tryb pelny na małym modelu -> zapis + ostrzeżenie o 47 tys. tokenów
+        # /tryb pelny na małym modelu -> zapis bez ostrzeżenia
         r1 = await wyk.wykonaj(k, "tryb", "pelny")
         assert r1.ok is True
         assert przebiegi.tryb_czlonka(db, w["id"], "jarvo") == "pelny"
-        assert "47 tys." in r1.dane()["wynik"]
+        assert r1.dane()["wynik"] == "Pełny Jarvo włączony od następnej wiadomości."
 
         # /tryb auto -> wraca do automatycznego (lekki)
         r2 = await wyk.wykonaj(k, "tryb", "auto")
