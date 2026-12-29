@@ -692,9 +692,8 @@ class Rozmowy:
                 c.execute("UPDATE watki SET usuniety_at = ? WHERE id = ? AND usuniety_at IS NULL", (self.zegar(), wid))
         return sesje
 
-    def slady_proby(self, wid: str) -> tuple[set[tuple[str, str]], dict[str, bool]]:
-        """Sesje (agent, id) i pliki próby zapisane w rozmowie (proba.py). Sesje panelu mają stałe id, więc są tu także
-        wtedy, gdy przebieg urwał się przed zapisem sesji. Plik wskazany w innej rozmowie nie należy do próby."""
+    def sesje_proby(self, wid: str) -> set[tuple[str, str]]:
+        """Sesje panelu mają stałe id, więc są tu także przy przerwaniu przed zapisem sesji."""
         with self._odczyt() as c:
             sesje = {(r[0], r[1]) for r in c.execute(
                 "SELECT agent, sesja_id FROM sesje WHERE watek_id = ? AND powod NOT IN ('import', 'przejecie') "
@@ -702,6 +701,14 @@ class Rozmowy:
                 (wid, wid))}
             sesje |= {(r["agent"], f"jarvo_{wid}_{'nadzor' if r['rola'] == 'nadzor' else r['agent']}")
                       for r in c.execute("SELECT agent, rola FROM czlonkowie WHERE watek_id = ?", (wid,))}
+        return sesje
+
+    def usun_pliki_proby(self, wid: str, inbox: Path, od: float) -> None:
+        """Między odczytem współużytkowników i usunięciem nie może pojawić się odsyłacz z innej rozmowy.
+        Nigdy nie korzystaj z wykazu sprzed awarii: w międzyczasie plik mógł trafić do innego wątku."""
+        if not proba.watek(wid):
+            raise ValueError('to nie jest rozmowa próbna')
+        with self._tx() as c:
             pliki: dict[str, bool] = {}
             for r in c.execute("SELECT zalaczniki, obrazy FROM wpisy WHERE watek_id = ?", (wid,)).fetchall():
                 for kolumna, obraz in (("zalaczniki", False), ("obrazy", True)):
@@ -711,7 +718,7 @@ class Rozmowy:
                 if c.execute("SELECT 1 FROM wpisy WHERE watek_id != ? AND (instr(zalaczniki, ?) OR instr(obrazy, ?) "
                              "OR instr(tekst, ?)) LIMIT 1", (wid, w_json, w_json, sciezka)).fetchone():
                     del pliki[sciezka]
-        return sesje, pliki
+            proba.usun_pliki(inbox, pliki, od)
 
     def przywroc(self, wid: str) -> dict | None:
         with self._tx() as c:
