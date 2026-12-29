@@ -3996,7 +3996,7 @@ def _sciezki_wzgledne_karty(tool_name: str, args: Dict[str, Any]) -> Optional[Di
 # właściciela, więc `run` (przebieg na próbę) = block, a `create` rutyny próbnej albo o nazwie już istniejącej w profilu
 # (także wstrzymanej) = block z radą: popraw albo wznów istniejącą.
 RUTYNA_PROBNA = re.compile(r"\b(test\w*|prob[aye]\w*|próba|próbn\w*|sprawdz\w*|dry[ -]?run)\b", re.I)
-RAZ = re.compile(r"in\s+\d|\d{4}-\d{2}-\d{2}", re.I)          # harmonogram jednorazowy (cron.jobs.parse_schedule)
+PROBA_MIN = 10          # próba rusza zaraz; „Blood test” za dwie godziny to prawdziwe przypomnienie właściciela
 
 
 def _rutyny_profilu() -> List[Dict[str, Any]]:
@@ -4017,8 +4017,11 @@ def _straznik_rutyn(args: Dict[str, Any]) -> Optional[Dict[str, str]]:
         return None
     nazwa = str(args.get("name") or "").strip()
     probna = RUTYNA_PROBNA.search(nazwa)
-    # jednorazowe „sprawdz-dm” to prawdziwe przypomnienie właściciela zapisane bez polskich znaków, nie próba
-    if probna and not (probna[0].lower().startswith("sprawdz") and RAZ.match(str(args.get("schedule") or "").strip())):
+    za = _przypomnienia.minuty_do_startu(args.get("schedule")) if _przypomnienia is not None else None
+    # jednorazowe „sprawdz-dm” to przypomnienie zapisane bez polskich znaków; próbą jest nazwa od „test…”, „próba…”
+    if probna and za is not None and (za > PROBA_MIN or probna.start() or probna[0].lower().startswith("sprawdz")):
+        probna = None
+    if probna:
         return _blok(f"rutyna próbna („{_pokaz(nazwa, 40)}”) dałaby raport w Aktualizacjach właściciela. Sprawdź prompt "
                      "i skrypty tutaj, a rutynę zakładaj od razu docelową.")
     # Hermes trzyma wykonane przypomnienia na liście jeszcze kilka dni; drugie o tej samej nazwie to nowa prośba

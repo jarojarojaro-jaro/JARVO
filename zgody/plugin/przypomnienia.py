@@ -14,6 +14,7 @@ import json
 import logging
 import re
 import threading
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -41,6 +42,19 @@ NAZWA_NARZEDZIA = re.compile(r"\b[a-z]+(?:_[a-z]+)+\b")
 MAKS_SESJI = 512
 _TERMINAL: "collections.OrderedDict[str, bool]" = collections.OrderedDict()
 _BLOKADA = threading.Lock()
+
+
+def minuty_do_startu(harmonogram: Any) -> Optional[float]:
+    """Za ile minut ruszy jednorazowe zadanie („in 2h”, znacznik ISO, jak cron.jobs.parse_schedule); None = cykliczne."""
+    h = str(harmonogram or "").strip()
+    m = re.fullmatch(r"in\s+(\d*)\s*([mhd])[a-z]*", h, re.I)
+    if m:
+        return int(m[1] or 1) * {"m": 1, "h": 60, "d": 1440}[m[2].lower()]
+    try:
+        chwila = datetime.fromisoformat(h) if re.match(r"\d{4}-\d{2}-\d{2}", h) else None
+    except ValueError:
+        return None
+    return (chwila - datetime.now(chwila.tzinfo)).total_seconds() / 60 if chwila else None
 
 
 def zapamietaj_narzedzia(session_id: str = "", request: Any = None, **_: Any) -> None:
@@ -123,18 +137,24 @@ def _zadanie(ref: Any) -> dict:
 
 
 def _przygotuj(args: Dict[str, Any], platforma: str, cfg: dict) -> Dict[str, Any]:
+    """Cel, narzędzia i nadrabianie z kanału, w którym zadanie powstało: zmiana z panelu nie przenosi cudzego
+    przypomnienia do panelu ani nie daje mu narzędzi właściciela."""
     zalozenie = args["action"] == "create"
     nowe = dict(args)
     zadanie = {} if zalozenie else _zadanie(args.get("job_id"))
     if not zalozenie and not Z_ROZMOWY.fullmatch(str(zadanie.get("id") or "")):
         return nowe
-    if zalozenie or args.get("deliver") is not None:
-        nowe["deliver"] = "local" if platforma in BEZ_WYSYLKI else "origin"
-    if zalozenie and args.get("catch_up") is None:
+    kanal = str((zadanie.get("origin") or {}).get("platform") or platforma)
+    # stare zadanie z celem, który z panelu donikąd nie trafia; jawny adres („telegram:123”) zostaje
+    zly_cel = kanal in BEZ_WYSYLKI and str(zadanie.get("deliver") or "") in ("all", "origin")
+    if zalozenie or args.get("deliver") is not None or zly_cel:
+        nowe["deliver"] = "local" if kanal in BEZ_WYSYLKI else "origin"
+    # jednorazowe bez nadrabiania Hermes po przestoju usuwa z listy bez śladu dla właściciela
+    if zalozenie and (args.get("catch_up") is None or minuty_do_startu(args.get("schedule")) is not None):
         nowe["catch_up"] = True
     bez_agenta = args.get("no_agent")
     if not (zadanie.get("no_agent") if bez_agenta is None else bez_agenta):
-        nowe["enabled_toolsets"] = narzedzia_rozmowy(cfg, platforma, zalozenie)
+        nowe["enabled_toolsets"] = narzedzia_rozmowy(cfg, kanal, zalozenie)
     return nowe
 
 
@@ -146,7 +166,7 @@ def _dopisz(wynik: Any, args: Dict[str, Any], platforma: str, cfg: dict, session
     jid = str(dane.get("job_id") or (dane.get("job") or {}).get("job_id") or args.get("job_id") or "")
     zadanie = get_job(jid) or {}
     if (platforma == "api_server" and session_id and Z_ROZMOWY.fullmatch(jid)
-            and (args["action"] == "create" or not zadanie.get("origin"))):
+            and (args["action"] == "create" or not zadanie.get("origin") and zadanie.get("deliver") == "local")):
         cel = {"platform": platforma, "chat_id": session_id}
         po = update_job(jid, {"origin": cel})
         if not po or po.get('origin') != cel:

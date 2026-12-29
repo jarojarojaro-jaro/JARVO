@@ -57,8 +57,9 @@ def zdanie_bledu(rap: Mapping) -> str:
     przypomnienie = bool(rap.get("sesja") or rap.get("jednorazowa"))
     en = przypomnienie and rap.get("jezyk") == "en"
     nazwa = str(rap.get("nazwa") or ("Reminder" if en else "Przypomnienie" if przypomnienie else "Rutyna"))
-    if przypomnienie and str(rap.get("tekst") or "").startswith(f"{nazwa}: "):
-        return str(rap["tekst"])               # gotowe zdanie (przypomnienia.przepadle): nie ruszyło albo się przerwało
+    tekst = str(rap.get("tekst") or "").strip()
+    if przypomnienie and tekst.startswith(f"{nazwa}: ") and "\n" not in tekst:
+        return tekst                           # gotowe zdanie (przypomnienia.przepadle): nie ruszyło albo się przerwało
     linie = [x.strip() for x in str(rap.get("tekst") or "").splitlines() if x.strip()]
     i = next((j for j in range(len(linie) - 1, -1, -1) if _BLAD_KLASA.match(linie[j])), len(linie) - 1)
     ostatnia = _BLAD_KLASA.sub("", " ".join(linie[i:])) if linie else ""
@@ -151,22 +152,30 @@ class Serwis:
 
     # ------------------------------------------------------------------------------------------- raporty rutyn
     def _rozmowa_raportu(self, rap: Mapping, r: Mapping | None) -> str | None:
-        """Rozmowa, w której powstało przypomnienie; bez niej, po usunięciu albo w koszu główna rozmowa agenta, a gdy
-        agent jej nie ma (spoza listy rozmówców), główna rozmowa koordynatora."""
+        """Rozmowa, w której powstało przypomnienie; po usunięciu albo w koszu główna rozmowa agenta, a gdy agent jej
+        nie ma (spoza listy rozmówców), główna rozmowa koordynatora. Sesja, której panel nigdy nie prowadził, należy do
+        kogoś innego: taki wynik nie wchodzi do żadnej rozmowy."""
         if rap.get("sesja"):
-            z_sesji = self.db.watek_sesji(str(r["cel"] if r else rap.get("profil")), str(rap["sesja"]))
+            agent = str(r["cel"] if r else rap.get("profil"))
+            z_sesji = self.db.watek_sesji(agent, str(rap["sesja"]))
             w = self.db.watek(z_sesji[0]) if z_sesji else None
             if w and not w.get("usuniety_at"):
                 return w["id"]
-        if rap.get("sesja") and (not r or not r.get("watek_id") or r.get("usuniety_at")):
-            k = next((k for k in self._lista if k.get("profil") == "jarvo"), None)
-            r = self.db.rozmowca(k["klucz"]) if k else None
+            if not any(s["sesja_id"] == rap["sesja"] for s in self.db.sesje_czlonkow(agent)):
+                self.log(f"jarvo-hq: raport {rap.get('id')}: sesja spoza panelu, bez wpisu w rozmowie")
+                return None
+            if not r or not r.get("watek_id") or r.get("usuniety_at"):
+                k = next((k for k in self._lista if k.get("zrodlo") == "flota" and k.get("kolejnosc") == 1), None)
+                r = self.db.rozmowca(k["klucz"]) if k else None
         return r["watek_id"] if r and not r.get("usuniety_at") else None
 
     def raporty(self, raporty: Iterable[Mapping]) -> int:
         """Raporty rutyn (raporty.Archiwum: {id, profil, rodzaj, nazwa, ts, tekst, blad}) do wątków rozmówców floty.
         Zwraca liczbę dodanych wpisów. Rutyny z TYLKO_DECYZJE (patrol) zostają w Aktualizacjach; do wątku idzie samo
-        zdanie z linii „Do decyzji:”."""
+        zdanie z linii „Do decyzji:”. Przed pierwszą udaną synchronizacją nie wiadomo, czyje to rozmowy: wyjątek
+        zostawia raporty w kolejce archiwum do następnej rundy."""
+        if not self._sync_at:
+            raise RuntimeError("lista rozmówców jeszcze niezsynchronizowana")
         rozmowcy = {r["profil"]: r for r in self._lista if r.get("zaplecze") == "hermes" and r.get("profil")}
         dodane = 0
         for rap in sorted(raporty, key=lambda x: float(x["ts"])):

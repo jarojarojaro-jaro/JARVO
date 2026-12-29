@@ -117,7 +117,7 @@ def test_narzedzia_rutyny_sa_dokladnie_te_co_w_rozmowie(hermes, rozmowa, cron, m
 
 def test_zmiana_naprawia_rutyne_z_rozmowy_a_rutyna_z_repo_zostaje_przy_swojej_liscie(hermes):
     inna = {"platform": "api_server", "chat_id": "s-inna"}
-    hermes.zadania.update({ID: {"enabled_toolsets": ["file"], "prompt": "x"},
+    hermes.zadania.update({ID: {"enabled_toolsets": ["file"], "prompt": "x", "deliver": "all"},
                            "0123456789ab": {"enabled_toolsets": ["file"], "prompt": "x", "origin": inna},
                            "jarvo-patrol": {"enabled_toolsets": ["file"], "prompt": "x"}})
     for jid in list(hermes.zadania):
@@ -126,7 +126,7 @@ def test_zmiana_naprawia_rutyne_z_rozmowy_a_rutyna_z_repo_zostaje_przy_swojej_li
     assert hermes.zadania[ID]["origin"]["chat_id"] == "s-1"                      # stare bez rozmowy dostaje tę
     assert hermes.zadania["0123456789ab"]["origin"] == inna                      # wynik dalej w rozmowie, w której powstało
     assert hermes.zadania["jarvo-patrol"]["enabled_toolsets"] == ["file"]
-    assert "origin" not in hermes.zadania["jarvo-patrol"] and "deliver" not in hermes.zadania[ID]
+    assert "origin" not in hermes.zadania["jarvo-patrol"] and hermes.zadania[ID]["deliver"] == "local"
     hermes.zestawy["api_server"] = {"file", "phone"}                             # jak domyślna: lista i tak wpisana
     wywolaj(hermes, action="update", job_id=ID, prompt="x")
     assert hermes.zadania[ID]["enabled_toolsets"] == ["file"]                    # serwery MCP dokłada Hermes
@@ -151,6 +151,27 @@ def test_zmiana_szanuje_rutyne_z_repo_skrypt_i_nazwe(hermes):
     wywolaj(hermes, action="update", job_id="DM", deliver="all")                 # zadanie wskazane nazwą
     assert hermes.zadania[ID]["deliver"] == "local"
     assert hermes.zadania[ID]["enabled_toolsets"] == ["file", "komputer", "terminal"]
+
+
+def test_zmiana_z_panelu_nie_przejmuje_cudzego_przypomnienia(hermes):
+    """Zadanie z komunikatora zostaje u swojego adresata, z narzędziami tamtej rozmowy; jawny adres też zostaje."""
+    obcy = {"platform": "telegram", "chat_id": "7"}
+    hermes.zadania.update({ID: {"prompt": "x", "deliver": "origin", "origin": obcy},
+                           "0123456789ab": {"prompt": "x", "deliver": "telegram:7"}})
+    w = wywolaj(hermes, action="update", job_id=ID, prompt="y", deliver="all")
+    z = hermes.zadania[ID]
+    assert z["deliver"] == "origin" and z["origin"] == obcy and "wynik" not in w
+    assert z["enabled_toolsets"] == ["file", "terminal"]                         # bez Komputera właściciela
+    w = wywolaj(hermes, action="update", job_id="0123456789ab", prompt="y")
+    assert hermes.zadania["0123456789ab"]["deliver"] == "telegram:7"
+    assert "origin" not in hermes.zadania["0123456789ab"] and "wynik" not in w
+
+
+def test_jednorazowe_zawsze_nadrabia_a_cykliczne_wedlug_prosby(hermes):
+    wywolaj(hermes, action="create", schedule="2027-01-02T09:00:00Z", prompt="x", catch_up=False)
+    assert hermes.zadania[ID]["catch_up"] is True
+    wywolaj(hermes, action="create", schedule="every 1h", prompt="x", catch_up=False)
+    assert hermes.zadania[ID]["catch_up"] is False
 
 
 def test_usuniete_podczas_zapisu_nie_obiecuje_dostarczenia(hermes, monkeypatch):
@@ -239,7 +260,11 @@ def test_to_samo_przypomnienie_drugi_raz_i_sprawdz_bez_ogonkow(sr, monkeypatch):
         return tz.hak("cronjob_manage", action="create", name=nazwa, schedule=schedule, prompt="x")
     plik.write_text(json.dumps({"jobs": [{"id": ID, "name": "Lek", "enabled": False, "state": "completed"}]}))
     assert zaloz("Lek") is None and zaloz("sprawdz-dm") is None and zaloz("sprawdz-dm", "2027-01-02T09:00") is None
-    assert tz.akcja(zaloz("sprawdz-dm", "every 1h")) == "block" and tz.akcja(zaloz("test")) == "block"
+    for nazwa in ("Wyniki testu", "Blood test", "Check test results", "Próba w teatrze", "Test drive"):
+        assert zaloz(nazwa, "in 2h") is None and zaloz(nazwa, "2099-01-02T09:00:00Z") is None, nazwa
+    assert zaloz("Blood test", "in 5m") is None
+    assert tz.akcja(zaloz("sprawdz-dm", "every 1h")) == "block" and tz.akcja(zaloz("test raportu", "in 1m")) == "block"
+    assert tz.akcja(zaloz("Próba raportu", "in 5 minutes")) == "block" and tz.akcja(zaloz("test", "0 9 * * *")) == "block"
     plik.write_text(json.dumps({"jobs": [{"id": ID, "name": "Lek", "enabled": True, "state": "scheduled"}]}))
     assert tz.akcja(zaloz("lek")) == "block"
     # brama obsługuje kilka profili: liczy się profil tury, nie HERMES_HOME procesu
@@ -265,7 +290,8 @@ def test_zalozenie_i_jeden_przebieg_na_prawdziwym_hermesie(tmp_path):
     shutil.copytree(REPO / "zgody" / "plugin", wtyczka, ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy2(REPO / "komputer" / "zgoda_karty.py", wtyczka)
     (home / "config.yaml").write_text(
-        "platform_toolsets:\n  api_server: [file, terminal, cronjob]\n  cron: [file]\nplugins:\n  enabled: [jarvo-zgody]\n"
+        "platform_toolsets:\n  api_server: [file, terminal, cronjob, no_mcp]\n  cron: [file]\nplugins:\n"
+        "  enabled: [jarvo-zgody]\nmcp_servers:\n  obcy: {command: /bin/false}\n"
         f"model: {{provider: custom, base_url: 'http://127.0.0.1:{serwer.server_port}/v1', default: atrapa}}\n",
         encoding="utf-8")
     zaloz = f"""
@@ -290,9 +316,14 @@ def nowe(**a):
 w = nowe(name="DM", prompt='Sprawdź. [narzedzie:terminal {{"command": "echo dziala-$((40+2))"}}]', deliver="all")
 z = get_job(w["job_id"])
 b = nowe(name="GIMP", prompt="Otwórz GIMP na pulpicie.", schedule="in 5h")
-u = wolaj(action="update", job_id=b["job_id"], prompt="Zamknij.")
+u = wolaj(action="update", job_id="GIMP", prompt="Zamknij.")       # po nazwie, jak woła model
+from cron.jobs import update_job
+update_job(b["job_id"], {{"deliver": "all", "origin": None}})
+n = wolaj(action="update", job_id=b["job_id"], prompt="Zamknij znowu.")
+zmienione = get_job(b["job_id"])
 print(json.dumps({{"id": w["job_id"], "z": z, "wynik": w.get("wynik"), "uwaga": w.get("uwaga"), "pulpit": b.get("uwaga"),
-    "po_zmianie": u.get("uwaga"), "zmiana": u["success"],
+    "po_zmianie": u.get("uwaga"), "zmiana": u["success"], "naprawione": zmienione, "obietnica": n.get("wynik"),
+    "narzedzia_po_zmianie": _resolve_cron_enabled_toolsets(zmienione, load_config()),
     "narzedzia": _resolve_cron_enabled_toolsets(z, load_config())}}))
 """
     brak = f"""
@@ -341,7 +372,8 @@ print("koniec", pid)
         z = w["z"]
         assert z["deliver"] == "local" and z["catch_up"] is True and w["uwaga"] is None
         assert z["origin"] == {"platform": "api_server", "chat_id": "s-1"} and "tej rozmowy" in w["wynik"]
-        assert {"terminal", "file"} <= set(w["narzedzia"]) and "cronjob" not in w["narzedzia"]
+        assert set(w["narzedzia"]) == set(w["narzedzia_po_zmianie"]) == {"terminal", "file"}     # bez serwera `obcy`
+        assert w["naprawione"]["deliver"] == "local" and w["naprawione"]["origin"] == z["origin"] and w["obietnica"]
         assert "pulpitu" in w["pulpit"] and w["zmiana"] and w["po_zmianie"] is None
         rozmowa, rutyna = json.loads(uruchom(brak))
         assert p.JEDNO_ZDANIE in rutyna and p.JEDNO_ZDANIE not in rozmowa

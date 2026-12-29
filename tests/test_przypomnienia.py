@@ -265,9 +265,93 @@ def test_blad_z_metadanymi_i_uciety_zapis_nie_sa_sukcesem(tresc, powod, jezyk):
         "nazwa": "DM", "tekst": powod or pr.zdanie("puste", jezyk, nazwa="DM"), "blad": True}
 
 
-def test_pusty_zapis_przerwanej_pracy_nie_milczy(s):
+def ramka(polecenie, odpowiedz, nazwa="DM"):
+    """Zapis udanego przebiegu jak w Hermes 1.0.8 (cron/scheduler.py `_run_doc_header` z długościami)."""
+    return (f"# Cron Job: {nazwa}\n\n**Job ID:** abc\n**Schedule:** once\n\n**Prompt Characters:** {len(polecenie)}\n"
+            f"## Prompt\n\n{polecenie}\n\n**Response Characters:** {len(odpowiedz)}\n## Response\n\n{odpowiedz}\n")
+
+
+CYTAT = "Szukaj wzoru:\n\n## Response\n\nWszystko dobrze.\n\n**Status:** silent\n**Reason:** przykład\n\n## Error\n\nx"
+
+
+@pytest.mark.parametrize("prompt,j", [("Sprawdź to.\n" + CYTAT, "pl"), ("Check this for me.\n" + CYTAT, "en")])
+def test_cytat_znacznikow_w_poleceniu_nie_udaje_wyniku(s, prompt, j):
+    """Skill albo polecenie z „## Response” trafia do zapisu dosłownie; liczy się tylko to, co napisał Hermes."""
+    calosc = ramka(prompt, "Wynik.\n\n## Response\n\nciąg dalszy")
+    s.zadania(*(zadanie(i * 12, nazwa="DM", prompt=prompt) for i in "abcde"))
+    s.zapis("a" * 12, calosc)
+    s.zapis("b" * 12, calosc[:calosc.index("**Response Characters:**")])                # ucięty po poleceniu
+    s.zapis("c" * 12, calosc[:-9])                                                      # ucięty w odpowiedzi
+    s.zapis("d" * 12, f"# Cron Job: DM (FAILED)\n\n**Job ID:** abc\n\n## Prompt\n\n{prompt}\n\n"
+                      "## Error\n\n```\nTraceback (most recent call last):\nRuntimeError: HTTP 500\n```\n")
+    s.zapis("e" * 12, "# Cron Job: DM\n\n**Job ID:** abc\n**Status:** BLOCKED\n\n**Reason:** no key\n\n"
+                      f"Edit the prompt:\n{CYTAT}\n")
+    s.runda()
+    puste = pr.zdanie("puste", j, nazwa="DM")
+    blad = "DM: not done ({})." if j == "en" else "DM: nie zrobiłem tego ({})."
+    assert sorted(s.teksty(s.boczna)) == sorted(
+        ["Wynik.\n\n## Response\n\nciąg dalszy", puste, puste, blad.format("HTTP 500"), blad.format("no key")])
+
+
+def test_wyjscie_skryptu_z_naglowkami_zostaje_w_calosci():
+    wyjscie = "Raport\n\n## Prompt\n\nx\n\n**Status:** silent"
+    tresc = f"# Cron Job: S\n\n**Job ID:** a\n**Mode:** no_agent (script)\n\n---\n\n{wyjscie}\n"
+    assert rp.raport(tresc) == {"nazwa": "S", "tekst": wyjscie, "blad": False}
+
+
+def test_blad_synchronizacji_przy_starcie_nie_gubi_wyniku(s, monkeypatch):
+    s.zadania(zadanie("abcdef012345"), zadanie("jarvo-raport", None, schedule={"kind": "cron"}))
+    s.odpowiedz("abcdef012345", "Andre odpisał.")
+    s.odpowiedz("jarvo-raport", "Raport dnia.")
+    s.db.usun(s.boczna)
+    s.rozmowcy = rc.Serwis(db=s.db, agenci=Agenci(), hub=Hub(), dane=s.tmp / "dane", zegar=lambda: s.teraz)
+    x = sl.Silnik.__new__(sl.Silnik)
+    x.raporty, x.rozmowcy, x.hub, x.log, x._raporty_po_starcie = s.archiwum, s.rozmowcy, Hub(), print, False
+    with monkeypatch.context() as m:
+        m.setattr(s.db, "zsynchronizuj_rozmowcow", lambda lista: (_ for _ in ()).throw(sqlite3.OperationalError("locked")))
+        with pytest.raises(sqlite3.OperationalError):
+            s.rozmowcy.synchronizuj()
+        x._raporty()
+    assert s.teksty(s.glowna) == []
+    s.rozmowcy.synchronizuj()
+    for _ in range(2):
+        s.teraz += 60
+        x._raporty()
+    assert sorted(s.teksty(s.glowna)) == ["Andre odpisał.", "Raport dnia."]
+
+
+def test_cudze_przypomnienie_nie_pokazuje_sie_w_panelu(s):
+    """Ktoś z komunikatora albo obcy klient bramy: jego wynik i jego błąd nie wchodzą do rozmów właściciela."""
+    obcy = {"platform": "telegram", "chat_id": "123"}
+    s.zadania(zadanie("a" * 12, origin=obcy), zadanie("b" * 12, origin=obcy, enabled=True, state="scheduled"),
+              zadanie("c" * 12, "sesja-obcego-klienta"), zadanie("d" * 12))
+    for i in "acd":
+        s.odpowiedz(i * 12, f"Wynik {i}")
+    s.runda()
+    s.runda(600)
+    s.restart()
+    s.runda()
+    assert s.teksty(s.glowna) == [] and s.teksty(s.boczna) == ["Wynik d"]
+    assert not any(r["id"].split("/")[1] in ("a" * 12, "b" * 12) for r in s.archiwum.lista()["raporty"])
+
+
+def test_ostatnie_wykonanie_przy_zmianie_czasu(s):
+    """9:50 czasu letniego jest wcześniej niż 9:10 zimowego, choć napis z godziną jest większy: ostatnie jest „zatrzymane”."""
+    termin = datetime.fromisoformat("2026-10-26T09:50:00+02:00").timestamp()
+    s.zadania(zadanie("abcdef012345", termin=termin))
+    s.wykonanie("e1", "abcdef012345", "failed")
+    s.wykonanie("e2", "abcdef012345", "cancelled")
+    with sqlite3.connect(s.profil / "cron" / "executions.db") as db:
+        for i, t in (("e1", "2026-10-26T09:50:00+02:00"), ("e2", "2026-10-26T09:10:00+01:00")):
+            db.execute("UPDATE executions SET claimed_at=?, started_at=?, finished_at=? WHERE id=?", (t, t, t, i))
+    db.close()
+    assert pr.przepadle(s.profil, pr.zadania(s.profil), termin + 4000) == []
+
+
+@pytest.mark.parametrize("tresc", ["", " \n"])
+def test_pusty_zapis_przerwanej_pracy_nie_milczy(s, tresc):
     s.zadania(zadanie("abcdef012345", nazwa="DM"))
-    s.zapis("abcdef012345", "")
+    s.zapis("abcdef012345", tresc)
     s.wykonanie("e1", "abcdef012345", "failed", koniec=T + 30)
     s.runda()
     assert s.teksty(s.boczna) == []
@@ -301,6 +385,7 @@ def test_praca_dluzsza_niz_doba_nie_jest_zgubiona_a_jej_przerwanie_dochodzi(s):
 
 def test_usunieta_rozmowa_agenta_spoza_listy_oddaje_wynik_u_koordynatora(s):
     s.db.ustaw_sesje(s.boczna, "jarvo-web", "s-web")
+    s.db.zapewnij_czlonka(s.glowna, "jarvo")
     s.db.zmien_czlonka(s.glowna, "jarvo", widzial_at=T + 45)
     s.profil = s.profil.parent / "jarvo-web"
     (s.profil / "cron").mkdir(parents=True)
@@ -310,12 +395,30 @@ def test_usunieta_rozmowa_agenta_spoza_listy_oddaje_wynik_u_koordynatora(s):
     s.db.usun(s.boczna)
     s.runda()
     assert s.teksty(s.glowna) == ["Strona działa."]
+    pozycje = sc.pozycje_kontekstu(s.db, Czytnik(), s.glowna)      # Jarvo też go nie przegapi
+    assert len(kt.przegapione(pozycje, agent="jarvo", widzial_at=T + 45)) == 1
+
+
+def test_koordynator_o_innej_nazwie_dostaje_wynik(s):
+    s.db.ustaw_sesje(s.boczna, "jarvo-web", "s-web")
+    s.db.usun(s.boczna)
+    s.rozmowcy.agenci = type("A", (), {"rozmowcy": lambda self, w=None: ag.rozmowcy_floty(
+        [{"name": "szef", "nazwa": "Szef", "rodzaj": "orchestrator"}])})()
+    s.rozmowcy.synchronizuj()
+    s.rozmowcy.raporty([{"id": "jarvo-web/abcdef012345/x", "profil": "jarvo-web", "rodzaj": "abcdef012345",
+                         "nazwa": "DM", "ts": T, "tekst": "Strona działa.", "blad": False, "sesja": "s-web"}])
+    assert s.teksty(s.db.rozmowca("f:szef")["watek_id"]) == ["Strona działa."]
 
 
 @pytest.mark.parametrize("jezyk,zdanie", [
     ("en", "Reminder: not done (HTTP 500)."), ("pl", "Przypomnienie: nie zrobiłem tego (HTTP 500).")])
 def test_blad_bez_nazwy_w_jezyku_polecenia(jezyk, zdanie):
     assert rc.zdanie_bledu({"tekst": "HTTP 500", "jednorazowa": True, "jezyk": jezyk}) == zdanie
+
+
+def test_slad_stosu_zaczynajacy_sie_od_nazwy_jest_jednym_zdaniem():
+    rap = {"nazwa": "API", "jednorazowa": True, "tekst": 'API: boom\nTraceback:\n  File "x.py"\nValueError: zły klucz'}
+    assert rc.zdanie_bledu(rap) == "API: nie zrobiłem tego (zły klucz)."
 
 
 def test_cykliczna_rutyna_z_rozmowy_milczy_gdy_nic_nowego_a_ten_sam_wynik_oddaje_za_kazdym_razem(s):
@@ -392,10 +495,16 @@ def test_rutyna_z_repo_i_innego_kanalu_nie_ma_rozmowy(s):
     ("Check whether Andre has replied", "en"), ("Remind me to call mom at 5pm", "en"),
     ("Sprawdź DM", "pl"), ("sprawdz dm na instagramie", "pl"), ("DM", "pl"), ("Take the Żabka order", "en"),
     ("Remind me to call Paweł about the meeting in Kraków", "en"), ("Zadzwoń do Łukasza", "pl"),
-    ("Weź lek", "pl"), ("sprawdz to w the New York Times", "pl"),
+    ("Weź lek", "pl"), ("sprawdz to w the New York Times", "pl"), ("Ping Andre on Slack", "en"), ("Book a flight", "en"),
 ])
 def test_jezyk_zdania_z_polecenia(tekst, jezyk):
     assert pr.jezyk(tekst) == jezyk
+
+
+def test_polska_nazwa_nie_zmienia_jezyka_angielskiego_polecenia(s):
+    s.zadania(zadanie("abcdef012345", nazwa="Łukasz", prompt="Follow up on invoice"),
+              zadanie("0123456789ab", nazwa="Zadzwoń", prompt="Andre"))
+    assert [z["jezyk"] for z in pr.zadania(s.profil).values()] == ["en", "pl"]
 
 
 def test_krotkie_polecenie_bierze_jezyk_wlasciciela(s, monkeypatch):
