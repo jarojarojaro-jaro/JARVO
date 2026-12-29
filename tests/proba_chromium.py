@@ -12,6 +12,7 @@ import secrets
 import socket
 import sys
 import threading
+import types
 from pathlib import Path
 
 import httpx
@@ -22,7 +23,7 @@ from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from playwright.sync_api import expect, sync_playwright
 
 from atrapa_bramy import baza_profilu
-from test_proba import Brama
+from test_proba import Brama, M
 
 TEKSTY = {
     "pl": dict(nowa="Rozmowa próbna", tag="próba", opis="nic z niej nie trafia do pamięci", usun="Usuń", tresc="Sprawdź próbę",
@@ -48,7 +49,7 @@ def _serwer(app):
 
 
 @pytest.fixture(scope="module")
-def panel(tmp_path_factory):
+def panel(tmp_path_factory, request):
     from hqbuild import build_plugin
     tmp = tmp_path_factory.mktemp("proba")
     home = tmp / "dane"
@@ -75,9 +76,15 @@ def panel(tmp_path_factory):
         return StreamingResponse(r.aiter_bytes(), status_code=r.status_code, headers=naglowki)
     adres_bramy, stop_bramy = _serwer(b)
     env = {"HERMES_HOME": str(home), "JARVO_DATA_DIR": str(home / "jarvo"), "JARVO_HQ_SILNIK": "1",
-           "JARVO_HQ_API_BASE": adres_bramy, "JARVO_ROOT": str(tmp)}
-    stare = {k: os.environ.get(k) for k in env}
-    os.environ.update(env)
+           "JARVO_HQ_API_BASE": adres_bramy, "JARVO_ROOT": str(tmp), "JARVO_PREVIEW_PORT": "0", "JARVO_SHARE_KEYS": "0"}
+    zmiany = pytest.MonkeyPatch()
+    request.addfinalizer(zmiany.undo)
+    for k, v in env.items():
+        zmiany.setenv(k, v)
+    # Każdy moduł prób ma osobny dom. Rejestr pierwszego dashboardu trzyma już zamkniętą bazę.
+    straznik = types.ModuleType(M.silnik.STRAZNIK)
+    straznik.silnik = None
+    zmiany.setitem(sys.modules, M.silnik.STRAZNIK, straznik)
     dash = build_plugin(tmp / "jarvo-hq")
     spec = importlib.util.spec_from_file_location("jarvo_hq_plugin_proby", dash / "plugin_api.py")
     api = importlib.util.module_from_spec(spec)
@@ -106,8 +113,6 @@ def panel(tmp_path_factory):
     stop()
     stop_bramy()
     brama.zamknij()
-    for k, v in stare.items():
-        os.environ.pop(k) if v is None else os.environ.__setitem__(k, v)
 
 
 @pytest.mark.parametrize("jezyk,szer,wys", [("pl", 1280, 800), ("en", 390, 844)])

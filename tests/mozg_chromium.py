@@ -37,6 +37,15 @@ def mozg(swiat, tmp_path, monkeypatch):  # noqa: F811
         if not s.kontrola:
             raise RuntimeError("kontrola nie odpowiada")
     ustaw_skaner(monkeypatch, skaner)
+    s.odczyt = threading.Event()
+    s.odczyt.set()
+    czytaj = api.PANEL.note
+
+    def notatka(sciezka):
+        assert s.odczyt.wait(10), "Nie zwolniono odczytu po zapisie"
+        return czytaj(sciezka)
+
+    monkeypatch.setattr(api.PANEL, "note", notatka)
 
     def temat(tytul, tekst, czas, marka=""):
         """Zapis z osobnego procesu, jak z bramy Hermesa."""
@@ -210,8 +219,18 @@ def test_mozg(mozg, jezyk, szerokosc):
             _zrzut(st, f"kontrola-{jezyk}")
             assert mozg.pamiec.read_bytes() == przed and pola.nth(1).input_value() == "Brief o 08:15"
             mozg.kontrola = True
-            zapisz.click()
-            expect(st.locator(".j-mozg-strona .j-mozg-info")).to_contain_text("Zapisano" if pl else "Saved")
+            # Potwierdzenie PUT przychodzi przed odczytem nowej treści. Nie wolno pod nim pokazać starej pamięci.
+            mozg.odczyt.clear()
+            try:
+                with st.expect_request("**/jarvo-wiedza/note?*"):
+                    zapisz.click()
+                expect(st.locator(".j-mozg-strona .j-mozg-info")).to_contain_text("Zapisano" if pl else "Saved")
+                expect(st.locator(".j-mozg-strona .j-mozg-skrot")).to_have_count(0)
+                expect(st.locator(".j-mozg-strona .j-mozg-czesc")).to_have_count(0)
+            finally:
+                mozg.odczyt.set()
+            st.locator(".j-mozg-czesc summary").first.click()
+            expect(st.locator(".j-mozg-strona")).to_contain_text("Brief o 08:15")
             st.reload()
             st.get_by_role("button", name="Edytuj" if pl else "Edit").click()
             expect(pola.nth(1)).to_have_value("Brief o 08:15")

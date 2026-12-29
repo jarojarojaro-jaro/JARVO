@@ -935,7 +935,8 @@
   --j-cien-1: inset 0 1px 0 rgba(255, 255, 255, .08), inset 0 0 0 1px rgba(255, 255, 255, .03);
   --j-cien-2: 0 0 0 1px rgba(255, 255, 255, .14), inset 0 1px 0 rgba(255, 255, 255, .08), 0 24px 60px -12px rgba(0, 0, 0, .9);
   /* szczotkowana stal modułów: pionowe włókna, ledwie widoczne (jeden obraz, rysowany raz) */
-  --j-stal: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9 .05' numOctaves='2' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 .034 0 0 0 0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E");
+  /* Gotowy kafel faktury 72 × 60 zamiast obliczania szumu przy malowaniu dymków. */
+  --j-stal: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAAA8BAMAAAA3cOGjAAAAElBMVEX///////////////////////+65XQCAAAABnRSTlMAAgQGCAq3hdwCAAACCklEQVR42p3Vi7mkIAwF4GnBxAY8sYEL/fe2OQkgqLN7v52nw/yChBA/pocBUPBRAPNnvHggPIJ9vqAjPiVaBxLzU/Hj32SB2CCJdKAKHERqdUFmHyE6BtomhIbOj+x3JBcyYUeJ5ODxhM648Duygaq9IOwgMiJ5RxZIiZCodERVveUd6YXKN1RXJAPFZdeISiKfiM/DinjUMCEp8BdyOCKfzkD6GxSLRJSpUHjKqdAZ2Yw8LoH8rYUo86qhghprqUBHkAjoQLgjVc70aEG/kElfhoHQV8aRJNILgSgX70J2R9JQWZFwlBV564QqEW6I06oPZO15viA0ZA1FMAPVCakUK1dPf0HoPXm7yA0V38HeyUCFaFuQNsRdH3vfBxsIC+JZzAhmMxHuyEOwc9URczYtUXACSc1g+kgDCZHMKCNefaT/QTXrG9NNPXo2I3SUhS6Rd8S0XlHf+ok4GlvqrhYhCGQ3FBXUA3GhMpBeKGutJvLmmgivCAs6O8I3hIZ8VsztGxItiSzQPlARTlFVEnm97UgcSaDjHUV590hHGjraeKErkgV5Ka/vqD5QYan51pMHYasyI3xBXApHG5E9EB6Is2KW+N+/QPkteVed0DFQ7PQZWSKv+g8UK00YxU1XdA6kRJgRlp5i6w3k+1nj5jGh3OmZOQ1hRuioPFCkYKK8YySyfyIgf67oD0ZpEtcjRA4/AAAAAElFTkSuQmCC");
 }
 /* tokeny: TARS jasny (ten sam monolit w świetle dnia: jasny grafit, ciemne pismo, te same role kolorów) */
 .jarvo-app[data-motyw="jasny"] {
@@ -3456,8 +3457,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-slupki rect.is-pelny { fill: currentColor; }
 /* wysuwki stopki (model, wysiłek, kontekst): nad pigułką, stal z cienkim światłem u góry */
 .j-wys { position: fixed; z-index: 70; display: flex; flex-direction: column; background: var(--j-tlo-pop); background-image: var(--j-stal);
-  box-shadow: var(--j-cien-2); color: var(--j-tresc); outline: none; animation: j-wys-in .22s var(--j-ease); }
-@keyframes j-wys-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  box-shadow: var(--j-cien-2); color: var(--j-tresc); outline: none; }
 .j-wys-g { display: flex; align-items: baseline; gap: 10px; padding: 14px 16px 10px; border-bottom: 1px solid var(--j-linia); }
 .j-wys-t { font: 500 11px var(--j-font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--j-tekst-3); }
 .j-wys-teraz { margin-left: auto; font: 500 13px var(--j-font-ui); color: var(--j-tekst); }
@@ -3571,7 +3571,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
    przy górze widocznego obszaru (--j-vtop, --j-vh z 06-tokeny.js), cele dotyku 44 px, pola 16 px (iOS nie powiększa) */
 .j-wys-tlo { position: fixed; inset: 0; z-index: 69; background: var(--j-zaslona); touch-action: none; animation: j-pojaw .18s var(--j-ease); }
 .j-wys.is-arkusz { left: 0; right: 0; bottom: 0; width: auto; max-height: min(82dvh, calc(var(--j-vh, 100dvh) - 40px));
-  padding-bottom: env(safe-area-inset-bottom, 0px); overscroll-behavior: contain; animation: j-pojaw .1s var(--j-ease); }
+  padding-bottom: env(safe-area-inset-bottom, 0px); overscroll-behavior: contain; }
 .j-wys.is-arkusz .j-wys-g { padding: 16px 16px 12px; }
 .j-wys.is-arkusz .j-wm-szukaj { height: 44px; margin: 10px 12px 6px; }
 .j-wys.is-arkusz .j-wm-szukaj input, .j-wys.is-arkusz .j-wk-komp-f input { font-size: 16px; }
@@ -3585,7 +3585,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-wm-wys b { font: 600 11px var(--j-font-mono); letter-spacing: .1em; color: var(--j-tekst); }
 .j-wm-wys .j-i { color: var(--j-tekst-3); }
 .j-wm-wys:active { background: var(--j-tlo-3); }
-@media (prefers-reduced-motion: reduce) { .j-wys, .j-wys.is-arkusz, .j-wys-tlo { animation: none; } .j-ww-wsk, .j-ww-pelny, .j-wk-pier .j-pier-w { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .j-wys-tlo { animation: none; } .j-ww-wsk, .j-ww-pelny, .j-wk-pier .j-pier-w { transition: none; } }
 @container app (max-width: 639px) {
   .j-pig-w .j-pig.is-fast, .j-do + .j-pig-w .j-pig.is-zb, .j-komp-pasek .j-do-l { display: none; }
   .j-pig { padding: 0 8px; height: 44px; }

@@ -8,7 +8,9 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -190,11 +192,25 @@ def test_edytor_zapisuje_przy_wyjsciu_bez_internetu(panel, filmy, karta):  # noq
     assert s.bledy == []
 
 
+@pytest.fixture
+def podglad(panel):  # noqa: F811
+    # Port instalacji może należeć do innego panelu z zupełnie innym katalogiem plików.
+    with panel.api.nasluch(ThreadingHTTPServer, "127.0.0.1", 0, panel.api._preview_handler()) as srv:
+        watek = threading.Thread(target=srv.serve_forever, daemon=True)
+        watek.start()
+        try:
+            yield f"http://127.0.0.1:{srv.server_address[1]}"
+        finally:
+            srv.shutdown()
+            watek.join()
+
+
 @pytest.mark.parametrize("karta", EKRANY[:1], indirect=True)
-def test_film_z_linku_podgladu_przewija_sie(panel, filmy, karta):  # noqa: F811
+def test_film_z_linku_podgladu_przewija_sie(panel, filmy, karta, podglad):  # noqa: F811
     s, core = karta, panel.api.core
     token = core.link_for(core.LINKS_FILE, filmy.ciezki.parent, time.time())
-    s.goto(f"http://127.0.0.1:{panel.api._port_podgladu()}/{token}/{filmy.ciezki.name}")
+    r = s.goto(f"{podglad}/{token}/{filmy.ciezki.name}")
+    assert r.ok and r.headers["content-type"] == "video/mp4"
     s.wait_for_function("document.querySelector('video')?.readyState >= 1", timeout=15000)
     s.evaluate("() => { const v = document.querySelector('video'); v.muted = true; v.currentTime = 35; }")
     s.wait_for_function("(() => { const v = document.querySelector('video'); return !v.seeking && v.readyState >= 2 && v.currentTime >= 34.9; })()", timeout=15000)

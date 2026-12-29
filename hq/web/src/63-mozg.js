@@ -596,9 +596,13 @@ function MozgStrona({ z, id, dane, mapa, href, cel, nazwaMiejsca, barwa, wstecz,
       ${zapisano && html`<p ref=${info} tabIndex="-1" class="j-mozg-info" role="status">${profil ? L("Zapisano. Agent zobaczy zmianę od następnej rozmowy.", "Saved. The agent will see the change from its next chat.")
         : L("Zapisano. Jarvo zobaczy zmianę od następnej rozmowy.", "Saved. Jarvo will see the change from his next chat.")}${zapisano === "czeka" && L(" Ta notatka pokaże ją przy najbliższym odświeżeniu.", " This note will show it at the next refresh.")}</p>`}
       ${edytor === "uwaga" && html`<${MozgUwaga} id=${id} onKoniec=${() => setEdytor("")}/>`}
-      ${edytor === "pamiec" ? html`<${MozgPamiec} klucz=${pamiec} profil=${profil} onKoniec=${() => setEdytor("")} onZapis=${(czeka) => { setEdytor(""); setZapisano(czeka ? "czeka" : "ok"); onOdswiez(); }}/>`
+      ${edytor === "pamiec" ? html`<${MozgPamiec} klucz=${pamiec} profil=${profil} onKoniec=${() => setEdytor("")} onZapis=${(czeka) => {
+        // Po udanym zapisie nie pokazuj starego licznika i wpisów pod potwierdzeniem.
+        if (!czeka) setN(null);
+        setEdytor(""); setZapisano(czeka ? "czeka" : "ok"); onOdswiez();
+      }}/>`
         : html`
-        ${(skarbiec || z.tresc) && !n && !w.opis ? html`<${Spinner}/>` : n && n.blad ? html`<p role="alert">${L("Nie udało się otworzyć notatki.", "Could not open the note.")} <button type="button" class="j-mozg-wiecej" onClick=${onOdswiez}>${L("Spróbuj ponownie", "Try again")}</button></p>` : html`
+        ${(skarbiec || z.tresc) && !n && (!w.opis || zapisano) ? html`<${Spinner}/>` : n && n.blad ? html`<p role="alert">${L("Nie udało się otworzyć notatki.", "Could not open the note.")} <button type="button" class="j-mozg-wiecej" onClick=${onOdswiez}>${L("Spróbuj ponownie", "Try again")}</button></p>` : html`
           ${czesci.skrot && html`<div class="j-mozg-skrot"><h2>${L("W skrócie", "In short")}</h2><${TrescMd} tekst=${czesci.skrot}/></div>`}
           ${czesci.sekcje.length > 0 && html`<div class="j-mozg-czesci">
             <div class="j-mozg-czesci-gora"><h2>${L("W notatce", "In this note")} <span>${czesci.sekcje.length}</span></h2>

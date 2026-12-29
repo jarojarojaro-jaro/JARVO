@@ -345,7 +345,7 @@ siec = sys.modules["jarvo_hq_siec"]
 sc = siec.Sciezki(film.parent / "siec"); siec.nowy_sekret(sc)
 n = TestClient(siec.Bramka(ws.app, siec.Sesje(sc), {"100.64.0.1"}, "127.0.0.1:9119"), base_url="http://100.64.0.1:9119")
 w["siec"] = [n.get(f"{trasa}?bilet={b}&download=1").text, n.get(f"{trasa}?path={film}").status_code]
-print(json.dumps(w))
+print(json.dumps(w), flush=True)
 os._exit(0)
 '''
 
