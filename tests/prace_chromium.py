@@ -264,3 +264,60 @@ def test_kolejka_z_pomocnikiem_wyglada_jak_podagent(prace):
         if os.environ.get("JARVO_ZRZUT"):
             s.screenshot(path=Path(os.environ["JARVO_ZRZUT"], "pomocnik-koniec.png"))
         k.browser.close()
+
+
+def test_pisanie_po_przerwie_budzi_sesje(prace):
+    """Rozmowa otwarta od godziny, sesja zdążyła zasnąć: pierwsza litera ją budzi, następne już nie."""
+    with sync_playwright() as pw:
+        k = pw.chromium.launch(executable_path=os.environ.get("CHROME") or None).new_context(viewport={"width": 1280, "height": 850}, locale="pl")
+        k.add_init_script("localStorage.setItem('hermes-locale', 'pl'); localStorage.setItem('jarvo.poznanie.pominiete.v1', 'true');")
+        s = k.new_page()
+        s.set_default_timeout(15000)
+        budzenia = []
+        s.on("request", lambda r: budzenia.append(r.url) if r.url.endswith("/obudz") else None)
+        s.goto(f"{prace.panel.adres}/jarvo#/o/s:op-pl")
+        pole = s.locator(".j-komp textarea")
+        pole.press_sequentially("abc")
+        s.wait_for_timeout(300)
+        assert len(budzenia) == 1                                 # dopiero co otwarta: pisanie nie prosi drugi raz
+        s.evaluate("() => { const t = Date.now; Date.now = () => t() + 3600000; }")
+        with s.expect_request(lambda r: r.url.endswith("/obudz")):
+            pole.press("d")
+        pole.press_sequentially("efg")
+        s.wait_for_timeout(300)
+        assert len(budzenia) == 2
+        s.goto(f"{prace.panel.adres}/jarvo#/o/f:jarvo")           # agent Hermesa nie ma sesji do budzenia
+        s.locator(".j-komp textarea").fill("abc")
+        s.wait_for_timeout(300)
+        assert len(budzenia) == 2
+        k.browser.close()
+
+
+def test_konce_z_kilku_sekund_to_jedno_powiadomienie(prace):
+    """Dwaj podagenci kończą, gdy właściciel patrzy na inną rozmowę: drugi koniec podmienia pierwszy (ten sam `tag`),
+    a stuknięcie otwiera ekran rozmówcy."""
+    katalog = prace.pliki["op-en"].with_suffix("")
+    with sync_playwright() as pw:
+        k = pw.chromium.launch(executable_path=os.environ.get("CHROME") or None).new_context(viewport={"width": 1280, "height": 850}, locale="en")
+        k.add_init_script("""localStorage.setItem('hermes-locale', 'en'); localStorage.setItem('jarvo.poznanie.pominiete.v1', 'true');
+          window.__pow = []; window.Notification = class { constructor(tytul, o) { Object.assign(this, { tytul, ...o }); __pow.push(this); } close() {} };
+          Notification.permission = "granted"; Notification.requestPermission = async () => "granted";""")
+        s = k.new_page()
+        s.set_default_timeout(15000)
+        s.goto(f"{prace.panel.adres}/jarvo#/o/f:jarvo")
+        s.locator(".j-komp textarea").wait_for()
+        s.wait_for_timeout(1500)                                  # strumień połączony
+        for nazwa, tresc in (("PrzegladRaportu", "Two errors found."), ("SilnikiPamieci", "The third engine wins.")):
+            t = time.time()
+            dopisz(katalog / f"{nazwa}.jsonl",
+                   wiadomosc("r11", "n11", t, "toolResult", [{"type": "text", "text": "wynik"}], toolCallId="c11", toolName="bash"),
+                   wiadomosc("k", "r11", t, "assistant", [{"type": "text", "text": tresc}], stopReason="stop"))
+            s.wait_for_function("(n) => __pow.some((p) => p.body.includes(n))", arg=nazwa)
+        p = s.evaluate("__pow.map((p) => [p.tytul, p.body, p.tag])")
+        assert [x[:2] for x in p] == [["Operator en · Jarvo", "PrzegladRaportu: finished. Two errors found."],
+                                      ["Operator en · Jarvo", "2 jobs ended: PrzegladRaportu, SilnikiPamieci"]]
+        assert p[0][2] == p[1][2]
+        s.evaluate("__pow[1].onclick()")
+        expect(s.locator(".j-kp", has_text="The third engine wins.")).to_have_count(1)
+        assert s.url.endswith("#/o/s:op-en")
+        k.browser.close()
