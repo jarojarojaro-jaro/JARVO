@@ -56,6 +56,7 @@ def _modul(nazwa: str):
 
 
 przypomnienia = _modul("przypomnienia")
+proba = _modul("proba")
 
 RUNDA_S = 30.0
 TEKST_MAKS = 20_000
@@ -114,11 +115,11 @@ DO_ROZMOW = ("SELECT r.id, r.profil, r.rodzaj, r.nazwa, r.ts, r.tekst, r.blad, r
              "FROM raporty r ")
 
 
-def nazwa_raportu(profil: str, rodzaj: str) -> str:
+def nazwa_raportu(profil: str, rodzaj: str, jezyk: str = 'pl') -> str:
     """Krótka nazwa do Aktualizacji: nazwa agenta wersalikami (HACKER, STEVEJOBS, WORKOUT…), u Jarva „PORANNY BRIEF”
     dla porannego briefu i „JARVO” dla pozostałych rutyn."""
     if rodzaj == RODZAJ_GLOWNY:
-        return "PORANNY BRIEF"
+        return "MORNING BRIEF" if jezyk == 'en' else "PORANNY BRIEF"
     p = str(profil or "").strip()
     if p.startswith("jarvo-"):
         p = p[6:]
@@ -430,7 +431,7 @@ def skrot_wyniku(tekst: str) -> str | None:
     """Skończone zadanie zaczyna się od tytułu, który stoi już nad nim: skrót to pierwsze zdania wyniku, bez nazw plików
     i wyliczeń w nawiasach. None dla raportu rutyny, który ma własne sedno."""
     tytul, jest, wynik = tekst.strip().partition("\n")
-    if not jest or not tytul.startswith("Skończone zadanie: "):
+    if not jest or not tytul.startswith(("Skończone zadanie: ", "Completed task: ")):
         return None
     akapit = wynik.strip().split("\n\n")[0]
     while W_NAWIASIE.search(akapit):
@@ -467,7 +468,7 @@ def do_widoku(w: dict, granica: float) -> dict:
     od znacznika przeczytanych i nie powtórka."""
     s = w["streszczenie"]
     out = {k: v for k, v in w.items() if k not in ("streszczenie", "przeglad")}
-    out.update(nazwa=nazwa_raportu(w["profil"], w["rodzaj"]), blad=bool(w["blad"]), jednorazowa=bool(w["jednorazowa"]),
+    out.update(nazwa=nazwa_raportu(w["profil"], w["rodzaj"], w.get('jezyk', 'pl')), blad=bool(w["blad"]), jednorazowa=bool(w["jednorazowa"]),
                nowy=w["ts"] > granica and w["los"] != "powtorka",
                **{k: s[k] for k in ("sedno", "punkty", "stan", "decyzje", "pytania")})
     out["sedno"] = skrot_wyniku(w["tekst"]) or out["sedno"]
@@ -517,33 +518,44 @@ def odczytaj(plik: Path | str, sql: str, arg=()) -> list[sqlite3.Row]:
         db.close()
 
 
-def zadania_skonczone(kanban: Path, od: float) -> list[dict]:
+def zadania_skonczone(kanban: Path, od: float, en: bool = False) -> list[dict]:
     out = []
-    for r in odczytaj(kanban, "SELECT t.id, t.title, COALESCE(t.assignee, '') AS profil, t.completed_at AS ts, COALESCE("
+    tytul, pliki = ('Completed task', 'Files') if en else ('Skończone zadanie', 'Pliki')
+    # Wcześniejsze wersje Hermesa nie zapisywały session_id. Brak odczytu schematu nie jest starszą wersją.
+    kolumny = {r[1] for r in odczytaj(kanban, 'PRAGMA table_info(tasks)')}
+    if not kolumny:
+        return []
+    sesja = 't.session_id' if 'session_id' in kolumny else 'NULL'
+    for r in odczytaj(kanban, f"SELECT {sesja} AS sesja, t.id, t.title, COALESCE(t.assignee, '') AS profil, t.completed_at AS ts, COALESCE("
                       "(SELECT r.summary FROM task_runs r WHERE r.task_id = t.id AND r.summary IS NOT NULL ORDER BY r.id DESC "
                       "LIMIT 1), t.result, '') AS wynik, COALESCE((SELECT group_concat(a.stored_path, char(10)) FROM "
                       "task_attachments a WHERE a.task_id = t.id), '') AS pliki FROM tasks t "
                       "WHERE t.status = 'done' AND t.completed_at >= ?", (od,)):
+        if proba.sesja(r['sesja']):
+            continue
         ts = float(r["ts"])
         # zapis czasu jak w Jarvie natywnym: ten sam koniec zadania ma w obu aplikacjach ten sam identyfikator
         czas = int(ts) if ts == int(ts) else ts
         out.append({"id": f"karta/{r['id']}/{czas}", "profil": r["profil"], "rodzaj": "karta", "nazwa": r["title"], "ts": ts,
-                    "tekst": f"Skończone zadanie: {r['title']}\n\n{r['wynik']}"
-                             + (f"\n\nPliki:\n{r['pliki']}" if r["pliki"] else ""), "blad": False})
+                    "tekst": f"{tytul}: {r['title']}\n\n{r['wynik']}"
+                             + (f"\n\n{pliki}:\n{r['pliki']}" if r["pliki"] else ""), "blad": False})
     return out
 
 
-def prace_skonczone(rozmowy: Path, od: float) -> list[dict]:
+def prace_skonczone(rozmowy: Path, od: float, en: bool = False) -> list[dict]:
     """Końce prac agentów floty. Sesje omp (Operator, Kernel) są pominięte: ich pomocnicy kończą dziesiątki prac dziennie,
     a wynik oddaje właścicielowi sama sesja w swojej rozmowie, więc w Aktualizacjach byłby to drugi raz i bez treści."""
     out = []
-    for r in odczytaj(rozmowy, "SELECT w.klucz, r.cel, w.dane, w.utworzony_at AS ts FROM wpisy w JOIN rozmowcy r "
+    for r in odczytaj(rozmowy, "SELECT w.klucz, w.watek_id, r.cel, w.dane, w.utworzony_at AS ts FROM wpisy w JOIN rozmowcy r "
                       "ON r.watek_id = w.watek_id WHERE w.rodzaj = 'system' AND w.utworzony_at >= ? AND w.klucz IS NOT NULL "
                       "AND json_extract(w.dane, '$.typ') = 'koniec_pracy' AND r.zaplecze IS NOT 'omp'", (od,)):
+        if proba.watek(r['watek_id']):
+            continue
         d = json.loads(r["dane"])
         blad, nazwa = d.get("stan") == "blad", str(d.get("nazwa") or "")
         linki = [x if isinstance(x, str) else str(x.get("cel") or "") for x in d.get("linki") or []]
-        tekst = "\n".join([f"{'Praca padła' if blad else 'Skończona praca'}: {nazwa}", str(d.get("opis") or ""), "",
+        stan = ('Work failed' if blad else 'Work completed') if en else ('Praca padła' if blad else 'Skończona praca')
+        tekst = "\n".join([f"{stan}: {nazwa}", str(d.get("opis") or ""), "",
                            str(d.get("skrot") or ""), *linki]).strip()
         out.append({"id": f"praca/{r['klucz']}", "profil": r["cel"], "rodzaj": "praca", "nazwa": nazwa, "ts": r["ts"],
                     "tekst": tekst, "blad": blad})
@@ -551,6 +563,7 @@ def prace_skonczone(rozmowy: Path, od: float) -> list[dict]:
 
 
 class Archiwum:
+    angielski = staticmethod(lambda: False)
     def __init__(self, dane: Path | str, plik: Path | str, *, utajnij: Callable[[str], str] | None = None,
                  zegar: Callable[[], float] = time.time):
         self.dane, self.plik = Path(dane), Path(plik)
@@ -773,7 +786,8 @@ class Archiwum:
     def zbierz_prace(self) -> None:
         """Skończone zadania z tablicy i końce prac z rozmów jako wpisy: redaktor widzi też wyniki, nie tylko rutyny."""
         od = self.zegar() - SWIEZE_S
-        wpisy = zadania_skonczone(self.dane / "kanban.db", od) + prace_skonczone(self.rozmowy, od)
+        en = self.angielski()
+        wpisy = zadania_skonczone(self.dane / "kanban.db", od, en) + prace_skonczone(self.rozmowy, od, en)
         if not wpisy:
             return
         with self._lock:
@@ -782,10 +796,10 @@ class Archiwum:
                 with db:
                     if db.execute("INSERT OR IGNORE INTO widziane (id) VALUES (?)", (w["id"],)).rowcount:
                         tekst = self.utajnij(w["tekst"])[:TEKST_MAKS]
-                        db.execute("INSERT OR IGNORE INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad, streszczenie) "
-                                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (
+                        db.execute("INSERT OR IGNORE INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad, streszczenie, jezyk) "
+                                   "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (
                                        w["id"], w["profil"], w["rodzaj"], w["nazwa"], w["ts"], tekst, w["blad"],
-                                       zapis_streszczenia(tekst, w["blad"])))
+                                       zapis_streszczenia(tekst, w["blad"]), 'en' if en else 'pl'))
 
     def dla_rozmow_od(self, od: float) -> list[dict]:
         """Raporty od podanej chwili dla wątków rozmów (po starcie panelu; wpisane już wracają bez zmian)."""
@@ -816,7 +830,7 @@ class Archiwum:
         if not nowe:
             return None
         return {"nieprzeczytane": self.licznik()["nieprzeczytane"],
-                "nowe": [{"id": r["id"], "rodzaj": r["rodzaj"], "nazwa": nazwa_raportu(r["profil"], r["rodzaj"]),
+                "nowe": [{"id": r["id"], "rodzaj": r["rodzaj"], "nazwa": nazwa_raportu(r["profil"], r["rodzaj"], r.get('jezyk', 'pl')),
                           "ts": r["ts"]} for r in nowe]}
 
     # ------------------------------------------------------------------------------------------- odczyt

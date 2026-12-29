@@ -599,6 +599,26 @@ def test_skonczone_zadanie_pokazuje_wynik_a_nie_tytul(p):
     assert not p.a.dla_rozmow_od(0) and p.a.czeka()                  # w rozmowie wynik już stoi, redaktor go widzi
 
 
+@pytest.mark.parametrize('en', [False, True])
+def test_archiwum_pomija_prywatne_zadanie_proby_zanim_zostanie_usuniete(p, en):
+    p.a.angielski = lambda: en
+    kanban = sqlite3.connect(p.tmp / 'kanban.db')
+    kanban.executescript("""CREATE TABLE tasks(id TEXT, title TEXT, assignee TEXT, status TEXT, result TEXT, completed_at REAL, session_id TEXT);
+        CREATE TABLE task_runs(id INTEGER, task_id TEXT, summary TEXT); CREATE TABLE task_attachments(task_id TEXT, stored_path TEXT);""")
+    for i, sesja in enumerate(('jarvo_wp_001a2c2547e4d63a19c1c_jarvo', 'jarvo_w_001a2c2547e4d63a19c1c_jarvo')):
+        kanban.execute("INSERT INTO tasks VALUES (?, ?, 'jarvo-web', 'done', ?, ?, ?)",
+                       (f't_{i}', f'Logo {i}', f'Gotowe {i}.', p.teraz-60, sesja))
+    kanban.execute("INSERT INTO task_attachments VALUES ('t_1','logo.png')")
+    kanban.commit()
+    kanban.close()
+    p.a.zbierz_prace()
+    r, = p.c.get('/raporty').json()['raporty']
+    assert r['tekst'] == ('Completed task: Logo 1\n\nGotowe 1.\n\nFiles:\nlogo.png' if en else
+                          'Skończone zadanie: Logo 1\n\nGotowe 1.\n\nPliki:\nlogo.png')
+    assert r['sedno'] == 'Gotowe 1.'
+    assert [w[0] for w in p.a._baza().execute('SELECT id FROM widziane')] == [r['id']]
+
+
 def test_brief_od_osmej_do_historii(p):
     k = z_faktura(p)
     p.raport("SEDNO: Trzy strony odświeżone.\n\nPiekarnia ma nowy cennik.", "jarvo-hacker")

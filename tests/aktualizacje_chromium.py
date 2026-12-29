@@ -172,8 +172,9 @@ def test_brief_od_gazety_do_historii(p, adres, jezyk, szerokosc):  # noqa: F811
             # przerwany wraca w to samo miejsce, wiadomość bez pytania znika po przejściu dalej
             st.locator("[data-brief-dalej]").click()
             st.get_by_role("heading", name="Hacker" if pl else "Hackathon hunter", exact=True).wait_for()
-            st.wait_for_timeout(300)
-            st.reload()
+            assert not bledy, bledy
+            # Nowy kontekst nie dziedziczy pamięci karty ani jej lokalnego postępu.
+            st, bledy = otworz(b, adres, p, jezyk, szerokosc)
             st.get_by_role("button", name="Dokończ od ekranu 2 z 3" if pl else "Continue from screen 2 of 3").click()
             st.get_by_text("Piekarnia ma nowy cennik." if pl else "The bakery has new prices", exact=False).first.wait_for()
             st.locator("[data-brief-dalej]").click()
@@ -184,7 +185,8 @@ def test_brief_od_gazety_do_historii(p, adres, jezyk, szerokosc):  # noqa: F811
             st.locator("[data-brief-dalej]").click()
             st.locator(".j-akt-zdanie").wait_for()
             lista = st.inner_text(".j-akt-lista")
-            assert ("Web zaraz zacznie" if pl else "Web is about to start") in lista and "23.12" in lista if pl else "23 Dec" in lista
+            assert ("Web zaraz zacznie" if pl else "Web is about to start") in lista
+            assert ("23.12" if pl else "23 Dec") in lista
             assert ("Piekarnia ma nowy cennik" if pl else "The bakery has new prices") not in st.inner_text(".j-akt-g")
             sprawdz_uklad(st, szerokosc)
             zrzut(st, f"lista-{jezyk}")

@@ -135,6 +135,7 @@ async function scenariusz(tryb) {
   const okno = {console: {error() {}}, Promise, Object, Error,
     __HERMES_PLUGIN_SDK__: {React: R},
     __HERMES_PLUGINS__: {register: (n, c) => { rej = [n, c]; }},
+    navigator: {language: tryb === 'enBrowser' ? 'en-US' : 'pl-PL'},
     localStorage: {getItem: () => (tryb === "en" ? "en" : null)},
     location: {href: "http://localhost:9119/jarvo", reload() {}},
     setTimeout: (f, ms) => { timery.push([f, ms]); return timery.length; }, clearTimeout: (n) => { timery[n - 1][2] = "zdjety"; },
@@ -207,7 +208,7 @@ async function scenariusz(tryb) {
 }
 (async () => {
   const out = {};
-  for (const t of ["ok", "blad", "en", "embed", "styl_wisi", "wisi", "ponow", "bez_logowania"]) out[t] = await scenariusz(t);
+  for (const t of ["ok", "blad", "en", "enBrowser", "embed", "styl_wisi", "wisi", "ponow", "bez_logowania"]) out[t] = await scenariusz(t);
   console.log(JSON.stringify(out));
 })();
 """
@@ -240,6 +241,7 @@ def test_loader_w_node(hqbuild, tmp_path):
     assert "Odśwież" in blad["blad"] and "[/sessions]Otwórz klasyczny panel" in blad["blad"]
     assert "data-jarvo-gotowe" in blad["atr"] and "data-jarvo-wstepnie" not in blad["atr"]
     assert "Something went wrong while opening Jarvo." in en["blad"] and "Open the classic dashboard" in en["blad"]
+    assert w["enBrowser"]["blad"] == en["blad"]
     # w ramce szuflady Jarvo się nie wczytuje
     assert embed["zadania"] == [] and "otwarty w głównym oknie" in embed["pierwszy"]
 
