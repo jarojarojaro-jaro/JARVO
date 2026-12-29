@@ -13,7 +13,8 @@
     python3 krytyka.py ocena kontrola.json                                    # czy runda spełnia pętlę (7 osi ≥ 8)
 
 Wszystko działa na gotowym MP4 z dowolnego silnika (poza `determinizm`, który renderuje HTML przez html_wideo.py).
-Obrazy oglądasz przez vision_analyze. Kod wyjścia: 0 = ok, 1 = znaleziony problem, 2 = złe wejście. --json dla maszyn.
+Obrazy oglądasz przez vision_analyze. Kod wyjścia: 0 = ok, 1 = znaleziony problem, 2 = złe wejście, też film, którego
+nie da się odczytać (wtedy nie ma oceny). --json dla maszyn.
 
 `ciecia` (za browser-use/video-use, timeline_view, MIT): na jednym obrazie 4 klatki przed cięciem i 4 za nim, fala
 dźwięku ±okno s z cieniem ciszy, słowa z czasem i czerwona linia cięcia. Do tego liczby: trzask (skok fali na cięciu),
@@ -81,27 +82,33 @@ def wynik_rubryki(k: dict) -> dict:
             "blokujace": blok, "osie_spoza_rubryki": nieznane, "zgodny": zgodny}
 
 
-def ff(args: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run([wl.need("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y", *args],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+def _powod(stderr: str) -> str:
+    """Pierwsze linie błędu ffmpeg w jednym wierszu (przyczyna stoi na początku, dalej same skutki)."""
+    return "; ".join(stderr.strip().splitlines()[:3])[:300] or "ffmpeg nie dał ani jednej klatki"
+
+
+def ff(args: list[str], out: Path) -> None:
+    """ffmpeg → `out`. Brak nowego pliku (nieczytelny film, chwila za jego końcem) to błąd, choć ffmpeg kończy się wtedy
+    czasem kodem 0, a pod `out` leży wynik z poprzedniego razu."""
+    przed = out.stat().st_mtime_ns if out.exists() else None
+    r = subprocess.run([wl.need("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y", *args, str(out)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode or not out.exists() or out.stat().st_mtime_ns == przed or not out.stat().st_size:
+        raise wl.FFError(f"nie odczytałem filmu do {out.name}: {_powod(r.stderr)}")
 
 
 def telefon(film: Path, out: Path) -> dict:
     dur = wl.duration(film)
     rows = max(1, -(-int(dur) // 5))
-    r = ff(["-i", str(film), "-vf", f"fps=1,scale=360:-2,tile=5x{rows}:padding=6:color=0x202020", "-frames:v", "1", str(out)])
-    if r.returncode:
-        raise SystemExit(f"✗ ffmpeg: {r.stderr.strip()[:300]}")
+    ff(["-i", str(film), "-vf", f"fps=1,scale=360:-2,tile=5x{rows}:padding=6:color=0x202020", "-frames:v", "1"], out)
     return {"arkusz": out.as_posix(), "klatek": int(dur), "pytanie": "czy każdy tekst da się przeczytać na tym rozmiarze?"}
 
 
 def pasek(film: Path, t: float, n: int, out: Path) -> dict:
     fps = float(eval_fps(film))
     start = max(0.0, t - (n / 2) / fps)
-    r = ff(["-ss", f"{start:.3f}", "-i", str(film), "-vf", f"scale=320:-2,tile={n}x1:padding=4:color=0x202020",
-            "-frames:v", "1", str(out)])
-    if r.returncode:
-        raise SystemExit(f"✗ ffmpeg: {r.stderr.strip()[:300]}")
+    ff(["-ss", f"{start:.3f}", "-i", str(film), "-vf", f"scale=320:-2,tile={n}x1:padding=4:color=0x202020",
+        "-frames:v", "1"], out)
     return {"pasek": out.as_posix(), "od": round(start, 3), "klatek": n,
             "szukaj": "wyskoki (pop), nachodzący tekst, przejazd bez wyhamowania, zła strona ruchu"}
 
@@ -118,12 +125,19 @@ def eval_fps(film: Path) -> float:
 
 
 def roznice(film: Path, fps: float = 5.0) -> list[float]:
-    """Średnia bezwzględna różnica kolejnych klatek (64×64, szarość), co 1/fps s."""
+    """Średnia bezwzględna różnica kolejnych klatek (64×64, szarość), co 1/fps s. Film nieczytelny albo urwany w połowie
+    to błąd: brak klatek wyglądałby jak film bez zastrzeżeń."""
     r = subprocess.run([wl.need("ffmpeg"), "-hide_banner", "-loglevel", "error", "-i", str(film), "-vf",
                         f"fps={fps},scale=64:64,format=gray", "-f", "rawvideo", "-"], capture_output=True)
     raw = r.stdout
     k = 64 * 64
     frames = [raw[i:i + k] for i in range(0, len(raw) - k + 1, k)]
+    bledy = r.stderr.decode("utf-8", "replace")
+    if r.returncode or not frames:
+        raise wl.FFError(f"nie odczytałem filmu {film}: {_powod(bledy)}")
+    if bledy.strip() and (dl := wl.duration(film)) - len(frames) / fps > 1:      # samo „krócej” to też długi dźwięk
+        raise wl.FFError(f"odczytałem tylko {len(frames) / fps:.1f} z {dl:.1f} s filmu {film}, plik jest urwany albo "
+                         f"uszkodzony: {_powod(bledy)}")
     return [sum(abs(a - b) for a, b in zip(frames[i - 1], frames[i])) / k for i in range(1, len(frames))]
 
 
@@ -270,14 +284,14 @@ def tempo(film: Path, mowa: Path | None = None, fps: float = 10.0) -> dict:
 def petla(film: Path, out: Path | None) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         a, b = Path(tmp) / "a.gray", Path(tmp) / "b.gray"
-        ff(["-i", str(film), "-vf", "scale=96:96,format=gray", "-frames:v", "1", "-f", "rawvideo", str(a)])
-        ff(["-sseof", "-0.2", "-i", str(film), "-vf", "scale=96:96,format=gray", "-update", "1", "-f", "rawvideo", str(b)])
+        ff(["-i", str(film), "-vf", "scale=96:96,format=gray", "-frames:v", "1", "-f", "rawvideo"], a)
+        ff(["-sseof", "-0.2", "-i", str(film), "-vf", "scale=96:96,format=gray", "-update", "1", "-f", "rawvideo"], b)
         pa, pb = a.read_bytes(), b.read_bytes()
     diff = sum(abs(x - y) for x, y in zip(pa, pb)) / max(1, len(pa))
     wynik = {"roznica_szwu": round(diff, 2), "ok": diff < 4.0,
              "uwaga": "ostatnia klatka = pierwsza (także pozycja i prędkość kursora); różnica < 4 = szew niewidoczny"}
     if out:
-        ff(["-stream_loop", "1", "-i", str(film), "-c", "copy", str(out)])
+        ff(["-stream_loop", "1", "-i", str(film), "-c", "copy"], out)
         wynik["podglad"] = str(out)
     return wynik
 
@@ -383,6 +397,8 @@ def sceny(film: Path, prog: float = 0.3) -> list[float]:
     r = subprocess.run([wl.need("ffmpeg"), "-hide_banner", "-nostdin", "-i", str(film), "-an", "-vf",
                         f"select='gt(scene,{prog})',showinfo", "-f", "null", "-"], capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
+    if r.returncode:
+        raise wl.FFError(f"nie odczytałem filmu {film}: {_powod(r.stderr)}")
     return [round(float(x), 3) for x in re.findall(r"pts_time:([\d.]+)", r.stderr)]
 
 
@@ -614,6 +630,33 @@ def ocena(plik: Path) -> dict:
     return r
 
 
+def wykonaj(a: argparse.Namespace) -> dict:
+    if a.cmd == "telefon":
+        f = Path(a.film)
+        return telefon(f, roboczy(a.o, f, "telefon.jpg"))
+    if a.cmd == "pasek":
+        f = Path(a.film)
+        return pasek(f, a.t, a.klatek, roboczy(a.o, f, f"pasek-{a.t:g}.jpg"))
+    if a.cmd == "martwe":
+        return martwe(Path(a.film), a.prog)
+    if a.cmd == "puls":
+        return puls(Path(a.film), a.prog, a.min)
+    if a.cmd == "tempo":
+        return tempo(Path(a.film), Path(a.mowa) if a.mowa else None)
+    if a.cmd == "petla":
+        return petla(Path(a.film), Path(a.o) if a.o else None)
+    if a.cmd == "ciecia":
+        f = Path(a.film)
+        return ciecia(f, Path(a.o or f.with_name(f.stem + "-ciecia")),
+                      czasy=[float(x) for x in a.czasy.split(",") if x.strip()] if a.czasy else None,
+                      projekt=Path(a.projekt) if a.projekt else None, slowa_plik=Path(a.slowa) if a.slowa else None,
+                      okno=max(0.3, min(5.0, a.okno)), tylko=[int(x) for x in a.tylko.split(",")] if a.tylko else None,
+                      prog_sceny=a.prog_sceny)
+    if a.cmd == "determinizm":
+        return determinizm(a.zrodlo, a.czasy, a.preset)
+    return ocena(Path(a.plik))
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--json", action="store_true")
@@ -637,29 +680,11 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd not in ("determinizm",) and not Path(getattr(a, "film", getattr(a, "plik", ""))).exists():
         print("✗ brak pliku", file=sys.stderr)
         return 2
-    if a.cmd == "telefon":
-        f = Path(a.film); r = telefon(f, roboczy(a.o, f, "telefon.jpg"))
-    elif a.cmd == "pasek":
-        f = Path(a.film); r = pasek(f, a.t, a.klatek, roboczy(a.o, f, f"pasek-{a.t:g}.jpg"))
-    elif a.cmd == "martwe":
-        r = martwe(Path(a.film), a.prog)
-    elif a.cmd == "puls":
-        r = puls(Path(a.film), a.prog, a.min)
-    elif a.cmd == "tempo":
-        r = tempo(Path(a.film), Path(a.mowa) if a.mowa else None)
-    elif a.cmd == "petla":
-        r = petla(Path(a.film), Path(a.o) if a.o else None)
-    elif a.cmd == "ciecia":
-        f = Path(a.film)
-        r = ciecia(f, Path(a.o or f.with_name(f.stem + "-ciecia")),
-                   czasy=[float(x) for x in a.czasy.split(",") if x.strip()] if a.czasy else None,
-                   projekt=Path(a.projekt) if a.projekt else None, slowa_plik=Path(a.slowa) if a.slowa else None,
-                   okno=max(0.3, min(5.0, a.okno)), tylko=[int(x) for x in a.tylko.split(",")] if a.tylko else None,
-                   prog_sceny=a.prog_sceny)
-    elif a.cmd == "determinizm":
-        r = determinizm(a.zrodlo, a.czasy, a.preset)
-    else:
-        r = ocena(Path(a.plik))
+    try:
+        r = wykonaj(a)
+    except wl.FFError as exc:
+        print(f"✗ {exc}", file=sys.stderr)
+        return 2
     print(json.dumps(r, ensure_ascii=False, indent=None if a.json else 2))
     return 0 if r.get("ok", True) else 1
 

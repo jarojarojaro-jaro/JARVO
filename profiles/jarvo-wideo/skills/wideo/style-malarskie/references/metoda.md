@@ -130,7 +130,7 @@ pozycji**: `malarz.py wytnij` (port ich `key_green.py`) przycina i zapisuje lewy
 ```sh
 @@PY@@ "$HERMES_HOME/scripts/malarz.py" wytnij out/wideo/src/surowe/*.png --out out/wideo/src/sprites [--soft 40 --hard 110]
 ```
-(Domyślnie `--soft 30 --hard 100 --pad 4`; numpy i Pillow bierze z Pythona narzędzi sam. W `sprites.json` jest też
+(Czyta PNG, JPG i WebP. Domyślnie `--soft 30 --hard 100 --pad 4`; numpy i Pillow bierze z Pythona narzędzi sam. W `sprites.json` jest też
 `kadr` = rozmiar klatki źródłowej.)
 
 ### Droga C: ta sama klatka na początku i końcu

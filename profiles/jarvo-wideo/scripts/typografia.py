@@ -1411,7 +1411,7 @@ def cmd_paleta(film: Path, a) -> int:
     proj["typo"] = plan
     pr.save(film, proj)
     kolory = sorted({w["kolor"] for b in plan["bloki"] for w in b["slowa"] if w.get("kolor")})
-    plytki = sum(1 for b in plan["bloki"] for w in b["slowa"] if w.get("styl") == "tlo")
+    plytki = sum(1 for b in plan["bloki"] for w in b["slowa"] if w.get("plyta") or w.get("styl") == "tlo")
     print(f"Paleta: {' '.join(plan['paleta'])}{' (z kadru)' if not a.paleta else ''}"
           + (f" · marka {plan['akcent']}" if plan.get("akcent") else "")
           + f" · kolory słów: {' '.join(kolory) or 'brak'} · płytki: {plytki}")

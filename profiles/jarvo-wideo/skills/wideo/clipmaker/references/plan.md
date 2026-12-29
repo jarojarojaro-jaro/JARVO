@@ -58,5 +58,6 @@ zbliżenia na akcentach (czas osi od–do) są w `clipmaker.zblizenia`, okładka
 a przesunięcie pierwszej klatki albo uwaga o niej w `clipmaker.pierwsza_klatka`. `sprawdz` ostrzega też, gdy dwie rolki
 dzielą ponad 20% materiału źródła albo gdy przy nagraniu ≥ 10 min wszystkie (≥ 3) rolki są z jednej połowy.
 
-Poprawka po zbudowaniu: zmień plan i `klipy.py zbuduj plan.json --tylko <slug>`. Rolka zmieniona już w edytorze HQ
+Poprawka po zbudowaniu: zmień plan i `klipy.py zbuduj plan.json --tylko <slug>` (opisy pozostałych rolek zostają
+w KLIPY.md). Rolka zmieniona już w edytorze HQ
 → `projekt.py` na jej projekcie (zbuduj nie nadpisze pracy człowieka bez `--nadpisz`).

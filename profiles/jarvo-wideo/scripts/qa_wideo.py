@@ -98,9 +98,7 @@ def analyze(path: Path, has_audio: bool) -> dict:
     starts = [float(a) for a, _ in fz if a]
     ends = [float(b) for _, b in fz if b]
     out["zamrozone"] = [[s, ends[i] if i < len(ends) else None] for i, s in enumerate(starts)]
-    ss = [float(x) for x in re.findall(r"silence_start: ([\d.]+)", log)]
-    se = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", log)]
-    out["cisze"] = [[s, se[i] if i < len(se) else None] for i, s in enumerate(ss)]
+    out["cisze"] = wl.cisze_z_logu(log)
     summary = log.split("Summary:")[-1] if "Summary:" in log else ""
     m = re.search(r"I:\s+(-?[\d.]+) LUFS", summary)
     out["lufs"] = float(m.group(1)) if m else None

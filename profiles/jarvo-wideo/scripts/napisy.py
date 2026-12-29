@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import shutil
 import sys
@@ -49,9 +50,23 @@ def wczytaj_glosariusz(path: Path) -> dict[str, str]:
     return {k.strip(): v.strip() for k, v in pary if k.strip() and v.strip()}
 
 
+def liczby_ciec(tekst: str | None) -> list[float]:
+    """--ciecia: sekundy po przecinku; wartość, która nie jest liczbą, to błąd, a nie cięcie pominięte po cichu."""
+    out = []
+    for x in filter(None, map(str.strip, (tekst or "").split(","))):
+        try:
+            t = float(x)
+        except ValueError:
+            t = math.nan
+        if not math.isfinite(t):
+            raise SystemExit(f"--ciecia: sekundy po przecinku (np. 6.86,19.31), a „{x}” to nie liczba")
+        out.append(t)
+    return out
+
+
 def os_filmu(a) -> tuple[float, list[float]]:
     """(fps, cięcia ujęć) z --fps, --ciecia albo --edl (edl.json z ciecie.py: cięcia gotowego filmu)."""
-    fps, ciecia = a.fps, [float(x) for x in a.ciecia.split(",") if x.strip()] if a.ciecia else []
+    fps, ciecia = a.fps, liczby_ciec(a.ciecia)
     if a.edl:
         import ciecie
         edl = json.loads(Path(a.edl).read_text(encoding="utf-8"))

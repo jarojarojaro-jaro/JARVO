@@ -2114,6 +2114,14 @@ def cmd_popraw_ujecie(film: Path, a) -> int:
     try:
         if subprocess.run(cmd, env=env).returncode != 0:
             raise SystemExit("render ujęcia nie wyszedł (html_wideo.py)")
+        # render trwa minuty, a projekt mógł w tym czasie zmienić edytor HQ: ujęcie idzie do wersji z dysku
+        przed = [c.get(k) for k in ("src", "in", "out")]
+        proj = load(film)
+        c = klip_po_id(proj, a.id)
+        if [c.get(k) for k in ("src", "in", "out")] != przed:
+            raise SystemExit(f"klip {a.id} zmienił się w czasie renderu (np. w edytorze HQ), więc zostaje bez podmiany; "
+                             f"powtórz popraw-ujecie / clip {a.id} changed during the render (e.g. in the HQ editor), "
+                             "so it was not replaced; run popraw-ujecie again")
         cel = wstaw_ujecie(film, proj, c, tmp, od)
     finally:
         tmp.unlink(missing_ok=True)

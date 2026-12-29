@@ -22,11 +22,11 @@ i link w RAPORT. Pokazujemy tylko pełne prompty (bez „partial”), najpierw �
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import re
 import sys
 import time
-import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -225,7 +225,7 @@ def ujecia(a) -> int:
 
 
 def fetch(url: str, name: str, refresh: bool, check=json.loads) -> str | None:
-    """Pobiera plik z przypiętego commita do cache (30 dni); bez sieci używa starego cache albo zwraca None."""
+    """Pobiera plik z przypiętego commita do cache (30 dni); bez sieci używa starego cache (i mówi o tym) albo zwraca None."""
     path = wl.cache_dir("inspiracje") / name
     fresh = path.exists() and time.time() - path.stat().st_mtime < CACHE_DAYS * 86400
     if refresh or not fresh:
@@ -234,11 +234,13 @@ def fetch(url: str, name: str, refresh: bool, check=json.loads) -> str | None:
             with urllib.request.urlopen(req, timeout=30) as r:
                 data = r.read()
             check(data.decode("utf-8"))
-            path.write_bytes(data)
-        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+            wl.zapisz_calosc(path, data)
+        except (OSError, http.client.HTTPException, ValueError) as exc:      # URLError i TimeoutError to OSError
             if not path.exists():
                 print(f"(pominięte źródło {name}: {exc})", file=sys.stderr)
                 return None
+            z_dnia = time.strftime("%Y-%m-%d", time.localtime(path.stat().st_mtime))
+            print(f"(źródło {name} nieodświeżone: {exc}; biorę starszą kopię z dysku, z {z_dnia})", file=sys.stderr)
     return path.read_text(encoding="utf-8")
 
 

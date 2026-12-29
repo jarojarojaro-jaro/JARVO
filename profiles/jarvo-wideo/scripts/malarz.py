@@ -6,7 +6,7 @@ huashu-art-motion (MIT) pod polską nakładką, renderem i kontrolą Jarva.
     malarz.py wzor 09_postimp [--czasy 0.3,0.6,0.9] [--arkusz out/wideo/wzor-09_postimp.jpg]   # stopklatki sceny-wzoru
     malarz.py galeria [--t 0.8] [-o out/wideo/galeria-stylow.jpg]  # jeden kadr każdego stylu na jednym arkuszu
     malarz.py nowy out/wideo/src/film --styl 09_postimp[,17_ink,…] [--osemki 8] [--bpm 128]   # szkielet filmu
-    malarz.py wytnij surowe/*.png --out out/wideo/src/sprites [--soft 30 --hard 100 --pad 4]  # zielone tło → PNG + pozycja
+    malarz.py wytnij surowe/* --out out/wideo/src/sprites [--soft 30 --hard 100 --pad 4]  # PNG, JPG, WebP na zielonym tle → PNG + pozycja
     malarz.py potnij surowe/chod.png --out out/wideo/src/klatki/chod [--pick N] [--white]     # arkusz póz → klatki
 
 `wzor` i `galeria` renderują sceny-wzory z ich filmów (`eras_gallery.js`, scena `16_2026` z filmu głównego, bo gra
@@ -323,26 +323,39 @@ def klucz_zieleni(rgb, soft: float, hard: float):
     return np.dstack([r, g2, b, alfa * 255]).clip(0, 255).astype(np.uint8), alfa
 
 
+def wczytaj_rgb(plik: Path):
+    """Obraz (PNG, JPG, WebP) jako RGB float32, obrócony tak, jak go widać: zdjęcie z telefonu trzyma obrót w EXIF."""
+    import numpy as np
+    from PIL import Image, ImageOps
+    try:
+        with Image.open(plik) as obraz:
+            return np.asarray(ImageOps.exif_transpose(obraz).convert("RGB")).astype(np.float32)
+    except OSError as exc:                       # też UnidentifiedImageError i urwany plik
+        raise SystemExit(f"✗ nie czytam obrazu {plik}: {exc}") from exc
+
+
 def wytnij(pliki: list[Path], out: Path, soft: float = 30, hard: float = 100, pad: int = 4) -> dict:
-    """Warstwy z AI na zielonym tle (droga B): przycięte RGBA + lewy górny róg w kadrze (sprites.json), żeby wkleić
-    w to samo miejsce, w którym model namalował."""
+    """Warstwy z AI albo zdjęcia na zielonym tle (droga B): przycięte RGBA + lewy górny róg w kadrze (sprites.json),
+    żeby wkleić w to samo miejsce, w którym stały. Nieczytelny plik przerywa, a pozycje warstw sprzed niego zostają."""
     import numpy as np
     from PIL import Image
     out.mkdir(parents=True, exist_ok=True)
     meta_p = out / "sprites.json"
     meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.exists() else {}
-    for f in pliki:
-        rgb = np.asarray(Image.open(f).convert("RGB")).astype(np.float32)
-        rgba, alfa = klucz_zieleni(rgb, soft, hard)
-        ys, xs = np.where(alfa > 0.05)
-        if not len(xs):
-            print(f"⚠ {f}: same zielone tło, pomijam", file=sys.stderr)
-            continue
-        x0, y0 = max(0, int(xs.min()) - pad), max(0, int(ys.min()) - pad)
-        x1, y1 = min(rgb.shape[1], int(xs.max()) + pad + 1), min(rgb.shape[0], int(ys.max()) + pad + 1)
-        Image.fromarray(rgba[y0:y1, x0:x1]).save(out / f"{f.stem}.png")
-        meta[f.stem] = {"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0, "kadr": [rgb.shape[1], rgb.shape[0]]}
-    meta_p.write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+    try:
+        for f in pliki:
+            rgb = wczytaj_rgb(f)
+            rgba, alfa = klucz_zieleni(rgb, soft, hard)
+            ys, xs = np.where(alfa > 0.05)
+            if not len(xs):
+                print(f"⚠ {f}: same zielone tło, pomijam", file=sys.stderr)
+                continue
+            x0, y0 = max(0, int(xs.min()) - pad), max(0, int(ys.min()) - pad)
+            x1, y1 = min(rgb.shape[1], int(xs.max()) + pad + 1), min(rgb.shape[0], int(ys.max()) + pad + 1)
+            Image.fromarray(rgba[y0:y1, x0:x1]).save(out / f"{f.stem}.png")
+            meta[f.stem] = {"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0, "kadr": [rgb.shape[1], rgb.shape[0]]}
+    finally:
+        meta_p.write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     return meta
 
 
@@ -351,7 +364,7 @@ def potnij(plik: Path, przedrostek: Path, pick: int | None = None, biale: bool =
     12 px łączą pozy, kawałki węższe niż 40 px odpadają."""
     import numpy as np
     from PIL import Image
-    rgb = np.asarray(Image.open(plik).convert("RGB")).astype(np.float32)
+    rgb = wczytaj_rgb(plik)
     if biale:
         alfa = 1 - np.clip((rgb.min(2) - 225) / 25, 0, 1)
         alfa = np.maximum(alfa, rgb.max(2) - rgb.min(2) > 40)

@@ -28,6 +28,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import narzedzia as nz  # noqa: E402
 import wideo_lib as wl  # noqa: E402
 
 AAC = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart"]
@@ -308,6 +309,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--bez-testu", action="store_true", help="bez testu pauzy (szybciej)")
     args = ap.parse_args(argv)
     wl.need("ffmpeg")
+    if not nz.wymagaj_modulow(__file__, "JARVO_DWA_EKRANY_REEXEC", ("PIL",)):      # podpisy, kreska i ramki telefonów
+        raise SystemExit("dwa_ekrany: brak Pillow (python3 $HERMES_HOME/scripts/narzedzia.py instaluj html)")
     try:
         out, stats = zloz(Path(args.a), Path(args.b), Path(args.o), args.uklad, args.format, args.podpisy, args.dzwiek,
                           args.sek, args.kadr_a, args.kadr_b, args.kreska, args.tlo, args.kolor, not args.bez_testu)

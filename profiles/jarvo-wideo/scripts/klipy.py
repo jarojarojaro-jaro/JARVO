@@ -21,8 +21,8 @@ zbliżenia na akcentach mowy, pierwsza klatka bez mrugnięcia, czysty głos z po
 (--glos, edytor.glos_filter), głośność klipów do −14 LUFS z pomiaru źródła po czyszczeniu, napisy karaoke ze słów, tytuł-hook)
 i render tym samym
 silnikiem co „Eksportuj” → <out>/klip-N-<slug>.mp4 i okładka klip-N-<slug>-okladka.jpg (duża, ostra twarz do kamery,
-oczy otwarte), na końcu KLIPY.md. Człowiek otwiera rolkę w HQ („✎ Edytuj”)
-i poprawia wszystko; eksport z edytora robi nową wersję obok.
+oczy otwarte), na końcu KLIPY.md (z --tylko też z opisami pozostałych rolek, z ich projektów). Człowiek otwiera
+rolkę w HQ („✎ Edytuj”) i poprawia wszystko; eksport z edytora robi nową wersję obok.
 
 plan.json: patrz skill clipmaker (references/plan.md). Czas w sekundach ŹRÓDŁA.
 """
@@ -1009,6 +1009,30 @@ def edytowana_recznie(film: Path) -> bool:
     return (proj.get("clipmaker") or {}).get("podpis") not in (podpis(proj), podpis(proj, kanon=False))
 
 
+def wynik_rolki(n: int, r: dict, film: Path, proj: dict) -> dict:
+    """Wpis rolki do KLIPY.md z jej projektu edytora."""
+    cm = proj.get("clipmaker") or {}
+    return {"n": n, "r": r, "film": film, "dl": pr.total(proj), "ujecia": len(proj["clips"]),
+            "granice": cm.get("granice") or [], "okladka": cm.get("okladka"), "pierwsza": cm.get("pierwsza_klatka")}
+
+
+def zbudowana_wczesniej(n: int, r: dict, film: Path) -> dict | None:
+    """Wpis rolki, której ten przebieg nie buduje (--tylko), z jej zapisanego projektu; None, gdy projektu nie ma albo
+    jest uszkodzony (wtedy z ostrzeżeniem: jedna zepsuta rolka nie blokuje poprawki innej)."""
+    pp = ed.project_path(film)
+    if not pp.is_file():
+        return None
+    try:
+        proj = json.loads(pp.read_text(encoding="utf-8"))
+        if not isinstance(proj, dict) or not proj.get("clips"):
+            raise ValueError("brak klipów")
+    except (OSError, ValueError) as exc:
+        print(f"  ⚠ {pp.name}: nie czytam projektu ({exc}), więc tej rolki nie będzie w KLIPY.md; zbuduj ją od nowa: "
+              f"--tylko {r['slug']} --nadpisz")
+        return None
+    return wynik_rolki(n, r, film, proj)
+
+
 def ensure_render_env() -> None:
     """Render napisów potrzebuje playwright (jak projekt.py render): w razie potrzeby uruchom się w venv narzędzi."""
     import narzedzia as nz
@@ -1027,6 +1051,9 @@ def cmd_zbuduj(a) -> int:
         for b in bledy:
             print(f"  ✗ {b}")
         raise SystemExit("plan ma błędy (klipy.py sprawdz): popraw plan.json")
+    slugi = [r["slug"] for r in plan["rolki"]]
+    if a.tylko and a.tylko not in slugi:
+        raise SystemExit(f"--tylko {a.tylko}: nie ma takiej rolki w planie (są: {', '.join(slugi)})")
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     odc = odcinki_twarzy(plan, ctx["words"], ctx["info"], a.tylko)
@@ -1057,9 +1084,11 @@ def cmd_zbuduj(a) -> int:
             print(f"▶ czysty głos: {glos}" + (f" (tło nagrania {tlo:.0f} dB)" if tlo is not None else ""), flush=True)
     wyniki = []
     for n, r in enumerate(plan["rolki"], 1):
-        if a.tylko and r["slug"] != a.tylko:
-            continue
         film = out / f"klip-{n}-{r['slug']}.mp4"
+        if a.tylko and r["slug"] != a.tylko:
+            if w := zbudowana_wczesniej(n, r, film):
+                wyniki.append(w)
+            continue
         if edytowana_recznie(film) and not a.nadpisz:
             raise SystemExit(f"{film.name}: projekt zmieniono po zbudowaniu (np. w edytorze HQ). Poprawiaj go przez "
                              "projekt.py (kadr, usun, napisy…) albo zbuduj z --nadpisz, jeśli te zmiany mają zniknąć")
@@ -1112,9 +1141,7 @@ def cmd_zbuduj(a) -> int:
         if not a.bez_renderu:
             if pr.cmd_render(film, argparse.Namespace(out=str(film))) != 0:
                 raise SystemExit(f"render {film.name} nie wyszedł")
-        wyniki.append({"n": n, "r": r, "film": film, "dl": dl, "ujecia": len(proj["clips"]),
-                       "granice": proj["clipmaker"]["granice"], "okladka": proj["clipmaker"].get("okladka"),
-                       "pierwsza": proj["clipmaker"].get("pierwsza_klatka")})
+        wyniki.append(wynik_rolki(n, r, film, proj))
     pisz_klipy_md(plan, wyniki, out, ctx)
     print(f"✓ {out / 'KLIPY.md'}")
     return 0

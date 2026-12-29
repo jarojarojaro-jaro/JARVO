@@ -24,6 +24,7 @@ import sys
 import tempfile
 import time
 import unicodedata
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -289,6 +290,26 @@ def file_key(path: Path) -> list:
     return [str(path.resolve()), st.st_size, int(st.st_mtime)]
 
 
+def skrot_pliku(path: Path | None) -> str | None:
+    """SHA-256 treści pliku do klucza cache: podmiana pod tą samą nazwą zmienia klucz, ten sam plik złożony od nowa nie."""
+    if path is None:
+        return None
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def zapisz_calosc(cel: Path, dane: bytes, prawa: int = 0o666) -> None:
+    """Plik jest pod `cel` dopiero w całości: zapis do ukrytego pliku obok i zamiana. Urwany zapis zostawia najwyżej
+    `.<nazwa>.….part`, którego nie znajdzie szukanie po nazwie; po błędzie znika i on."""
+    tmp = cel.with_name(f".{cel.name}.{uuid.uuid4().hex[:8]}.part")
+    try:
+        with open(tmp, "xb", opener=lambda p, flagi: os.open(p, flagi, prawa)) as f:
+            f.write(dane)
+        tmp.replace(cel)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def slugify(text: str, limit: int = 48) -> str:
     t = unicodedata.normalize("NFKD", text.replace("ł", "l").replace("Ł", "L"))
     t = "".join(c for c in t if not unicodedata.combining(c)).lower()
@@ -372,6 +393,18 @@ def probe(path: Path) -> dict:
 
 def duration(path: Path) -> float:
     return probe(path)["duration"]
+
+
+def cisze_z_logu(log: str) -> list[tuple[float, float | None]]:
+    """Log `silencedetect` → [(początek, koniec)], koniec None = cisza do końca nagrania. Cisza od pierwszej klatki bywa
+    zapisana z początkiem tuż przed zerem albo w notacji naukowej („-0.000166667”, „2.08333e-05”): to 0."""
+    out: list[list[float | None]] = []
+    for rodzaj, t in re.findall(r"silence_(start|end): (-?[\d.]+(?:e[+-]?\d+)?)", log):
+        if rodzaj == "start":
+            out.append([max(0.0, float(t)), None])
+        elif out:
+            out[-1][1] = float(t)
+    return [(a, b) for a, b in out]
 
 
 def sdr(path: Path) -> str:
@@ -862,18 +895,57 @@ def _norm(tok: str) -> str:
     return re.sub(r"[^\w]", "", tok.lower())
 
 
+# skróty z kropką, po których zdanie trwa dalej: przed nazwą albo liczbą („ul. Długa”, „godz. 10”, „Mr. Smith”)
+# i takie, które skracają tylko przed liczbą („ok. 40”), a poza tym bywają końcem zdania („Jest ok. Jedziemy.”)
+SKROTY_PRZED_NAZWA = frozenset("ul al pl os św dr prof mgr inż hab ks gen im np m.in tj tzw wg pt nr str godz tel art ust "
+                               "mr mrs ms st vs e.g i.e fig".split())
+SKROTY_PRZED_LICZBA = frozenset("ok min maks max no".split())
+
+
+def koniec_zdania(toks: list[str], i: int) -> bool:
+    """Czy na `toks[i]` kończy się zdanie: kropka, ?, ! albo …, a dalej koniec tekstu albo słowo nie od małej litery;
+    kropka skrótu zdania nie kończy."""
+    m = re.search(r"([.!?…])[\"'”»)\]]*$", toks[i])
+    if not m or i + 1 >= len(toks):
+        return bool(m)
+    dalej = toks[i + 1][:1]
+    if dalej.islower() or m[1] != ".":
+        return not dalej.islower()
+    slowo = toks[i].strip("\"'„”«»()[].").lower()
+    return slowo not in SKROTY_PRZED_NAZWA and not (dalej.isdigit() and slowo in SKROTY_PRZED_LICZBA)
+
+
+def konce_zdan(words: list[Word]) -> list[Word]:
+    """Słowa transkrypcji (z interpunkcją) → te same słowa z podziałem napisu na końcu każdego zdania."""
+    toks = [w.text for w in words]
+    return [Word(w.start, w.end, w.text, w.podzial or koniec_zdania(toks, i)) for i, w in enumerate(words)]
+
+
+def _slowo_w_tekscie(n: str, toks: list[str], j: int) -> tuple[int, int] | None:
+    """Miejsce słowa lektora (`n` z _norm) w tekście od `j`: (pierwsze, za ostatnim). Edge TTS podaje czasem kilka słów
+    tekstu jako jedno („5 zł”), więc słowo może objąć kilka kolejnych."""
+    for k in range(j, min(j + 4, len(toks))):
+        razem = _norm(toks[k])
+        m = k + 1
+        while razem and razem != n and n.startswith(razem) and m < len(toks):
+            razem += _norm(toks[m])
+            m += 1
+        if razem and razem == n:
+            return k, m
+    return None
+
+
 def align_display(words: list[Word], text: str) -> list[Word]:
     """Słowa z lektora → słowa do napisów w pisowni oryginału (z ? i !, bez przecinków i kropek, bez {klamer}).
-    Koniec zdania w tekście (kropka, ?, !, … przed wielką literą albo końcem tekstu) zostaje podziałem napisu."""
+    Koniec zdania w tekście (koniec_zdania) zostaje podziałem napisu."""
     toks = bez_klamer(text).split()
     j, out = 0, []
     for w in words:
-        n, disp = _norm(w.text), w.text
-        for k in range(j, min(j + 4, len(toks))):
-            if _norm(toks[k]) == n and n:
-                disp, j = toks[k], k + 1
-                break
-        zdanie = bool(re.search(r"[.!?…][\"'”»)\]]*$", disp)) and (j >= len(toks) or not toks[j][:1].islower())
+        disp, zdanie = w.text, False
+        miejsce = _slowo_w_tekscie(_norm(w.text), toks, j)
+        if miejsce:
+            k, j = miejsce
+            disp, zdanie = " ".join(toks[k:j]), koniec_zdania(toks, j - 1)
         disp = disp.strip("\"'„”«»()[]").rstrip(",.;:…")
         out.append(Word(w.start, w.end, disp or w.text, w.podzial or zdanie))
     return out

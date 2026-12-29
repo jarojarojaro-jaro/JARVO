@@ -399,23 +399,26 @@ def voice_track(speeches: list, durs: list[float], build: Path) -> Path:
 
 def mix_audio(voice: Path | None, music: Path | None, music_vol: float, total: float, build: Path) -> Path:
     """Ścieżka dźwięku filmu w osobnym przebiegu (tylko audio, lekki): lektor + muzyka ściszana pod głos, −14 LUFS.
-    Osobno, bo loudnorm ma ~3 s opóźnienia: w jednym grafie z obrazem FFmpeg trzymałby ~90 klatek 1080×1920 w RAM."""
-    out = build / f"dzwiek-{wl.digest(str(voice), str(music), music_vol, round(total, 3))}.wav"
+    Osobno, bo loudnorm ma ~3 s opóźnienia: w jednym grafie z obrazem FFmpeg trzymałby ~90 klatek 1080×1920 w RAM.
+    Cache po treści plików: podmieniona muzyka albo nagranie lektora pod tą samą nazwą daje nowy dźwięk."""
+    out = build / f"dzwiek-{wl.digest('dzwiek-v2', wl.skrot_pliku(voice), wl.skrot_pliku(music), music_vol, round(total, 3))}.wav"
     if out.exists():
         return out
     norm = "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000"
     fade_out = f"afade=t=out:st={max(0.0, total - 1.5):.3f}:d=1.5"
+    # lektor dopełniony ciszą do końca filmu: amix kończy się z nim, więc bez tego urywa też muzykę przed wyciszeniem
+    glos = f"[0:a]aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur={total:.3f}"
     inputs, fc = [], []
     if voice:
         inputs += ["-i", str(voice)]
         if music:
             inputs += ["-stream_loop", "-1", "-i", str(music)]
             fc.append(f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={music_vol:.3f},atrim=0:{total:.3f},{fade_out}[mv]")
-            fc.append("[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v1][v2]")
+            fc.append(f"{glos},asplit=2[v1][v2]")
             fc.append("[mv][v1]sidechaincompress=threshold=0.03:ratio=10:attack=15:release=350[md]")
             fc.append(f"[v2][md]amix=inputs=2:duration=first:normalize=0,{norm}[aout]")
         else:
-            fc.append(f"[0:a]aresample=48000,aformat=channel_layouts=stereo,{norm}[aout]")
+            fc.append(f"{glos},{norm}[aout]")
     elif music:
         inputs += ["-stream_loop", "-1", "-i", str(music)]
         fc.append(f"[0:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{total:.3f},{fade_out},{norm}[aout]")
@@ -514,6 +517,11 @@ def dlugosci_bez_lektora(scenes: list[dict]) -> list[float]:
     return [max(MIN_SCENE, float(s.get("czas") or 3)) for s in scenes]
 
 
+def slowa_sceny(slowa: list[wl.Word], tekst: str, od: float) -> list[wl.Word]:
+    """Słowa lektora w pisowni tekstu sceny, z podziałem na końcach zdań, na osi filmu, w którym scena zaczyna się w `od`."""
+    return [wl.Word(round(od + w.start, 3), round(od + w.end, 3), w.text, w.podzial) for w in wl.align_display(slowa, tekst)]
+
+
 def render_variant(plan: dict, name: str, suffix: str, fmts: list[str], draft: bool, outdir: Path, plan_dir: Path) -> dict:
     t0 = time.time()
     logo = _logo_marki(plan, plan_dir)
@@ -532,7 +540,7 @@ def render_variant(plan: dict, name: str, suffix: str, fmts: list[str], draft: b
         durs = dlugosci_z_nagrania(scenes, wl.duration(narr))
         if style.styl != "brak":
             log("▶ transkrypcja lektora (Parakeet) do napisów")
-            words = wl.transcribe_words(narr)
+            words = wl.konce_zdan(wl.transcribe_words(narr))
     elif voice:
         items = [{"text": str(s["tekst"]).strip(), "voice": s.get("glos", voice["glos"]), "rate": voice["tempo"],
                   "volume": voice["glosnosc"], "pitch": voice["wysokosc"]} for s in scenes]
@@ -542,8 +550,7 @@ def render_variant(plan: dict, name: str, suffix: str, fmts: list[str], draft: b
         t = 0.0
         for i, (s, sp) in enumerate(zip(scenes, speeches)):
             d = dlugosc_sceny(s, sp.duration, i == len(scenes) - 1)
-            words += [wl.Word(round(t + x.start, 3), round(t + x.end, 3), x.text)
-                      for x in wl.align_display(sp.words, str(s["tekst"]))]
+            words += slowa_sceny(sp.words, str(s["tekst"]), t)
             durs.append(d)
             t += d
     else:
@@ -1458,6 +1465,9 @@ def cmd_cache(args) -> int:
     """Rozmiar cache i sprzątanie plików starszych niż N dni (lektor, stock, sceny, rendery)."""
     root = wl.cache_dir()
     now = time.time()
+    # świeży pusty katalog mógł właśnie założyć inny render, zanim zapisze w nim pierwszy plik; wiek przed kasowaniem
+    # plików, bo ono odmładza katalogi
+    katalogi = [d for d in root.rglob("*") if d.is_dir() and now - d.stat().st_mtime >= 3600]
     total = removed = 0
     for p in sorted(root.rglob("*")):
         if not p.is_file():
@@ -1468,7 +1478,7 @@ def cmd_cache(args) -> int:
             removed += size
         else:
             total += size
-    for d in sorted((d for d in root.rglob("*") if d.is_dir()), key=lambda d: -len(d.parts)):
+    for d in sorted(katalogi, key=lambda d: -len(d.parts)):
         if not any(d.iterdir()):
             d.rmdir()
     print(json.dumps({"cache": root.as_posix(), "mb": round(total / 1048576, 1), "usuniete_mb": round(removed / 1048576, 1)},

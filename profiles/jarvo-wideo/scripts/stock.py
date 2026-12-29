@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import array
+import http.client
 import json
 import os
 import subprocess
@@ -73,14 +74,19 @@ def _get(url: str, headers: dict | None = None, timeout: int = 30) -> bytes:
         raise StockError(f"{url.split('?')[0]}: HTTP {exc.code}") from exc
     except urllib.error.URLError as exc:
         raise StockError(f"{urllib.parse.urlparse(url).netloc}: brak połączenia ({exc.reason})") from exc
+    except (http.client.HTTPException, OSError) as exc:      # serwer albo sieć urwały odpowiedź w połowie
+        raise StockError(f"{urllib.parse.urlparse(url).netloc}: pobieranie urwane w połowie ({exc})") from exc
 
 
 def _json(url: str, headers: dict | None = None) -> dict:
     cache = wl.cache_dir("stock", "zapytania") / f"{wl.digest(url)}.json"
     if cache.exists() and (cache.stat().st_mtime > __import__("time").time() - 24 * 3600):  # Pixabay: cache 24 h
-        return json.loads(cache.read_text(encoding="utf-8"))
+        try:
+            return json.loads(cache.read_text(encoding="utf-8"))
+        except ValueError:                                   # ucięty zapis: pytamy serwis jeszcze raz
+            pass
     data = json.loads(_get(url, headers))
-    cache.write_text(json.dumps(data), encoding="utf-8")
+    wl.zapisz_calosc(cache, json.dumps(data).encode())
     return data
 
 
@@ -163,7 +169,7 @@ def _ov_naglowki() -> dict:
     teraz = __import__("time").time()
     try:
         t = json.loads(plik.read_text(encoding="utf-8"))
-        if t.get("id") == cid and t.get("do", 0) > teraz + 60:
+        if t.get("id") == cid and t.get("do", 0) > teraz + 60 and t["token"]:
             return {"Authorization": f"Bearer {t['token']}"}
     except (OSError, ValueError, KeyError):
         pass
@@ -175,10 +181,14 @@ def _ov_naglowki() -> dict:
     except (urllib.error.URLError, ValueError) as exc:
         print(f"ℹ Openverse: token aplikacji nieudany ({exc}), szukam bez klucza.", file=sys.stderr)
         return {}
-    plik.write_text(json.dumps({"id": cid, "token": odp["access_token"], "do": teraz + float(odp.get("expires_in", 3600))}),
-                    encoding="utf-8")
-    wl.tylko_dla_wlasciciela(plik)          # chmod 600, na Windows ACL tylko dla konta właściciela
-    return {"Authorization": f"Bearer {odp['access_token']}"}
+    token = odp.get("access_token")
+    if not token:
+        print("ℹ Openverse: odpowiedź bez tokenu aplikacji, szukam bez klucza.", file=sys.stderr)
+        return {}
+    wl.zapisz_calosc(plik, json.dumps({"id": cid, "token": token, "do": teraz + float(odp.get("expires_in", 3600))}).encode(),
+                     prawa=0o600)           # od początku tylko dla właściciela
+    wl.tylko_dla_wlasciciela(plik)          # na Windows ACL tylko dla konta właściciela
+    return {"Authorization": f"Bearer {token}"}
 
 
 def _ov_json(url: str) -> dict:
@@ -268,9 +278,7 @@ def download_audio(item_id: str, dest: Path | None = None) -> tuple[Path, dict]:
     if it["serwis"] != OV_ZRODLA:
         raise StockError(f"{item_id}: źródło {it['serwis']}, bierzemy tylko Freesound")
     sprawdz_strone(it)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, suffix=".mp3") as tmp:
-        tmp.write(_get(it["podglad"], timeout=120))
-    Path(tmp.name).replace(path)
+    wl.zapisz_calosc(path, _get(it["podglad"], timeout=120))
     meta = {k: it.get(k) for k in ("id", "zrodlo", "typ", "tytul", "sek", "autor", "autor_url", "strona", "serwis",
                                    "licencja_url", "atrybucja")}
     meta.update({"plik": path.name, "licencja": licencja_audio(it), "podpis_wymagany": it["licencja_kod"] == "by",
@@ -402,11 +410,9 @@ def download(item: dict | str, fmt: str = "9:16", kind: str = "wideo", dest: Pat
     path = wl.cache_dir("stock", "pliki") / f"{item['id'].replace(':', '-')}-{f.get('szer')}x{f.get('wys')}{ext}"
     meta = {k: item.get(k) for k in ("id", "zrodlo", "typ", "strona", "autor", "autor_url", "sek")}
     meta.update({"plik": path.name, "szer": f.get("szer"), "wys": f.get("wys"), "fmt": fmt, "licencja": LICENSES[item["zrodlo"]]})
+    wl.write_json(path.with_suffix(".json"), meta)      # przed ujęciem: plik w cache ma zawsze swoją licencję obok
     if not path.exists() or path.stat().st_size == 0:
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, suffix=ext) as tmp:
-            tmp.write(_get(f["url"], timeout=180))
-        Path(tmp.name).replace(path)
-    wl.write_json(path.with_suffix(".json"), meta)
+        wl.zapisz_calosc(path, _get(f["url"], timeout=180))
     return _deliver(path, meta, dest)
 
 
@@ -418,8 +424,7 @@ def _deliver(path: Path, meta: dict, dest: Path | None) -> tuple[Path, dict]:
             try:
                 os.link(path, target)   # bez kopiowania bajtów, gdy ten sam dysk
             except OSError:
-                import shutil
-                shutil.copy2(path, target)
+                wl.zapisz_calosc(target, path.read_bytes())
         wl.write_json(target.with_suffix(".json"), meta)
         return target, meta
     return path, meta

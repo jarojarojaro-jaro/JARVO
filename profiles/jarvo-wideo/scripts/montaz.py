@@ -195,10 +195,8 @@ def silences(src: Path, thresh_db: float, min_len: float) -> list[tuple[float, f
     res = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-i", str(src), "-vn", "-af",
                           f"silencedetect=noise={thresh_db}dB:d={min_len}", "-f", "null", "-"], capture_output=True, text=True,
                          encoding="utf-8", errors="replace")
-    ss = [float(x) for x in re.findall(r"silence_start: (-?[\d.]+)", res.stderr)]
-    se = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", res.stderr)]
     dur = wl.duration(src)
-    return [(max(0.0, s), se[i] if i < len(se) else dur) for i, s in enumerate(ss)]
+    return [(s, dur if e is None else e) for s, e in wl.cisze_z_logu(res.stderr)]
 
 
 def remove_silence(src: Path, out: Path, thresh_db: float, min_len: float, pad: float) -> tuple[Path, dict]:
