@@ -917,10 +917,8 @@ def _pisz(strumien, tekst: str) -> None:
     potok `| tail`, zamknięte okno), strumień idzie do os.devnull i przebieg trwa dalej. 20.11 BrokenPipeError
     w diagnozie nowej wersji przerwał `jarvo update` po przełączeniu, bez wyniku w aktualizacja.json, a panel został
     z „Aktualizacja nieudana”. Devnull, a nie samo pominięcie: bufor z niewysłanym wierszem opróżni się przy wyjściu."""
-    if (wiersz := angielski.wiersz(tekst, strumien)) is None:
-        return                                # szczegół tylko po polsku: zostaje w dzienniku
     try:
-        print(wiersz, file=strumien, flush=True)
+        print(tekst, file=strumien, flush=True)
     except (OSError, ValueError):             # BrokenPipeError, EIO; ValueError: strumień zamknięty
         with contextlib.suppress(OSError, ValueError, AttributeError):
             devnull = os.open(os.devnull, os.O_WRONLY)
@@ -930,12 +928,17 @@ def _pisz(strumien, tekst: str) -> None:
                 os.close(devnull)
 
 
+def _pokaz(strumien, tekst: str) -> None:
+    if (wiersz := angielski.wiersz(tekst, strumien)) is not None:      # None: szczegół tylko do dziennika
+        _pisz(strumien, wiersz)
+
+
 def _wypisz(tekst: str) -> None:
-    _pisz(sys.stdout, tekst)
+    _pokaz(sys.stdout, tekst)
 
 
 def _na_stderr(tekst: str) -> None:
-    _pisz(sys.stderr, tekst)
+    _pokaz(sys.stderr, tekst)
 
 
 CZEKAJ_NA_KARTY_S = 30          # `--po-kartach`: odstęp lokalnego sprawdzania tablicy (bez sieci)
@@ -1755,5 +1758,5 @@ def polecenie(u: Uklad, a, ot: Otoczenie, *, zaplecze: Zaplecze | None = None,
                              mimo_kart=bool(getattr(a, "mimo_kart", False)),
                              po_kartach=bool(getattr(a, "po_kartach", False)))
     if jako_json:
-        _wypisz(json.dumps(raport, ensure_ascii=False, indent=2))
+        _pisz(sys.stdout, json.dumps(raport, ensure_ascii=False, indent=2))
     return kod

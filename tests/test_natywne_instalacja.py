@@ -1738,3 +1738,24 @@ def test_tesseract_zablokowany_przez_kontrole_aplikacji(tmp_path, monkeypatch, w
     else:
         with pytest.raises(instalator.BladInstalacji):
             instalator._Instalacja.tesseract(ja)
+
+
+def test_stara_wersja_narzedzia_znika_a_o_zajetym_pliku_mowi_dziennik(tmp_path, stanowisko, monkeypatch):
+    """Katalog `.stary-*` z samymi pustymi podkatalogami (0 bajtów) zostawał na zawsze, a błąd usuwania ginął."""
+    s, u = stanowisko, stanowisko["u"]
+    app = tc._aplikacja(tmp_path, s["adres"], s["www"])
+    pusta, zajeta = (u.program / "narzedzia" / "uv" / f"0.1{i}.0.stary-1" for i in (0, 1))
+    (pusta / "a" / "b").mkdir(parents=True)
+    zajeta.mkdir(parents=True)
+    for plik in ("wolny.dll", "zajety.exe"):
+        (zajeta / plik).write_bytes(b"x")
+    prawdziwy = os.unlink
+
+    def unlink(p, *a, **kw):
+        if str(p).endswith("zajety.exe"):
+            raise PermissionError(13, "Plik używany przez inny proces")
+        return prawdziwy(p, *a, **kw)
+    monkeypatch.setattr(os, "unlink", unlink)
+    assert tc._instaluj(s, app) == 0, "\n".join(s["log"])
+    assert not pusta.exists() and [p.name for p in zajeta.iterdir()] == ["zajety.exe"]
+    assert any("nie cały" in w and "zajety.exe: Plik używany" in w for w in s["log"]), s["log"]

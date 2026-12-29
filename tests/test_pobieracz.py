@@ -77,3 +77,39 @@ def test_pasek_rysuje_sie_czysto_po_zmianie_szerokosci_okna(monkeypatch):
         assert len(t.wiersze) == 1 and len(t.wiersze[0]) < szerokosc, t.wiersze
     p.koniec()
     assert t.wiersze[0].startswith("  narzędzie-o-dość-długiej") and t.wiersze[1:] == [""]
+
+
+def test_serwer_bez_wznawiania_ktory_ciagle_zrywa_konczy_sie_bledem(tmp_path, monkeypatch):
+    """Serwer odpowiada zawsze od zera i zrywa raz dalej, raz bliżej: porównanie z poprzednią próbą brało to za postęp
+    i pobieranie nie miało końca."""
+    import http.server
+    import threading
+
+    import pytest
+
+    import jarvo.pobieracz as pb
+    proby = []
+
+    class Zrywa(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            proby.append(1)
+            if len(proby) > 60:
+                self.send_error(404)                    # koniec próby, gdyby pobieranie nie miało końca
+                return
+            self.send_response(200)
+            self.send_header("Content-Length", "1000000")
+            self.end_headers()
+            self.wfile.write(b"x" * (400_000 if len(proby) % 2 else 350_000))
+
+        def log_message(self, *_a):
+            pass
+    monkeypatch.setattr(pb.time, "sleep", lambda _s: None)
+    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Zrywa)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(pb.BladPobierania, match="nie udało się pobrać"):
+            pb.pobierz(f"http://127.0.0.1:{s.server_port}/plik", tmp_path / "plik", "0" * 64, 1_000_000, pasek=False)
+    finally:
+        s.shutdown()
+        s.server_close()
+    assert len(proby) == 8                              # jedna z postępem i siedem bez

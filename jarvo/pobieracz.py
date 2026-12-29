@@ -133,13 +133,12 @@ def pobierz(url: str, cel: Path, sha256: str, rozmiar: int | None = None, *, naz
         return cel
     cel.parent.mkdir(parents=True, exist_ok=True)
     czesc = cel.with_name(cel.name + ".czesc")
-    ostatni_blad, bez_postepu = "", 0
+    ostatni_blad, bez_postepu, najdalej = "", 0, czesc.stat().st_size if czesc.exists() else 0
     while bez_postepu < proby:
         mam = czesc.stat().st_size if czesc.exists() else 0
         if rozmiar and mam > rozmiar:
             czesc.unlink()
             mam = 0
-        przed = mam
         zadanie = urllib.request.Request(url, headers={"User-Agent": AGENT, **(naglowki or {})})
         if mam:
             zadanie.add_header("Range", f"bytes={mam}-")
@@ -184,7 +183,10 @@ def pobierz(url: str, cel: Path, sha256: str, rozmiar: int | None = None, *, naz
         except (OSError, http.client.HTTPException) as e:      # także URLError i TimeoutError
             ostatni_blad = str(getattr(e, "reason", e))[:200]
         # przerwy 1, 2, 4, 8, 16, 30 s: chwilowy HTTP 500 GitHuba trwa czasem dłużej niż 15 s (1.12: pandoc na CI)
-        bez_postepu = 0 if czesc.exists() and czesc.stat().st_size > przed else bez_postepu + 1
+        # postęp to dalej niż w każdej wcześniejszej próbie: serwer bez wznawiania zaczyna za każdym razem od zera
+        mam = czesc.stat().st_size if czesc.exists() else 0
+        bez_postepu = 0 if mam > najdalej else bez_postepu + 1
+        najdalej = max(najdalej, mam)
         if bez_postepu < proby:
             time.sleep(min(2 ** max(bez_postepu - 1, 0), 30))
     else:

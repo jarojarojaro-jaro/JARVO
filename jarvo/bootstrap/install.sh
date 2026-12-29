@@ -135,12 +135,15 @@ suma() {
   else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 
+# serwer, który przyjął połączenie i zamilkł, nie wstrzyma instalacji: koniec po minucie bez ani jednego bajtu
+LIMITY=(--connect-timeout 30 --speed-limit 1 --speed-time 60)
+
 pobierz() {   # <adres> <cel> <sha256>: plik z dobrą sumą zostaje; zła suma = plik usunięty i koniec
   local url="$1" cel="$2" sha="$3" jest
   if [ -f "$cel" ] && [ "$(suma "$cel")" = "$sha" ]; then return 0; fi
   mkdir -p "$(dirname "$cel")"
   rm -f "$cel.czesc"
-  curl -fL# --retry 3 --retry-delay 2 -o "$cel.czesc" "$url" \
+  curl -fL# "${LIMITY[@]}" --retry 3 --retry-delay 2 -o "$cel.czesc" "$url" \
     || die "Nie udało się pobrać $url (sieć?). Uruchom polecenie ponownie." \
            "Couldn't download $url (network?). Run the command again."
   jest="$(suma "$cel.czesc")"
@@ -199,7 +202,7 @@ wersja() {   # ustawia SHA: pełny SHA z JARVO_REF albo z API (Accept: applicati
     SHA="SHA-z-${ref//\//_}"
     return 0
   fi
-  SHA="$(naglowki | curl -fsSL -K - -H 'Accept: application/vnd.github.sha' -H 'User-Agent: jarvo-instalator' "$adres")" \
+  SHA="$(naglowki | curl -fsSL "${LIMITY[@]}" -K - -H 'Accept: application/vnd.github.sha' -H 'User-Agent: jarvo-instalator' "$adres")" \
     || die "Nie znalazłem wersji '$ref' w $REPO_GH. Prywatna kopia repo: ustaw JARVO_TOKEN; kopia bez gałęzi stabilna: JARVO_REF=main." \
            "Couldn't find version '$ref' in $REPO_GH. Private copy of the repo: set JARVO_TOKEN; a copy without the stabilna branch: JARVO_REF=main."
   printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$' \
@@ -229,7 +232,7 @@ kod() {   # kod Jarva z commitu $SHA do $PROGRAM/app/<sha12> (bez .git); ustawia
   say "pobieram kod Jarva ${SHA:0:12}" "downloading Jarvo code ${SHA:0:12}"
   mkdir -p "$POBRANE"
   rm -f "$arch"
-  naglowki | curl -fL# -K - -H 'User-Agent: jarvo-instalator' -o "$arch" "$adres" \
+  naglowki | curl -fL# "${LIMITY[@]}" -K - -H 'User-Agent: jarvo-instalator' -o "$arch" "$adres" \
     || die "Nie udało się pobrać kodu Jarva ($adres). Uruchom polecenie ponownie." \
            "Couldn't download Jarvo's code ($adres). Run the command again."
   rm -rf "$APP.new"

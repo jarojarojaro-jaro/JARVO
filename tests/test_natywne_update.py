@@ -2429,23 +2429,71 @@ def test_nieczytelny_plik_nie_zatrzymuje_sprzatania(tmp_path):
     u, app = _instalacja(tmp_path)
     stara = u.program / "app" / "111111111111"
     stara.mkdir()
-    dom = tmp_path / "dom"
-    jednostka = dom / ".config" / "systemd" / "user" / "moja.service"
-    jednostka.parent.mkdir(parents=True)
-    jednostka.write_text("ExecStart=/bin/true\n", encoding="utf-8")
-    prawdziwe, nieczytelny = aktualizacja._linie_pliku, []
-
-    def linie(p, publiczne):
-        if Path(p) == jednostka:
-            nieczytelny.append(p)
-            raise PermissionError(13, "Odmowa dostępu")
-        return prawdziwe(p, publiczne)
+    konfig = u.jarvo_dane / "konfig" / "moje.json"          # to miejsce skaner czyta na każdym systemie
+    konfig.parent.mkdir(parents=True)
+    konfig.write_text("{}", encoding="utf-8")
+    konfig.chmod(0)
     log: list[str] = []
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(aktualizacja, "_linie_pliku", linie)
-        aktualizacja.sprzataj(u, _zaplecze(), log.append, app=app, dom=dom)
-    assert nieczytelny and not stara.exists(), log
-    assert any(str(jednostka) in w and "Odmowa dostępu" in w for w in log)
+    try:
+        aktualizacja.sprzataj(u, _zaplecze(), log.append, app=app, dom=tmp_path / "dom")
+    finally:
+        konfig.chmod(0o600)
+    assert not stara.exists(), log
+    assert any(str(konfig) in w and "pomijam" in w for w in log)
+
+
+def test_archiwa_zostaja_gdy_inny_proces_instaluje_narzedzie(tmp_path):
+    """Zamek przy_uzyciu.ZAMEK trzyma instalacja narzędzia przy pierwszym użyciu: rozpakowuje archiwum, które dla
+    sprzątania jest stare."""
+    from jarvo import przenosne, przy_uzyciu
+    u, app = _instalacja(tmp_path)
+    archiwum = u.cache / "pobrane" / f"{'cd' * 8}-narzedzie.zip"
+    archiwum.parent.mkdir(parents=True)
+    archiwum.write_bytes(b"z")
+    os.utime(archiwum, (time.time() - 3600,) * 2)
+    log: list[str] = []
+    with przenosne.Zamek(u.stan / przy_uzyciu.ZAMEK):
+        aktualizacja.sprzataj(u, _zaplecze(), log.append, app=app, dom=tmp_path / "dom")
+    assert archiwum.is_file() and any("pierwszym użyciu" in w for w in log)
+    aktualizacja.sprzataj(u, _zaplecze(), log.append, app=app, dom=tmp_path / "dom")
+    assert not archiwum.exists()
+
+
+@pytest.mark.parametrize("przelaczona", [True, False])
+def test_ctrl_c_w_instalatorze_wznawia_serwis_starej_wersji(tmp_path, monkeypatch, przelaczona):
+    """Serwis działał: po przerwaniu przełączonej instalacji rusza od nowa z poprzedniej wersji, a gdy instalator
+    niczego jeszcze nie przełączył, działa dalej bez przerwy."""
+    u, stara = _instalacja(tmp_path)
+    nadzorca, starty = Nadzorca(dziala=True), []
+    atrapa = Instalator(u, przelacz=(przelaczona,))
+
+    def przerwany(argv, **kw):
+        atrapa(argv, **kw)
+        raise KeyboardInterrupt
+
+    def start(uklad, _ot, _log):
+        starty.append(srodowisko.biezace(uklad)["app"])
+        nadzorca.dziala = True
+    monkeypatch.setattr(instalator, "uruchom_serwis", start)
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},
+             moduly={"nadzorca": nadzorca, "autostart": Autostart()})
+    with pytest.raises(KeyboardInterrupt):
+        _aktualizuj(u, ot, _zaplecze(strumien=przerwany, przechwyc=Doctor()))
+    assert nadzorca.dziala and starty == ([str(stara)] if przelaczona else [])
+    assert len(nadzorca.stopy) == len(starty)
+
+
+def test_json_na_angielskim_terminalu_zostaje_jsonem(tmp_path, monkeypatch):
+    from argparse import Namespace
+    u, _ = _instalacja(tmp_path)
+    ekran = io.StringIO()
+    ekran.isatty = lambda: True
+    monkeypatch.setenv("JARVO_JEZYK", "en")
+    monkeypatch.setattr(sys, "stdout", ekran)
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_STARA))},
+             moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
+    assert aktualizacja.polecenie(u, Namespace(json=True), ot, zaplecze=_zaplecze(), magazyn=lambda _u: None) == 0
+    assert json.loads(ekran.getvalue())["wynik"] == "aktualne"
 
 
 def test_odinstalowanie_ctrl_c_przy_pytaniu_i_w_polowie(tmp_path, dom, monkeypatch):

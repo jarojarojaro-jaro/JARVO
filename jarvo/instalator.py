@@ -204,8 +204,7 @@ def program_bezwzgledny(ot: "Otoczenie", nazwa: str) -> str | None:
 
 
 def _uruchom(argv: list, czas: float = 20) -> subprocess.CompletedProcess:
-    return subprocess.run([str(x) for x in argv], capture_output=True, text=True, encoding="utf-8",
-                          errors="replace", timeout=czas, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return proces.przechwyc(argv, limit=czas)
 
 
 def port_zajety(port: int, czas: float = 0.3) -> bool:
@@ -1204,7 +1203,8 @@ def tresc_jarvo_cmd(python: Path, start: Path, korzen: list[str] = ()) -> bytes:
              # jeden wiersz: cmd po każdym poleceniu czyta plik od zapamiętanego miejsca, a `jarvo update` podmienia go
              f'"{python}" -I -X utf8 "{start}"{dodatki} %* & call exit /b %%ERRORLEVEL%%\r\n')
     if not tekst.isascii() or "%" in "".join(korzen):
-        raise BladInstalacji(f"ścieżka {python}, {start} albo {' '.join(korzen)} ma znaki spoza ASCII albo %, "
+        sciezki_polecenia = ", ".join(str(p) for p in (python, start, *korzen) if p != "--korzen")
+        raise BladInstalacji(f"ścieżka {sciezki_polecenia} ma znaki spoza ASCII albo %, "
                              "a cmd.exe ich nie odczyta. Ustaw JARVO_ROOT na katalog z samymi literami ASCII "
                              "(np. C:\\Jarvo) i zainstaluj ponownie.")
     return tekst.encode("ascii")
@@ -1702,17 +1702,13 @@ def _w_korzeniu(katalog: Path, root: Path) -> bool:
     return _klucz(katalog).startswith(_klucz(root).rstrip("\\/") + os.sep)
 
 
-def usun_drzewo(p: Path) -> None:
-    """rmtree, które zdejmuje atrybut tylko do odczytu (archiwa, paczki gita) i pomija pliki, których nie da się
-    usunąć (zajęte przez działający program na Windows): zostają do następnego sprzątania. Punkty połączenia
-    (junction) usuwa bez wchodzenia do ich celu (Python 3.12+)."""
-    def ponow(funkcja, sciezka, _blad):
-        try:
-            os.chmod(sciezka, stat.S_IWRITE | stat.S_IREAD)
-            funkcja(sciezka)
-        except OSError:
-            pass
-    shutil.rmtree(p, onexc=ponow)
+def usun_drzewo(p: Path) -> list[str]:
+    """odinstalowanie.usun_drzewo; zwraca opisy plików, których nie da się usunąć (zajęte przez działający program na
+    Windows, cudze): zostają do następnego sprzątania."""
+    from .odinstalowanie import usun_drzewo as usun
+    bledy: list[str] = []
+    usun(p, bledy)
+    return bledy
 
 
 def usun_zawartosc(katalog: Path, zostaw: Callable[[os.DirEntry], bool] | None = None) -> int:
@@ -1994,7 +1990,11 @@ class _Instalacja:
                 raise
         if self.oznaczone:                   # bez startu teraz (--bez-startu): autostart podniesie nową wersję sam
             zdejmij_zatrzymanie(self.u, self.ot)
-        self.sprzatanie()
+        try:
+            self.sprzatanie()
+        except KeyboardInterrupt:
+            self.log("Jarvo jest zainstalowane, przerwano tylko sprzątanie: dokończy je następna instalacja.")
+            raise
         if chrome.znajdz(self.ot.env) is None:      # Komputer i praca na pikselach biorą Chrome z systemu
             self.uwagi.append(chrome.brak())
         for uwaga in self.uwagi:
@@ -2069,6 +2069,10 @@ class _Instalacja:
         except BlockingIOError:
             self.podlog(f"{katalog}: zostaje do następnego sprzątania (drugi instalator go używa)")
 
+    def _usun_stara(self, katalog: Path) -> None:
+        if bledy := usun_drzewo(katalog):
+            self.podlog(f"nie cały {katalog}: {'; '.join(bledy[:2])} (dokończy następna aktualizacja)")
+
     def _funkcja(self, modul: str, nazwa: str) -> Callable | None:
         """Funkcja modułu Jarva z Otoczenia albo None (brak modułu albo starsza wersja bez tej funkcji)."""
         try:
@@ -2109,7 +2113,7 @@ class _Instalacja:
 
         def mierz(opis: str, katalog: Path, sprzataj: Callable[[], Any], prog: int = PROG_SPRZATANIA) -> None:
             przed = rozmiar(katalog)
-            if not przed or przed < prog:
+            if przed < prog:
                 return
             try:
                 sprzataj()
@@ -2133,7 +2137,7 @@ class _Instalacja:
         pnpm = self.u.cache / "pnpm"                     # front gotowy, nowy pin pobierze paczki od nowa
         mierz("sklep pnpm frontu", pnpm, lambda: self._pod_zamkiem("hermes.lock", pnpm))
         for stary in sorted((self.u.program / "narzedzia").glob("*/*.stary-*")):
-            mierz(f"stara wersja {stary.parent.name}", stary, lambda s=stary: usun_drzewo(s), prog=1)
+            mierz(f"stara wersja {stary.parent.name}", stary, lambda s=stary: self._usun_stara(s), prog=0)
         razem = sum(z for _o, z in zwolnione)
         if razem:
             self.log(f"Sprzątanie: zwolnione {gb(razem)} GB ("
@@ -2371,10 +2375,8 @@ class _Instalacja:
         ok = False
         if git:
             try:
-                ok = subprocess.run([git, "--version"], capture_output=True, text=True, encoding="utf-8",
-                                    errors="replace", timeout=60, env=env_floty(self.ot.env),
-                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode == 0
-            except (OSError, subprocess.TimeoutExpired):
+                ok = proces.przechwyc([git, "--version"], env=env_floty(self.ot.env), limit=60).returncode == 0
+            except OSError:                              # także proces.LimitCzasu
                 ok = False
         if ok:
             return Path(git)

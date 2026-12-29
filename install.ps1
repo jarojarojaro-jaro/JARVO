@@ -19,7 +19,7 @@
   $naglowki = @{}
   if ($env:JARVO_TOKEN) { $naglowki['Authorization'] = "Bearer $($env:JARVO_TOKEN)" }   # prywatna kopia repo
   try {
-    $skrypt = Invoke-RestMethod -Uri $adres -Headers $naglowki -UseBasicParsing
+    $skrypt = Invoke-RestMethod -Uri $adres -Headers $naglowki -UseBasicParsing -TimeoutSec 120
   } catch {
     if ($env:JARVO_JEZYK -eq 'pl' -or ($env:JARVO_JEZYK -ne 'en' -and [Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq 'pl')) {
       throw "JARVO: nie pobralem instalatora z $adres ($($_.Exception.Message)). Sprawdz siec i uruchom polecenie ponownie."

@@ -73,6 +73,8 @@ TEKSTY: tuple[tuple[str, str], ...] = (
     ("venv {}: Python {}, lock {} ({} paczek, sumy sha256)", "Python environment {0}: {3} packages with checksums"),
     ("venv {}: resztka przerwanej instalacji, buduję od nowa",
      "Python environment {0}: left over from an interrupted run, building it again"),
+    ("venv {}: brak {} (krok narzędzi się nie wykonał)",
+     "Python environment {0}: {1} is missing (the tools step didn't run)"),
     ("venv {}: {} ({})", "Python environment {0}: {1} ({2})"),
     ("model {}: {} plików, {} MB (rewizja {})", "model {0}: {1} files, {2} MB"),
     ("model {}: {} ({})", "model {0}: {1} ({2})"),
@@ -84,6 +86,7 @@ TEKSTY: tuple[tuple[str, str], ...] = (
     ("narzędzia npm floty: {} ({})", "the team's npm tools: {0} ({1})"),
     ("wersja {}: {} (obok działającej {}; przełączenie po udanych krokach)",
      "version {0}: {1} (next to the running {2}; the switch comes after the other steps succeed)"),
+    ("wersja {} (ref {}), klucz do prywatnej kopii: jest", "version {0} (ref {1}), key for the private copy: found"),
     ("wersja {}: {}", "version {0}: {1}"),
     ("bez zmian (wersja {})", "no changes (version {0})"),
     ("zatrzymuję serwis poprzedniej wersji (brama kończy trwające tury)…",
@@ -196,6 +199,7 @@ TEKSTY: tuple[tuple[str, str], ...] = (
     ("{} należy do starej instalacji Jarvo (WSL)", "{0} belongs to an old Jarvo installation (WSL)"),
     ("{} należy do innej instalacji Jarvo (np. starej z Dockerem)",
      "{0} belongs to another Jarvo installation (e.g. an old Docker one)"),
+    ("{} (dowiązanie do {})", "{0} (a link to {1})"),
     ("{}. Jarvo potrzebuje osobnego katalogu, {}(np. {}) i uruchom polecenie instalacji ponownie.",
      "{0}. Jarvo needs a folder of its own, because only you get access to it: set JARVO_ROOT to a new folder "
      "(e.g. {2}) and run the installation again."),
@@ -225,6 +229,8 @@ TEKSTY: tuple[tuple[str, str], ...] = (
      "{0}: the sha256 doesn't match (got {1}…, expected {2}…). The file was removed and nothing was run."),
     ("{}: nie udało się pobrać ({})", "{0}: the download failed ({1})"),
     ("{}: HTTP {} dla {}", "{0}: HTTP {1} for {2}"),
+    ("archiwum kodu wersji {} jest uszkodzone {}",
+     "the downloaded code of version {0} is damaged. Try again later (jarvo update)."),
     ("archiwum{}", "the downloaded archive is damaged"),
     ("{}: brak odpowiedzi po {} s.", "{0}: no answer after {1} s."),
     ("budowa floty: brak końca po {}. Ostatnie linie:\n{}", "building the team didn't finish within {0}. Last lines:\n{1}"),
@@ -328,7 +334,62 @@ TEKSTY: tuple[tuple[str, str], ...] = (
     ("zmien_nazwe: nie ma {} w archiwum", "rename: {0} isn't in the archive"),
     ("zmien_nazwe: {} już jest w archiwum", "rename: {0} is already in the archive"),
     ("usun: nie ma {} w archiwum", "remove: {0} isn't in the archive"),
-    ("{}: HTTP {} dla {}", "{0}: HTTP {1} for {2}"),
+    # --- błędy: komputer, venv, autostart, nadzorca
+    ("Nieznany system {}: Jarvo działa na Windows 10/11, macOS (Apple Silicon) i Linuksie.",
+     "Unknown system {0}: Jarvo runs on Windows 10/11, macOS (Apple Silicon) and Linux."),
+    ("Jarvo nie działa na Macach z procesorem Intel: Hermes ich nie wspiera (docs/NATYWNIE.md, decyzja I06). Potrzebny "
+     "Mac z Apple Silicon (M1 i nowsze).",
+     "Jarvo doesn't run on Macs with an Intel processor: Hermes doesn't support them. You need a Mac with Apple "
+     "Silicon (M1 or newer)."),
+    ("Ścieżka {} ma znaki spoza ASCII, a system nie podał krótkiej nazwy. {}",
+     "The path {0} has non-ASCII characters and the system gave no short name. Set JARVO_ROOT to a folder with plain "
+     "letters only (e.g. C:\\Jarvo) and run the installation again."),
+    ("venv {}: brak locka {} w kodzie Jarva", "Python environment {0}: the lock {1} is missing from Jarvo's code"),
+    ("venv {}: lock {} ma sumę {}…, a manifest {}…. {}",
+     "Python environment {0}: the lock {1} has the checksum {2}…, but the manifest says {3}…, so it isn't installed."),
+    ("brak projektu {} w kodzie Jarva", "the project {0} is missing from Jarvo's code"),
+    ("brak programu pixi ({}): krok narzędzi się nie wykonał", "pixi is missing ({0}): the tools step didn't run"),
+    ("{}: nie ma w manifeście", "{0}: not in the manifest"),
+    ("{}: brak pliku dla {}", "{0}: no file for {1}"),
+    ("Autostart Jarva działa na Windows, macOS i Linuksie.", "Jarvo's autostart works on Windows, macOS and Linux."),
+    ("Brak usług systemd użytkownika: `systemctl --user` nie odpowiada ({}). {}",
+     "There are no systemd user services: `systemctl --user` doesn't answer ({0}). This happens in WSL without systemd, "
+     "in a container and in a su or sudo session. Log in normally and turn autostart on again; until then start Jarvo "
+     "with jarvo up."),
+    ("Nie wiem, kim jest bieżący użytkownik Windows (brak SID i USERNAME).",
+     "Can't tell who the current Windows user is (no SID and no USERNAME)."),
+    ("W Harmonogramie zadań jest zadanie {}, ale jego definicji nie da się odczytać ({}), {}",
+     "Task Scheduler has the task {0}, but its definition can't be read ({1}), so it isn't overwritten. Check it in "
+     "taskschd.msc and turn autostart on again."),
+    ("W Harmonogramie zadań jest już zadanie {}, którego nie założył Jarvo. {}",
+     "Task Scheduler already has the task {0}, which Jarvo didn't create. Rename or delete it (taskschd.msc) and turn "
+     "autostart on again."),
+    ("Harmonogram zadań odmówił ({}), a wpis HKCU Run {} należy do innego programu: {}",
+     "Task Scheduler refused ({0}) and the HKCU Run entry {1} belongs to another program: it stays, and autostart is "
+     "not turned on."),
+    ("Harmonogram zadań odmówił: {}", "Task Scheduler refused: {0}"),
+    ("launchctl bootstrap {}. Plik zostaje i wczyta się przy następnym logowaniu.",
+     "launchctl bootstrap {0}. The file stays and loads at the next login."),
+    ("LaunchAgent {} jest wyłączony w launchd (launchctl disable), a launchctl enable {} odmówił: {}",
+     "The LaunchAgent {0} is disabled in launchd, and launchctl enable {1} refused: {2}"),
+    ("systemctl --user {}: {}. Szczegóły: systemctl --user status {}",
+     "systemctl --user {0}: {1}. Details: systemctl --user status {2}"),
+    ("Nie mogę sprawdzić zadania {} w Harmonogramie: {}", "Can't check the task {0} in Task Scheduler: {1}"),
+    ("Autostartu nie włączam: {}", "Autostart is not turned on: {0}"),
+    ("Jarvo nie jest zainstalowane w tym katalogu", "Jarvo isn't installed in this folder"),
+    ("brak modułu nadzorcy ({})", "the supervisor module is missing ({0})"),
+    ("Katalog gniazda nadzorcy {} nie należy do bieżącego użytkownika.",
+     "The supervisor's socket folder {0} doesn't belong to the current user."),
+    ("Nie ma zainstalowanego Hermesa: {} nie wskazuje checkoutu. Uruchom instalację Jarva (`jarvo instaluj`).",
+     "Hermes isn't installed: {0} doesn't point to it. Run Jarvo's installation (`jarvo instaluj`)."),
+    ("Nie ma usługi {}; są: {}.", "There is no service {0}; there are: {1}."),
+    ("Kanał nadzorcy odrzucił klucz (nadzorca właśnie startuje od nowa?). Spróbuj jeszcze raz.",
+     "The supervisor's channel rejected the key (is it restarting?). Try again."),
+    ("Nadzorca nie zatrzymał się w {} s (pid {}).", "The supervisor didn't stop within {0} s (pid {1})."),
+    ("Nadzorca nie odpowiedział w {} s.", "The supervisor didn't answer within {0} s."),
+    ("Nadzorca odrzucił polecenie.", "The supervisor refused the command."),
+    ("Jarvo jest zainstalowane, przerwano tylko sprzątanie: dokończy je następna instalacja.",
+     "Jarvo is installed, only the clean-up was interrupted: the next installation finishes it."),
     # --- błędy: start
     ("port {} na 127.0.0.1 trzyma {} (PID {}): {}. Zamknij ten program albo daj Jarvu inny port: {}",
      "port {0} on 127.0.0.1 is used by {1} (PID {2}). Close that program or give Jarvo another port: set "
@@ -354,7 +415,6 @@ TEKSTY: tuple[tuple[str, str], ...] = (
     ("nie zapisałem znacznika zatrzymania {} ({}): {}",
      "can't write the stop marker {0}: Jarvo may start again by itself"),
     # --- aktualizacja
-    ("wersja {} (ref {}), klucz do prywatnej kopii: jest", "version {0} (ref {1}), key for the private copy: found"),
     ("wersja {} (ref {})", "version {0} (ref {1})"),
     ("co najmniej {} nowych zmian{}", "at least {0} new changes"),
     ("1 nowa zmiana w prywatnej nakładce", "1 new change in the private overlay"),
@@ -418,8 +478,6 @@ TEKSTY: tuple[tuple[str, str], ...] = (
      "JARVO_TOKEN."),
     ("{}: połączenie z GitHubem urwało się w trakcie ({}). {}", "The connection to GitHub broke off. Try again."),
     ("{}: brak połączenia z GitHubem ({}). {}", "Can't reach GitHub. Check your connection and try again."),
-    ("archiwum kodu wersji {} jest uszkodzone {}",
-     "the downloaded code of version {0} is damaged. Try again later (jarvo update)."),
     ("nieprzewidziany błąd ({}; pełny opis w {})", "unexpected error (full description: {1})"),
     # --- agenci właściciela
     ("wdrożenie zostało przerwane", "the deployment was interrupted"),
@@ -510,6 +568,16 @@ def _wzory() -> tuple[tuple[re.Pattern, str], ...]:
     return tuple(wynik)
 
 
+# ścieżka od początku tekstu, także ze spacjami i polskimi literami; dwukropek albo słowo ze _ZDANIA mówi, że to
+# zdanie zaczynające się od ścieżki
+_SCIEZKA = re.compile(r"(?:[A-Za-z]:[\\/]|\\\\|~?/)[^:\n]*")
+_ZDANIA = frozenset(("nie", "brak", "jest", "są", "ma", "albo", "uruchom", "potrzebny", "zostaje", "pomijam", "należy"))
+
+
+def _sciezka(tekst: str) -> bool:
+    return bool(_SCIEZKA.fullmatch(tekst)) and not _ZDANIA & set(tekst.lower().split())
+
+
 def po_polsku(tekst: str) -> bool:
     """Czy to zdanie Jarva, a nie wyjście programu, nazwa albo ścieżka."""
     for slowo in tekst.split():
@@ -528,6 +596,12 @@ def przetlumacz(tekst: str) -> str | None:
             continue
         czesci = [przetlumacz(c) if c else "" for c in m.groups()]
         return re.sub(r"\{(\d)\}", lambda x: W_DZIENNIKU if czesci[int(x[1])] is None else czesci[int(x[1])], en).rstrip("\n")
+    if _sciezka(tekst):
+        return tekst
+    if ", " in tekst:                         # wyliczenie („katalogi, uv, flota”): każda część osobno
+        czesci = [przetlumacz(c) for c in tekst.split(", ")]
+        if None not in czesci:
+            return ", ".join(czesci)
     return None if po_polsku(tekst) else tekst
 
 
@@ -551,11 +625,12 @@ def na_ekran(tekst: str) -> str | None:
 
 
 def wiersz(tekst: str, strumien) -> str | None:
-    """To, co ma iść na `strumien`: tłumaczymy tylko dla człowieka przy terminalu (albo gdy JARVO_JEZYK każe)."""
+    """To, co ma iść na `strumien`: tłumaczymy tylko dla człowieka przy terminalu. Potok zostaje po polsku także przy
+    JARVO_JEZYK=en: `jarvo update` czyta z niego instalator i pisze go do dziennika."""
     try:
         terminal = bool(strumien.isatty())
     except (AttributeError, ValueError):
         terminal = False
-    if (terminal or os.environ.get(ZMIENNA)) and jezyk() == "en":
+    if terminal and jezyk() == "en":
         return na_ekran(tekst)
     return tekst

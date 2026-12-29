@@ -58,6 +58,9 @@ sprawdz_obca_instalacje() {
   done
 }
 
+# serwer, który przyjął połączenie i zamilkł, nie wstrzyma instalacji: koniec po minucie bez ani jednego bajtu
+LIMITY=(--connect-timeout 30 --speed-limit 1 --speed-time 60)
+
 naglowki() {
   if [[ -n "${JARVO_TOKEN:-}" ]]; then
     printf 'header = "Authorization: Bearer %s"\n' "$JARVO_TOKEN"
@@ -100,7 +103,7 @@ przekieruj() {
     say "(na sucho) curl -fsSL $NATYWNIE/install.sh | bash" "(dry run) curl -fsSL $NATYWNIE/install.sh | bash"
     exit 0
   fi
-  s="$(naglowki | curl -fsSL -K - --retry 3 "$NATYWNIE/install.sh")" \
+  s="$(naglowki | curl -fsSL "${LIMITY[@]}" -K - --retry 3 "$NATYWNIE/install.sh")" \
     || die "Nie pobrałem instalacji natywnej ($NATYWNIE/install.sh). Sprawdź sieć i uruchom polecenie ponownie." \
            "Couldn't download the native installer ($NATYWNIE/install.sh). Check the network and run the command again."
   exec bash -c "$s" jarvo-install

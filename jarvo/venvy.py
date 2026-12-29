@@ -41,12 +41,11 @@ import json
 import os
 import shutil
 import stat
-import subprocess
 import sys
 from pathlib import Path
 from typing import Callable
 
-from . import przenosne, srodowisko
+from . import proces, przenosne, srodowisko
 from .sciezki import WINDOWS, Uklad
 
 ZNACZNIK = ".jarvo-venv.json"
@@ -281,8 +280,7 @@ def zainstaluj(u: Uklad, app: Path, nazwa: str, wpis: dict, *, uv: Path, python:
 def sprawdz(py: Path, kod: str = "import sys; print(sys.version.split()[0])", czas: float = 120) -> str:
     """Krótka próba interpretera venvu (doctor): wyjście albo pusty napis przy błędzie."""
     try:
-        w = subprocess.run([str(py), "-I", "-c", kod], capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=czas, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    except (OSError, subprocess.SubprocessError):
+        w = proces.przechwyc([py, "-I", "-c", kod], limit=czas)
+    except OSError:                                  # także proces.LimitCzasu
         return ""
     return w.stdout.strip() if w.returncode == 0 else ""

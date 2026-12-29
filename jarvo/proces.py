@@ -154,6 +154,43 @@ def uruchomienie() -> dict:
     return {"start_new_session": True}
 
 
+_ZADANIE_LIMITY = 9                      # JobObjectExtendedLimitInformation
+_ZADANIE_WYJSCIE = 0x800                 # JOB_OBJECT_LIMIT_BREAKAWAY_OK: serwis Jarva startuje poza zadaniem
+
+
+def _zadanie(proc: subprocess.Popen) -> int | None:
+    """Windows: program zaraz po starcie w nowym Job Object, żeby `zakoncz` znalazł potomków także wtedy, gdy sam
+    program już się skończył (taskkill /T idzie tylko od żywego rodzica). None = system odmówił. Zamknięcie uchwytu
+    niczego nie zabija: to, co program celowo zostawił w tle, działa dalej."""
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = wintypes.HANDLE
+    k.CreateJobObjectW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
+    uchwyt = k.CreateJobObjectW(None, None)
+    if not uchwyt:
+        return None
+    # JOBOBJECT_EXTENDED_LIMIT_INFORMATION: LimitFlags leży za dwoma polami int64, reszta to zera
+    limity = (ctypes.c_byte * (144 if ctypes.sizeof(ctypes.c_void_p) == 8 else 112))()
+    wintypes.DWORD.from_buffer(limity, 16).value = _ZADANIE_WYJSCIE
+    if (k.SetInformationJobObject(wintypes.HANDLE(uchwyt), _ZADANIE_LIMITY, limity, ctypes.sizeof(limity))
+            and k.AssignProcessToJobObject(wintypes.HANDLE(uchwyt), wintypes.HANDLE(int(proc._handle)))):
+        return uchwyt
+    k.CloseHandle(wintypes.HANDLE(uchwyt))
+    return None
+
+
+def _zamknij_zadanie(uchwyt: int | None, zabij: bool) -> None:
+    if uchwyt is None:
+        return
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    if zabij:
+        k.TerminateJobObject(wintypes.HANDLE(uchwyt), 1)
+    k.CloseHandle(wintypes.HANDLE(uchwyt))
+
+
 def _env_dziecka(env: dict | None) -> dict:
     return {**(os.environ if env is None else env), BUDZET: f"{_moj_budzet * CZESC_DLA_DZIECKA:.3f}"}
 
@@ -167,8 +204,8 @@ def _sygnal_grupy(grupa: int, numer: int) -> bool:
 
 
 def zakoncz(proc: subprocess.Popen) -> None:
-    """Zatrzymuje program z `uruchomienie()` razem z potomkami. Następne Ctrl+C w tym czasie nie przerywa zatrzymania:
-    zostawiłoby program, który nie słucha SIGTERM. Limit liczy zegar, nie liczba drzemek."""
+    """Zatrzymuje program z `uruchomienie()` razem z potomkami. Ctrl+C w tym czasie nie przerywa zatrzymania (zostawiłoby
+    program, który nie słucha SIGTERM), tylko działa zaraz po nim. Limit liczy zegar, nie liczba drzemek."""
     odlozone = _Odlozone().wlacz()
     try:
         if WINDOWS:
@@ -196,26 +233,31 @@ def zakoncz(proc: subprocess.Popen) -> None:
         with contextlib.suppress(subprocess.SubprocessError):
             proc.wait(timeout=15)
     finally:
-        odlozone.zdejmij()
+        odlozone.oddaj()
 
 
 @contextlib.contextmanager
 def _program(argv: list, *, cwd, env, **potoki) -> Iterator[subprocess.Popen]:
     """Uruchomiony program; wyjątek w bloku (także Ctrl+C z chwili startu) zatrzymuje go z potomkami."""
     with sygnaly_konca():
-        odlozone = _Odlozone().wlacz()
+        odlozone, zadanie = _Odlozone().wlacz(), None
         try:
             proc = subprocess.Popen([str(a) for a in argv], cwd=str(cwd) if cwd else None, env=_env_dziecka(env),
                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, **uruchomienie(), **potoki)
         except BaseException:
             odlozone.oddaj()
             raise
+        zabij = True
         try:
+            zadanie = _zadanie(proc) if WINDOWS else None
             odlozone.oddaj()
             yield proc
+            zabij = False
         except BaseException:
             zakoncz(proc)
             raise
+        finally:
+            _zamknij_zadanie(zadanie, zabij)
 
 
 def _nazwa(argv: list) -> str:

@@ -16,16 +16,21 @@ from jarvo import proces
 
 REPO = Path(__file__).resolve().parents[1]
 POSIX = pytest.mark.skipif(os.name == "nt", reason="sygnały POSIX")
-# program z potomkiem; oba zapisują co 50 ms, więc widać, czy jeszcze żyją
+# program z potomkiem; oba zapisują co 50 ms, więc widać, czy jeszcze żyją. „uparty” nie słucha SIGTERM,
+# „uparty-potomek” słucha, ale jego potomek nie, „lider-konczy” kończy się zaraz po starcie potomka
 DRZEWO = """
 import subprocess, sys, time
 from pathlib import Path
 kat, uparty = Path(sys.argv[1]), sys.argv[2] == "uparty"
-if uparty:
+if uparty or (sys.argv[2] == "uparty-potomek" and len(sys.argv) > 3):
     import signal
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 if len(sys.argv) == 3:
     subprocess.Popen([sys.executable, __file__, sys.argv[1], sys.argv[2], "potomek"])
+    if sys.argv[2] == "lider-konczy":
+        while not (kat / "potomek").exists():
+            time.sleep(0.02)
+        sys.exit(0)
 nazwa = "potomek" if len(sys.argv) > 3 else "rodzic"
 print("start", nazwa, flush=True)
 while True:
@@ -83,6 +88,37 @@ def test_uparty_program_ginie_po_czasie_z_zegara(drzewo, monkeypatch):
         proces.strumien(_argv(drzewo, "uparty"), lambda _t: None, limit=1.0)
     assert time.monotonic() - start < 3.0
     monkeypatch.undo()
+    assert _zywi(drzewo) == []
+
+
+@POSIX
+def test_uparty_potomek_po_koncu_programu_dostaje_pol_sekundy(drzewo):
+    """Program posłuchał SIGTERM, jego potomek nie: czekamy na niego pół sekundy, a nie cały CZAS_KONCA."""
+    start = time.monotonic()
+    with pytest.raises(proces.LimitCzasu):
+        proces.strumien(_argv(drzewo, "uparty-potomek"), lambda _t: None, limit=1.0)
+    assert time.monotonic() - start < 1.0 + proces.CZAS_KONCA - 1.0
+    assert _zywi(drzewo) == []
+
+
+@POSIX
+def test_ctrl_c_w_trakcie_zatrzymywania_po_limicie_nie_ginie(drzewo):
+    """Limit minął i zatrzymujemy uparty program, a człowiek wciska Ctrl+C: program ma zginąć, a przerwanie zadziałać."""
+    threading.Timer(1.8, os.kill, (os.getpid(), signal.SIGINT)).start()
+    with pytest.raises(KeyboardInterrupt):
+        proces.strumien(_argv(drzewo, "uparty"), lambda _t: None, limit=1.0)
+    assert _zywi(drzewo) == []
+
+
+@pytest.mark.windows_only
+def test_windows_potomek_ginie_takze_po_koncu_programu(drzewo):
+    """taskkill /T nie znajdzie potomka, którego rodzic już się skończył: zatrzymuje go zadanie (Job)."""
+    def przerwij(_linia):
+        _czekaj(lambda: (drzewo / "potomek").is_file())
+        time.sleep(0.5)                                      # rodzic zdążył się skończyć
+        raise KeyboardInterrupt
+    with pytest.raises(KeyboardInterrupt):
+        proces.strumien(_argv(drzewo, "lider-konczy"), przerwij, limit=30)
     assert _zywi(drzewo) == []
 
 

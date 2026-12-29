@@ -36,24 +36,77 @@ def _wzory(plik: str, funkcje: set[str]) -> list[str]:
 
 @pytest.mark.parametrize("plik,klasa", [("jarvo/instalator.py", "BladInstalacji"), ("jarvo/hermes.py", "BladHermesa"),
                                         ("jarvo/flota.py", "BladFloty"), ("jarvo/aktualizacja.py", "BladAktualizacji"),
-                                        ("jarvo/pobieracz.py", "BladPobierania")])
+                                        ("jarvo/pobieracz.py", "BladPobierania"), ("jarvo/venvy.py", "BladVenvu"),
+                                        ("jarvo/tesseract.py", "BladTesseracta"), ("jarvo/sciezki.py", "BladUkladu"),
+                                        ("jarvo/manifest.py", "BrakNarzedzia"), ("jarvo/autostart.py", "BladAutostartu"),
+                                        ("jarvo/nadzorca.py", "BladNadzorcy"),
+                                        ("jarvo/odinstalowanie.py", "BladOdinstalowania")])
 def test_kazdy_blad_ma_angielski_opis(plik, klasa):
     bledy = _wzory(plik, {klasa})
     assert bledy, "zmieniona nazwa klasy błędu?"
-    assert [b for b in bledy if angielski.przetlumacz(b) is None] == []
+    # „see the log” w środku zdania znaczy, że zginęła ścieżka albo przyczyna
+    assert [b for b in bledy if angielski.W_DZIENNIKU in (angielski.przetlumacz(b) or angielski.W_DZIENNIKU)] == []
+
+
+def test_kazdy_wzor_jest_osiagalny():
+    """Ogólny wzór przed szczegółowym („archiwum{}”) zabierał mu dopasowanie razem z numerem wersji i radą."""
+    zasloniete = []
+    for i, (pl, _en) in enumerate(angielski.TEKSTY):
+        pierwszy = next(j for j, (w, _) in enumerate(angielski._wzory()) if w.fullmatch(pl.replace("{}", "X")))
+        if pierwszy != i:
+            zasloniete.append((pl, angielski.TEKSTY[pierwszy][0]))
+    assert zasloniete == []
+    assert "abc123" in angielski.przetlumacz("archiwum kodu wersji abc123 jest uszkodzone (EOFError). Ponów później")
+
+
+@pytest.mark.parametrize("korzen", ["/mnt/Mój nowy dysk/jarvo", "/mnt/Mój nowy dysk", r"C:\Users\Jan Łukasz Nowak\Jarvo", "/home/ola"])
+def test_sciezka_zostaje_w_zdaniu_takze_ze_spacjami_i_polskimi_literami(korzen):
+    assert angielski.przetlumacz(f"Jarvo natywnie: instalacja w {korzen}") == f"Installing Jarvo in {korzen}"
+    obca = angielski.przetlumacz(f"{korzen} (dowiązanie do {korzen}2) należy do innej instalacji Jarvo (np. starej z Dockerem)")
+    assert obca.startswith(f"{korzen} (a link to {korzen}2) belongs to another Jarvo installation")
+    # zdanie, które tylko zaczyna się od ścieżki, nie idzie na ekran po polsku
+    assert angielski.przetlumacz(f"{korzen} nie jest katalogiem") is None
+    assert angielski.przetlumacz(f"{korzen}: coś się popsuło, szczegół który znika") is None
+
+
+def test_blad_polecenia_windows_pokazuje_sciezki():
+    from jarvo import instalator
+    with pytest.raises(instalator.BladInstalacji) as e:
+        instalator.tresc_jarvo_cmd(Path("C:/Józef/python.exe"), Path("C:/Józef/start.py"), ["--korzen", "C:/Józef"])
+    en = angielski.przetlumacz(str(e.value))
+    assert "C:/Józef/python.exe, C:/Józef/start.py, C:/Józef has characters" in en.replace("\\", "/")
+
+
+def test_obce_polecenie_jarvo_po_angielsku_z_nazwa_pliku(tmp_path):
+    from jarvo import instalator, sciezki
+    if instalator.WINDOWS:
+        pytest.skip("~/.local/bin jest na POSIX")
+    cel = tmp_path / ".local" / "bin" / "jarvo"
+    cel.parent.mkdir(parents=True)
+    cel.symlink_to("/opt/stare/jarvo")
+    powod = instalator.obca_instalacja(sciezki.uklad({"JARVO_ROOT": str(tmp_path / "j")}), tmp_path)
+    assert angielski.przetlumacz(powod).startswith(f"{cel} (a link to /opt/stare/jarvo) belongs to")
+
+
+def test_lista_zmian_po_angielsku():
+    assert angielski.przetlumacz("Gotowe. Zmiany w tym przebiegu: katalogi, uv, narzędzia npm floty, programy floty, flota, "
+                                 "PATH użytkownika.") == ("Done. Changed in this run: folders, uv, the team's npm tools, "
+                                                          "team programs, team, user PATH.")
 
 
 def test_kroki_i_bledy_na_ekranie_po_angielsku(monkeypatch):
     monkeypatch.setenv("JARVO_JEZYK", "en")
     ekran, plik = Ekran(), io.StringIO()
-    krok = angielski.wiersz("[#####-----]  5/18  Panel", ekran)
-    assert krok.startswith("[#####-----]  5/18  ") and not PL.search(krok)
+    assert angielski.wiersz("[#####-----]  5/18  Przełączenie wersji", ekran) == "[#####-----]  5/18  Switching versions"
     assert angielski.wiersz("BŁĄD: serwis zatrzymany", ekran) == "ERROR: service stopped"
     # polski szczegół, którego tabela nie zna: nie na ekran, a nieznany błąd odsyła do dziennika
     assert angielski.wiersz("    zupełnie nowy szczegół, którego nikt nie przetłumaczył", ekran) is None
     assert not PL.search(angielski.wiersz("Zupełnie nowy błąd, którego nikt nie przetłumaczył", ekran))
     # wyjście obcego programu i ścieżki bez zmian
     assert angielski.wiersz("  Downloading numpy 2.3.1", ekran) == "  Downloading numpy 2.3.1"
+    # `jarvo update` czyta instalator z potoku i pisze go do dziennika: potok po polsku także przy JARVO_JEZYK=en
+    assert angielski.wiersz("serwis zatrzymany", plik) == "serwis zatrzymany"
+    assert angielski.wiersz("    szczegół, którego tabela nie zna", plik) == "    szczegół, którego tabela nie zna"
     monkeypatch.delenv("JARVO_JEZYK")
     monkeypatch.setattr(angielski, "_systemu", lambda: "en")
     assert angielski.wiersz("serwis zatrzymany", ekran) == "service stopped"
@@ -83,6 +136,12 @@ def test_jezyk_linuksa_jak_w_powloce(monkeypatch, env, jezyk):
         assert angielski.jezyk() == jezyk
     finally:
         angielski._systemu.cache_clear()
+
+
+def test_kroki_instalatora_maja_tlumaczenie():
+    kroki = [k for k in re.findall(r'\("([^"]+)", self\.\w+\)', (REPO / "jarvo/instalator.py").read_text(encoding="utf-8"))]
+    assert "Przełączenie wersji" in kroki and [k for k in kroki if angielski.przetlumacz(k) is None] == []
+    assert angielski.przetlumacz("Polecenie jarvo") == "The jarvo command"
 
 
 def test_tlumaczenia_bez_polskich_liter():

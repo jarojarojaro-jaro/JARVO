@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tarfile
 import threading
+import time
 import zipfile
 from functools import partial
 from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -2211,3 +2212,47 @@ def test_panel_ktory_nie_wstaje_konczy_czekanie_po_czwartym_upadku(tmp_path, mon
     with pytest.raises(instalator.BladInstalacji, match="panel nie wstaje .4 razy z rzędu: kod 1"):
         instalator.czekaj_na_panel(u, ot, lambda t: None)
     assert 40 <= ot.zegar() < 45
+
+
+@pytest.mark.linux_only
+def test_bootstrap_sh_serwer_ktory_zamilkl_nie_wstrzymuje(tmp_path):
+    """Serwer przyjmuje połączenie i nic nie wysyła: pobieranie, pytanie o wersję i kod kończą się błędem z adresem."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen(20)
+        adres = f"http://127.0.0.1:{s.getsockname()[1]}"
+        wstep = (f'source "{SH}"\n[ "${{LIMITY[*]}}" = "--connect-timeout 30 --speed-limit 1 --speed-time 60" ] || exit 9\n'
+                 'LIMITY=(--connect-timeout 2 --speed-limit 1 --speed-time 2)\n'
+                 f'curl() {{ local a=(); for x in "$@"; do case "$x" in --retry) a+=(--retry-max-time 1 --retry) ;; '
+                 f'https://*) a+=("{adres}/") ;; *) a+=("$x") ;; esac; done; command curl "${{a[@]}}"; }}\n')
+        for polecenie, opis in (('pobierz "https://x/plik" "$HOME/cel" 00', "Nie udało się pobrać https://x/plik"),
+                                ("DRY=0; wersja", "Nie znalazłem wersji"),
+                                (f'DRY=0; SHA={"1" * 40}; PROGRAM="$HOME/p"; POBRANE="$HOME/c"; kod', "kodu Jarva")):
+            start = time.monotonic()
+            r = _sh(wstep + polecenie + "\n", HOME=str(tmp_path))
+            assert r.returncode == 1 and opis in r.stderr, (polecenie, r.stdout, r.stderr)
+            assert time.monotonic() - start < 30
+
+
+def test_ctrl_c_przy_sprzataniu_mowi_ze_jarvo_dziala(tmp_path, monkeypatch):
+    log: list[str] = []
+    inst = instalator._Instalacja.__new__(instalator._Instalacja)
+    inst.kroki, inst.oznaczone, inst.log, inst._opis_profilu = (lambda: []), False, log.append, lambda: None
+    inst.u = _zainstalowane(tmp_path)
+
+    def przerwane():
+        raise KeyboardInterrupt
+    inst.sprzatanie = przerwane
+    with pytest.raises(KeyboardInterrupt):
+        inst.uruchom()
+    assert "Jarvo jest zainstalowane" in log[-1]
+
+
+@pytest.mark.skipif(WINDOWS, reason="POSIX: potomek programu")
+def test_krotkie_polecenie_instalatora_po_limicie_konczy_tez_potomkow(tmp_path):
+    znak = tmp_path / "zyje"
+    with pytest.raises(OSError):
+        instalator._uruchom(["/bin/sh", "-c", f"(while :; do date +%N > {znak}; sleep 0.05; done) & wait"], 0.6)
+    przed = znak.read_text()
+    time.sleep(0.4)
+    assert znak.read_text() == przed

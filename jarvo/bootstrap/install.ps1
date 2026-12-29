@@ -198,13 +198,14 @@
     Move-Item -LiteralPath $czesc -Destination $Cel -Force
   }
 
-  # curl.exe (Windows 10 1803+) z paskiem postepu; bez niego Invoke-WebRequest
+  # curl.exe (Windows 10 1803+) z paskiem postepu; bez niego Invoke-WebRequest. Serwer, ktory przyjal polaczenie
+  # i zamilkl, nie wstrzyma instalacji: koniec po minucie bez ani jednego bajtu
   function JarvoSciagnij([string]$Url, [string]$Cel) {
     $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
     if (Test-Path -LiteralPath $curl) {
-      JarvoProgram $curl @('-fL', '--retry', '3', '--retry-delay', '2', '--progress-bar', '-o', $Cel, $Url) (JarvoTekst "nie udalo sie pobrac $Url (siec?). Uruchom polecenie ponownie" "couldn't download $Url (network?). Run the command again")
+      JarvoProgram $curl @('-fL', '--connect-timeout', '30', '--speed-limit', '1', '--speed-time', '60', '--retry', '3', '--retry-delay', '2', '--progress-bar', '-o', $Cel, $Url) (JarvoTekst "nie udalo sie pobrac $Url (siec?). Uruchom polecenie ponownie" "couldn't download $Url (network?). Run the command again")
     } else {
-      Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $Cel
+      Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri $Url -OutFile $Cel
     }
   }
 
@@ -272,7 +273,7 @@
     $h = JarvoNaglowki
     $h['Accept'] = 'application/vnd.github.sha'
     try {
-      $odp = Invoke-WebRequest -UseBasicParsing -Uri $adres -Headers $h
+      $odp = Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri $adres -Headers $h
     } catch {
       JarvoBlad "nie znalazlem wersji '$Ref' w $JarvoRepo ($($_.Exception.Message)). Prywatna kopia repo: ustaw JARVO_TOKEN." `
         "couldn't find version '$Ref' in $JarvoRepo ($($_.Exception.Message)). Private copy of the repo: set JARVO_TOKEN."
@@ -322,7 +323,7 @@
     New-Item -ItemType Directory -Force -Path $Pobrane | Out-Null
     Remove-Item -LiteralPath $archiwum -Force -ErrorAction SilentlyContinue
     if ($env:JARVO_TOKEN) {
-      Invoke-WebRequest -UseBasicParsing -Uri $adres -Headers (JarvoNaglowki) -OutFile $archiwum
+      Invoke-WebRequest -UseBasicParsing -TimeoutSec 120 -Uri $adres -Headers (JarvoNaglowki) -OutFile $archiwum
     } else {
       JarvoSciagnij $adres $archiwum
     }
