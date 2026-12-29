@@ -65,10 +65,10 @@ def zapytanie(lib, tekst, poprzednie=()):
     return ' '.join((tekst, *kontekst))
 
 
-def cytaty(stan, agent, pytanie, lib, tematy, wlasne, *, brak_notatek=False, omp=False):
+def cytaty(stan, agent, pytanie, lib, tematy, wlasne, *, brak_notatek=False, omp=False, powrot=''):
     """Wyłącznie oryginalne wypowiedzi właściciela z aktywnego wątku uprawnionego rozmówcy."""
     jawne = PYTANIE_O_CYTAT.search(pytanie)
-    if not stan or not agent or not (jawne or brak_notatek) or poufne(lib, pytanie):
+    if not stan or not agent or not (jawne or brak_notatek or powrot) or poufne(lib, pytanie):
         return []
     klucze = tematy.rdzenie(lib, PYTANIE_O_CYTAT.sub('', pytanie))
     baza = stan / 'rozmowy.db'
@@ -96,11 +96,11 @@ def cytaty(stan, agent, pytanie, lib, tematy, wlasne, *, brak_notatek=False, omp
                 if not isinstance(dane, dict) or dane.get('czat') or dane.get('cytaty') and 'wlasne' not in dane:
                     continue
                 s = wlasne(str(dane.get('wlasne', tekst) or ''))
-                if not s or poufne(lib, s) or PYTANIE_O_CYTAT.search(s) or pytanie.strip().startswith(s.strip()):
+                if not s or poufne(lib, s) or PYTANIE_O_CYTAT.search(s) or pytanie.strip().startswith(s.strip()) or s.strip() == powrot:
                     continue
                 kandydat = None
                 for zdanie in re.split(r'(?<=[.!?])\s+|\n+', s):
-                    if not zdanie or len(zdanie) > 500 or (not jawne and zdanie.endswith('?')):
+                    if not zdanie or len(zdanie) > 500 or (not jawne and not powrot and zdanie.endswith('?')):
                         continue
                     trafienia = len(klucze & tematy.rdzenie(lib, zdanie))
                     if trafienia >= (1 if jawne else min(2, len(klucze))) and (not kandydat or kandydat[0] < trafienia):

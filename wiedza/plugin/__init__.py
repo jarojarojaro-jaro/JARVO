@@ -641,10 +641,11 @@ def _poufne(tekst):
     return _przywolanie().poufne(_lib(), tekst)
 
 
-def _cytaty_panelu(stan, agent, pytanie, *, brak_notatek=False):
+def _cytaty_panelu(stan, agent, pytanie, *, brak_notatek=False, powrot=''):
     def bezpieczne(tekst):
         return '' if _poufne(tekst) else _wlasciciel(tekst)
-    return _przywolanie().cytaty(stan, agent, pytanie, _lib(), _tematy(), bezpieczne, brak_notatek=brak_notatek)
+    return _przywolanie().cytaty(stan, agent, pytanie, _lib(), _tematy(), bezpieczne,
+                                brak_notatek=brak_notatek, powrot=powrot)
 
 
 def _przytnij_ture(linie: List[str]) -> str:
@@ -1618,9 +1619,8 @@ class SkarbiecProvider(MemoryProvider):
                 def nawiazania(nazwa):
                     yield from poprzednie
                     if not marka:
-                        for wpis in _cytaty_panelu(self._stan, self._agent, nazwa, brak_notatek=True):
-                            if wpis['cytat_wlasciciela'] != slowa:
-                                yield wpis['cytat_wlasciciela']
+                        for wpis in _cytaty_panelu(self._stan, self._agent, nazwa, powrot=slowa):
+                            yield wpis['cytat_wlasciciela']
                 if args or not (powrot := tematy.temat_powrotu(lib, slowa, nawiazania)):
                     return None
                 typ, sekcja = 'temat', 'stan'

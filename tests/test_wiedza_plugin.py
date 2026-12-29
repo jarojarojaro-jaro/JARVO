@@ -749,6 +749,22 @@ def test_powrot_do_projektu_bez_zmyslonej_decyzji(srodowisko, tytul, tekst):
     assert tekst in n.tresc and 'czas_decyzji' not in n.fm
 
 
+@pytest.mark.parametrize('tytul,tekst', [('Projekt Perseidy', 'Pomiar zakończony.'), ('Project Perseids', 'Measurement complete.')])
+def test_pytanie_w_poprzedniej_rozmowie_to_powrot_ale_nie_decyzja(srodowisko, tytul, tekst):
+    _, _, sk, p = srodowisko
+    db, _ = _rozmowy_z_czatem(sk.stan, 'czat', p._agent)
+    wiadomosc = tytul + ': ' + tekst
+    for slowa in (tytul + '?', wiadomosc):
+        wid = db.utworz_watek(rodzaj='zwykly')['id']
+        e = db.dodaj_wpis(wid, rodzaj='wlasciciel', tekst=slowa)
+        db.dodaj_przebieg(watek_id=wid, wpis_id=e['id'], agent=p._agent, payload={'prosba': slowa})
+    assert not pl._cytaty_panelu(sk.stan, p._agent, wiadomosc, brak_notatek=True)
+    p.sync_turn(wiadomosc, '')
+    n = sk.wczytaj('tematy/' + tytul.lower())
+    assert tekst in n.tresc and 'czas_decyzji' not in n.fm and tytul + '?' not in n.tresc
+    db.zamknij()
+
+
 @pytest.mark.parametrize('prosba', ['Napisz maila, że zamówienie będzie jutro.', 'Please write that the order will arrive tomorrow.'])
 def test_sparafrazowana_prosba_i_automat_bez_wplywu_na_decyzje(srodowisko, prosba):
     _, _, sk, p = srodowisko
