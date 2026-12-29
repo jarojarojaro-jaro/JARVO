@@ -955,7 +955,7 @@ class Tura:
         self.od_dopisku = 0
         self.limit_do: float | None = None         # tura padła na limicie konta: wznowienie po tym czasie
         self.sygnal_stop = None
-        self.przerwanie: str | None = None         # omp skończył się w turze sygnałem, nie po Stopie: jakim i od kogo
+        self.przerwanie: str | None = None         # omp skończył się w turze, nie po Stopie: sam albo jakim sygnałem i od kogo
         self.blad, self.kod = "", 0
         self.koniec = False
         self.f = None
@@ -1150,7 +1150,7 @@ class Tura:
         log(self.w, f"tura {self.id}: dopisek {nazwa} doszedł do tury")
 
     def padl(self, kod: int, bledy: str, przerwanie: str | None = None) -> None:
-        """Proces omp skończył się w trakcie tury; `przerwanie` = opis sygnału, którym się skończył (od kogo albo
+        """Proces omp skończył się w trakcie tury; `przerwanie` = dlaczego (sam, sygnał od kogoś albo
         „sygnał z zewnątrz”). Po Stopie właściciela to zatrzymanie, nie przerwanie."""
         powod = f"proces {self.silnik} skończył się w trakcie tury (kod {kod})"
         if self.zatrzymana:
