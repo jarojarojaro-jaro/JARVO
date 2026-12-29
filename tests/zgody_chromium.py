@@ -41,9 +41,9 @@ def okno(request):
     with sync_playwright() as pw:
         b = pw.chromium.launch(executable_path=os.environ.get("CHROME") or None)
         k = b.new_context(viewport={"width": szer, "height": wys}, has_touch=szer < 600, locale=jezyk)
-        k.add_init_script(f"localStorage.setItem('hermes-locale', '{jezyk}');"
-                          "localStorage.setItem('jarvo.poznanie.pominiete.v1', 'true');")
         s = k.new_page()
+        s.add_init_script(f"if (location.protocol === 'http:') {{ localStorage.setItem('hermes-locale', '{jezyk}');"
+                          "localStorage.setItem('jarvo.poznanie.pominiete.v1', 'true'); }")
         bledy = []
         s.on("pageerror", lambda e: bledy.append(str(e)))
         yield s, jezyk, TEKSTY[jezyk]

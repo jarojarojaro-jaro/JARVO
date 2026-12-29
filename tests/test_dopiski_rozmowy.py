@@ -287,10 +287,13 @@ def test_wklejona_odpowiedz_idzie_do_agenta_jako_cytat(z_wklejkami, swiat, en):
 def test_powtorzony_log_nie_zatrzymuje_wysylki_w_innej_rozmowie(z_wklejkami, swiat, monkeypatch, ile, wzor):
     """Ten sam długi, powtarzalny tekst drugi raz: krótka wiadomość gdzie indziej jest przyjęta w pół sekundy."""
     from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
     s, porownane, oryginal = swiat, [], z_wklejkami.rozpoznaj_w
+    start = Event()
 
     def licz(tekst, zbior, nazwy):
         porownane.append((len(tekst), len(zbior.zrodla)))
+        start.set()
         return oryginal(tekst, zbior, nazwy)
 
     monkeypatch.setattr(z_wklejkami, "rozpoznaj_w", licz)
@@ -300,28 +303,24 @@ def test_powtorzony_log_nie_zatrzymuje_wysylki_w_innej_rozmowie(z_wklejkami, swi
     s.sil.db.dodaj_wpis(zrodlo, rodzaj="system", tekst=log, tresc=log)       # agent napisał to pierwszy
     s.do_stanu(s.nowy("@teste2ea " + log)["przebiegi"][0]["id"], "gotowe")
 
-    def proba(nr):
-        with ThreadPoolExecutor(1) as pula:
-            od = time.monotonic()
-            dluga = pula.submit(s.nowy, "@teste2ea " + log)
-            czasy = []
-            while not czasy or (not dluga.done() and len(czasy) < 5):
-                t = time.monotonic()
-                r = s.k.post(f"{P}/rozmowy/{inna}/wiadomosci", headers={"cookie": f"karta={nr}"},
-                             json={"tekst": "@teste2eb krótka", "klucz": f"k-{nr}-{len(czasy)}"})
-                assert r.status_code == 202, r.text
-                czasy.append(time.monotonic() - t)
+    start.clear()
+    porownane.clear()
+    with ThreadPoolExecutor(1) as pula:
+        od = time.monotonic()
+        dluga = pula.submit(s.nowy, "@teste2ea " + log)
+        assert start.wait(5), "nie rozpoczęto rozpoznawania powtórzonego tekstu"
+        czasy = []
+        while not czasy or (not dluga.done() and len(czasy) < 5):
+            t = time.monotonic()
+            r = s.k.post(f"{P}/rozmowy/{inna}/wiadomosci",
+                         json={"tekst": "@teste2eb krótka", "klucz": f"k-{len(czasy)}"})
+            assert r.status_code == 202, r.text
+            czasy.append(time.monotonic() - t)
+            if not dluga.done():
                 time.sleep(0.05)
-            dluga.result()
-            return max(czasy), time.monotonic() - od
-
-    # zajęta maszyna próbna potrafi raz wstrzymać cały proces; liczenie z kwadratem długości zawiodłoby za każdym razem
-    proby = []
-    while not proby or (len(proby) < 3 and proby[-1][0] >= 0.5):
-        proby.append(proba(len(proby)))
-    # całość porównana z tym samym tekstem agenta i właściciela, a nie pominięta
-    assert porownane[-1][0] >= ile - 1 and porownane[-1][1] >= 2, porownane
-    assert proby[-1][0] < 0.5 and proby[-1][1] < 5, proby
+        dluga.result()
+    assert any(n >= ile - 1 and z >= 2 for n, z in porownane), porownane
+    assert max(czasy) < 0.5 and time.monotonic() - od < 5, czasy
 
 
 # ----------------------------------------------------------------------------------------------- nietypowe błędy bramy
