@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import html as html_lib
+import http.client
 import ipaddress
 import json
 import os
@@ -107,17 +108,50 @@ def rozpoznaj(url: str) -> dict:
 
 # ------------------------------------------------------------------------------------------------ sieć
 
-def _adres_publiczny(host: str) -> None:
+def _adres_publiczny(host: str) -> list[str]:
     """Nie pobieramy z sieci lokalnej (HQ, router, usługi na tym komputerze): link w treści albo przekierowanie
     mogłoby wnieść do skarbca coś, co nie jest publiczne."""
     try:
-        adresy = {a[4][0] for a in socket.getaddrinfo(host, None)}
+        adresy = list(dict.fromkeys(a[4][0] for a in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)))
     except (socket.gaierror, UnicodeError, OSError) as e:
         raise Blad(f"nie znam adresu {host} (DNS: {e})") from None
+    if not adresy:
+        raise Blad(f"nie znam adresu {host}")
     for a in adresy:
         ip = ipaddress.ip_address(a.split("%")[0])
-        if not ip.is_global:
+        if isinstance(ip, ipaddress.IPv6Address):
+            ip = ip.ipv4_mapped or ip.sixtofour or ip
+        if not ip.is_global or ip.is_multicast or ip.is_reserved:
             raise Blad(f"{host} to adres w sieci lokalnej ({a}): takich linków nie pobieram")
+    return adresy
+
+
+def _polacz(adres, timeout, source_address):
+    # Po sprawdzeniu nie pytaj DNS drugi raz. Oryginalna nazwa zostaje do TLS, SNI i Host.
+    host, port = adres
+    adresy = _adres_publiczny(host)
+    for i, ip in enumerate(adresy):
+        try:
+            return socket.create_connection((ip, port), timeout, source_address)
+        except OSError:
+            if i == len(adresy) - 1:
+                raise
+
+
+class _Publiczne(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
+    @staticmethod
+    def _polaczenie(klasa):
+        def nowe(*args, **kwargs):
+            c = klasa(*args, **kwargs)
+            c._create_connection = _polacz
+            return c
+        return nowe
+
+    def http_open(self, req):
+        return self.do_open(self._polaczenie(http.client.HTTPConnection), req)
+
+    def https_open(self, req):
+        return self.do_open(self._polaczenie(http.client.HTTPSConnection), req)
 
 
 class _Przekierowania(urllib.request.HTTPRedirectHandler):
@@ -125,16 +159,17 @@ class _Przekierowania(urllib.request.HTTPRedirectHandler):
         u = urllib.parse.urlsplit(newurl)
         if u.scheme not in ("http", "https") or not u.hostname:
             raise Blad(f"przekierowanie na nieobsługiwany adres: {newurl[:80]}")
-        _adres_publiczny(u.hostname)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def pobierz(url: str, *, akceptuj: str = "*/*") -> tuple[bytes, str, str]:
     """GET z limitem czasu i rozmiaru → (treść, Content-Type, końcowy adres). Błędy jako Blad po polsku."""
-    host = urllib.parse.urlsplit(url).hostname or ""
-    _adres_publiczny(host)
+    u = urllib.parse.urlsplit(url)
+    host = u.hostname or ""
+    if u.scheme not in ("http", "https") or not host or u.username is not None:
+        raise Blad("nieobsługiwany adres strony / unsupported address")
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": akceptuj, "Accept-Language": "pl,en;q=0.8"})
-    opener = urllib.request.build_opener(_Przekierowania)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _Publiczne, _Przekierowania)
     try:
         with opener.open(req, timeout=CZAS_HTTP) as r:
             dane = r.read(MAX_BAJTOW + 1)

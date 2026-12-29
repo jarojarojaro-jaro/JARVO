@@ -162,6 +162,19 @@ def test_siec_lokalna_odrzucona(host):
         P._adres_publiczny(host)
 
 
+def test_polaczenie_uzywa_sprawdzonego_adresu_i_nie_blokuje_calego_192_0(monkeypatch):
+    adresy = ['192.0.40.2']
+    monkeypatch.setattr(P.socket, 'getaddrinfo', lambda *a, **k: [(0, 0, 0, '', (ip, 0)) for ip in adresy])
+    cele = []
+    monkeypatch.setattr(P.socket, 'create_connection', lambda cel, *_: cele.append(cel))
+    P._polacz(('www.example.org', 443), 5, None)
+    assert cele == [('192.0.40.2', 443)]
+    adresy.append('127.0.0.1')
+    with pytest.raises(P.Blad, match='lokalnej'):
+        P.pobierz('https://www.example.org/resource')
+    assert cele == [('192.0.40.2', 443)]
+
+
 def test_blad_sieci_w_wyniku_a_reszta_dziala(monkeypatch, tmp_path):
     """Błąd jednego linku (404, awaria) trafia do jego pola `blad`; pozostałe linki idą dalej, skrypt nie pada."""
     def pobierz(url, **_kw):
