@@ -450,7 +450,7 @@ class Obserwator:
             watek = self.db.watek(wid)
             kursor = (BUDZENIA_KANBANA_META, klucz, numer)
             kursory[klucz] = numer
-            if watek is None or watek.get("usuniety_at"):
+            if watek is None or watek.get("usuniety_at") or watek.get("usuwanie"):
                 self.db.pomin_budzenie(*kursor)
                 continue
             self.rejestr.zlec(

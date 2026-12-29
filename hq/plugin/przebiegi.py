@@ -1144,7 +1144,8 @@ class Rejestr:
         kolejka.sort(key=lambda p: (1 if _czy_budzenie(p) else 0, float(p.get("utworzony_at") or 0), p["id"]))
         for p in kolejka:
             if p["watek_id"] not in w_koszu:
-                w_koszu[p["watek_id"]] = bool((self.db.watek(p["watek_id"]) or {"usuniety_at": 1}).get("usuniety_at"))
+                w = self.db.watek(p["watek_id"])
+                w_koszu[p["watek_id"]] = not w or bool(w.get("usuniety_at") or w.get("usuwanie"))
             if w_koszu[p["watek_id"]]:              # wątek w koszu: kolejka nie rusza (np. dopisany wrócił po końcu,
                 self._koniec(p, "anulowane")        # także wstrzymany: porządek przed koszem anulował całą kolejkę)
                 continue
@@ -1202,7 +1203,13 @@ class Rejestr:
         if tekst is not None:
             payload.update(tekst=tekst, wprost=False, obrazy=[])
             pola["payload_sha"] = self.kontekst.payload_sha(tekst, 0)
-        zaplecze = (self.db.watek(watek_id) or {}).get("zaplecze") or "hermes"
+        w = self.db.watek(watek_id)
+        if w is None:
+            raise Blad(404, "brak", "Nie ma takiej rozmowy.", "No such conversation.")
+        if w.get("usuwanie"):
+            raise Blad(409, "usuwanie", "Ta rozmowa próbna jest usuwana. Usuń ją jeszcze raz albo załóż nową.",
+                       "This trial conversation is being deleted. Delete it again or start a new one.")
+        zaplecze = w.get("zaplecze") or "hermes"
         p = self.db.dodaj_przebieg(kursor_budzenia=kursor_budzenia, watek_id=watek_id, wpis_id=wpis_id,
                                    agent=agent, rola=rola, zrodlo=zrodlo,
                                    lancuch_id=lancuch_id, lancuch_zrodlo=lancuch_zrodlo, autor=autor, payload=payload,

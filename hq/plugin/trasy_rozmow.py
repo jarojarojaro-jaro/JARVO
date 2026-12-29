@@ -525,9 +525,9 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         """Wątek albo 404 `brak`; `kosz=False`: wątek w koszu = 409 `w_koszu`."""
         if w is None:
             raise BladTrasy(404, "brak", "Nie ma takiej rozmowy.", "No such conversation.")
+        if not kosz and w.get("usuwanie"):
+            raise usuwana_proba()
         if not kosz and w.get("usuniety_at"):
-            if w.get("proba"):
-                raise usuwana_proba()
             raise BladTrasy(409, "w_koszu", "Ta rozmowa jest w koszu: przywróć ją, żeby pisać dalej.",
                             "This conversation is in the trash: restore it to keep writing.")
         return w
@@ -832,8 +832,6 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         db, rej = sil.db, sil.rejestr
         # wątek na nowo, na pętli silnika: kosz albo trwałe usunięcie mogły przyjść w trakcie sprawdzania wysyłki
         watek = sprawdz_watek(db.watek(wid), kosz=False)
-        if watek.get("proba") and db.meta(m.rozmowy.proba.META + wid):      # część sesji już skasowana
-            raise usuwana_proba()
         jest = powtorka(sil, wid, body.klucz)
         if jest is not None:
             return jest
@@ -1052,7 +1050,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
 
     def praca_trwa(sil, wid: str) -> dict | None:
         akt = [p for p in sil.db.przebiegi_watku(wid, aktywne=True)
-               if p["stan"] not in ("kolejka", "dopisany") and p.get("zrodlo") != "nadzor"]
+               if p["stan"] not in ("kolejka", "dopisany") and
+               (p.get("zrodlo") != "nadzor" or m.rozmowy.proba.watek(wid))]
         karty = [k for k in sil.db.karty_watku(wid) if k.get("ostatni_stan") in core.OPEN]
         if not akt and not karty:
             return None

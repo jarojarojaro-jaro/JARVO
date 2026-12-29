@@ -615,7 +615,10 @@ class Rozmowy:
 
     def watek(self, wid: str) -> dict | None:
         with self._odczyt() as c:
-            return self._watek_z(c.execute(self._WATEK_SQL + " WHERE w.id = ?", (wid,)).fetchone())
+            w = self._watek_z(c.execute(self._WATEK_SQL + " WHERE w.id = ?", (wid,)).fetchone())
+            if w and w.get("proba") and (w["usuniety_at"] is not None or self.meta(proba.META + wid)):
+                w["usuwanie"] = True
+            return w
 
     def lista(self, *, filtr: str = "rozmowy", q: str = "", limit: int = 50,
               przed: tuple | None = None) -> tuple[list[dict], tuple | None]:
@@ -625,7 +628,7 @@ class Rozmowy:
         limit = max(1, min(int(limit or 50), 50))
         warunki, arg = [], []
         if filtr == "kosz":
-            warunki.append("w.usuniety_at IS NOT NULL")
+            warunki.append("w.usuniety_at IS NOT NULL AND substr(w.id, 1, 3) != 'wp_'")
         else:
             warunki.append("w.usuniety_at IS NULL AND w.rodzaj != 'test'")
             if filtr == "archiwum":
@@ -1209,7 +1212,11 @@ class Rozmowy:
     def przebiegi_z_podagentami(self, od: float) -> list[dict]:
         """Zakończone od `od` przebiegi, których kroki niosą identyfikator delegacji `deleg_…` (podagenci w tle):
         obserwator budzi agenta, gdy jego podagenci skończą (Hermes przez api_server nie budzi sam)."""
-        return self._przebiegi("zakonczony_at >= ? AND kroki LIKE '%deleg\\_%' ESCAPE '\\'", (od,))
+        return self._przebiegi("zakonczony_at >= ? AND kroki LIKE '%deleg\\_%' ESCAPE '\\' AND "
+                               "(substr(watek_id, 1, 3) != 'wp_' OR ("
+                               "EXISTS (SELECT 1 FROM watki WHERE id = przebiegi.watek_id AND usuniety_at IS NULL) "
+                               "AND NOT EXISTS (SELECT 1 FROM meta WHERE klucz = ? || przebiegi.watek_id)))",
+                               (od, proba.META))
 
     def przebiegi_watku_z_podagentami(self, wid: str, od: float) -> list[dict]:
         """Przebiegi wątku zlecone od `od` (także trwające), których kroki niosą `deleg_…`: pasek podagentów w panelu."""
