@@ -231,8 +231,9 @@ def test_folder_i_marka_przed_limitem_oraz_link_po_przypomnieniu(skarbiec, pytan
 
 
 @pytest.mark.parametrize("pytanie, awaria", [("Jaki kolor atlasu?", "Błąd atlasu"), ("What color is atlas?", "Atlas failed")])
-def test_przypomnienie_nie_odzywa_wycofanych_faktow_ani_dziennika(skarbiec, pytanie, awaria):
-    sk = skarbiec
+def test_przypomnienie_nie_przywraca_wycofanych_faktow_ani_dziennika(tmp_path, pytanie, awaria):
+    sk = w.Skarbiec(tmp_path / "atlas", tmp_path / "stan")
+    sk.root.mkdir()
     ix = w.Indeks(sk)
     try:
         for i, status in enumerate(("sprzeczna", "do-sprawdzenia", "wycofana", "przestarzala")):
