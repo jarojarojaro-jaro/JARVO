@@ -5,11 +5,11 @@ zgody są główną ochroną. To kontrola, nie izolacja: polecenie terminala mo�
 Plan i uzasadnienie: [docs/NATYWNIE.md, sekcja (d)](../docs/NATYWNIE.md#d-pozwolenia-jak-w-claude-code) i decyzja I08
 (domyślny tryb „projekt”, tryb pełny tylko na jedną sesję).
 
-Wtyczka Hermesa (`plugin/`: `__init__.py`, `obraz.py`, `plugin.yaml`) ma hak `pre_tool_call`, polecenie `/tryb`
-i middleware `tool_execution` z `obraz.py`. Hak zwraca `approve` (prośba trafia do bramki zgód Hermesa: raz, sesja,
-zawsze, odmowa; w CLI, TUI i w HQ przez `/v1/runs`), `block` albo nic. Middleware oddaje wynik narzędzia
-MCP z obrazem (np. `shot` telefonu, który Hermes zamienia na tekst `MEDIA:<plik>`) jako obraz dla modelu głównego
-(koperta `_multimodal`, JPEG o dłuższym boku do 1280 px, tekst wyniku bez zmian), gdy model przyjmuje obraz według
+Wtyczka Hermesa (`plugin/`: `__init__.py`, `windows.py`, `platnosci.py`, `klucze.py`, `obraz.py`, `plugin.yaml`) ma hak
+`pre_tool_call`, polecenie `/tryb` i middleware `tool_execution` z `obraz.py`. Hak zwraca `approve` (prośba trafia do
+bramki zgód Hermesa: raz, sesja, zawsze, odmowa; w CLI, TUI i w HQ przez `/v1/runs`), `block` albo nic. Middleware
+oddaje wynik narzędzia MCP z obrazem (np. `shot` telefonu, który Hermes zamienia na tekst `MEDIA:<plik>`) jako obraz dla
+modelu głównego (koperta `_multimodal`, JPEG o dłuższym boku do 1280 px, tekst wyniku bez zmian), gdy model przyjmuje obraz według
 tej samej bramki co zrzut `computer_use` (wpisy modeli w `jarvo/flota.py`, `MODELE_Z_OBRAZEM`).
 
 | Tryb | Co robi hak |
@@ -61,6 +61,13 @@ Zawsze, w każdym trybie:
   człowieka i w trybie pełnym blokada (na karcie bez tej linii z poradą `kanban_block(kind="needs_input")`). Pozostałe
   narzędzia telefonu wtyczka zostawia Hermesowi. Pod YOLO
   każdy profil ma zablokowany telefon tak jak `computer_use` i `komputer` (od 14.11; wcześniej tylko `jarvo`).
+- płatność i zakup narzędziem bez własnej bramki (każda wtyczka MCP poza `phone` i każde inne narzędzie, którego ta
+  lista nie obejmuje) to jedna prośba z kwotą i odbiorcą, a bez człowieka i pod YOLO blokada z radą
+  ([plugin/platnosci.py](plugin/platnosci.py)). Rozpoznanie bez modelu bierze nazwę, czynność, argumenty (kwota
+  z odbiorcą, numer karty, adres API, wywołanie w wywołaniu) i opis narzędzia, po polsku i po angielsku; odczyty, listy,
+  wyceny, faktury i anulowania przechodzą bez pytania. Prośba pokazuje największą kwotę i to, czego ona nie obejmuje.
+  „Zawsze” niczego nie zapamiętuje, a tryb `platnosci-na-polecenie` tu nie działa, bo obce narzędzie nie pokazuje
+  Jarvowi kasy;
 - prywatny numer właściciela (sumy SHA-256 ostatnich 9 cyfr w `<dane>/jarvo/konfig/prywatne-numery.json`) w tekście
   narzędzi i telefonu = blokada także pod YOLO; w rozmowie z właścicielem Jarvo wpisuje numer, który właściciel
   podał, a poza rozmową wpisują go tylko agenci z `prywatny_numer: true`
@@ -86,7 +93,7 @@ potem plik profilu `<HERMES_HOME>/plugin-data/jarvo-zgody/stan.json` (zapisuje g
 na końcu „auto”. Trybu nie trzymamy w `approvals.mode`, bo wdrożenie nadpisuje `approvals`. Odpowiedź „zawsze”
 zapisuje w `command_allowlist` wąski klucz `plugin_rule:jarvo-zgody:<narzędzie>:<odcisk folderu>:<skrót treści>`.
 
-Testy: `tests/test_zgody.py` i `tests/test_zgody_klucze.py` (atrapa kontekstu wtyczki, bez Hermesa). Budowa i instalacja wtyczki we flocie
+Testy: `tests/test_zgody*.py` (atrapa kontekstu wtyczki, bez Hermesa). Budowa i instalacja wtyczki we flocie
 (`scripts/build.py`, instalator, `jarvo chat --tryb`) to etap E4.
 
 ## Strażnik kluczy
@@ -125,9 +132,10 @@ plików `.env` i `auth.json` danych Jarva i profili, tokenów w domu (`~/.phoneu
 wystąpienie, także w base64 (trzy przesunięcia), URL-encoded i z ucieczkami JSON, na `[klucz ukryty: NAZWA]`. Potem
 wzorce: `redact_sensitive_text` Hermesa (teksty do 64 KB; dłuższe terminal i pliki Hermes redaguje sam), kopia
 `SEKRETY` z `infra/komputer/zasady.py`, `Bearer`/`Basic` z tokenem, hasło w adresie, klucz PEM. Tekst JSON zostaje
-poprawnym JSON-em, obrazy (`data:…;base64`, części `image_url`) i bajty bez zmian, a błąd maskowania zostawia same
-wzorce i wpis w logu. Pomiar 4.12 na serwerze floty: 200 KB i 150 wartości ok. 12 ms (tekst) i 14 ms (JSON
-terminala); test pilnuje progu 40 ms.
+poprawnym JSON-em, obrazy (`data:…;base64`, części `image_url`) i bajty bez zmian, a listy i słowniki są maskowane na
+każdej głębokości. Gdy sejfu nie da się odczytać, działają wartości wczytane wcześniej i wzorce; napis, którego
+maskowanie zawiodło, znika w całości (`[ukryte: maskowanie nie powiodło się]`), a reszta wyniku zostaje. Pomiar 4.12 na serwerze
+floty: 200 KB i 150 wartości ok. 12 ms (tekst) i 14 ms (JSON terminala); test pilnuje progu 40 ms.
 
 **Pomiar fałszywych blokad** (4.12, na sucho, dzienniki kart `kanban/logs` i `process-results`, bez `state.db`):
 ostatnie 7 dni 809 poleceń (707 z kart, w dziennikach kart tylko pierwszy człon polecenia, 102 procesy w tle),
@@ -167,12 +175,20 @@ zawężenia nazwą, czasem albo rozmiarem; `-name '*'` to brak zawężenia); `sh
 w `node`/`perl`/`ruby -e`; `bash -c`, `eval`, `$(…)`; `rsync --delete*`; `git clean -f`, `git reset --hard`,
 `git push --force`/`-f`/`--mirror`/`+gałąź` w chronionym repozytorium (także `git -C`); `truncate`, `dd of=`, `mkfs`,
 `wipefs`; wejście procesu w tle (`process_manage`). Kasowanie rekurencyjne albo wymuszone, którego celów nie da się
-ustalić (zmienna, `$(…)`, pętla, `xargs`), też jest blokowane, z powodem w komunikacie.
+ustalić (zmienna, `$(…)`, pętla, `xargs`), też jest blokowane, z powodem w komunikacie. Zapisy z kodu w `bash -c`, `eval`
+i heredocu powłoki mają te same granice co zapis wprost.
+
+Kod cmd i PowerShella ([plugin/windows.py](plugin/windows.py)) strażnik czyta zasadami tych powłok, na każdym systemie:
+`Remove-Item` i skróty (`ri`, `rm`, `del`…), także z parametrem skróconym albo po dwukropku (`-Path:…`), `del` i `rd`
+z opcjami osobno i sklejonymi (`rd/s/q`), kod z `cmd /c`, `powershell -Command`, `-EncodedCommand` i `iex`, bloki
+`{ … }`, `try`, `ForEach-Object`, `if`, `for`, `call`, `start`, zmianę katalogu i nazwy z przecinkiem. `ri -l` w bashu to
+dokumentacja Ruby, a `-WhatIf` niczego nie kasuje.
 
 Wolno: sprzątać katalog karty i katalogi tymczasowe (także klony repozytoriów w nich), kasować wyniki budowania
 w projekcie (`node_modules`, `dist`, `.svelte-kit`, `__pycache__`), podkatalogi i pojedyncze pliki w drzewie roboczym,
 używać zawężonego `find` (np. `find . -name '*.pyc' -delete`), dopisywać (`>>`), kasować samo dowiązanie (`rm link`).
-Repozytorium zagnieżdżone w kasowanym katalogu strażnik szuka do 4 poziomów w głąb i w najwyżej 3000 katalogach.
+Repozytorium zagnieżdżone w kasowanym katalogu strażnik szuka w całym drzewie, do 6 s na wywołanie; katalogu
+niesprawdzonego do końca nie przepuszcza i radzi kasować po podkatalogu.
 
 ## Strażnik pracowników kart
 
@@ -182,7 +198,8 @@ z rzędu. Teraz, w każdym trybie (z człowiekiem, na karcie, w rutynie i pod YO
 `pkill` i `killall`, które trafiają w:
 
 - pracownika karty kanbana: linia poleceń `… chat -q "work kanban task <karta>"` (tak uruchamia go Hermes) albo
-  `HERMES_KANBAN_TASK` w otoczeniu procesu Hermesa (Linux: `/proc`, macOS: `ps`; Windows: tylko treść polecenia);
+  `HERMES_KANBAN_TASK` w otoczeniu procesu Hermesa (Linux: `/proc`, macOS: `ps`); na Windows widać tylko nazwy
+  i rodziców, więc chronione są `jarvo.exe`, `hermes.exe`, Python uruchomiony przez nie i przodkowie agenta;
 - proces Hermesa, w którym działa wtyczka (rozmowa, brama, sam pracownik karty);
 - wszystkie procesy (`kill -1`) albo grupę procesów z pracownikiem (`kill -- -PGID`);
 - cel albo wzorzec, w którym widać `kanban`, `hermes`, numer karty (`t_` + 8 znaków) albo `$PPID` (`kill $(pgrep -f
@@ -190,7 +207,9 @@ z rzędu. Teraz, w każdym trybie (z człowiekiem, na karcie, w rutynie i pod YO
 
 `pkill` i `killall` sprawdzamy na żywej tablicy procesów jak one same (nazwa albo z `-f` cała linia, `-x`, `-i`,
 `-v`, `-P`, `-g`; `killall -r`, `-I`). Formy jak u strażnika kasowania: owijki (`sudo`, `nice`, `env`), `bash -c`,
-`$(…)`, `xargs`, `python -c` i `execute_code` z `os.kill`/`os.killpg`, wejście procesu w tle.
+`$(…)`, `xargs`, `python -c` i `execute_code` z `os.kill`/`os.killpg`, wejście procesu w tle. `taskkill` i `Stop-Process`
+(`spps`, `kill` w PowerShellu) mają te same granice, także z nazwą po dwukropku, w filtrze i z numerem z `tasklist` albo
+`Get-Process` (potok, pętla, zmienna).
 
 Rada w blokadzie: na karcie `kanban_block(kind="needs_input", reason="…")` albo `kanban_complete(summary="…")`;
 w rozmowie `kanban_block(task_id="<karta>", reason="…")`, po którym pracownika zamyka sam dyspozytor

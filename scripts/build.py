@@ -376,7 +376,11 @@ print(json.dumps(list(dict.fromkeys(klucze))))
 # `python -c` (kontrola środowiska przed renderem), a Jarvo kazał właścicielowi „zatwierdzić polecenie”, czego nie ma
 # gdzie zrobić; u nas Web miał 138 takich odmów w jednym logu. Skrypt w -c i w heredocu czyta strażnik kasowania
 # jarvo-zgody (w każdym trybie, przed tą listą), więc te dwa klucze specjalista ma zatwierdzone z góry.
-WZORCE_SPECJALISTY = ("script execution via -e/-c flag", "script execution via heredoc")
+# `bash -c` tak samo: Hermes zgłasza go dopiero, gdy w poleceniu nie znalazł żadnego groźnego wzorca, a wtyczka daje
+# kodowi w środku te same granice kluczy, kasowania i zapisu co poleceniu wprost. Hermes sprawdza zgodę tylko na pierwszy
+# znaleziony wzorzec, więc klucz, który stoi przed innymi (`bash <<EOF`, `chmod +x && ./x`, restart kontenera), przepuściłby
+# razem ze sobą sudo, kasowanie albo publikację: takich kluczy specjalista nie dostaje.
+WZORCE_SPECJALISTY = ("script execution via -e/-c flag", "script execution via heredoc", "shell command via -c/-lc flag")
 
 
 def wzorce_z_gory(klucze: list[str]) -> list[str]:

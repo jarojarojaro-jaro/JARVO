@@ -12,6 +12,7 @@ pobierz-i-uruchom, ukryte znaki, groźny kod) i zatwierdza albo odrzuca wpis po 
     python3 poczekalnia.py odrzuc <agent> <id> [--powod "…"]
 
 - Odcisk = SHA-256 agenta, id i treści zmiany. Zgoda dotyczy dokładnie tej wersji: inna treść = inny odcisk = brak zgody.
+  Hermes liczy go jeszcze raz z wpisu, który za chwilę wdroży.
 - Ustalenie skanu `high`/`critical` blokuje zatwierdzenie (wpis do odrzucenia albo do przeglądu w repo).
 - `brama_wylaczona`: profil, który sam tworzy skille (`creation_nudge_interval` > 0), a nie ma `write_approval`.
   Wdrożenie przywraca config z repo; do tego czasu zapisy omijają poczekalnię.
@@ -164,13 +165,17 @@ def _rekord(dane: Path, agent: str, pid: str) -> tuple[Path, dict]:
 
 
 # Zastosowanie zmiany kodem Hermesa (to samo co `/skills approve <id>` w czacie agenta), w HERMES_HOME profilu.
+# Skrót liczy się z wpisu, który Hermes zaraz zastosuje: zgoda i skan dotyczyły właśnie tej treści (`odcisk`).
 _ZASTOSUJ = """
-import json, sys
+import hashlib, json, sys
 from tools import write_approval as wa
 from tools.skill_manager_tool import apply_skill_pending
 rec = wa.get_pending(wa.SKILLS, sys.argv[1])
 if not rec:
     print(json.dumps({"success": False, "error": "wpis zniknął"})); sys.exit(0)
+tresc = {"agent": sys.argv[2], "id": rec.get("id"), "payload": rec.get("payload")}
+if hashlib.sha256(json.dumps(tresc, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12] != sys.argv[3]:
+    print(json.dumps({"success": False, "error": "wpis w poczekalni ma inną treść niż ta ze zgody"})); sys.exit(0)
 res = json.loads(apply_skill_pending(rec["payload"]))
 if res.get("success"):
     wa.discard_pending(wa.SKILLS, rec["id"])
@@ -188,30 +193,33 @@ def python_hermesa(src: str) -> str:
     return sys.executable
 
 
-def zastosuj(profil: Path, pid: str) -> dict:
+def zastosuj(profil: Path, pid: str, *, odcisk_zgody: str) -> dict:
     src = os.environ.get("HERMES_SRC")
     if not src:
         return {"success": False, "error": "brak HERMES_SRC w otoczeniu"}
     py = os.environ.get("HERMES_PY") or python_hermesa(src)
     env = {**os.environ, "HERMES_HOME": str(profil), "PYTHONPATH": src}
-    r = subprocess.run([py, "-c", _ZASTOSUJ, pid], cwd=src, env=env, capture_output=True, text=True, encoding="utf-8",
-                       errors="replace", timeout=120)
+    r = subprocess.run([py, "-c", _ZASTOSUJ, pid, profil.name, odcisk_zgody], cwd=src, env=env, capture_output=True,
+                       text=True, encoding="utf-8", errors="replace", timeout=120)
     try:
         return json.loads(r.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
         return {"success": False, "error": (r.stderr or r.stdout).strip()[-300:]}
 
 
-def zatwierdz(dane: Path, agent: str, pid: str, oczekiwany: str, skan=None, wykonaj=zastosuj) -> dict:
+def zatwierdz(dane: Path, agent: str, pid: str, oczekiwany: str, skan=None, wykonaj=None) -> dict:
     profil, r = _rekord(dane, agent, pid)
     teraz = odcisk(agent, r)
     if teraz != oczekiwany:
         return {"ok": False, "powod": f"odcisk {teraz} ≠ {oczekiwany}: wpis zmienił się po zgodzie, poproś o nową"}
+    # Hermes szuka wpisu po `id` z jego treści: plik „a” z id „b” wdrożyłby wpis „b”, którego nikt nie oglądał
+    if r.get("id") != pid:
+        return {"ok": False, "powod": f"wpis {pid} podaje w treści inne id ({r.get('id') or 'brak'}): odrzuć go"}
     ustalenia = skanuj(r.get("payload") or {}, skan)
     if any(u["waga"] in BLOKUJE for u in ustalenia):
         _log(dane, {"agent": agent, "id": pid, "decyzja": "zablokowane", "odcisk": teraz, "ustalenia": ustalenia})
         return {"ok": False, "powod": "skan znalazł ustalenia high/critical: odrzuć wpis", "ustalenia": ustalenia}
-    wynik = wykonaj(profil, r["id"])
+    wynik = wykonaj(profil, pid) if wykonaj else zastosuj(profil, pid, odcisk_zgody=teraz)
     ok = bool(wynik.get("success"))
     _log(dane, {"agent": agent, "id": pid, "decyzja": "zatwierdzone" if ok else "błąd", "odcisk": teraz,
                 "skill": (r.get("payload") or {}).get("name", ""), "wynik": str(wynik.get("message") or wynik.get("error") or "")[:200]})

@@ -33,9 +33,11 @@ o chronione miejsca nie da się zapytać, więc wtyczka je blokuje.
 Telefon (serwer MCP `phone` z PHONEUSE, `jarvo telefon on`): mcp__phone__act i mcp__phone__batch z confirm=true
 (na wierzchu, w args albo w kroku batch) przechodzą bramkę needs_confirm telefonu, więc z człowiekiem to prośba
 z treścią akcji (zgoda = „tak” dla tej jednej akcji, bez zapamiętania), bez człowieka i pod YOLO block. Reszta
-narzędzi telefonu bez zdania wtyczki. Surowe adb do telefonu floty, które steruje ekranem albo go czyta (input,
-uiautomator dump, screencap, am start, monkey), w każdym trybie = block z radą „narzędzie telefonu”, gdy profil ma ten
-telefon w serwerze `phone`, a jego ciało PhoneUse odpowiada na /ping (pamięć 60 s, brak 15 s); bez ciała adb przechodzi.
+narzędzi telefonu bez zdania wtyczki. Płatność i zakup każdym innym narzędziem bez własnej bramki (wtyczki MCP) to
+w każdym trybie jedna prośba z kwotą i odbiorcą, bez człowieka i pod YOLO block (platnosci.py). Surowe adb do telefonu
+floty, które steruje ekranem albo go czyta (input, uiautomator dump, screencap, am start, monkey), w każdym trybie = block
+z radą „narzędzie telefonu”, gdy profil ma ten telefon w serwerze `phone`, a jego ciało PhoneUse odpowiada
+na /ping (pamięć 60 s, brak 15 s); bez ciała adb przechodzi.
 Bez człowieka (karta kanbana, cron, -q, podagent delegate_task, webhook, sesja bez nikogo, kto odpowie na prośbę):
 nigdy approve. Zapisy w katalogu karty, skarbcu (JARVO_KNOWLEDGE_DIR) i misjach (JARVO_MISSIONS_DIR) oraz to, co
 tryb przepuszcza bez pytania w folderze projektu (projekt i pełny), idą dalej; reszta zapisów to block z poradą
@@ -83,14 +85,17 @@ i -exec rm (bez zawężenia nazwą albo czasem), shutil.rmtree/os.removedirs/os.
 here-stringu i execute_code, fs.rmSync/rimraf/rmtree w node/perl/ruby -e, bash -c, eval, $(…), rsync --delete,
 git clean -f, git reset --hard i git push --force/-f/--mirror/+gałąź w chronionym repozytorium, truncate, dd of=,
 mkfs/wipefs, `>`, tee i cp /dev/null na chroniony plik, write_file z pustą treścią, patch usuwający całą treść i V4A
-`*** Delete File`. Rekurencyjne albo wymuszone kasowanie, którego celów nie da się ustalić (zmienna, $(…), xargs,
-glob w nieznanym katalogu), też block. Wolno: sprzątanie katalogu karty i katalogów tymczasowych, wyniki budowania
-w projekcie (node_modules, dist, .svelte-kit, __pycache__), podkatalogi i pojedyncze pliki w drzewie roboczym,
-zawężone find. Blokada idzie do logu (logger.warning) i ma w treści poradę, co zrobić zamiast.
+`*** Delete File`, a z Windows (windows.py) Remove-Item i jego skróty, `del` i `rd`, wołane wprost, przez `cmd /c`,
+`powershell -Command`/`-EncodedCommand`, `iex` i ze standardowego wejścia. Rekurencyjne albo wymuszone kasowanie, którego
+celów nie da się ustalić (zmienna, $(…), xargs, glob w nieznanym katalogu), też block. Wolno: sprzątanie katalogu karty
+i katalogów tymczasowych, wyniki budowania w projekcie (node_modules, dist, .svelte-kit, __pycache__), podkatalogi
+i pojedyncze pliki w drzewie roboczym, zawężone find. Blokada idzie do logu (logger.warning) i ma w treści
+poradę, co zrobić zamiast.
 Strażnik pracowników kart (razem ze strażnikiem kasowania, w każdym trybie): block dla kill, pkill i killall (także
 spod owijek, w bash -c, $(…), xargs, python -c i execute_code z os.kill), które trafiają w pracownika karty kanbana
 (`… chat -q work kanban task <karta>` albo HERMES_KANBAN_TASK w otoczeniu procesu), w proces Hermesa tej wtyczki albo
-we wszystkie procesy (kill -1), oraz dla celu, w którego treści widać kanban, hermes, numer karty albo $PPID. Rada:
+we wszystkie procesy (kill -1), oraz dla celu, w którego treści widać kanban, hermes, numer karty albo $PPID; tak samo
+taskkill i Stop-Process z nazwą, numerem albo listą procesów, w której widać Jarva. Rada:
 kartę zatrzymuje kanban_block albo kanban_complete, bo zabitego pracownika dyspozytor uruchamia od nowa.
 Przypisanie decyzji właścicielowi (w każdym trybie): tekst narzędzi kanbana (komentarz, powód blokady, podsumowanie,
 treść karty) i zapis w misjach albo skarbcu z „decyzja właściciela”, „właściciel zdecydował” i podobnymi bez cytatu
@@ -268,7 +273,7 @@ OPISY_TRYBOW = {
 }
 
 _MAX_POLECENIA = 100_000          # dłuższe polecenie: nie rozbieramy (i tak blokuje je Hermes)
-_MAX_WARIANTOW = 64               # rozwinięcie klamer
+_MAX_WARIANTOW = 1000             # rozwinięcie klamer; więcej = nie wiadomo, co obejmie polecenie
 _MAX_DOPASOWAN = 100              # rozwinięcie globu
 
 _START: Optional[Dict[str, str]] = None              # zmienne z chwili startu (model nie zmieni ich w trakcie)
@@ -893,6 +898,7 @@ class _Polecenie:
     przekierowania: List[Tuple[str, _Slowo]] = field(default_factory=list)
     lacznik: str = ""
     heredoki: List[str] = field(default_factory=list)   # treść heredoców (dane; strażnik kasowania czyta kod w nich)
+    jezyk: str = ""                                     # "" = powłoka, windows.CMD albo windows.POWERSHELL
 
 
 _SEPARATORY = ("&&", "||", ";;", "|&", ";", "|", "&", "(", ")")
@@ -1147,11 +1153,23 @@ def _rozbierz(tekst: str) -> Tuple[List[_Polecenie], bool]:
     return polecenia, bool(stan["zlozone"])
 
 
+def _rozbierz_windows(tekst: str, jezyk: str) -> List[_Polecenie]:
+    """Kod cmd albo PowerShella (windows.py) jako te same proste polecenia, które daje rozbiór powłoki."""
+    rozbierz = _windows.rozbierz_cmd if jezyk == _windows.CMD else _windows.rozbierz_powershell
+    try:
+        polecenia = rozbierz(tekst)
+    except _windows.Nieczytelny as e:
+        raise _Skladnia(str(e)) from e
+    return [_Polecenie([_Slowo(s) for s in p.slowa], [(op, _Slowo(c)) for op, c in p.przekierowania], p.lacznik,
+                       jezyk=jezyk) for p in polecenia]
+
+
 # ------------------------------------------------------------------------------------------------ powłoka: rozwinięcie
 
 _NAZWA_ZM = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _GLOB = {"*": "\ue000", "?": "\ue001", "[": "\ue002"}
 _ODGLOB = {v: k for k, v in _GLOB.items()}
+_ZNACZNIKI = {**_ODGLOB, "\ue003": ","}      # razem z windows.PRZECINEK: rozdzielacz listy celów
 _PRZYPISANIE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\+?=")
 
 
@@ -1218,6 +1236,10 @@ def _zmienne_w(t: str, zmienne: Dict[str, Optional[str]], dom: str, *, nieosloni
     return "".join(wynik)
 
 
+class _ZaDuzoKlamer(Exception):
+    """Zakres w klamrach dłuższy niż _MAX_WARIANTOW: nie wiadomo, co obejmie polecenie."""
+
+
 def _pierwsza_klamra(t: str) -> Optional[Tuple[int, int, List[str]]]:
     i, n = 0, len(t)
     while i < n:
@@ -1241,14 +1263,23 @@ def _pierwsza_klamra(t: str) -> Optional[Tuple[int, int, List[str]]]:
             srodek = t[i + 1:j - 1]
             if czesci:
                 return i, j - 1, czesci + [t[ost:j - 1]]
-            sek = re.fullmatch(r"(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?", srodek)
+            sek = re.fullmatch(r"([+-]?[0-9]+)\.\.([+-]?[0-9]+)(?:\.\.([+-]?[0-9]+))?", srodek)
             if sek:
+                if any(len(g) > 18 for g in sek.groups() if g):
+                    raise _ZaDuzoKlamer
                 a, b = int(sek.group(1)), int(sek.group(2))
                 krok = abs(int(sek.group(3) or 1)) or 1
-                if abs(b - a) // krok > _MAX_WARIANTOW:
-                    return None
+                if abs(b - a) // krok >= _MAX_WARIANTOW:
+                    raise _ZaDuzoKlamer
                 zakres = range(a, b + 1, krok) if a <= b else range(a, b - 1, -krok)
-                return i, j - 1, [str(x) for x in zakres]
+                # `{01..10}`: gdy koniec ma zero wiodące, bash dopełnia zerami wszystkie liczby do szerokości dłuższego
+                # końca razem ze znakiem; `+01` nie dopełnia (test porównuje z prawdziwym bashem)
+                konce = sek.group(1, 2)
+                zera = max(map(len, konce)) if any(re.match(r"-?0[0-9]", k) for k in konce) else 0
+                liczby = [f"{x:0{zera}d}" for x in zakres]
+                if MACOS and zera:                        # bash 3.2 z macOS nie dopełnia: sprawdzamy obie postaci
+                    liczby = list(dict.fromkeys(liczby + [str(x) for x in zakres]))
+                return i, j - 1, liczby
             lit = re.fullmatch(r"([A-Za-z])\.\.([A-Za-z])", srodek)
             if lit:
                 a, b = ord(lit.group(1)), ord(lit.group(2))
@@ -1261,12 +1292,16 @@ def _pierwsza_klamra(t: str) -> Optional[Tuple[int, int, List[str]]]:
 
 
 def _klamry(t: str, glebokosc: int = 0) -> Optional[List[str]]:
-    """Rozwinięcie klamer bash ({a,b}, {1..3}); None, gdy wynik byłby niepewny (niedomknięte klamry z przecinkiem)."""
+    """Rozwinięcie klamer bash ({a,b}, {1..3}, {01..03}); None, gdy wynik byłby niepewny (niedomknięte klamry
+    z przecinkiem) albo za długi."""
     if "{" not in t and "}" not in t:
         return [t]
     if glebokosc > 8:
         return None
-    k = _pierwsza_klamra(t)
+    try:
+        k = _pierwsza_klamra(t)
+    except _ZaDuzoKlamer:
+        return None
     if k is None:
         bez_zm = re.sub(r"\$\{[^}]*\}", "", t)
         if bez_zm.count("{") != bez_zm.count("}") and ("," in bez_zm or ".." in bez_zm):
@@ -1293,6 +1328,8 @@ def _rozwin(slowo: _Slowo, zmienne: Dict[str, Optional[str]], dom: str) -> Optio
             return None
         if rodzaj == "s":
             kawalki = [t]
+        elif rodzaj == ",":
+            kawalki = [_windows.PRZECINEK]
         else:
             if rodzaj == "u" and idx == 0 and t.startswith("~"):
                 koniec = t.find("/")
@@ -1329,7 +1366,7 @@ class _Arg:
 
     @property
     def plaski(self) -> Optional[str]:
-        return None if self.tekst is None else "".join(_ODGLOB.get(ch, ch) for ch in self.tekst)
+        return None if self.tekst is None else "".join(_ZNACZNIKI.get(ch, ch) for ch in self.tekst)
 
 
 def _argumenty(slowo: _Slowo, zmienne: Dict[str, Optional[str]], dom: str) -> List[_Arg]:
@@ -1345,13 +1382,14 @@ def _plaski(slowo: _Slowo, zmienne: Dict[str, Optional[str]], dom: str) -> Optio
     w = _rozwin(slowo, zmienne, dom)
     if not w or len(w) != 1:
         return None
-    return "".join(_ODGLOB.get(ch, ch) for ch in w[0])
+    return "".join(_ZNACZNIKI.get(ch, ch) for ch in w[0])
 
 
 def _sciezki_celu(tekst: str, cwd: Optional[str], dom: str) -> Optional[List[str]]:
     """Rzeczywiste ścieżki jednego wariantu celu; glob: katalog przed pierwszym znakiem globu + to, co pasuje."""
     if tekst in _URZADZENIA_PUSTE or (WINDOWS and tekst.lower() in ("nul", "nul:")):
         return []
+    tekst = tekst.replace(_windows.PRZECINEK, ",")
     znaki = [i for i, ch in enumerate(tekst) if ch in _ODGLOB]
     if not znaki:
         r = _realna(tekst, cwd, powloka=True, dom=dom)
@@ -1645,6 +1683,17 @@ def _sed(argi: List[_Arg]) -> Tuple[str, List[_Arg], bool]:
     return ("odczyt" if bezpieczny else "inne"), [], nieznane
 
 
+def _git_opcja_z_dzialaniem(sub: str, opcja: str) -> bool:
+    """Opcja, z którą odczyt gita uruchamia program albo pisze do pliku. Git przyjmuje też skrót długiej opcji
+    (`--open=program`), a `git grep` kilka krótkich razem (`-nOprogram`)."""
+    if opcja.startswith("--"):
+        nazwa = opcja.split("=", 1)[0]
+        return any(opcja.startswith(p) or (len(nazwa) > 2 and p.startswith(nazwa))
+                   for p in ("--output", "--open-files-in-pager", "--ext-diff"))
+    # po -e, -f, -A, -B, -C i -m reszta słowa jest wartością tej opcji
+    return opcja.startswith("-O") or (sub == "grep" and re.match(r"-[^efABCmO]*O", opcja) is not None)
+
+
 def _git_odczyt(teksty: List[Optional[str]]) -> bool:
     i = 0
     while i < len(teksty) and (teksty[i] or "").startswith("-"):
@@ -1659,8 +1708,7 @@ def _git_odczyt(teksty: List[Optional[str]]) -> bool:
     if i >= len(teksty):
         return True
     sub, reszta = teksty[i], teksty[i + 1:]
-    if sub is None or any(r is None or r.startswith(("--output", "-O", "--open-files-in-pager", "--ext-diff"))
-                          for r in reszta):
+    if sub is None or any(r is None or _git_opcja_z_dzialaniem(sub, r) for r in reszta):
         return False
     if sub in _GIT_ODCZYT:
         return True
@@ -1747,18 +1795,21 @@ def _jedno_slowo(slowo: _Slowo, wartosci: Any) -> bool:
 
 
 def _analizuj_terminal(polecenie: str, cwd0: Optional[str], dom: str, kasowania: Optional[List["_Kasowanie"]] = None,
-                       glebokosc: int = 0) -> _Analiza:
+                       glebokosc: int = 0, jezyk: str = "") -> _Analiza:
     """Cele zapisu, programy spoza listy tylko do odczytu i to, czego nie da się ocenić; cwd idzie za `cd`.
-    `kasowania`: lista, do której strażnik kasowania zbiera usunięcia i nadpisania (także z $(…), bash -c, python -c
-    i heredoców); `glebokosc` liczy te zagnieżdżenia."""
+    `kasowania`: lista, do której strażnik kasowania zbiera usunięcia i nadpisania (także z $(…), bash -c, python -c,
+    cmd /c, powershell -c i heredoców); `glebokosc` liczy te zagnieżdżenia, a `jezyk` mówi, czyj to kod."""
     a = _Analiza()
+    ps = jezyk == _windows.POWERSHELL
+    # wpisy polecenia nadrzędnego rozstrzyga jego treść, a nie kod z `iex` albo `cmd /c`
+    wczesniejsze = len(kasowania) if jezyk and kasowania is not None else 0
     if len(polecenie) > _MAX_POLECENIA:
         a.nieznane, a.tylko_odczyt = True, False
         if kasowania is not None:
             _kasowanie_nierozebrane(polecenie, "polecenie za długie, żeby je rozebrać", kasowania)
         return a
     try:
-        polecenia, zlozone = _rozbierz(polecenie)
+        polecenia, zlozone = (_rozbierz_windows(polecenie, jezyk), True) if jezyk else _rozbierz(polecenie)
     except _Skladnia as e:
         a.nieznane, a.tylko_odczyt = True, False
         if kasowania is not None:
@@ -1768,12 +1819,13 @@ def _analizuj_terminal(polecenie: str, cwd0: Optional[str], dom: str, kasowania:
     cwd: Optional[str] = cwd0
     zmienne: Dict[str, Optional[str]] = {"PWD": cwd0}
     w_potoku = False
+    odlozone: List[Optional[str]] = []        # katalogi z pushd w cmd i PowerShellu
     for p in polecenia:
-        if kasowania is not None:
+        if kasowania is not None and not jezyk:       # cmd i PowerShell oddają treść nawiasów jako osobne polecenia
             _kasowania_podstawien(p, cwd, dom, kasowania, glebokosc)
         slowa = list(p.slowa)
         przypisania: List[_Slowo] = []
-        while slowa and slowa[0].czesci[0][0] == "u" and _PRZYPISANIE.match(slowa[0].czesci[0][1]):
+        while not jezyk and slowa and slowa[0].czesci[0][0] == "u" and _PRZYPISANIE.match(slowa[0].czesci[0][1]):
             przypisania.append(slowa.pop(0))
         for s in przypisania:                 # X=… przed poleceniem albo samo: groźna zmienna zmienia programy
             if _ZMIENNE_GROZNE.match(_PRZYPISANIE.match(s.czesci[0][1]).group(1)):
@@ -1784,6 +1836,8 @@ def _analizuj_terminal(polecenie: str, cwd0: Optional[str], dom: str, kasowania:
             if _jedno_slowo(slowa[0], _NAGLOWKI):
                 slowa = []                    # `for x in …`, `case … in`, `function f`: to nie polecenie
                 break
+            slowa.pop(0)
+        if ps and slowa and slowa[0].surowe().lower() == "return":
             slowa.pop(0)
         cele: List[_Arg] = []
         rodzaj = "pusty"
@@ -1801,14 +1855,20 @@ def _analizuj_terminal(polecenie: str, cwd0: Optional[str], dom: str, kasowania:
                 a.nieznane = True
             else:
                 goly = not re.search(r"[\\/]", nazwa)
-                prog = re.split(r"[\\/]", nazwa)[-1].lower()
-                for rozsz in (".exe", ".cmd", ".bat", ".com"):
-                    if prog.endswith(rozsz) and len(prog) > len(rozsz):
-                        prog = prog[: -len(rozsz)]
                 argi = [x for s in slowa[1:] for x in _argumenty(s, zmienne, dom)]
+                # `rd/s/q cel` bez `cmd /c`; samo `del/a` to program z katalogu `del`
+                sklejone = _windows.program_z_opcjami(nazwa, _Arg("", "")) if len(slowa) > 1 else None
+                if sklejone:
+                    nazwa, argi = sklejone[0], [sklejone[1], *argi]
+                prog = _nazwa_programu(nazwa)
+                if jezyk:
+                    prog, argi = _windows.przejscie(jezyk, prog, argi)
                 rodzaj, cele, niez = _klasyfikuj(prog, goly, argi)
                 if kasowania is not None:
-                    _kasowania_polecenia(prog, argi, p, cwd, dom, kasowania, glebokosc)
+                    wewnatrz = _kasowania_polecenia(prog, argi, p, cwd, dom, kasowania, glebokosc)
+                    if wewnatrz:              # zapis z `bash -c` i `eval` ma te same granice co zapis wprost
+                        a.cele += wewnatrz
+                        a.tylko_odczyt = False
                 a.nieznane = a.nieznane or niez
                 if rodzaj == "inne":
                     a.inne.append(_maskuj(prog)[:40])
@@ -1829,12 +1889,18 @@ def _analizuj_terminal(polecenie: str, cwd0: Optional[str], dom: str, kasowania:
                             zmienne[m.group(1)] = None if m.group(0).endswith("+=") else t[m.end():]
                         elif prog == "unset" and t:
                             zmienne[t] = None
-                elif rodzaj == "cd" and p.lacznik in ("", ";", "&&", "||", "\n") and not w_potoku:
+                elif rodzaj == "cd" and (ps or (p.lacznik in ("", ";", "&&", "||", "\n") and not w_potoku)):
+                    # w PowerShellu zmiana katalogu w potoku i w bloku { } zostaje po nich
                     cel_cd = argi[0].plaski if argi else None
-                    if prog == "popd" or cel_cd == "-":
+                    if prog == "pushd":
+                        odlozone.append(cwd)
+                    if prog == "popd" and jezyk:
+                        cwd = odlozone.pop() if odlozone else None
+                    elif prog == "popd" or cel_cd == "-" or (not argi and w_potoku):
                         cwd = None
                     elif not argi:
-                        cwd = _realna(dom, None)
+                        if jezyk != _windows.CMD:              # `cd` bez celu w cmd tylko wypisuje katalog
+                            cwd = _realna(dom, None)
                     elif (os.environ.get("CDPATH") and cel_cd and not os.path.isabs(_z_msys(cel_cd))
                           and not cel_cd.startswith((".", "~"))):
                         cwd = None            # CDPATH: `cd x` może trafić w zupełnie inny katalog
@@ -1862,7 +1928,7 @@ def _analizuj_terminal(polecenie: str, cwd0: Optional[str], dom: str, kasowania:
     if a.nieznane:
         a.tylko_odczyt = False
     if kasowania is not None:
-        _zabijanie_z_potoku(polecenie, kasowania)
+        _zabijanie_z_potoku(polecenie, kasowania, jezyk, wczesniejsze)
     return a
 
 
@@ -1880,14 +1946,17 @@ _NADPISUJACE = frozenset({">", ">|", "&>", ">&"})
 _WYNIKI_BUDOWANIA = frozenset({"node_modules", "dist", "build", ".svelte-kit", "__pycache__", ".next", ".nuxt",
                                ".turbo", ".parcel-cache", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox",
                                ".nox", "coverage", "htmlcov", "target", ".gradle", ".venv", "venv", ".cache"})
-_SKAN_KATALOGOW = 3000            # ile katalogów najwyżej przeglądamy, szukając repozytorium w kasowanym drzewie
-_SKAN_GLEBOKOSC = 4
+# tyle najwyżej trwa w jednym wywołaniu szukanie repozytoriów w kasowanych drzewach; drzewa niesprawdzonego do końca nie
+# przepuszczamy (hak dłuższy niż 30 s Hermes blokuje i wycisza)
+_SKAN_CZAS_S = 6.0
 _MAX_ZAGNIEZDZEN = 4              # $(…), bash -c, python -c z os.system… w sobie
 _POWLOKI = frozenset({"sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "yash"})
 _PYTHON = re.compile(r"^(?:python|pypy|py)(?:\d+(?:\.\d+)*)?w?$")
 _INNE_JEZYKI = {"node": ("-e", "--eval", "-p", "--print"), "bun": ("-e", "--eval", "-p", "--print"),
                 "deno": ("eval",), "perl": ("-e", "-E"), "ruby": ("-e",), "php": ("-r",)}
 _KASUJACE_PROGRAMY = frozenset({"rm", "shred", "unlink"})
+# kasowanie w PowerShellu (`Remove-Item` i skróty) i w cmd (`del`, `rd`)
+_KASUJACE_WINDOWS = frozenset({"remove-item", "del", "erase", "rd"})
 _FORMATUJACE = re.compile(r"^(?:mkfs(?:\..+)?|mke2fs|mkswap|wipefs|blkdiscard|mkntfs|mkdosfs|newfs(?:_.+)?)$")
 # owijki, pod którymi działa inny program: (krótkie opcje z wartością, długie opcje z wartością, ile pozycyjnych
 # argumentów owijki przed programem)
@@ -1927,7 +1996,8 @@ _RSYNC_Z_WARTOSCIA = frozenset({
 # słowa, po których w poleceniu, którego nie umiemy rozebrać, widać kasowanie
 _KASUJACE_RE = re.compile(
     r"(?<![\w.-])(?:rm|shred|unlink|truncate|wipefs|mkfs(?:\.\w+)?|rmtree|removedirs|rm_rf|rmSync)(?![\w-])"
-    r"|(?<![\w-])-delete\b|--del(?:ete)?\b|\bgit\b[^\n]*?\b(?:clean|reset|push)\b|\bdd\b[^\n]*?\bof=")
+    r"|(?<![\w-])-delete\b|--del(?:ete)?\b|\bgit\b[^\n]*?\b(?:clean|reset|push)\b|\bdd\b[^\n]*?\bof="
+    r"|(?i:\bRemove-Item\b|\b(?:rd|rmdir|del|erase)\s+//?[sqf]\b|(?<![\w./\\-])(?:rd|rmdir|del|erase)//?[sqf]\b)")
 _OBCE_KASOWANIE = re.compile(
     r"(?:\.(?:rmSync|rmdirSync|rm|rmdir)\b|\brimraf(?:\.sync)?|\bFileUtils\.(?:rm_rf|rm_r|remove_dir|"
     r"remove_entry(?:_secure)?)|\brmtree|\bremove_tree|\bDeno\.remove)\s*\(?\s*(?:(['\"])([^'\"\n]*)\1)?")
@@ -1964,6 +2034,7 @@ class _Krytyczne:
     konfig_k: Optional[str] = None
     # pojedynczy plik w danych Jarva wolno usunąć tylko tu: robocze wyżej i katalogi robocze profili (ROBOCZE_PROFILU)
     robocze_plikow: List[str] = field(default_factory=list)
+    termin: float = 0.0               # do kiedy (time.monotonic) wolno szukać repozytoriów w kasowanych drzewach
 
 
 def _domy() -> List[str]:
@@ -2022,7 +2093,8 @@ def _krytyczne(m: _Miejsca) -> _Krytyczne:
     robocze = [k for k, _ in cale if any(_wewnatrz(k, j) for j, _ in jarvo)]
     jednorazowe = [k for k in (_k_realny(t) for t in _tymczasowe()) if k] + \
         [k for k, opis in cale if opis == "katalogi robocze kart"]
-    return _Krytyczne(cale, wnetrze, jarvo, robocze, jednorazowe, m.konfig_k, robocze + list(m.robocze))
+    return _Krytyczne(cale, wnetrze, jarvo, robocze, jednorazowe, m.konfig_k, robocze + list(m.robocze),
+                      time.monotonic() + _SKAN_CZAS_S)
 
 
 def _korzen_repo(p: str) -> Optional[str]:
@@ -2040,40 +2112,29 @@ def _korzen_repo(p: str) -> Optional[str]:
     return None
 
 
-def _repo_w_srodku(katalog: str) -> Optional[str]:
-    """Pierwsze repozytorium git w drzewie (bez dowiązań i wyników budowania); przegląd ograniczony, więc w ogromnym
-    drzewie może go nie znaleźć."""
-    kolejka = collections.deque([(katalog, 0)])
-    odwiedzone = 0
+def _repo_w_srodku(katalog: str, termin: float) -> Tuple[Optional[str], bool]:
+    """(pierwsze repozytorium git w całym drzewie, czy zdążyliśmy przejrzeć wszystko do `termin`); bez dowiązań
+    i wyników budowania."""
+    kolejka = collections.deque([katalog])
     while kolejka:
-        d, gl = kolejka.popleft()
+        if time.monotonic() >= termin:
+            return None, False
+        d = kolejka.popleft()
         try:
             with os.scandir(d) as it:
                 wpisy = list(it)
         except OSError:
             continue
         if any(e.name == ".git" for e in wpisy):
-            return d
+            return d, True
         for e in wpisy:
             try:
                 if e.name in _WYNIKI_BUDOWANIA or not e.is_dir(follow_symlinks=False):
                     continue
             except OSError:
                 continue
-            odwiedzone += 1
-            if odwiedzone > _SKAN_KATALOGOW:
-                return None
-            if gl + 1 <= _SKAN_GLEBOKOSC:
-                kolejka.append((e.path, gl + 1))
-    return None
-
-
-def _nazwa_programu(nazwa: str) -> str:
-    prog = re.split(r"[\\/]", nazwa)[-1].lower()
-    for rozsz in (".exe", ".cmd", ".bat", ".com"):
-        if prog.endswith(rozsz) and len(prog) > len(rozsz):
-            return prog[: -len(rozsz)]
-    return prog
+            kolejka.append(e.path)
+    return None, True
 
 
 def _caly_glob(tekst: str) -> bool:
@@ -2134,11 +2195,13 @@ def _kasowanie_nierozebrane(tekst: str, powod: str, wynik: List[_Kasowanie]) -> 
                                 uwaga=f"{powod}, a widać w nim kasowanie"))
 
 
-def _zagniezdzone_polecenie(tekst: str, cwd: Optional[str], dom: str, wynik: List[_Kasowanie], glebokosc: int) -> None:
+def _zagniezdzone_polecenie(tekst: str, cwd: Optional[str], dom: str, wynik: List[_Kasowanie], glebokosc: int,
+                            jezyk: str = "") -> List[Tuple[str, Optional[List[str]]]]:
+    """Kasowania z kodu w kodzie idą do `wynik`; oddaje cele jego zapisów (jak _Analiza.cele)."""
     if glebokosc >= _MAX_ZAGNIEZDZEN:
         _kasowanie_nierozebrane(tekst, "polecenie zagnieżdżone zbyt głęboko", wynik)
-        return
-    _analizuj_terminal(tekst, cwd, dom, wynik, glebokosc + 1)
+        return []
+    return _analizuj_terminal(tekst, cwd, dom, wynik, glebokosc + 1, jezyk).cele
 
 
 def _kasowania_podstawien(p: _Polecenie, cwd: Optional[str], dom: str, wynik: List[_Kasowanie],
@@ -2395,11 +2458,195 @@ def _git(argi: List["_Arg"], cwd: Optional[str], dom: str, wynik: List[_Kasowani
                                 uwaga="nie wiadomo, w którym repozytorium (katalog ze zmiennej albo po `cd -`)"))
 
 
+def _usun_windows(prog: str, argi: List["_Arg"], jezyk: str, cwd: Optional[str], dom: str,
+                  wynik: List[_Kasowanie]) -> None:
+    """Remove-Item (`ri`, `rm`, `del`…) z parametrami PowerShella i `del`/`rd` z opcjami cmd, także sklejonymi."""
+    rek = wym = False
+    cele: List[_Arg] = []
+    i = 0
+    while i < len(argi):
+        a = argi[i]
+        i += 1
+        opcje = [] if prog == "rm" else _windows.opcje_cmd(a)     # `rm` nie jest poleceniem cmd: `/s` to jego ścieżka
+        if len(argi) == 1 and [o for o, _ in opcje] == ["?"]:
+            return
+        if opcje and all(_windows.opcja_kasowania(o, len(opcje) > 1) for o, _ in opcje):
+            rek = rek or any(o == "s" for o, _ in opcje)
+            wym = wym or any(o in ("q", "f") for o, _ in opcje)
+            continue
+        # cmd nie zna parametrów PowerShella: `rd /s /q C:\kat -WhatIf` kasuje katalog i szuka drugiego o nazwie `-WhatIf`
+        parametr = None if jezyk == _windows.CMD and prog != "rm" else _windows.parametr(a)
+        if parametr is None:
+            cele += _cele_windows(a, jezyk)
+            continue
+        o, wartosc = parametr
+        # pwsh na Linuksie i macOS woła `rm` z Uniksa: `-rf`, `--recursive`
+        if prog == "rm" and (o.startswith("-") or all(z in "rfidv" for z in o)):
+            rek = rek or o == "-recursive" or (not o.startswith("-") and "r" in o)
+            wym = wym or o == "-force" or (not o.startswith("-") and "f" in o)
+        elif o == "wi" or (len(o) > 1 and "whatif".startswith(o)):
+            if _windows.przelacznik(wartosc):
+                return
+        elif "recurse".startswith(o):
+            rek = _windows.przelacznik(wartosc) is not False
+        elif "force".startswith(o) and o != "f":
+            wym = _windows.przelacznik(wartosc) is not False
+        elif _windows.skrot(o, _windows.REMOVE_ITEM):
+            cel, i = _windows.wartosc_opcji(wartosc, argi, i)
+            if cel is not None:
+                cele += _cele_windows(cel, jezyk, doslownie=o == "lp" or "literalpath".startswith(o))
+        elif wartosc is None and _windows.skrot(o, _windows.Z_WARTOSCIA):
+            i += 1
+    if not cele:
+        wynik.append(_Kasowanie(prog, "xargs", None, "", rek, wym))
+    forma = prog + (" (rekurencyjnie)" if rek else "") + (" (na siłę)" if wym else "")
+    for a in cele:
+        _dodaj_cel(wynik, a, cwd, dom, forma, "usun" if rek else "plik", rek=rek, wym=wym)
+
+
+def _cele_windows(a: "_Arg", jezyk: str, *, doslownie: bool = False) -> List["_Arg"]:
+    """Cele jednego słowa: `Remove-Item a,b` ma dwa, `Remove-Item 'a, b'` jeden. W samym bashu cudzysłowów już nie widać,
+    więc liczy się i całe słowo, i jego części. Gwiazdka działa w cmd i PowerShellu także w cudzysłowie, a po
+    `-LiteralPath` (`doslownie`) wcale."""
+    if a.tekst is None:
+        return [a]
+    kawalki = a.tekst.split(_windows.PRZECINEK if jezyk else ",")
+    if not jezyk and len(kawalki) > 1:
+        kawalki.append(a.tekst)
+    if doslownie:
+        zamiana = _ODGLOB
+    else:
+        zamiana = {z: g for z, g in _GLOB.items() if z != "[" or jezyk == _windows.POWERSHELL}
+    cele = [_Arg("".join(zamiana.get(z, z) for z in k), "") for k in kawalki if k]
+    for cel in cele:
+        cel.pokaz = _maskuj(cel.plaski)[:120]
+    return cele
+
+
+def _kod_z_argumentow(argi: List["_Arg"], wynik: List[_Kasowanie]) -> List[str]:
+    """Kod cmd albo PowerShella z argumentów; kod o nieznanej treści trafia do `wynik` tak jak w bashu."""
+    if any(a.plaski is None for a in argi):
+        _kasowanie_nierozebrane(" ".join(a.pokaz for a in argi), "polecenie z nieznaną treścią ($…)", wynik)
+        return []
+    slowa = [a.plaski for a in argi]
+    if len(slowa) > 1:                        # `cmd /c rd "C:\Moje pliki"`: słowo ze spacją zostaje jednym słowem
+        slowa = [f'"{s}"' if " " in s and '"' not in s else s for s in slowa]
+    return [" ".join(slowa)]
+
+
+def _kod_powershella(argi: List["_Arg"], p: _Polecenie, wynik: List[_Kasowanie]) -> List[str]:
+    """Kod z `-Command`, z `-EncodedCommand` i ze standardowego wejścia. Skrypt z pliku (`-File`) jest tym samym, czym
+    `bash plik.sh`: strażnik kasowania go nie czyta, o zgodę pyta ogólna reguła dla programów."""
+    i = 0
+    przyklejony = None
+    while i < len(argi):
+        parametr = _windows.parametr_powershella(argi[i])
+        if parametr is None:
+            break
+        i += 1
+        o, wartosc = parametr
+        if o == "cwa" or "commandwithargs".startswith(o):
+            przyklejony = wartosc
+            break
+        if o == "ec" or "encodedcommand".startswith(o):
+            zakodowany, i = _windows.wartosc_opcji(wartosc, argi, i)
+            if zakodowany is None:
+                return []
+            kod = _windows.kod_z_base64(zakodowany.plaski) if zakodowany.plaski is not None else None
+            if kod is None:
+                _kasowanie_nierozebrane(zakodowany.pokaz, "zakodowane polecenie, którego nie da się odczytać", wynik)
+                return []
+            return [kod]
+        if "file".startswith(o):
+            plik, i = _windows.wartosc_opcji(wartosc, argi, i)
+            if plik is None or plik.plaski != "-":
+                return []
+        elif (wartosc is None and not _windows.przelacznik_programu(o) and i < len(argi)
+              and _windows.parametr(argi[i]) is None):
+            i += 1
+    return _kod_z_argumentow([przyklejony] * (przyklejony is not None) + argi[i:], wynik) + _kod_z_wejscia(p)
+
+
+def _kod_powloki_windows(prog: str, argi: List["_Arg"], p: _Polecenie,
+                         wynik: List[_Kasowanie]) -> Optional[Tuple[str, List[str]]]:
+    """(język, kod), który wykona `cmd`, `powershell` albo `iex`; None, gdy `prog` to inny program."""
+    if prog == "cmd":
+        for i, a in enumerate(argi):
+            kod = _windows.kod_po_opcji_cmd(a)
+            if kod:
+                return _windows.CMD, _kod_z_argumentow([k for k in kod if k is not None] + argi[i + 1:], wynik)
+        return _windows.CMD, _kod_z_wejscia(p)
+    if prog in ("powershell", "pwsh"):
+        return _windows.POWERSHELL, _kod_powershella(argi, p, wynik)
+    if p.jezyk != _windows.POWERSHELL or prog not in ("iex", "invoke-expression"):
+        return None
+    slowa: List[_Arg] = []                    # `-Command` nazywa jedyny parametr, a kod stoi po nim albo po dwukropku
+    i = 0
+    while i < len(argi):
+        parametr = _windows.parametr(argi[i])
+        if parametr is None:
+            slowa.append(argi[i])
+        elif "command".startswith(parametr[0]):
+            slowa += [w for w in parametr[1:] if w is not None]
+        elif parametr[1] is None and _windows.skrot(parametr[0], _windows.Z_WARTOSCIA):
+            i += 1
+        i += 1
+    return _windows.POWERSHELL, _kod_z_argumentow(slowa, wynik)
+
+
+def _polecenie_windows(prog: str, argi: List["_Arg"], p: _Polecenie, cwd: Optional[str], dom: str,
+                       wynik: List[_Kasowanie], glebokosc: int) -> bool:
+    """Polecenia cmd i PowerShella, także wołane z basha; False, gdy `prog` nie jest z Windows."""
+    def parametry_ps(nazwy: Tuple[str, ...]) -> bool:
+        # `rm`, `rmdir`, `kill` i `ri` (dokumentacja Ruby) są też w Uniksie: po opcji widać, które to, a w PowerShellu
+        # znaczą zawsze jedno
+        if p.jezyk == _windows.POWERSHELL:
+            return True
+        for a in itertools.takewhile(lambda a: a.tekst != "--", argi):
+            parametr = _windows.parametr(a)
+            if parametr and (len(parametr[0]) > 1 or parametr[1] is not None) and _windows.skrot(parametr[0], nazwy):
+                return True
+        return False
+
+    def rmdir_cmd() -> bool:
+        opcje = [[o for o, _ in _windows.opcje_cmd(a)] for a in argi]
+        return any("s" in o and all(_windows.opcja_kasowania(x, len(o) > 1) for x in o) for o in opcje)
+
+    if (prog in _KASUJACE_WINDOWS or (prog in ("rm", "rmdir", "ri") and parametry_ps(_windows.REMOVE_ITEM))
+            or (prog == "rmdir" and rmdir_cmd())):
+        _usun_windows(prog, argi, p.jezyk, cwd, dom, wynik)
+        return True
+    if prog == "taskkill":
+        _taskkill(argi, wynik)
+        return True
+    if prog in ("stop-process", "spps") or (prog == "kill" and parametry_ps(("name", "processname", "id", "force"))):
+        _stop_process(argi, wynik)
+        # pwsh na Linuksie i macOS woła tu `kill` z Uniksa (`kill -9 -1`)
+        sygnal = (argi[0].plaski or "") if argi else ""
+        if prog == "kill" and sygnal.startswith("-") and (sygnal == "-s" or _SYGNAL.fullmatch(sygnal[1:])):
+            _kill(argi, wynik)
+        return True
+    kod = _kod_powloki_windows(prog, argi, p, wynik)
+    if kod is None:
+        return False
+    for tresc in kod[1]:
+        _zagniezdzone_polecenie(tresc, cwd, dom, wynik, glebokosc, kod[0])
+    return True
+
+
 def _kasowania_polecenia(prog: str, argi: List["_Arg"], p: _Polecenie, cwd: Optional[str], dom: str,
-                         wynik: List[_Kasowanie], glebokosc: int) -> None:
-    """Usunięcia i nadpisania jednego prostego polecenia (po rozwinięciu słów), także spod owijek i w kodzie."""
+                         wynik: List[_Kasowanie], glebokosc: int) -> List[Tuple[str, Optional[List[str]]]]:
+    """Usunięcia i nadpisania jednego prostego polecenia (po rozwinięciu słów), także spod owijek i w kodzie. Oddaje cele
+    zapisów z kodu powłoki, który to polecenie wykona (`bash -c`, `eval`, heredoc)."""
+    cele: List[Tuple[str, Optional[List[str]]]] = []
+    _zbierz_kasowania(prog, argi, p, cwd, dom, wynik, glebokosc, cele)
+    return cele
+
+
+def _zbierz_kasowania(prog: str, argi: List["_Arg"], p: _Polecenie, cwd: Optional[str], dom: str,
+                      wynik: List[_Kasowanie], glebokosc: int, cele: List[Tuple[str, Optional[List[str]]]]) -> None:
     prog, argi, cwd, xargs = _bez_owijek(prog, argi, cwd, dom)
-    if not prog:
+    if not prog or _polecenie_windows(prog, argi, p, cwd, dom, wynik, glebokosc):
         return
     if prog in _ZABIJAJACE:
         if xargs:                                  # cele z potoku: ocenia je _analizuj_terminal po treści polecenia
@@ -2471,18 +2718,18 @@ def _kasowania_polecenia(prog: str, argi: List["_Arg"], p: _Polecenie, cwd: Opti
                     if kod.plaski is None:
                         _kasowanie_nierozebrane(kod.pokaz, "polecenie z nieznaną treścią ($…)", wynik)
                     else:
-                        _zagniezdzone_polecenie(kod.plaski, cwd, dom, wynik, glebokosc)
+                        cele += _zagniezdzone_polecenie(kod.plaski, cwd, dom, wynik, glebokosc)
                 return
             if not t.startswith(("-", "+")):
                 return                             # skrypt z pliku: nie czytamy go
             i += 2 if t in ("-o", "+o", "-O", "+O", "--rcfile", "--init-file") else 1
         for tresc in _kod_z_wejscia(p):
-            _zagniezdzone_polecenie(tresc, cwd, dom, wynik, glebokosc)
+            cele += _zagniezdzone_polecenie(tresc, cwd, dom, wynik, glebokosc)
     elif prog == "eval":
         if any(t is None for t in teksty):
             _kasowanie_nierozebrane(" ".join(a.pokaz for a in argi), "eval z nieznaną treścią ($…)", wynik)
         else:
-            _zagniezdzone_polecenie(" ".join(t for t in teksty if t is not None), cwd, dom, wynik, glebokosc)
+            cele += _zagniezdzone_polecenie(" ".join(t for t in teksty if t is not None), cwd, dom, wynik, glebokosc)
     elif _PYTHON.match(prog):
         i = 0
         while i < len(argi):
@@ -2724,8 +2971,11 @@ def _ja() -> int:
 
 
 def _procesy() -> List[_Proces]:
-    """Procesy komputera: /proc na Linuksie, `ps` na macOS; na Windows pusto (zostaje sprawdzanie treści polecenia)."""
+    """Procesy komputera: /proc na Linuksie, `ps` na macOS, migawka systemu na Windows (nazwy i rodzice, bez całych
+    poleceń, więc karty pracownika tam nie widać)."""
     wynik: List[_Proces] = []
+    if WINDOWS:
+        return [_Proces(pid, rodzic, -1, _nazwa_programu(exe), "", exe) for pid, rodzic, exe in _windows.procesy()]
     if os.path.isdir("/proc/self"):
         for wpis in os.scandir("/proc"):
             if not wpis.name.isdigit():
@@ -2753,7 +3003,7 @@ def _procesy() -> List[_Proces]:
                 except OSError:
                     pass
             wynik.append(p)
-    elif not WINDOWS:
+    else:
         import subprocess
         try:
             wyjscie = subprocess.run(["ps", "-axww", "-o", "pid=,ppid=,pgid=,args="], capture_output=True, text=True,
@@ -2775,8 +3025,12 @@ def _chronione() -> List[Tuple[_Proces, str]]:
     """Procesy, których agent nie zabija, z opisem: pracownicy kart i proces Hermesa, w którym działa ta wtyczka."""
     ja = _ja()
     wynik: List[Tuple[_Proces, str]] = []
-    for p in _procesy():
-        if p.karta:
+    procesy = _procesy()
+    nasze = _windows.chronione_pidy([(p.pid, p.ppid, p.program) for p in procesy], ja) if WINDOWS else set()
+    for p in procesy:
+        if p.pid in nasze and p.pid != ja:
+            wynik.append((p, f"proces Jarva albo Hermesa ({p.program})"))
+        elif p.karta:
             wynik.append((p, f"pracownika karty {p.karta}" + (" (to Ty)" if p.pid == ja else "")))
         elif p.pid == ja:
             wynik.append((p, "proces Hermesa, w którym działasz (rozmowa albo brama)"))
@@ -2973,17 +3227,109 @@ def _zabijanie(prog: str, argi: List["_Arg"], wynik: List[_Kasowanie]) -> None:
         _pkill(prog, argi, wynik)
 
 
-def _zabijanie_z_potoku(polecenie: str, kasowania: List[_Kasowanie]) -> None:
-    """`… | xargs kill`: PID-y przychodzą z potoku; blokada, gdy w poleceniu widać Hermesa, kanban albo numer karty."""
-    slad = _SLOWA_PRACOWNIKA.search(polecenie)
-    for i in range(len(kasowania) - 1, -1, -1):
+def _nazwa_naszego(wzorzec: str) -> bool:
+    """Czy nazwa programu z taskkill albo Stop-Process (`*` = dowolna reszta) trafia w Jarva, Hermesa albo proces,
+    w którym działa agent. Na Windows wszystkie usługi Jarva działają jako `jarvo.exe`."""
+    w = wzorzec.strip().lower()
+    w = w[:-4] if w.endswith(".exe") else w
+    if w.startswith(("jarvo", "hermes")):
+        return True
+    poczatek, gwiazdka, _ = w.partition("*")
+    nazwy = ["jarvo", "hermes"] + [_nazwa_programu(p.nazwa) for p, _ in _chronione() if p.nazwa]
+    return any(n.startswith(poczatek) if gwiazdka else n == w for n in nazwy)
+
+
+def _zabij_nazwe(forma: str, cel: "_Arg", wynik: List[_Kasowanie]) -> None:
+    nazwa = cel.pokaz if cel.plaski is None else cel.plaski
+    if any(_nazwa_naszego(n) for n in nazwa.split(",") if n.strip()) or _SLOWA_PRACOWNIKA.search(nazwa):
+        _zabij(wynik, forma, cel.pokaz, f"`{forma} {cel.pokaz}` zabija Jarva albo Hermesa")
+
+
+def _zabij_pidy(forma: str, cel: "_Arg", wynik: List[_Kasowanie]) -> None:
+    if cel.plaski is None:
+        _zabijanie_pid(forma, None, cel.pokaz, wynik)
+        return
+    for pid in re.findall(r"(?:^|,)\s*([0-9]{1,10})\s*(?=,|$)", cel.plaski):
+        if int(pid):
+            _zabijanie_pid(forma, int(pid), cel.pokaz, wynik)
+
+
+def _taskkill(argi: List["_Arg"], wynik: List[_Kasowanie]) -> None:
+    """taskkill z celem po nazwie (/IM), numerze (/PID) i w filtrze (/FI), także po dwukropku i ze sklejonymi opcjami."""
+    i = 0
+    while i < len(argi):
+        a = argi[i]
+        i += 1
+        parametr = _windows.parametr(a)
+        for o, wartosc in _windows.opcje_cmd(a) + ([parametr] if parametr else []):
+            if o not in ("im", "pid", "fi", "s", "u"):
+                continue
+            cel, i = _windows.wartosc_opcji(wartosc, argi, i)
+            if o == "pid" and (cel is None or cel.tekst is None):        # `… | xargs taskkill /PID`, `/PID $p.Id`
+                wynik.append(_Kasowanie("taskkill /PID", "zabij_xargs", None, cel.pokaz if cel else ""))
+            if cel is None:
+                continue
+            if o == "im":
+                _zabij_nazwe("taskkill /IM", cel, wynik)
+            elif o == "pid":
+                _zabij_pidy("taskkill /PID", cel, wynik)
+            elif o == "fi":                   # `/FI "IMAGENAME eq jarvo*"`: ostatnie słowo filtra to nazwa albo PID
+                m = re.fullmatch(r"\s*(?:imagename|pid)\s+eq\s+(\S+)\s*", cel.plaski or "", re.I)
+                if m:
+                    _zabij_nazwe("taskkill /FI", _Arg(m.group(1), cel.pokaz), wynik)
+                    _zabij_pidy("taskkill /FI", _Arg(m.group(1), cel.pokaz), wynik)
+
+
+def _stop_process(argi: List["_Arg"], wynik: List[_Kasowanie]) -> None:
+    """Stop-Process i skróty (`spps`, `kill`): cel po nazwie, numerze, w zmiennej albo z potoku."""
+    ma_cel = False
+    i = 0
+    while i < len(argi):
+        a = argi[i]
+        i += 1
+        parametr = _windows.parametr(a)
+        nazwa = pid = parametr is None        # `-Name notepad, jarvo`: druga nazwa z listy stoi jako osobne słowo
+        cel = a
+        if parametr:
+            o, wartosc = parametr
+            nazwa, pid = _windows.skrot(o, ("name", "processname")), "id".startswith(o)
+            if not (nazwa or pid or (len(o) > 1 and "inputobject".startswith(o))):
+                i += wartosc is None and _windows.skrot(o, ("erroraction", "ea"))
+                continue
+            cel, i = _windows.wartosc_opcji(wartosc, argi, i)
+        if cel is None:
+            continue
+        if nazwa:
+            _zabij_nazwe("Stop-Process -Name", cel, wynik)
+        if pid:
+            _zabij_pidy("Stop-Process -Id", cel, wynik)
+        if cel.tekst is None:
+            wynik.append(_Kasowanie("Stop-Process", "zabij_xargs", None, cel.pokaz))
+        ma_cel = True
+    if not ma_cel:
+        wynik.append(_Kasowanie("Stop-Process", "zabij_xargs", None, ""))
+
+
+def _zabijanie_z_potoku(polecenie: str, kasowania: List[_Kasowanie], jezyk: str = "", od: int = 0) -> None:
+    """`… | xargs kill`, `… | Stop-Process`, `taskkill /PID $p.Id`: celu w samym poleceniu nie widać (pusty `pokaz` = idzie
+    z potoku), więc rozstrzyga reszta polecenia: blokada, gdy widać w niej Jarva, Hermesa, kanban albo numer karty.
+    `od` = ile wpisów dodało polecenie nadrzędne: te rozstrzyga jego własna treść."""
+    for i in range(len(kasowania) - 1, od - 1, -1):
         k = kasowania[i]
         if k.rodzaj != "zabij_xargs":
             continue
+        slowo = _SLOWA_PRACOWNIKA.search(polecenie)
+        slowo = slowo.group(0) if slowo else None
+        if k.forma not in ("Stop-Process", "taskkill /PID"):
+            slad = slowo or _windows.slad_get_process(polecenie)
+        else:
+            slad = _windows.slad_listy_procesow(polecenie, jezyk)
+            if not k.pokaz:      # `Stop-Process $p` ma cel, więc samo `hermes` gdzieś w poleceniu o niczym nie mówi
+                slad = slad or slowo
         if slad:
             kasowania[i] = _Kasowanie(k.forma, "zabij", None, k.pokaz,
-                                      uwaga=f"`{k.forma}` bierze PID-y z potoku, a w poleceniu widać "
-                                            f"`{slad.group(0)}` (proces Hermesa albo pracownik karty)")
+                                      uwaga=f"`{k.forma}` bierze procesy z potoku albo ze zmiennej, a w poleceniu widać "
+                                            f"`{_poczatek(slad, 80)}` (proces Hermesa albo pracownik karty)")
         else:
             del kasowania[i]
 
@@ -3085,9 +3431,12 @@ def _powod_sciezki(ks: _Kasowanie, p: str, kr: _Krytyczne) -> Optional[str]:
         return f"`{ks.forma}` skasuje historię repozytorium {pokaz}"
     if os.path.lexists(os.path.join(p, ".git")):
         return f"`{ks.forma}` skasuje całe repozytorium git {pokaz} (projekt z historią)"
-    zagniezdzone = _repo_w_srodku(p)
+    zagniezdzone, cale_drzewo = _repo_w_srodku(p, kr.termin)
     if zagniezdzone:
         return f"`{ks.forma}` skasuje {pokaz}, a w środku jest repozytorium git {_pokaz(zagniezdzone)}"
+    if not cale_drzewo:
+        return (f"`{ks.forma}` skasuje {pokaz}, a katalog jest za duży, żeby sprawdzić, czy nie ma w nim repozytorium git "
+                "(kasuj po podkatalogu)")
     return None
 
 
@@ -3801,6 +4150,51 @@ def _platnosc_na_polecenie() -> bool:
             and _korzen_danych(home).joinpath("jarvo", "konfig", "platnosci-na-polecenie").is_file())
 
 
+def _bez_wlasciciela(nazwa: str, zakres: str, zakaz: str, karta: str, opisz: str) -> Optional[Dict[str, str]]:
+    """Czynność, na którą „tak” daje tylko człowiek: blokada z radą, gdy nie ma kogo zapytać (karta, rutyna, podagent,
+    `-q`) albo YOLO zatwierdziłby prośbę sam; None = można zapytać."""
+    bez_czl = bez_czlowieka()
+    if bez_czl:
+        if bez_czl == "kanban":
+            rada = f"zatrzymaj kartę: kanban_block(kind=\"needs_input\", reason=\"{karta}\")."
+        elif bez_czl == "podagent":
+            rada = f"{opisz} w wyniku dla agenta, który Cię wywołał: on zapyta właściciela."
+        else:
+            rada = f"{opisz} w odpowiedzi, a zgodę da właściciel w czacie."
+        return _blok(f"{nazwa} {zakres}, a {KONTEKSTY.get(bez_czl, bez_czl)} działa bez niego. {zakaz}; {rada}")
+    if _yolo():
+        return _blok(f"{nazwa} wymaga „tak” człowieka, a w trybie pełnym (YOLO) Hermes zatwierdza wszystko sam. Wyłącz "
+                     "/yolo i ponów.")
+    return None
+
+
+def _prosba_jednorazowa(tool_name: str, opis: str, akcja: str) -> Dict[str, str]:
+    """Prośba w bramce Hermesa o jedną akcję: losowy składnik klucza, więc „zawsze” niczego nie zapamięta."""
+    return _prosba(tool_name, _miejsca(tryb_zgod()[0], None, False), opis, f"{akcja}\n{os.urandom(8).hex()}")
+
+
+def _opis_narzedzia(nazwa: str) -> str:
+    """Opis narzędzia z rejestru Hermesa (dla wtyczek MCP: opis z ich serwera)."""
+    try:
+        from tools.registry import registry
+        return str(registry.get_schema(nazwa)["description"])
+    except Exception:
+        return ""
+
+
+def _platnosc_narzedziem(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """Płatność albo zakup narzędziem, które nie ma własnej bramki (obca wtyczka MCP, nowe narzędzie Hermesa): jedna
+    prośba z kwotą i odbiorcą, w każdym trybie i także przy płatnościach na polecenie, bo tamte obejmują Komputer, telefon
+    i terminal. Odczyty i darmowe czynności: None."""
+    co = _platnosci.opis_zaplaty(tool_name, args, _opis_narzedzia)
+    if not co:
+        return None
+    co = _maskuj(co)
+    return (_bez_wlasciciela(co, "wymaga „tak” właściciela dla tej jednej płatności", "Nie płać inną drogą",
+                             f"potrzebne „tak” właściciela, zapłaci Jarvo w rozmowie: {co}", "opisz płatność")
+            or _prosba_jednorazowa(tool_name, f"{co}. Zgoda = Twoje „tak” dla tej jednej płatności.", co))
+
+
 def _telefon(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
     """mcp__phone__act / batch z confirm: prośba z treścią akcji (zgoda człowieka = jego „tak”), bez człowieka
     i pod YOLO (Hermes zatwierdziłby sam) block. Bez confirm: None (bramka telefonu i tak zatrzyma ryzykowną akcję).
@@ -3809,29 +4203,18 @@ def _telefon(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
         return None
     opis = json.dumps(args, sort_keys=True, ensure_ascii=False, default=str)
     akcja = _poczatek(opis, 240)
-    bez_czl = bez_czlowieka()
     wrazliwa = PLATNOSC.search(opis)
-    if bez_czl == "kanban" and not wrazliwa and _zgoda_karty_kanbana():
+    if bez_czlowieka() == "kanban" and not wrazliwa and _zgoda_karty_kanbana():
         return None                 # zgoda właściciela dla zadania: linia w karcie; płatności linia nie daje
-    if bez_czl:
-        if bez_czl == "kanban":
-            rada = ("Nie wysyłaj confirm; zatrzymaj kartę: kanban_block(kind=\"needs_input\", reason=\"potrzebne „tak” "
-                    "właściciela dla akcji na telefonie: …\").")
-        elif bez_czl == "podagent":
-            rada = "Nie wysyłaj confirm; opisz akcję w wyniku dla agenta, który Cię wywołał: on zapyta właściciela."
-        else:
-            rada = "Nie wysyłaj confirm; opisz akcję w odpowiedzi, a zgodę da właściciel w czacie."
-        return _blok(f"confirm=true na telefonie ({tool_name}) to „tak” człowieka dla tej jednej akcji, a "
-                     f"{KONTEKSTY.get(bez_czl, bez_czl)} działa bez niego. {rada}")
-    if _yolo():
-        return _blok(f"confirm=true na telefonie ({tool_name}) wymaga „tak” człowieka, a w trybie pełnym (YOLO) Hermes "
-                     "zatwierdza wszystko sam. Wyłącz /yolo i ponów.")
+    blokada = _bez_wlasciciela(f"confirm=true na telefonie ({tool_name})", "to „tak” człowieka dla tej jednej akcji",
+                               "Nie wysyłaj confirm", "potrzebne „tak” właściciela dla akcji na telefonie: …", "opisz akcję")
+    if blokada:
+        return blokada
     tryb, _ = tryb_zgod()
     if tryb == "auto" and (not wrazliwa or (_platnosc_na_polecenie() and not _USUN_KONTO.search(opis))):
         return None                 # auto: polecenie właściciela w rozmowie jest zgodą, płatność w trybie na polecenie też
-    m = _miejsca(tryb, None, False)
-    return _prosba(tool_name, m, f"telefon: ryzykowna akcja z confirm=true (bramka needs_confirm telefonu): {akcja}. "
-                   "Zgoda = Twoje „tak” dla tej jednej akcji.", f"{akcja}\n{os.urandom(8).hex()}")
+    return _prosba_jednorazowa(tool_name, "telefon: ryzykowna akcja z confirm=true (bramka needs_confirm telefonu): "
+                               f"{akcja}. Zgoda = Twoje „tak” dla tej jednej akcji.", akcja)
 
 
 # Zmianę stanu karty w toku (zakończenie, blokada, żądanie zmian) wydaje tylko pracownik karty.
@@ -4064,6 +4447,10 @@ def _wczytaj_obok(nazwa: str, katalog_repo: str = "") -> Any:
         raise
     return mod
 
+
+_windows = _wczytaj_obok("windows")
+_platnosci = _wczytaj_obok("platnosci")
+_nazwa_programu = _windows.nazwa_programu
 
 _K: Any = None
 try:
@@ -4768,7 +5155,10 @@ def _decyzja(tool_name: str, args: Dict[str, Any], task_id: str) -> Optional[Dic
     if tool_name in WERDYKTY_KART:
         return _werdykt_z_rozmowy(tool_name, args)
     if tool_name not in OBSLUGIWANE:
-        return None
+        # ekran i telefon pilnują płatności same (Komputer Jarva i confirm=true wyżej)
+        if tool_name in NARZEDZIA_EKRANU or tool_name.startswith(f"mcp__{TELEFON}__"):
+            return None
+        return _platnosc_narzedziem(tool_name, args)
     if tool_name == "cronjob_manage":
         straznik = _straznik_rutyn(args)
         if straznik:

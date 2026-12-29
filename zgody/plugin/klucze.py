@@ -10,7 +10,8 @@ model, czyta wartości z plików sejfu `<dane>/jarvo/konfig`, plików .env i aut
 poufnych plików w domu (tokeny PhoneUse, ~/.secrets, ~/deploy3, gh, .git-credentials, .netrc), odświeża je po zmianie
 mtime albo rozmiaru i każde wystąpienie wartości (także w postaci base64, URL-encoded i z ucieczkami JSON) zamienia na
 `[klucz ukryty: NAZWA]`; potem wzorce (redact_sensitive_text Hermesa, SEKRETY, Bearer, hasło w adresie, klucz PEM).
-Błąd maskowania nie wychodzi na zewnątrz: wynik dostaje same wzorce, a log wpis.
+Błąd maskowania nie wychodzi na zewnątrz: napis, którego nie da się zamaskować, znika w całości (UKRYTE_PO_AWARII), reszta
+listy albo słownika zostaje, a log dostaje wpis.
 """
 import base64
 import collections
@@ -269,6 +270,7 @@ _NAZWY_W_KATALOGACH = ("id_ed25519", "id_rsa", "hosts.yml", "x", "a.env", "jarvo
 
 ZNACZNIK = "[klucz ukryty: {}]"
 UKRYTE = "[klucz ukryty]"
+UKRYTE_PO_AWARII = "[ukryte: maskowanie nie powiodło się]"
 MIN_DLUGOSC = 12
 MAKS_PLIK = 256 * 1024
 MAKS_PLIKOW = 400
@@ -614,81 +616,116 @@ _MASKOWANE: "collections.deque[int]" = collections.deque(maxlen=64)   # skróty 
 
 
 def maskuj_tekst(tekst: str, s: Optional[Sejf] = None) -> str:
-    """Tekst wyniku bez wartości kluczy i bez znanych wzorców; tekst JSON zostaje poprawnym JSON-em."""
+    """Tekst wyniku bez wartości kluczy i bez znanych wzorców; tekst JSON zostaje poprawnym JSON-em. Nigdy nie rzuca:
+    po awarii maskowania cały tekst znika, a oryginał nie wraca."""
     if not tekst or _dane_obrazu(tekst):
         return tekst
-    skrot = hash(tekst)
-    if skrot in _MASKOWANE:
-        return tekst                       # ten sam wynik przeszedł już przez middleware
     s = s or sejf()
-    dane: Any = None
-    if tekst.lstrip()[:1] in ("{", "["):
-        try:
-            dane = json.loads(tekst)
-        except ValueError:
-            dane = None
-    json_tekst = dane is not None
+    _odswiez(s)                            # przed pamięcią zamaskowanych wyników: nowy klucz w sejfie ją czyści
+    if hash(tekst) in _MASKOWANE:
+        return tekst                       # ten sam wynik przeszedł już przez middleware
     try:
-        s.odswiez()
-        if json_tekst and ";base64," in tekst:
-            # obraz w środku JSON: wzorce mogłyby trafić w dane obrazu, więc maskujemy napis po napisie
-            nowy = _maskuj_strukture(dane, s)
-            wynik = tekst if nowy == dane else json.dumps(nowy, ensure_ascii=False)
-            if wynik != tekst:
-                _MASKOWANE.append(hash(wynik))
-            return wynik
-        wynik = maskuj_wartosci(tekst, s, json_tekst=json_tekst)
-    except Exception as e:  # noqa: BLE001 - zero wyjątków na zewnątrz: zostają same wzorce
-        logger.warning("jarvo-zgody: maskowanie wartości kluczy nie powiodło się (%s); zostają wzorce",
-                       type(e).__name__)
-        wynik = tekst
-    wynik = maskuj_wzorce(wynik, json_tekst=json_tekst)
-    if json_tekst and wynik != tekst:
-        try:
-            json.loads(wynik)
-        except ValueError:                 # zamiana rozbiła strukturę: maskujemy każdy napis osobno
-            wynik = json.dumps(_maskuj_strukture(dane, s), ensure_ascii=False)
+        wynik = _maskuj_napis(tekst, s, _z_json(tekst))
+    except Exception as e:  # noqa: BLE001
+        return _awaria(e)
     if wynik != tekst:
         _MASKOWANE.append(hash(wynik))
     return wynik
 
 
-def _maskuj_strukture(x: Any, s: Sejf, gl: int = 0) -> Any:
-    if gl > 64:
-        return x
-    if isinstance(x, str):
-        if _dane_obrazu(x):
-            return x
-        return maskuj_wzorce(maskuj_wartosci(x, s))
-    if isinstance(x, dict):
-        if x.get("type") in ("image_url", "image", "input_image") and "text" not in x:
-            return x
-        return {k: _maskuj_strukture(v, s, gl + 1) for k, v in x.items()}
-    if isinstance(x, list):
-        return [_maskuj_strukture(v, s, gl + 1) for v in x]
-    return x
+def _odswiez(s: Sejf) -> None:
+    try:
+        s.odswiez()
+    except Exception as e:  # noqa: BLE001 - zostają wartości wczytane wcześniej i wzorce
+        logger.warning("jarvo-zgody: sejf kluczy nieczytelny (%s); zostają wczytane wartości i wzorce", type(e).__name__)
+
+
+def _awaria(e: Exception) -> str:
+    logger.warning("jarvo-zgody: maskowanie nie powiodło się (%s); ukrywam cały napis", type(e).__name__)
+    return UKRYTE_PO_AWARII
+
+
+def _z_json(tekst: str) -> Any:
+    if tekst.lstrip()[:1] not in ("{", "["):
+        return None
+    try:
+        return json.loads(tekst)
+    except (ValueError, RecursionError):   # nie JSON albo zagnieżdżony głębiej, niż czyta json: maskujemy jak zwykły tekst
+        return None
+
+
+def _maskuj_napis(tekst: str, s: Sejf, dane: Any) -> str:
+    """`dane` = odczytany JSON z `tekst` albo None, gdy to zwykły tekst."""
+    if dane is None:
+        return maskuj_wzorce(maskuj_wartosci(tekst, s))
+    if ";base64," not in tekst:
+        wynik = maskuj_wzorce(maskuj_wartosci(tekst, s, json_tekst=True), json_tekst=True)
+        if wynik == tekst or _z_json(wynik) is not None:
+            return wynik
+        # zamiana rozbiła strukturę: maskujemy każdy napis osobno. Tak samo, gdy w JSON-ie jest obraz, bo wzorce
+        # mogłyby trafić w jego dane
+    nowy = _maskuj_strukture(dane, s)
+    return tekst if nowy == dane else json.dumps(nowy, ensure_ascii=False)
+
+
+def _maskuj_strukture(x: Any, s: Sejf) -> Any:
+    """Słownik albo lista z zamaskowanym każdym napisem, bez granicy głębokości (stos zamiast rekurencji). Napis, którego
+    maskowanie zawiodło, znika; obrazy, bajty i liczby bez zmian. Klucze słownika maskujemy tak samo jak wartości."""
+    def napis(t: str) -> str:
+        if _dane_obrazu(t):
+            return t
+        try:
+            return maskuj_wzorce(maskuj_wartosci(t, s))
+        except Exception as e:  # noqa: BLE001
+            return _awaria(e)
+
+    korzen: List[Any] = [None]
+    stos: List[Tuple[Any, Any, Any]] = [(korzen, 0, x)]
+    gotowe: Dict[int, Any] = {}            # kontener oglądany drugi raz (wspólny albo w pętli) ma już swoją kopię
+    krotki: List[Tuple[Any, Any, List[Any]]] = []
+    while stos:
+        cel, miejsce, v = stos.pop()
+        if isinstance(v, str):
+            cel[miejsce] = napis(v)
+        elif isinstance(v, dict) and not (v.get("type") in ("image_url", "image", "input_image") and "text" not in v):
+            nowy = gotowe.get(id(v))
+            if nowy is None:
+                nowy = gotowe[id(v)] = {}
+                for k, w in v.items():
+                    nk = napis(k) if isinstance(k, str) and len(k) >= MIN_DLUGOSC else k
+                    while nk in nowy:      # dwa klucze o tej samej masce: żadna wartość nie ginie
+                        nk = f"{nk}'"
+                    nowy[nk] = None
+                    stos.append((nowy, nk, w))
+            cel[miejsce] = nowy
+        elif isinstance(v, (list, tuple)):
+            nowy = gotowe.get(id(v))
+            if nowy is None:
+                nowy = gotowe[id(v)] = [None] * len(v)
+                stos += [(nowy, i, w) for i, w in enumerate(v)]
+            cel[miejsce] = nowy
+            if isinstance(v, tuple):
+                krotki.append((cel, miejsce, nowy))
+        else:
+            cel[miejsce] = v
+    for cel, miejsce, nowy in reversed(krotki):
+        cel[miejsce] = tuple(nowy)
+    return korzen[0]
 
 
 def maskuj_wynik(wynik: Any) -> Any:
     """Wynik narzędzia (napis, koperta _multimodal, lista części) z zamaskowanymi tekstami; obrazy i bajty bez zmian.
-    Nigdy nie rzuca: przy błędzie zostaje wynik z samymi wzorcami (albo bez zmian, gdy i one zawiodą)."""
-    try:
-        if isinstance(wynik, str):
-            return maskuj_tekst(wynik)
-        if isinstance(wynik, (dict, list)):
-            s = sejf()
-            try:
-                s.odswiez()
-            except Exception as e:  # noqa: BLE001
-                logger.warning("jarvo-zgody: sejf kluczy nieczytelny (%s)", type(e).__name__)
-            return _maskuj_strukture(wynik, s)
+    Nigdy nie rzuca i nigdy nie oddaje napisu, którego nie sprawdziła."""
+    if isinstance(wynik, str):
+        return maskuj_tekst(wynik)
+    if not isinstance(wynik, (dict, list, tuple)):
         return wynik
+    try:
+        s = sejf()
+        _odswiez(s)
+        return _maskuj_strukture(wynik, s)
     except Exception as e:  # noqa: BLE001
-        logger.warning("jarvo-zgody: maskowanie wyniku nie powiodło się (%s)", type(e).__name__)
-        try:
-            return maskuj_wzorce(wynik) if isinstance(wynik, str) else wynik
-        except Exception:  # noqa: BLE001
-            return wynik
+        return _awaria(e)
 
 
 def hak_wyniku(tool_name: str = "", result: Any = None, **_kw: Any) -> Optional[str]:
