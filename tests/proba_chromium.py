@@ -103,7 +103,9 @@ def panel(tmp_path_factory, request):
 
     @app.get("/start.js")
     def start():
-        return Response(skrypty + "\nwindow.__HERMES_PLUGIN_SDK__={React:React,hooks:React};"
+        return Response(skrypty + "\nwindow.__HERMES_PLUGIN_SDK__={React:React,hooks:React,"
+                        "fetchJSON:async(u,i)=>{const r=await fetch(u,{credentials:'include',...i});"
+                        "if(!r.ok)throw new Error(`${r.status}: ${await r.text()}`);return r.json();}};"
                         "window.__HERMES_PLUGINS__={register:function(n,K){ReactDOM.createRoot(document.getElementById('root'))"
                         ".render(React.createElement(K));}};\n" + (dash / "dist" / "index.js").read_text(encoding="utf-8"),
                         media_type="application/javascript")

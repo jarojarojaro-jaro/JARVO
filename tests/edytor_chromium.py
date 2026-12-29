@@ -26,12 +26,6 @@ TEKSTY = {
                ponow="Try again", wroc="Back", zapisano="saved", brak="This file no longer exists", zamknij="Close the editor")}
 
 
-# SDK dashboardu podaje też fetchJSON (JSON z obsługą błędów); strona próby ma samego Reacta
-SDK = """Object.defineProperty(window, "__HERMES_PLUGIN_SDK__", { get() { return this._sdk; }, set(v) {
-  this._sdk = { ...v, fetchJSON: async (u, i) => { const r = await fetch(u, { credentials: "include", ...i });
-    if (!r.ok) throw new Error(`${r.status}: ${await r.text()}`); return r.json(); } }; } });"""
-
-
 @pytest.fixture(scope="module")
 def filmy(panel):  # noqa: F811
     """Ciężki film z klatką kluczową co sekundę (ok. 20 MB) i mały do edytora; panel zna katalog danych próby."""
@@ -56,7 +50,6 @@ def karta(request, panel):  # noqa: F811
         pamiec = [{"name": "hermes-locale", "value": jezyk}, {"name": "jarvo.poznanie.pominiete.v1", "value": "true"}]
         k = b.new_context(viewport={"width": szer, "height": wys}, has_touch=telefon, is_mobile=telefon, locale=jezyk, accept_downloads=True,
                           storage_state={"cookies": [], "origins": [{"origin": panel.adres, "localStorage": pamiec}]})
-        k.add_init_script(SDK)
         s = k.new_page()
         s.bledy, s.adresy = [], []
         s.on("pageerror", lambda e: s.bledy.append(str(e)))
