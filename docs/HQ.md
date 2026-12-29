@@ -2255,7 +2255,9 @@ listę spraw ułożoną przez **redaktora**, a nie raporty agentów. Wszystkie w
   agenta, a gdy agent jej nie ma, do rozmowy z Jarvem), raz, także po restarcie panelu. Jednorazowe zawsze coś oddaje:
   cisza to „Sprawdziłem: nic nowego.”, zatrzymany albo nieudany przebieg powód, a brak startu 3 minuty po terminie
   i praca przerwana bez zapisu jedno zdanie (tylko z ostatniej doby; praca w toku nie jest przerwana, ile by nie
-  trwała). Zdania są w języku polecenia (polski albo angielski), a gdy go nie widać, w języku właściciela.
+  trwała). Zdania są w języku polecenia (polski albo angielski), a gdy go nie widać, w języku właściciela. Trwające
+  dłużej niż 5 minut stoi od razu na Osi floty. Przypomnienia, które ktoś założył w innym kanale albo w sesji spoza
+  panelu, nie wchodzą do rozmów właściciela.
 
 ### Mózg (`#/mozg`)
 
