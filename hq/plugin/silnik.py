@@ -416,8 +416,9 @@ class Silnik:
             self._budzik_rozmowcow.set()
 
     def _po_zmianie_przebiegu(self, p: dict) -> None:
-        """Hak rejestru (pętla silnika): zmiana stanu albo koniec przebiegu w wątku rozmówcy budzi rundę stanów."""
-        if self.rozmowcy is not None and p.get("watek_id") in self.rozmowcy.watki:
+        """Licznik „w innej rozmowie” obejmuje też pracę poza stałym wątkiem rozmówcy."""
+        if self.rozmowcy is not None and (p.get("watek_id") in self.rozmowcy.watki
+                                          or (p.get("zaplecze") != "omp" and p.get("zrodlo") != "nadzor")):
             self._budz_rozmowcow()
 
     async def _czujnik_omp(self) -> None:

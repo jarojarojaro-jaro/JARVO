@@ -437,6 +437,27 @@ def test_omp_po_limicie_czeka_za_inna_tura_i_wznawia_ten_sam_przebieg(c, monkeyp
     assert "".join(d["tekst"] for d in c.ramki("przebieg.delta") if d["id"] == pid) == "Pierwsza część. Wynik."
 
 
+@pytest.mark.parametrize("proba,tekst", [(True, "Sprawdź dane"), (False, "Check the data")])
+def test_praca_w_innej_rozmowie_znika_po_odpowiedzi(c, monkeypatch, proba, tekst):
+    # Nie można polegać na przypadkowym trafieniu w cykliczny odczyt całej floty.
+    monkeypatch.setattr(M.silnik, "RUNDA_PELNA_S", 60)
+    czekaj(lambda: c.rozmowcy()["f:jarvo"]["stan"] == "wolny", opis="stan początkowy")
+    r = c.k.post(f"{P}/rozmowy", json={"koordynator": "jarvo", "proba": proba,
+                                       "wiadomosc": {"tekst": "[czekaj] " + tekst, "klucz": secrets.token_hex(8)}})
+    assert r.is_success, r.text
+    p = c.do_stanu(r.json()["przebiegi"][0]["id"], "przyjety")
+    assert p["watek_id"] != c.wid("f:jarvo")
+    czekaj(lambda: c.rozmowcy()["f:jarvo"]["inne"] == 1, 2, "praca w innym wątku")
+    c.brama.zwolnij(p["run_id"])
+    c.do_stanu(p["id"], "gotowe")
+    koniec = next(t for t, d in _ramki_z_czasem(c, "przebieg.koniec") if d["id"] == p["id"])
+    wolny = czekaj(lambda: next((t for t, d in _ramki_z_czasem(c, "rozmowca.stan")
+                                 if t >= koniec and d["klucz"] == "f:jarvo" and d["stan"] == "wolny"
+                                 and d["inne"] == 0), None), 2, "koniec pracy w innym wątku")
+    assert wolny - koniec < 0.5
+    assert c.rozmowcy()["f:jarvo"]["inne"] == 0
+
+
 def test_omp_stan_rozmowcy_od_razu_po_koncu_tury(c):
     """Koniec tury omp spoza panelu (stan.json bez `tura`): `rozmowca.stan` wolny przychodzi w ułamku sekundy (czujnik
     plików budzi pętlę stanów), nie po rundzie co 2 s; nowy wpis w pliku sesji daje `watek.os` tak samo szybko."""

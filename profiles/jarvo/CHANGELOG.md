@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Po odpowiedzi w osobnej rozmowie, także próbnej, status „pracuje w innej rozmowie” odświeża się od razu.
+
 - W rozmowach uruchamianych z kolejki Hermesa panel pokazuje na żywo kroki, tekst przesyłany przez model i kod wpisywany do narzędzi.
 
 - Po zerwaniu połączenia panel nie potwierdza decyzji bez odpowiedzi bramy, a nierozliczony dopisek wraca do kolejki jako wstrzymany i nie blokuje kolejnych zleceń.
