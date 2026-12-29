@@ -427,5 +427,5 @@ const Strumien = (() => {
     return () => haki.get(typ).delete(f);
   }
 
-  return { start, stop, subskrybuj, migawka, naZdarzenie, kursor: () => kursor, jestLiderem: () => lider };
+  return { start, stop, subskrybuj, slucha: (id) => moje.has(id), migawka, naZdarzenie, kursor: () => kursor, jestLiderem: () => lider };
 })();

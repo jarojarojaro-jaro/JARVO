@@ -655,6 +655,7 @@ const krotkoTokeny = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.rou
 function PozycjaSystemowa({ x }) {
   let tekst = x.tekst || T("os.zdarzenie"), ikona = null;
   const dane = (x.wpis && x.wpis.dane) || {};
+  if (dane.typ === "koniec_pracy") return html`<${KoniecPracyOmp} x=${x}/>`;
   if (x.rodzaj === "luka") { tekst = T("os.luka"); ikona = "alert"; }
   else if (x.rodzaj === "kompresja") {
     const t = x.tokeny || {};

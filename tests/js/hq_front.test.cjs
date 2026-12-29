@@ -2271,8 +2271,89 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
   });
 }
 
-// ------------------------------------------------------------------------------------------------ aplikacje agentów
 const ASYNC = [];
+// Oś: niezależne GET migawki, historii i zmian w tle, w kontrolowanej kolejności.
+{
+  const kod = ["02-sklep.js", "15-os.js", "16-akcje.js"].map((f) => fs.readFileSync(path.join(SRC, f), "utf8")).join("\n");
+  const odloz = () => {
+    let zakoncz;
+    const czeka = new Promise((ok) => { zakoncz = ok; });
+    return { czeka, zakoncz };
+  };
+  const koniecKolejki = () => new Promise((ok) => setImmediate(ok));
+  const rozmowa = (os, wez = async () => ({ watek: { id: "a" } }), przebieg) => {
+    const Strumien = { slucha: (id) => id === "b", migawka: async (_, pobierz, wgraj) => wgraj(await pobierz()) };
+    return vm.runInNewContext(PRZED + kod + "\n;({ sklep, akcje });", { Strumien, api: { rozmowy: { os, wez }, przebiegi: { wez: przebieg } } });
+  };
+  for (const tekst of ["Gotowa odpowiedź", "Finished reply"]) {
+    const stare = { po: "k1", pozycje: [p("m1")] };
+    const odpowiedz = p("m2", { tekst, przebieg_id: "p1" });
+    const nowe = { po: "k2", pozycje: [p("m1"), odpowiedz] };
+    ASYNC.push((async () => {
+      // Wyjście przed pierwszą stroną. Zmiana innej rozmowy nie uruchamia GET.
+      const pierwsza = odloz(), meta = odloz(), pobrane = [];
+      const { sklep, akcje } = rozmowa(async (id) => {
+        pobrane.push(id);
+        return pobrane.length === 1 ? pierwsza.czeka : nowe;
+      }, () => meta.czeka);
+      const otwarcie = akcje.otworzWatek("a");
+      akcje.zapomnijWatek("a");
+      akcje.poZmianie({ id: "c", aktywnosc_at: 4 });
+      akcje.poZmianie({ id: "a", aktywnosc_at: 2, podglad: tekst });
+      await koniecKolejki();
+      eq(pobrane, ["a", "a"]);
+      assert.strictEqual(sklep.stan().os.a.pozycje.at(-1).tekst, tekst);
+      pierwsza.zakoncz(stare);
+      meta.zakoncz({ watek: { id: "a", aktywnosc_at: 1 } });
+      await otwarcie;
+      eq(sklep.stan().os.a.pozycje.map((x) => x.id), ["m1", "m2"]);
+      assert.strictEqual(sklep.stan().os.a.po, "k2");
+    })());
+    ASYNC.push((async () => {
+      // Kolejne zmiany podczas GET: jeden następny przyrost od nowego kursora.
+      const op = odloz(), kursory = [];
+      const { sklep, akcje } = rozmowa(async (_, q) => {
+        kursory.push(q.po);
+        if (!q.po) return stare;
+        return q.po === "k1" ? op.czeka : { po: "k3", pozycje: [p("m3", { tekst })] };
+      });
+      await akcje.otworzWatek("a");
+      for (let i = 1; i <= 5; i++) akcje.poZmianie({ id: "a", aktywnosc_at: i });
+      op.zakoncz({ po: "k2", pozycje: [odpowiedz] });
+      await koniecKolejki();
+      eq(kursory, [null, "k1", "k2"]);
+      eq(sklep.stan().os.a.pozycje.map((x) => x.id), ["m1", "m2", "m3"]);
+    })());
+    ASYNC.push((async () => {
+      const przebieg = { watek_id: "a", id: "p1", agent: "jarvo", stan: "pracuje" };
+      const { sklep, akcje } = rozmowa(async (_, q) => q.po ? { po: "k2", pozycje: [odpowiedz] } : stare,
+        undefined, async () => ({ przebieg: { ...przebieg, stan: "gotowe" } }));
+      await akcje.otworzWatek("a");
+      sklep.ustaw({ przebiegi: { p1: przebieg } });
+      akcje.zapomnijWatek("a");
+      akcje.poZmianie({ id: "a", aktywnosc_at: 2 });
+      await koniecKolejki();
+      const s = sklep.stan(), widok = Os.widok(s.os.a.pozycje, Object.values(s.przebiegi));
+      assert.strictEqual(widok.at(-1).tekst, tekst);
+      assert.strictEqual(widok.at(-1).id, "m2");
+    })());
+  }
+  ASYNC.push((async () => {
+    const strona = odloz();
+    const { sklep, akcje } = rozmowa(async (_, q) => q.przed ? strona.czeka : q.po
+      ? { po: "k3", pozycje: [p("m3")] } : { przed: "k2", po: "k2", pozycje: [p("m2")] });
+    await akcje.otworzWatek("a");
+    const historia = akcje.wczesniejsze("a");
+    await akcje.dociagnijOs("a");
+    assert.ok(sklep.stan().os.a.laduje);
+    strona.zakoncz({ po: "k2", pozycje: [p("m1")] });
+    await historia;
+    eq(sklep.stan().os.a.pozycje.map((x) => x.id), ["m1", "m2", "m3"]);
+    assert.strictEqual(sklep.stan().os.a.po, "k3");
+  })());
+}
+
+// ------------------------------------------------------------------------------------------------ aplikacje agentów
 test("Trasa: #/app/<agent>[/<widok>] w obie strony, zły agent = start", () => {
   eq(Trasa.parsuj("#/app/jarvo-workout"), { widok: "app", agent: "jarvo-workout" });
   eq(Trasa.parsuj("#/app/jarvo-workout/odznaki"), { widok: "app", agent: "jarvo-workout", zakladka: "odznaki" });

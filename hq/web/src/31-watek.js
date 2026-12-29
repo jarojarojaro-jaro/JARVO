@@ -50,7 +50,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   const [blad, setBlad] = useState(null);
   const koordynator = (watek && watek.koordynator) || "jarvo";
   const scroller = useRef(null), tresc = useRef(null), gora = useRef(null);
-  const naDole = useRef(true), wysokoscPrzed = useRef(null), stanOsi = useRef(null);
+  const naDole = useRef(true), kotwicaPrzed = useRef(null), stanOsi = useRef(null);
   const [pokazDol, setPokazDol] = useState(false);
   const [ogloszenie, oglos] = useOgloszenia();
 
@@ -89,8 +89,8 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   if (nieprzeczytane0.current === null && watek) nieprzeczytane0.current = watek.nieprzeczytane || 0;
   const [granica, setGranica] = useState(undefined);
   React.useLayoutEffect(() => {
-    if (granica === undefined && os && !os.laduje) setGranica(Os.noweOdTad(os.pozycje, nieprzeczytane0.current || 0));
-  }, [os, granica]);
+    if (granica === undefined && watek && os && !os.laduje) setGranica(Os.noweOdTad(os.pozycje, nieprzeczytane0.current || 0));
+  }, [os, granica, watek]);
 
   // ten sam obiekt dla niezmienionej pozycji (Os.stabilny): ElementOsi (memo) rysuje tylko to, co się zmieniło
   const poprzednie = useRef(null);
@@ -141,6 +141,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       // Długa wiadomość: nowy krok ma być widoczny od razu, nie po przejechaniu przez cały prompt.
       const blisko = gladko && top - el.scrollTop <= 2 * el.clientHeight;
       el.scrollTo({ top, behavior: blisko ? Ruch.zachowanie() : "auto" });
+      pam.current.t = el.scrollTop;
     }
     naDole.current = true;
     setPokazDol(false);
@@ -159,7 +160,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   useEffect(() => {
     const el = tresc.current;
     if (!el || !window.ResizeObserver) return undefined;
-    const ro = new ResizeObserver(() => { if (naDole.current && wysokoscPrzed.current == null) naDol(false); });
+    const ro = new ResizeObserver(() => { if (naDole.current && !kotwicaPrzed.current) naDol(false); });
     ro.observe(el);
     if (scroller.current) ro.observe(scroller.current);
     // treść nad osią (panel aplikacji) rośnie po wczytaniu danych: dół zostaje na dole, bez skoku pod palcem
@@ -178,21 +179,23 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     setPokazDol(!naDole.current);
   }, [granica]);
   usePrzewinPoWyslaniu(oczekujace, naDol);
-  // wcześniejsze: zapamiętana odległość od dołu, po dopisaniu na początku ta sama treść zostaje na miejscu
+  // Przy dokładaniu historii mierz przesunięcie pierwszej starej pozycji, a nie odległość
+  // od końca: w czasie pobierania na końcu może przybyć odpowiedź dowolnej wysokości.
   const wczesniej = () => {
     const el = scroller.current, o = stanOsi.current;
-    if (!o || !o.przed || o.laduje || wysokoscPrzed.current != null) return;
-    wysokoscPrzed.current = el ? el.scrollHeight - el.scrollTop : null;
+    if (!o?.przed || o.laduje || kotwicaPrzed.current) return;
+    const wpis = el?.querySelector(".j-wczesniej")?.nextElementSibling;
+    if (wpis) kotwicaPrzed.current = { wpis, y: wpis.getBoundingClientRect().top };
     akcje.wczesniejsze(id);
   };
-  const pierwsza = pozycje.length ? pozycje[0].id : null;
   React.useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el && wysokoscPrzed.current != null && os && !os.laduje) {
-      el.scrollTop = el.scrollHeight - wysokoscPrzed.current;
-      wysokoscPrzed.current = null;
-    }
-  }, [pierwsza, os && os.laduje]);
+    const el = scroller.current, k = kotwicaPrzed.current;
+    if (!k || os?.laduje) return;
+    kotwicaPrzed.current = null;
+    if (!el || !k.wpis.isConnected) return;
+    el.scrollTop += k.wpis.getBoundingClientRect().top - k.y;
+    pam.current.t = el.scrollTop;
+  }, [os]);
   useEffect(() => {
     const el = gora.current;
     if (!el || granica === undefined || przed || !window.IntersectionObserver) return undefined;

@@ -61,7 +61,8 @@ const Os = (() => {
   // „po” stają przed wpisami panelu o późniejszym czasie, jak w scalaniu serwera (25.11: odpowiedź Jarva z 876,25
   // przyszła po wpisie właściciela z 876,37, który osWpis dał już na koniec, i stała pod nim).
   function osStrona(os, odp, kierunek) {
-    const stare = (os && !odp.pelny && kierunek) ? os.pozycje : [];
+    if (odp.pelny) { os = null; kierunek = undefined; }
+    const stare = os && kierunek ? os.pozycje : [];
     const wgId = new Map(stare.map((p, i) => [p.id, i]));
     const pozycje = stare.slice(), nowe = [];
     for (const p of odp.pozycje || []) {
@@ -79,7 +80,7 @@ const Os = (() => {
   }
   function strona(os, odp, kierunek, out) {
     return {
-      pozycje: out, laduje: false,
+      pozycje: out, laduje: !!(kierunek === "po" && os?.laduje),
       przed: kierunek === "po" && os ? os.przed : odp.przed || null,
       po: kierunek === "przed" && os ? os.po : odp.po || (os && os.po) || null,
       niedostepni: odp.niedostepni || [],

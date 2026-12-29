@@ -344,6 +344,7 @@ function AplikacjaJarvo() {
       // `rozmowca.stan` przychodzi tylko przy zmianie (7.12: Kernel i Jarvo „pracuje” po końcu tury w czasie przerwy)
       Strumien.naZdarzenie("reset", () => { akcje.wczytajListe(); akcje.wczytajAplikacje(); }),
       Strumien.naZdarzenie("agenci.zmiana", () => akcje.wczytajAplikacje()),
+      Strumien.naZdarzenie("watek.zmiana", (d) => akcje.poZmianie(d.watek)),
     ];
     return () => {
       haki.forEach((f) => f());

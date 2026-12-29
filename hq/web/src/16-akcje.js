@@ -26,6 +26,29 @@ function nazwaAgenta(nazwa) {
   return (!isPL() && a.nazwa_en) || a.nazwa || nazwa;
 }
 
+// Migawka i przyrosty mają wspólną kolejność. Kursor serwera jest nieprzezroczysty,
+// więc porównujemy kolejność rozpoczęcia GET, nie tekst kursora ani czas powrotu.
+const odczytyOsi = new Map();
+function odczytOsi(id) {
+  if (!odczytyOsi.has(id)) odczytyOsi.set(id, { numer: 0, przyjety: 0, aktywnosc: 0 });
+  return odczytyOsi.get(id);
+}
+
+async function pobierzOs(id, pelny) {
+  const st = odczytOsi(id), nr = ++st.numer;
+  const po = !pelny && sklep.stan().os[id]?.po;
+  const odp = await api.rozmowy.os(id, po ? { po } : {});
+  if (nr < st.przyjety) return;
+  st.przyjety = nr;
+  sklep.ustaw((s) => {
+    const os = s.os[id];
+    if (po && !odp.pelny && !odp.pozycje.length && odp.po === os.po && !odp.niedostepni && !os.niedostepni.length) return s;
+    return { ...s, os: { ...s.os, [id]: Os.osStrona(po ? os : null, odp, po ? "po" : undefined) } };
+  });
+  // GET po zwraca najwyżej 80 wpisów. Nie kręć się na otwartej turze, którą serwer powtarza.
+  if (po && !odp.pelny && odp.pozycje.length === 80 && odp.po !== po) akcje.dociagnijOs(id);
+}
+
 const akcje = {
   ustawAgentow(lista) {
     const agenci = {};
@@ -165,17 +188,23 @@ const akcje = {
   // skończył się, gdy był zamknięty: bez tego dymek kręciłby się do przeładowania strony).
   otworzWatek(id) {
     return Strumien.migawka(id, async () => {
-      const [w, os] = await Promise.all([api.rozmowy.wez(id), api.rozmowy.os(id)]);
+      const st = odczytOsi(id), poprzedni = sklep.stan().watki[id];
+      // Nie wstrzymuj widocznej odpowiedzi do powrotu metadanych i przebiegów.
+      const [w] = await Promise.all([api.rozmowy.wez(id), pobierzOs(id)]);
+      st.aktywnosc = Math.max(st.aktywnosc, w.watek.aktywnosc_at || 0);
       const ids = new Set((w.watek.przebiegi_aktywne || []).map((p) => p.id));
       for (const p of Object.values(sklep.stan().przebiegi)) if (p.watek_id === id && !Os.KONCOWE.has(p.stan)) ids.add(p.id);
       const pelne = await Promise.all([...ids].map((pid) => api.przebiegi.wez(pid).then((r) => r.przebieg, () => null)));
-      return { seq: w.seq, watek: w.watek, os, pelne: pelne.filter(Boolean), ponowienia: w.watek.przebiegi_do_ponowienia || [] };
-    }, (r) => sklep.ustaw((s) => ({
-      ...s,
-      watki: { ...s.watki, [id]: r.watek },
-      os: { ...s.os, [id]: Os.osStrona(null, r.os) },
-      przebiegi: { ...Os.dodajPrzebiegi(s.przebiegi, r.ponowienia), ...Object.fromEntries(r.pelne.map((p) => [p.id, Os.zMigawki(p)])) },
-    })));
+      return { seq: w.seq, watek: w.watek, poprzedni, pelne: pelne.filter(Boolean), ponowienia: w.watek.przebiegi_do_ponowienia || [] };
+    }, (r) => sklep.ustaw((s) => {
+      const teraz = s.watki[id] || s.lista.wg_klucza[`w:${id}`]?.watek;
+      const watek = teraz !== r.poprzedni && teraz?.aktywnosc_at >= r.watek.aktywnosc_at ? { ...r.watek, ...teraz } : r.watek;
+      const przebiegi = { ...Os.dodajPrzebiegi(s.przebiegi, r.ponowienia) };
+      for (const p of r.pelne) {
+        if (!Os.KONCOWE.has(przebiegi[p.id]?.stan) || Os.KONCOWE.has(p.stan)) przebiegi[p.id] = Os.zMigawki(p);
+      }
+      return { ...s, watki: { ...s.watki, [id]: watek }, przebiegi };
+    }));
   },
   // wyjście z wątku: zakończone przebiegi bez kart (zgoda wygasła, odpowiedź na zgodę) wypadają ze sklepu, żeby nie
   // rósł z każdym otwartym wątkiem; następne otwarcie bierze świeżą migawkę
@@ -186,21 +215,37 @@ const akcje = {
     });
   },
 
-  // nowe pozycje osi po watek.os / przebieg.koniec: najwyżej jedno zapytanie na wątek, następne zebrane w jedno
-  dociagnijOs(id, pelny) {
-    const k = (akcje._os = akcje._os || {});
-    const st = k[id] || (k[id] = { trwa: false, jeszcze: false, pelny: false });
-    st.pelny = st.pelny || !!pelny;
+  // Podgląd dociera także po wypisaniu z ramek wątku. Odśwież tylko odwiedzane
+  // rozmowy, w tym tę opuszczoną podczas pobierania pierwszej strony.
+  poZmianie(w) {
+    const st = odczytyOsi.get(w?.id);
+    if (!st || !(w.aktywnosc_at > st.aktywnosc)) return;
+    st.aktywnosc = w.aktywnosc_at;
+    if (!Strumien.slucha(w.id)) akcje.dociagnijOs(w.id);
+  },
+
+  // Jedno zapytanie w toku, następne zebrane w jedno. Bez subskrypcji nie przyjdzie
+  // przebieg.koniec: ustal stan żywych dymków równolegle z osią, bez pełnej migawki.
+  async dociagnijOs(id, pelny) {
+    const st = odczytOsi(id);
+    st.pelny ||= !!pelny;
     if (st.trwa) { st.jeszcze = true; return; }
     st.trwa = true;
-    const os0 = sklep.stan().os[id], calosc = st.pelny || !os0 || !os0.po;
+    const odczyty = [pobierzOs(id, st.pelny)];
     st.pelny = false;
-    api.rozmowy.os(id, calosc ? {} : { po: os0.po }).then((odp) => {
-      sklep.ustaw((s) => ({ ...s, os: { ...s.os, [id]: Os.osStrona(calosc ? null : s.os[id], odp, calosc ? undefined : "po") } }));
-    }, () => {}).finally(() => {
-      st.trwa = false;
-      if (st.jeszcze) { st.jeszcze = false; akcje.dociagnijOs(id); }
-    });
+    if (!Strumien.slucha(id)) {
+      for (const p of Object.values(sklep.stan().przebiegi)) {
+        if (p.watek_id !== id || Os.KONCOWE.has(p.stan)) continue;
+        odczyty.push(api.przebiegi.wez(p.id).then(({ przebieg }) => {
+          if (Os.KONCOWE.has(przebieg.stan)) sklep.ustaw((s) => ({
+            ...s, przebiegi: { ...s.przebiegi, [p.id]: Os.zMigawki(przebieg) },
+          }));
+        }));
+      }
+    }
+    await Promise.allSettled(odczyty);
+    st.trwa = false;
+    if (st.jeszcze) { st.jeszcze = false; return akcje.dociagnijOs(id); }
   },
 
   // ------------------------------------------------------------------------------------------- wysyłka
@@ -390,7 +435,8 @@ const akcje = {
     sklep.ustaw((s) => ({ ...s, os: { ...s.os, [id]: { ...s.os[id], laduje: true } } }));
     try {
       const odp = await api.rozmowy.os(id, { przed: os.przed });
-      sklep.ustaw((s) => ({ ...s, os: { ...s.os, [id]: Os.osStrona(s.os[id], odp, "przed") } }));
+      sklep.ustaw((s) => s.os[id].laduje && s.os[id].przed === os.przed
+        ? { ...s, os: { ...s.os, [id]: Os.osStrona(s.os[id], odp, "przed") } } : s);
     } catch (_) {
       sklep.ustaw((s) => ({ ...s, os: { ...s.os, [id]: { ...s.os[id], laduje: false } } }));
     }
