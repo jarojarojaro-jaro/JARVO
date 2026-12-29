@@ -434,7 +434,9 @@ def test_lustro_pamieci_po_tresci_pliku_bez_narzedzia(dane):
     assert "Brief o 07:50" not in sk.wczytaj("jarvo/pamięć jarva").tresc
 
 
-@pytest.mark.parametrize("tekst", ["Login do sklepu: kupiec@example.invalid", "PIN for delivery 4321"])
+@pytest.mark.parametrize("tekst", ["Login do sklepu: kupiec@example.invalid", "PIN for delivery 4321",
+                                   "| Hasło | PrzykladoweSlowo |", "| **Password** | `ExampleOnly` |",
+                                   "Password reset: works. Login (demo) test@example.invalid"])
 def test_dane_dostepowe_nie_trafiaja_z_pamieci_do_notatki_ani_szkicu(dane, tekst):
     sk, profil = dane["sk"], dane["profil"]
     plik = profil / "memories" / "MEMORY.md"

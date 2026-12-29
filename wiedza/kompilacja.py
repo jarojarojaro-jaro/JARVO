@@ -602,7 +602,7 @@ class Kompilacja:
         lib = self.lib
         od_modelu = wynik.get("sygnatury") if isinstance(wynik.get("sygnatury"), list) else []
         surowe = lib.sygnatury({"sygnatury": [*(szkic.get("sygnatury") or []), *od_modelu]})
-        return [s for s in dict.fromkeys(surowe) if lib.wzorzec_sygnatury(s) is not None and not lib.zawiera_sekret(s)]
+        return [s for s in dict.fromkeys(surowe) if not lib.sekret_pamieci(s) and lib.wzorzec_sygnatury(s) is not None]
 
     # ---- zapis
     def _tresc_notatki(self, tytul: str, streszczenie: str, tresc: str, linki: List[str], dodatek: str = "") -> str:

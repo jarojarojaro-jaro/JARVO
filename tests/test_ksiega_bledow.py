@@ -271,7 +271,8 @@ def test_kompilacja_kladzie_blad_w_ksiedze_i_liczy_wystapienia(sk):
     # model daje folder pojęć i typ lekcji: szkic błędu i tak trafia do księgi jako `blad`
     r = k.Kompilacja(sk, _model([{"wyniki": [{
         "decyzja": "nowa", "sciezka": "pojecia/npm eintegrity", "typ": "lekcja", "tytul": "Npm EINTEGRITY",
-        "streszczenie": "Uszkodzony cache npm daje EINTEGRITY", "tresc": TRESC_BLEDU, "sygnatury": ["sha512 mismatch"],
+        "streszczenie": "Uszkodzony cache npm daje EINTEGRITY", "tresc": TRESC_BLEDU,
+        "sygnatury": ["sha512 mismatch", "PIN for delivery 4321", "Login (demo) sklep@example.invalid"],
         "linki": [TURNSTILE], "powod": "nowy błąd"}]}])).uruchom()
     assert r["nowe"] == 1 and sk.istnieje("bledy/npm eintegrity") and not sk.istnieje("pojecia/npm eintegrity")
     fm = sk.wczytaj("bledy/npm eintegrity").fm

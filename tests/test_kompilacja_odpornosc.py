@@ -642,7 +642,8 @@ def test_zapis_bufora_przez_dwie_instancje_naraz(srodowisko):
 
 # ---------------------------------------------------------------- raport karty
 
-@pytest.mark.parametrize("poufne", ["Login (demo) sklep@example.invalid", "PIN for delivery 4321"])
+@pytest.mark.parametrize("poufne", ["Login (demo) sklep@example.invalid", "PIN for delivery 4321",
+                                    "| Hasło | PrzykladoweSlowo |", "| **Password** | `ExampleOnly` |"])
 def test_odrzucenie_poufnego_raportu_nie_usuwa_jawnego_podsumowania(srodowisko, monkeypatch, poufne):
     root, home, sk, _ = srodowisko
     monkeypatch.setenv("HERMES_HOME", str(home))
@@ -680,6 +681,17 @@ def test_raport_karty_z_haslem_zostaje_w_karcie(srodowisko, monkeypatch):
 
 
 @pytest.mark.parametrize("tekst", ["hasło zmienione, następne 2026-10-01", "Hasło jest wymagane na 3 stronach", "password is required",
-                                   "Hasło to 12-znakowy ciąg", "formularz hasła: https://example.com/reset/12", "| Hasło | Rola |"])
+                                   "Hasło to 12-znakowy ciąg", "formularz hasła: https://example.com/reset/12",
+                                   "| Hasło | Rola |\n| --- | --- |\n| zmienione | redaktor |", "Hasło: w sejfie",
+                                   "Password reset: works on mobile", "Login flow: OAuth", "Token budget: 2500", "login 2FA"])
 def test_opis_hasla_to_nie_haslo(tekst):
-    assert w.zawiera_sekret(tekst) is None
+    assert w.sprawdz_wpisy([tekst], 600) == [tekst]
+
+
+@pytest.mark.parametrize("dane", ["Login (demo) sklep@example.invalid", "PIN for delivery 4321", "| Hasło | Przyklad |"])
+def test_dane_dostepowe_nie_zastepuja_kluczy_notatki(sk, dane):
+    rel = "pojecia/audyt strony"
+    w.zapisz_klucze(sk, {rel: {"slowa": ["inspekcja"]}})
+    assert w.zapisz_klucze(sk, {rel: {"pytania": [dane]}}) == [rel]
+    assert w.czytaj_klucze(sk)[rel] == {"pytania": [], "slowa": ["inspekcja"]}
+    assert dane not in (sk.root / w.PLIK_KLUCZY).read_text(encoding="utf-8")

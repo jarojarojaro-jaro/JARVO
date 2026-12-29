@@ -808,6 +808,16 @@ _DANE_LOGOWANIA = re.compile(
     r'(?:[ \t]+(?:(?:dla|do|for|on|w)\s+[^\s:=]+|\([^()\n]{1,40}\)|(?!(?:the|this|that|a|an)\b)[\w.-]+)){0,2}?'
     r'(?:[ \t]*[:=]|[ \t]+(?:to|is|jest)\s+(?!(?:w sejfie|in the vault|required|necessary|optional|wymagane)\b)\S+|'
     r'[ \t]+(?:\S*[@!#$%^&*]\S*|\S*\d\S*))', re.I)
+_POLE_TABELI = re.compile(
+    r'(?:^|\|)[ \t*_`]*(?:has[łl]o|password|passwd|passphrase|pin|klucz api|api[ _-]?key|token|login|username)'
+    r'\b[^|\n]{0,30}\|[ \t*_`]*(?![: -]+\|)[^\s|*_`][^|\n]*(?:\||$)', re.I | re.M)
+_OPIS_LOGOWANIA = re.compile(
+    r'login to (?:the )?[\w.-]+\s+(?:takes|requires|is|was|fails)\b|'
+    r'token (?:kosztuje|costs|price)\s+[\d.,]+\s+(?:usd|eur|pln)\b|'
+    r'token (?:budget|limit|usage)\s*[:=]\s*[\d.,]+(?=\s|$)|'
+    r'(?:has[łl]o|password)\s*:\s*(?:sejf niedostępny|w sejfie|in the vault)(?=[.,;! ]*(?:\n|$))|'
+    r'has[łl]o (?:to|jest) \d+[- ]znakow\w*\s+(?:ciąg|ciag|tekst)\b|'
+    r'(?:password (?:reset|policy)|login (?:flow|page))\s*:|login 2fa(?=[.,;! ]*(?:\n|$))', re.I)
 _NUMER_KARTY = re.compile(r'(?<![\w/])\d+(?:[ -]\d+)*\b')
 
 
@@ -815,12 +825,14 @@ def sekret_pamieci(tekst: str) -> str | None:
     """Pamięć, szkice, źródła i przypomnienia nie przenoszą również loginów i numerów kart."""
     if rodzaj := zawiera_sekret(tekst):
         return rodzaj
+    for m in _POLE_TABELI.finditer(tekst):
+        # Nagłówek tabeli Markdown rozpoznaj po wierszu wyrównania, nie po długości ani cyfrach w wartości.
+        koniec = tekst.find("\n", m.end())
+        if koniec < 0 or not re.match(r"[ \t|:]*-{3,}[ \t|:-]*(?:\n|$)", tekst[koniec + 1:]):
+            return "dane logowania"
     for m in _DANE_LOGOWANIA.finditer(tekst):
-        if re.match(r'login to (?:the )?[\w.-]+\s+(?:takes|requires|is|was|fails)\b|'
-                    r'token (?:kosztuje|costs|price)\s+[\d.,]+\s+(?:usd|eur|pln)\b|'
-                    r'has[łl]o:\s*sejf niedostępny\b', tekst[m.start():], re.I):
-            continue
-        return "dane logowania"
+        if not _OPIS_LOGOWANIA.match(tekst, m.start()):
+            return "dane logowania"
     for m in _NUMER_KARTY.finditer(tekst):
         if not 13 <= len(m[0]) <= 37 or re.search(r'\b(?:IMEI|EAN)\s*[:=]?\s*$', tekst[max(0, m.start()-15):m.start()], re.I):
             continue
@@ -1335,7 +1347,7 @@ def zapisz_klucze(sk: "Skarbiec", zmiany: dict[str, dict | None]) -> list[str]:
         wpis = klucze_wpisu(v.get("pytania"), v.get("slowa")) if v else None
         if wpis is None:
             dane.pop(rel, None)
-        elif zawiera_sekret(tekst_kluczy(wpis)):
+        elif sekret_pamieci(tekst_kluczy(wpis)):
             odrzucone.append(rel)
         else:
             dane[rel] = wpis

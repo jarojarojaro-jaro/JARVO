@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Mózg odróżnia opisy logowania od danych dostępowych, także w tabelach, słowach do wyszukiwania i komunikatach z księgi błędów.
+
 - Niedostępny folder zachowuje słowa wyszukiwania, limit dostawcy nie zużywa próby, a odrzucony szkic z niepotwierdzonym faktem pozostaje w skarbcu.
 
 - Mózg pokazuje archiwalne kopie pamięci tylko do odczytu, odświeża nazwy agentów i tematy niezależnie od błędu jednej notatki oraz nie dubluje historii po ponowieniu zapisu.
