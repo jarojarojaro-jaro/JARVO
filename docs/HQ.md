@@ -2022,9 +2022,10 @@ prowadzą); Historia bez dnia otwiera ostatni dzień z raportami (tego rodzaju p
   Agent dostaje raport w bloku kontekstu jako linię systemu ze ścieżką pliku.
 - **Przypomnienie z rozmowy** (`przypomnienia.py`, przy zakładaniu `zgody/plugin/przypomnienia.py`): zadanie założone
   w rozmowie ma jej narzędzia, a w `origin` jej sesję, więc wynik wraca do tej rozmowy (po usunięciu do głównej rozmowy
-  agenta), raz, także po restarcie panelu. Jednorazowe zawsze coś oddaje: cisza to „Sprawdziłem: nic nowego.”,
-  zatrzymany albo nieudany przebieg powód, a brak startu 3 minuty po terminie i praca przerwana bez zapisu jedno
-  zdanie (tylko dla terminów z ostatniej doby). Zdania są w języku polecenia (polski albo angielski).
+  agenta, a gdy agent jej nie ma, do rozmowy z Jarvem), raz, także po restarcie panelu. Jednorazowe zawsze coś oddaje:
+  cisza to „Sprawdziłem: nic nowego.”, zatrzymany albo nieudany przebieg powód, a brak startu 3 minuty po terminie
+  i praca przerwana bez zapisu jedno zdanie (tylko z ostatniej doby; praca w toku nie jest przerwana, ile by nie
+  trwała). Zdania są w języku polecenia (polski albo angielski), a gdy go nie widać, w języku właściciela.
 
 ### Mózg (`#/mozg`)
 
