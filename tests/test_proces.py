@@ -1,0 +1,183 @@
+"""Programy uruchamiane przez instalację, aktualizację i odinstalowanie (jarvo/proces.py): Ctrl+C, SIGTERM i limit czasu
+kończą program razem z potomkami, także uparty i taki, który dopiero startuje. Próby na prawdziwych procesach."""
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from jarvo import proces
+
+REPO = Path(__file__).resolve().parents[1]
+POSIX = pytest.mark.skipif(os.name == "nt", reason="sygnały POSIX")
+# program z potomkiem; oba zapisują co 50 ms, więc widać, czy jeszcze żyją
+DRZEWO = """
+import subprocess, sys, time
+from pathlib import Path
+kat, uparty = Path(sys.argv[1]), sys.argv[2] == "uparty"
+if uparty:
+    import signal
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if len(sys.argv) == 3:
+    subprocess.Popen([sys.executable, __file__, sys.argv[1], sys.argv[2], "potomek"])
+nazwa = "potomek" if len(sys.argv) > 3 else "rodzic"
+print("start", nazwa, flush=True)
+while True:
+    (kat / nazwa).write_text(str(time.time_ns()))
+    time.sleep(0.05)
+"""
+
+
+@pytest.fixture
+def drzewo(tmp_path):
+    (tmp_path / "drzewo.py").write_text(DRZEWO, encoding="utf-8")
+    return tmp_path
+
+
+def _argv(kat: Path, rodzaj: str = "zwykly") -> list:
+    return [sys.executable, kat / "drzewo.py", kat, rodzaj]
+
+
+def _czekaj(warunek, limit: float = 10.0) -> None:
+    koniec = time.monotonic() + limit
+    while not warunek():
+        assert time.monotonic() < koniec, "limit próby"
+        time.sleep(0.02)
+
+
+def _zyje(kat: Path, nazwa: str) -> bool:
+    przed = (kat / nazwa).read_text()
+    time.sleep(0.3)
+    return (kat / nazwa).read_text() != przed
+
+
+def _zywi(kat: Path) -> list[str]:
+    return [n for n in ("rodzic", "potomek") if (kat / n).is_file() and _zyje(kat, n)]
+
+
+def test_limit_zatrzymuje_program_z_potomkami_i_mowi_ktory(drzewo):
+    linie: list[str] = []
+    with pytest.raises(proces.LimitCzasu) as e:
+        proces.strumien(_argv(drzewo), linie.append, limit=1.0)
+    assert sorted(linie) == ["start potomek", "start rodzic"] and "brak końca po 1 s" in str(e.value)
+    assert _zywi(drzewo) == []
+    with pytest.raises(proces.LimitCzasu):
+        proces.przechwyc(_argv(drzewo), limit=0.5)
+    assert _zywi(drzewo) == []
+
+
+@POSIX
+def test_uparty_program_ginie_po_czasie_z_zegara(drzewo, monkeypatch):
+    """Na Macu drzemka trwa dłużej niż zamówiona: limit liczony w drzemkach rozciągał się wielokrotnie."""
+    drzemka = time.sleep
+    monkeypatch.setattr(proces, "CZAS_KONCA", 0.5)
+    monkeypatch.setattr(proces.time, "sleep", lambda s: drzemka(s + 0.1))
+    start = time.monotonic()
+    with pytest.raises(proces.LimitCzasu):
+        proces.strumien(_argv(drzewo, "uparty"), lambda _t: None, limit=1.0)
+    assert time.monotonic() - start < 3.0
+    monkeypatch.undo()
+    assert _zywi(drzewo) == []
+
+
+SKRYPT = """
+import sys
+sys.path.insert(0, {repo!r})
+from jarvo import proces
+try:
+    with proces.sygnaly_konca():
+        proces.strumien({argv!r}, lambda t: print(t, flush=True), limit=60)
+except KeyboardInterrupt:
+    print("PRZERWANE", flush=True)
+    raise SystemExit(130)
+"""
+
+
+@POSIX
+@pytest.mark.parametrize("sygnal", ["SIGINT", "SIGTERM", "SIGHUP"])
+def test_przerwanie_konczy_drzewo(drzewo, sygnal):
+    skrypt = SKRYPT.format(repo=str(REPO), argv=[str(a) for a in _argv(drzewo)])
+    p = subprocess.Popen([sys.executable, "-c", skrypt], stdout=subprocess.PIPE, text=True, start_new_session=True)
+    _czekaj(lambda: (drzewo / "potomek").is_file() and (drzewo / "rodzic").is_file())
+    p.send_signal(getattr(signal, sygnal))          # tylko do nas: potomkami mamy zająć się sami
+    wyjscie, _ = p.communicate(timeout=15)
+    assert p.returncode == 130 and "PRZERWANE" in wyjscie
+    assert _zywi(drzewo) == []
+
+
+@POSIX
+def test_przerwanie_przez_dwa_pietra(drzewo):
+    """`jarvo update` → instalator → program: środkowe piętro zdąży posprzątać, zanim samo zginie, także gdy program
+    na dole nie słucha SIGTERM."""
+    srodek = SKRYPT.format(repo=str(REPO), argv=[str(a) for a in _argv(drzewo, "uparty")])
+    gora = SKRYPT.format(repo=str(REPO), argv=[sys.executable, "-c", srodek])
+    p = subprocess.Popen([sys.executable, "-c", gora], stdout=subprocess.PIPE, text=True, start_new_session=True)
+    _czekaj(lambda: (drzewo / "potomek").is_file() and (drzewo / "rodzic").is_file())
+    p.send_signal(signal.SIGINT)
+    p.communicate(timeout=20)
+    assert p.returncode == 130 and _zywi(drzewo) == []
+
+
+@POSIX
+def test_sygnal_w_chwili_startu_konczy_tez_nowy_program(drzewo, monkeypatch):
+    """Ctrl+C między startem programu a zapamiętaniem jego numeru zostawiało go bez nadzoru."""
+    prawdziwy = subprocess.Popen
+
+    def popen(*a, **kw):
+        p = prawdziwy(*a, **kw)
+        _czekaj(lambda: (drzewo / "potomek").is_file())
+        os.kill(os.getpid(), signal.SIGINT)
+        time.sleep(0.05)
+        return p
+    monkeypatch.setattr(proces.subprocess, "Popen", popen)
+    with pytest.raises(KeyboardInterrupt):
+        proces.strumien(_argv(drzewo), lambda _t: None, limit=30)
+    monkeypatch.undo()
+    assert _zywi(drzewo) == []
+    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
+
+
+@POSIX
+def test_proces_w_tle_trzymajacy_wyjscie_nie_wstrzymuje(monkeypatch):
+    """Program skończył, a jego usługa w tle dalej trzyma stdout: odczyt do końca potoku czekał bez końca."""
+    start = time.monotonic()
+    linie: list[str] = []
+    kod = proces.strumien(["/bin/sh", "-c", "sleep 20 & echo gotowe; exit 3"], linie.append, limit=60)
+    w = proces.przechwyc(["/bin/sh", "-c", "sleep 20 & echo gotowe; exit 3"], limit=60)
+    assert (kod, linie, w.returncode, w.stdout) == (3, ["gotowe"], 3, "gotowe\n")
+    assert time.monotonic() - start < 15
+
+
+def test_wyjscie_kod_cisza_i_brak_programu(tmp_path):
+    linie, cisze = [], []
+    kod = proces.strumien([sys.executable, "-c", "import time, sys; print('zażółć', flush=True); time.sleep(1); "
+                           "print('b', file=sys.stderr); sys.exit(7)"], linie.append, cisza=0.3, na_cisze=cisze.append,
+                          env={**os.environ, "PYTHONUTF8": "1"}, limit=30)
+    assert kod == 7 and linie == ["zażółć", "b"] and cisze
+    with pytest.raises(OSError):
+        proces.strumien([tmp_path / "nie-ma"], linie.append)
+    with pytest.raises(OSError):
+        proces.przechwyc([tmp_path / "nie-ma"], limit=1)
+
+
+def test_duze_wyjscie_nie_blokuje_i_poza_glownym_watkiem():
+    """Pełny potok stderr i stdout naraz; wątek panelu (bez prawa do sygnałów) też może uruchamiać programy."""
+    wynik = []
+    w = threading.Thread(target=lambda: wynik.append(proces.przechwyc(
+        [sys.executable, "-c", "import sys; sys.stderr.write('e' * 300000); sys.stdout.write('o' * 300000)"], limit=30)))
+    w.start()
+    w.join(30)
+    assert len(wynik[0].stdout) == len(wynik[0].stderr) == 300_000
+
+
+@pytest.mark.linux_only
+def test_czekanie_nie_zajmuje_procesora():
+    start = time.process_time()
+    assert proces.strumien([sys.executable, "-c", "import time; time.sleep(2)"], lambda _t: None, limit=30) == 0
+    assert time.process_time() - start < 0.2
