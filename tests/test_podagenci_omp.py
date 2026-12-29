@@ -693,6 +693,71 @@ def test_kolejka_z_pomocnikiem_to_jeden_subagent(flota, tmp_path, kod, monkeypat
 
 
 @pytest.mark.posix_only
+def test_bez_proc_widac_jedna_kolejke_i_brak_potwierdzenia(flota, tmp_path, monkeypatch):
+    czujnik, czas, _, wyniki, hub = flota
+    monkeypatch.delattr(os, "pidfd_open", raising=False)
+    with subprocess.Popen(["sh", "-c", "echo $$; sh -c 'echo $$; read msg'; exit 3"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as proces:
+        assert int(proces.stdout.readline()) == proces.pid
+        dziecko = int(proces.stdout.readline())
+        zgloszenia = tmp_path / "operator" / "w-tle"
+        (zgloszenia / "1.json").write_text(json.dumps({"pid": proces.pid, "opis": "Przegląd", "od": czas[0]}))
+        (zgloszenia / "2.json").write_text(json.dumps({"pid": dziecko, "od": czas[0], "pomocnik": {
+            "nazwa": "Raport", "model": "model-b", "narzedzie": "agy"}}))
+        cz = czujnik()
+        cz.proc = None
+        cz.tik()
+        (w,) = cz.stan("s:operator")["podagenci"]
+        assert (w["nazwa"], w["model"], w["teraz"]) == ("Przegląd", "model-b", "Raport")
+        proces.communicate(b"done\n", timeout=5)
+    czas[0] += 3
+    cz.tik()
+    assert [w["stan"] for w in wyniki("operator")] == ["koniec"]
+    assert [w["stan"] for w in hub.konce()] == ["koniec"] and not wyniki("kernel")
+    cz.zamknij()
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="drzewo procesów /proc")
+def test_po_omp_kolejka_ma_odpowiedz_nowego_pomocnika(flota, tmp_path):
+    czujnik, czas, _, wyniki, _ = flota
+    sesja = nowy(tmp_path, "Sesja", czas[0] - 5)
+    dopisz(sesja, linia("narzedzie", czas[0] - 4, nazwa="edit"), odpowiedz(czas[0] - 3, "stop", 0, "Stary wynik"))
+    for nazwa, poczatek in [("omp", 'exec 7>>"Sesja.jsonl"'), ("agy", 'echo "New result"')]:
+        program = tmp_path / nazwa
+        program.write_text(f"#!/bin/sh\n{poczatek}\necho $$ >&2\nread x\n")
+        program.chmod(0o700)
+    log = tmp_path / "przebieg.log"
+    log.write_text("08:14 drugi etap\n")
+    with subprocess.Popen(["sh", "-c", "./omp; ./agy -p 'Inspect opening hours' > raport.txt; exit 0"],
+                          stdin=subprocess.PIPE, stderr=subprocess.PIPE, cwd=tmp_path) as proces:
+        zgloszenia = tmp_path / "operator" / "w-tle"
+        (zgloszenia / "1.json").write_text(json.dumps({"pid": proces.pid, "opis": "Przegląd", "od": czas[0], "log": str(log)}))
+        cz = czujnik()
+        for narzedzie in ("omp", "agy"):
+            pid = int(proces.stderr.readline())
+            (zgloszenia / "2.json").write_text(json.dumps({"pid": pid, "od": czas[0], "pomocnik": {
+                "nazwa": narzedzie, "model": narzedzie + "-model", "narzedzie": narzedzie}}))
+            czas[0] += 3
+            cz.tik()
+            (w,) = cz.stan("s:operator")["podagenci"]
+            z = cz.zrodlo("s:operator", w["id"])
+            if narzedzie == "omp":
+                assert z == {"sesja": str(sesja)}
+            else:
+                d = po.podglad_programu(z, str)
+                assert d["odpowiedz"]["tekst"].strip() == "New result" and d["zlecenie"] == "Inspect opening hours"
+                assert "drugi etap" in d["tekst"] and "Stary wynik" not in str(d)
+            proces.stdin.write(b"dalej\n")
+            proces.stdin.flush()
+        proces.wait(timeout=5)
+    for _ in range(3):
+        czas[0] += 3
+        cz.tik()
+    assert [w["wynik"] for w in wyniki("operator")] == ["New result"] and not wyniki("kernel")
+    cz.zamknij()
+
+
+@pytest.mark.posix_only
 def test_proces_sesji_padl_i_widac_to_od_razu(flota, tmp_path):
     czujnik, czas, sesje, wyniki, _ = flota
     t = czas[0]

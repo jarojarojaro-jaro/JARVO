@@ -14,7 +14,7 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 import atrapa_omp
-from proba_chromium import panel  # noqa: F401
+from proba_chromium import uruchom_panel
 from test_prace_w_centrum import dopisz, iso, wiadomosc
 
 SESJE = {"op-pl": "0a0b0c0d-pl", "op-en": "0a0b0c0d-en"}
@@ -58,8 +58,15 @@ def _sesja(dom: Path, klucz: str, sid: str, t: float, podagenci=("PrzegladRaport
     return plik
 
 
-@pytest.fixture(scope="module")
-def prace(panel, tmp_path_factory, request):  # noqa: F811
+@pytest.fixture
+def panel_prac(tmp_path_factory, request):
+    # Każda próba kończy inny proces i zostawia trwały wpis. Kolejna ma własną bazę i własną kolejkę.
+    yield from uruchom_panel(tmp_path_factory, request)
+
+
+@pytest.fixture
+def prace(panel_prac, tmp_path_factory, request):
+    panel = panel_prac
     tmp = tmp_path_factory.mktemp("prace")
     t, dom = time.time(), tmp / "dom"
     env = pytest.MonkeyPatch()
@@ -274,8 +281,10 @@ def test_kolejka_z_pomocnikiem_wyglada_jak_podagent(prace):
         for napis in ("Kolejka przeglądu", "Gemini 4 Neon", "Neon: raport"):
             assert napis in wiersz.inner_text(), wiersz.inner_text()
         wiersz.click()
-        for napis in ("Zlecenie", "pomocnik sprawdza raport"):
+        for napis in ("Zlecenie", "pomocnik sprawdza raport", "Pierwsze zdanie odpowiedzi."):
             expect(podglad).to_contain_text(napis)
+        podglad.locator(".j-po-zl summary").first.click()
+        expect(podglad).to_contain_text("Sprawdź raport o pamięci w kodzie panelu.")
         assert podglad.locator(".j-po-log").count() == 0          # wiersze z godziną to kroki, a nie koniec pliku
         if os.environ.get("JARVO_ZRZUT"):
             s.screenshot(path=Path(os.environ["JARVO_ZRZUT"], "pomocnik.png"))
@@ -344,4 +353,32 @@ def test_konce_z_kilku_sekund_to_jedno_powiadomienie(prace):
         s.evaluate("__pow[1].onclick()")
         expect(s.locator(".j-kp", has_text="The third engine wins.")).to_have_count(1)
         assert s.url.endswith("#/o/s:op-en")
+        k.browser.close()
+
+
+@pytest.mark.parametrize("jezyk,opis", [("pl", "wynik niepotwierdzony"), ("en", "result unconfirmed")])
+def test_koniec_bez_kodu_nie_oznacza_sukcesu(prace, monkeypatch, jezyk, opis):
+    klucz = f"op-{jezyk}"
+    with sync_playwright() as pw:
+        k = _kontekst(pw, prace, jezyk, 390, 844)
+        s = k.new_page()
+        s.goto(f"{prace.panel.adres}/jarvo#/o/s:{klucz}")
+        s.locator(".j-komp textarea").wait_for()
+        # System bez pidfd. Proces naprawdę kończy się błędem bez transkryptu.
+        monkeypatch.delattr(os, "pidfd_open", raising=False)
+        with subprocess.Popen(["sh", "-c", "read x; exit 3"], stdin=subprocess.PIPE) as proces:
+            plik = prace.dom / klucz / "skrzynka" / "w-tle" / f"{proces.pid}.json"
+            plik.write_text(json.dumps({"pid": proces.pid, "od": time.time(), "pomocnik": {
+                "nazwa": "RaportTest", "model": "test", "narzedzie": "agy"}}))
+            belka = s.locator(".j-dok .j-po-g")
+            belka.click(timeout=10000)
+            expect(s.locator(".j-po-l")).to_contain_text("RaportTest", timeout=10000)
+            belka.click()
+            proces.communicate(b"done\n", timeout=5)
+        wynik = s.locator('.j-kp[data-koniec-pracy="koniec"]', has_text="RaportTest")
+        expect(wynik).to_contain_text(opis, timeout=10000)
+        assert wynik.locator(".j-kp-n").evaluate("e => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight")
+        assert s.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        if os.environ.get("JARVO_ZRZUT"):
+            wynik.screenshot(path=Path(os.environ["JARVO_ZRZUT"], f"bez-kodu-{jezyk}.png"))
         k.browser.close()

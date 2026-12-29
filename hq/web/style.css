@@ -3818,6 +3818,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-kp-w { padding: 2px 14px 12px 36px; } .j-kp-w .j-msg-t { font-size: 13.5px; } .j-kp-o { margin: 0 0 8px; color: var(--j-tekst-2); }
 /* telefon: kto i jak, do dwóch linii wyniku i pierwszy link; reszta po stuknięciu */
 @media (max-width: 639px) {
+  .j-kp-g { grid-template-columns: 14px minmax(0, 1fr) max-content 14px; }
+  .j-kp-n { white-space: normal; overflow-wrap: anywhere; }
+  .j-kp-st { grid-area: 2 / 2 / 3 / -1; white-space: normal; }
   .j-kp-t { -webkit-line-clamp: 2; }
   .j-kp-l { padding-bottom: 0; } .j-kp-l a { line-height: 44px; }
   .j-kp:not(.is-otwarte) .j-kp-l a { line-height: 34px; } .j-kp:not(.is-otwarte) .j-kp-l a + a { display: none; }

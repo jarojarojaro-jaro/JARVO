@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Kolejka pokazuje kroki i odpowiedź bieżącego pomocnika, a brak potwierdzenia wyniku nie wygląda jak sukces.
+
 - Odczyt długiego wyniku podagenta nie blokuje innych rozmów, a pierwsza historia w pustej rozmowie pojawia się bez odświeżenia i bez doliczania dawnych odpowiedzi.
 
 - Po restarcie panel odzyskuje wyniki poleceń niezależnie od długości rozmowy, a przy awarii bramy zachowuje ostatnią listę modeli i ponawia jej pobieranie.

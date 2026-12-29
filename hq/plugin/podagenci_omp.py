@@ -1210,7 +1210,12 @@ class Praca:
 
     def zrodlo(self) -> dict | None:
         if self.biezacy:
-            return self.biezacy.zrodlo()
+            krok = self.biezacy.zrodlo()
+            if krok:
+                if "sesja" not in krok and self.z["log"] and not krok["log"] and self.log:
+                    if not krok["odpowiedz"] or self.log != krok["odpowiedz"][1]:
+                        krok["log"] = self.log
+                return krok
         if self.agent is not None:
             return {"sesja": self.agent.sciezka}
         if self.z["zegar"] or not (self.log or self.z["jednostka"] or self.odpowiedz):
@@ -1245,7 +1250,7 @@ class Praca:
 
 def _koniec_pracy(p: dict, agent: Podagent | None, kod: int | None, kiedy: float, poufny, ponow: bool) -> dict:
     """Stan z transkryptu, gdy agent oddał w nim wynik; inaczej z kodu wyjścia. Sam brak procesu nie jest dowodem
-    sukcesu: bez kodu praca jest zatrzymana, a z zapisaną odpowiedzią tylko zakończona (`koniec`)."""
+    sukcesu: bez kodu i bez potwierdzenia w transkrypcie stan jest niepotwierdzony (`koniec`)."""
     wynik = agent.wynik if agent else ""
     if not agent and p.get("odpowiedz") and poufny:
         wynik = _poczatek_pliku(Path(p["odpowiedz"]), WYNIK_MAKS * 4, ponow=ponow, poufny=poufny).strip()
@@ -1253,7 +1258,7 @@ def _koniec_pracy(p: dict, agent: Podagent | None, kod: int | None, kiedy: float
         stan = agent.stan
     elif kod == 0 and not agent:
         stan = "gotowe"
-    elif kod is None and wynik and not agent:
+    elif kod is None and not agent:
         stan = "koniec"
     elif not kod or kod < 0 or kod in (130, 137, 143):
         stan = "przerwany"
@@ -1287,7 +1292,7 @@ class Prace:
         for p in self.prace.values():
             p.zniknal = None if p.id in obecne else p.zniknal or teraz
         konce = self._poza_panelem(obecne, poufny, teraz)
-        if proc is not None:
+        if self.prace:
             self._powiaz(proc)
         # pomocnicy przed kolejkami: kolejka, która kończy się w tym samym obiegu, ma już odpowiedź ostatniego z nich
         for p in sorted(self.prace.values(), key=lambda p: p.kolejka is None):
@@ -1344,12 +1349,17 @@ class Prace:
                 self.znane.append(z)
         return konce
 
-    def _powiaz(self, proc: Path) -> None:
+    def _powiaz(self, proc: Path | None) -> None:
         """Czujka jednostki i praca, która w tej jednostce zgłosiła się sama, to jedna praca; pomocnik uruchomiony
         przez kolejkę z tej samej listy jest jej krokiem (27.12: dwa Neony w kolejkach stały jako czterech
         pracujących)."""
         zywe = [p for p in self.prace.values() if p.koniec is None and not p.z["zegar"] and not p.powtorka]
         nowe = {p.z["pid"]: p for p in zywe if p.kolejka is None and not p.z["czujka"]}
+        if proc is None:
+            if (os.name == "posix" and any(not p.z["pomocnik"] for p in zywe)
+                    and any(p.z["pomocnik"] or not p.z["narzedzie"] for p in nowe.values())):
+                self._powiaz_bez_proc(zywe, nowe)
+            return
         for k in zywe:
             if k.z["pomocnik"] or len(nowe) == (k.z["pid"] in nowe):
                 continue
@@ -1360,6 +1370,36 @@ class Prace:
             for p in pod_nia:
                 if p.z["pomocnik"]:
                     p.kolejka = k
+
+    @staticmethod
+    def _powiaz_bez_proc(zywe: list[Praca], nowe: dict[int, Praca]) -> None:
+        """macOS: tylko PID, rodzic i nazwa programu bieżącego użytkownika, bez argumentów ani środowiska."""
+        try:
+            wynik = subprocess.run(["ps", "-x", "-o", "pid=,ppid=,comm="], capture_output=True, timeout=2,
+                                   stdin=subprocess.DEVNULL, text=True, errors="replace", check=True)
+        except (OSError, subprocess.SubprocessError):
+            return
+        rodzice = {}
+        for wiersz in wynik.stdout.splitlines():
+            pola = wiersz.split(None, 2)
+            if len(pola) == 3 and pola[0].isdigit() and pola[1].isdigit():
+                rodzice[int(pola[0])] = (int(pola[1]), os.path.basename(pola[2]))
+        kolejki = {p.z["pid"]: p for p in zywe if not p.z["pomocnik"]}
+        for pid, praca in nowe.items():
+            for _ in range(DRZEWO_MAKS):
+                if pid not in rodzice:
+                    break
+                rodzic, program = rodzice[pid]
+                if pid == praca.z["pid"] and program in AGENCI and not praca.z["narzedzie"]:
+                    praca.z["narzedzie"] = program
+                pid = rodzic
+                k = kolejki.get(pid)
+                if k is not None:
+                    if k.z["czujka"]:
+                        k.powtorka = True
+                    elif praca.z["pomocnik"]:
+                        praca.kolejka = k
+                    break
 
     def pamiec(self) -> list[dict]:
         return self.znane + [z for p in self.prace.values() if p.koniec is None and (z := p.pamiec())]
@@ -1612,7 +1652,7 @@ class Czujnik:
         skrot = opis_prac.skrot_wyniku(wynik)
         dane = {**{x: v for x, v in k.items() if x != "klucz"}, "typ": "koniec_pracy", "nazwa": self.utajnij(k["nazwa"]),
                 "opis": self.utajnij(k.get("opis") or ""), "wynik": wynik, "skrot": skrot, "linki": opis_prac.linki(wynik)}
-        co = {"blad": "padł", "przerwany": "zatrzymany", "koniec": "zakończył pracę"}.get(k["stan"], "skończył")
+        co = {"blad": "padł", "przerwany": "zatrzymany", "koniec": "wynik niepotwierdzony"}.get(k["stan"], "skończył")
         ostatni = self.db.wpisy(wid, limit=1)      # czas rośnie z `seq`: oś scala wpisy po czasie
         at = max([min(k["koniec"], teraz)] + [float(w["utworzony_at"]) for w in ostatni])
         otwarty = wid in self.hub.subskrybowane_watki()

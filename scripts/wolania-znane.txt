@@ -295,6 +295,7 @@ dedent
 deepcopy
 default_rng
 degrees
+delattr
 delenv
 delitem
 deliver_challenge

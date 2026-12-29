@@ -2476,7 +2476,8 @@ uruchomiony przez kolejkę z tej samej listy jest jej bieżącym krokiem, więc 
 dopisuje wpis systemowy (`dane.typ` `koniec_pracy`): nazwa, stan, czas pracy, pierwsze zdania wyniku, do trzech linków,
 a po stuknięciu cały wynik (sekrety ukryte). Wpis nie budzi agenta i nie trafia do jego kontekstu, podnosi tylko licznik
 nieprzeczytanych. Końcem jest odpowiedź bez narzędzia od razu, a przerwanie, błąd i `session_exit` po 3 s bez dalszej
-pracy. Agent bez transkryptu i bez kodu wyjścia, który zostawił odpowiedź, ma stan „zakończył pracę”. Koniec programu
+pracy. Bez potwierdzenia w transkrypcie ani kodu wyjścia panel pokazuje „wynik niepotwierdzony”, także gdy została
+część odpowiedzi. Na macOS procesy jednej kolejki są rozpoznawane po numerach procesów i ich rodzicach. Koniec programu
 nie trafia do rozmowy. `meta` bazy (`konce:<rozmówca>`) pamięta, od kiedy szukać, katalog sesji i żywych agentów, więc po
 starcie panelu wpis dostaje też to, co skończyło się bez niego. Zdarzenie `rozmowca.koniec` daje jedno powiadomienie na
 końce z 30 s.

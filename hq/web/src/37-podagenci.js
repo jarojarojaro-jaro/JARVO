@@ -47,16 +47,16 @@ if (typeof Strumien !== "undefined") {
 // kończy robić, powinno być od razu info”): nazwa, stan, czas pracy, pierwsze zdania wyniku i linki, a po stuknięciu
 // cały wynik.
 Object.assign(SLOWNIK.pl, {
-  "kp.gotowe": "skończył", "kp.blad": "padł", "kp.przerwany": "zatrzymany", "kp.koniec": "zakończył pracę", "kp.kod": "kod {n}",
+  "kp.gotowe": "skończył", "kp.blad": "padł", "kp.przerwany": "zatrzymany", "kp.koniec": "wynik niepotwierdzony", "kp.kod": "kod {n}",
   "kp.stoi": "stoi od {ile}", "kp.czeka_od": "czeka od {ile}", "kp.powtarza": "powtarza to samo",
   "kp.powiadom": { one: "{n} praca skończona", few: "{n} prace skończone", many: "{n} prac skończonych", other: "{n} pracy skończonej" },
 });
 Object.assign(SLOWNIK.en, {
-  "kp.gotowe": "finished", "kp.blad": "failed", "kp.przerwany": "stopped", "kp.koniec": "ended", "kp.kod": "code {n}",
+  "kp.gotowe": "finished", "kp.blad": "failed", "kp.przerwany": "stopped", "kp.koniec": "result unconfirmed", "kp.kod": "code {n}",
   "kp.stoi": "stuck for {ile}", "kp.czeka_od": "waiting for {ile}", "kp.powtarza": "repeating the same step",
   "kp.powiadom": { one: "{n} job ended", other: "{n} jobs ended" },
 });
-const IKONY_KONCA = { gotowe: "check", blad: "alert", przerwany: "stop", koniec: "check" };
+const IKONY_KONCA = { gotowe: "check", blad: "alert", przerwany: "stop", koniec: "alert" };
 // „1 h 32 min”: obok godziny wpisu zapis z dwukropkiem wyglądałby jak druga godzina
 function czasPracy(s) {
   const min = Math.floor(s / 60), h = Math.floor(min / 60);

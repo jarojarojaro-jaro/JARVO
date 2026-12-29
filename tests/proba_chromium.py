@@ -50,6 +50,10 @@ def _serwer(app):
 
 @pytest.fixture(scope="module")
 def panel(tmp_path_factory, request):
+    yield from uruchom_panel(tmp_path_factory, request)
+
+
+def uruchom_panel(tmp_path_factory, request):
     from hqbuild import build_plugin
     tmp = tmp_path_factory.mktemp("proba")
     home = tmp / "dane"
