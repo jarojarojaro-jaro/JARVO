@@ -362,11 +362,15 @@ class Serwis:
             return
         n = self.czytnik_omp.odpowiedzi(plik) if syg and self.czytnik_omp is not None else None
         if syg is None or n is None:
-            return                            # chwilowy błąd odczytu nie może skasować poprzedniego kursora
+            # Otwarta rozmowa mogła dotąd być pusta. Pojawienie się pliku musi odświeżyć oś,
+            # ale przejściowa odmowa nie może skasować odczytanej wcześniej pozycji.
+            self._pliki.setdefault(r["klucz"], (None, None))
+            return
         wid, znany, w_ = r["watek_id"], stara is not None, None
-        if stara is None or stara[0][:2] != syg[:2] or stara[1] != n:
-            znany, w_ = self.db.odpowiedzi_omp(r["klucz"], wid, *syg[:2], n, at=s.st_mtime_ns / 1e9,
-                                               otwarty=wid in self.hub.subskrybowane_watki())
+        if stara is None or stara[0] is None or stara[0][:2] != syg[:2] or stara[1] != n:
+            zapisany, w_ = self.db.odpowiedzi_omp(r["klucz"], wid, *syg[:2], n, at=s.st_mtime_ns / 1e9,
+                                                  otwarty=wid in self.hub.subskrybowane_watki())
+            znany = znany or zapisany
         self._pliki[r["klucz"]] = (syg, n)
         if znany:
             self.hub.nadaj("watek.os", {"watek_id": wid, "agent": r["klucz"]}, watek_id=wid)

@@ -338,8 +338,6 @@ class Silnik:
         try:
             await self._koniec.wait()
         finally:
-            if self.rozmowcy is not None and getattr(self.rozmowcy, "podagenci", None) is not None:
-                self.rozmowcy.podagenci.zamknij()          # deskryptory inotify (restart silnika)
             # obserwator i jego porządki (przypinanie, sprzątanie) kończą się przed pętlami rejestru i klientem HTTP
             zadania = [t for t in (obs, petla_rozmowcow, getattr(self.obserwator, "_porzadki", None)) if t is not None]
             for t in zadania:
@@ -351,6 +349,8 @@ class Silnik:
             # rundy w wątkach `asyncio.to_thread` kończą się, zanim silnik zamknie swoje połączenia: rozmowy.db,
             # stałe połączenia czytnika i wolne połączenia puli state.db procesu (czytnik.zamknij_pule)
             await asyncio.get_running_loop().shutdown_default_executor()
+            if self.rozmowcy is not None and getattr(self.rozmowcy, "podagenci", None) is not None:
+                self.rozmowcy.podagenci.zamknij()          # ostatni odczyt zakończony, można zamknąć inotify
             self.czytnik.zamknij()
             m.czytnik.zamknij_pule()
             self.db.zamknij()
@@ -425,22 +425,35 @@ class Silnik:
         rozmówców omp, więc koniec tury z terminala albo panelu i każdy krok w pliku sesji są w panelu bez
         czekania 2 s. Tik biegnie wprost w pętli silnika (kilkanaście `stat`): wątek puli na każdy tik budził
         procesor 13 razy na sekundę także w spoczynku."""
-        poprzednia = None
-        while True:
-            await asyncio.sleep(CZUJNIK_OMP_S)
-            try:
-                syg = self._tik_czujnika()
-            except Exception as exc:
-                self.log(f"jarvo-hq: czujnik omp: {type(exc).__name__}")
-                continue
-            if poprzednia is not None and syg != poprzednia:
-                self._budz_rozmowcow(pelne=False)
-            poprzednia = syg
+        poprzednia = odczyt = None
+        zmiana = False
+        try:
+            while True:
+                await asyncio.sleep(CZUJNIK_OMP_S)
+                try:
+                    syg = self._tik_czujnika()
+                    if syg != poprzednia:
+                        if poprzednia is not None:
+                            self._budz_rozmowcow(pelne=False)
+                        poprzednia, zmiana = syg, True
+                    # Jeden czytelnik transkryptów. Nawet przy długim odczycie czujnik rozmów działa dalej.
+                    if odczyt is not None:
+                        if not odczyt.done():
+                            continue
+                        zakonczony, odczyt = odczyt, None
+                        zakonczony.result()
+                    podagenci = getattr(self.rozmowcy, "podagenci", None)
+                    if podagenci is not None and (zmiana or podagenci.pora()):
+                        zmiana = False
+                        odczyt = asyncio.create_task(asyncio.to_thread(podagenci.tik))
+                except Exception as exc:
+                    self.log(f"jarvo-hq: czujnik omp: {type(exc).__name__}")
+        finally:
+            if odczyt is not None:
+                await asyncio.gather(odczyt, return_exceptions=True)
 
     def _tik_czujnika(self) -> tuple:
-        """Tik czujnika: podagenci sesji omp (sami nadają zmianę) i sygnatura plików omp rozmówców."""
-        if getattr(self.rozmowcy, "podagenci", None) is not None:
-            self.rozmowcy.podagenci.tik()
+        """Na pętli tylko sygnatura plików. Podagenci poza pętlą sami nadają zmianę."""
         return self.rozmowcy.sygnatura_omp()
 
     def _raporty(self) -> None:

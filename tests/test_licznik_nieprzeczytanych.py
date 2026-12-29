@@ -166,7 +166,9 @@ def test_os_omp_nowy_plik_sesji_nie_liczy_calej_historii(tmp_path, db):
     s._os_omp(r, None)
     cel["p"] = p
     s._os_omp(r, None)
+    s._os_omp(r, None)
     assert db.watek(r["watek_id"])["nieprzeczytane"] == 0
+    assert [d["watek_id"] for t, d in s.hub.zdarzenia if t == "watek.os"] == [r["watek_id"]]
 
 
 TELEGRAM = "[Telegram · 25.12 10:05 · wiadomość 1/1]\nco z plikiem?"

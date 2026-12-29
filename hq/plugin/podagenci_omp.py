@@ -556,6 +556,8 @@ class _Inotify:
             e = ctypes.get_errno()
             os.close(self.fd)
             raise OSError(e, "inotify_add_watch")
+        self.gotowosc = select.poll()
+        self.gotowosc.register(self.fd, select.POLLIN)
 
     def czytaj(self) -> tuple[set[str], set[str], set[str], str]:
         """(zmienione, nowe, usunięte) nazwy `*.jsonl` bez rozszerzenia i tryb: "" | "przeglad" (przepełnienie
@@ -634,6 +636,21 @@ class Katalog:
         if not zmiana and (self._wygasa is None or teraz < self._wygasa) and self._jest:
             return False
         return self._ustaw_liste(teraz)
+
+    def czeka_zmiana(self, teraz: float) -> bool:
+        """Bez czytania transkryptów i bez zabierania zdarzeń wątkowi, który je obsłuży."""
+        if self._ponow or (self._wygasa is not None and teraz >= self._wygasa):
+            return True
+        if self._in is not None:
+            return bool(self._in.gotowosc.poll(0))
+        if not self._jest:
+            return os.path.isdir(self.katalog)
+        if self._gorace or self._zimne:
+            return True                         # bez inotify zmienia się też zawartość istniejących plików
+        try:
+            return os.stat(self.katalog).st_mtime_ns != self._mtime or self._przeglad_t - self._mtime / 1e9 < ZIARNO_S
+        except OSError:
+            return True
 
     def lista(self) -> list[dict]:
         return self._lista
@@ -1419,6 +1436,17 @@ class Czujnik:
         self._rozmowcy: dict[str, _Rozmowca] = {}
         self._stan: dict[str, dict] = {}         # klucz → {podagenci, podagenci_at} (odczyt z innych wątków)
         self._budzenia: list[float] | None = None
+        self._nastepny = -math.inf
+
+    def pora(self) -> bool:
+        """W spoczynku bez budzenia puli co 150 ms. Pełny obieg kontroluje też procesy i nieodebrane wyniki."""
+        teraz = self.zegar()
+        if teraz >= self._nastepny:
+            return True
+        for r in self._rozmowcy.values():
+            if r.katalog is not None and r.katalog.czeka_zmiana(teraz):
+                return True
+        return False
 
     def tik(self) -> list[dict]:
         teraz = self.zegar()
@@ -1438,6 +1466,14 @@ class Czujnik:
         for klucz in self._rozmowcy.keys() - wpisy.keys():
             self._rozmowcy.pop(klucz).zamknij()
             zdarzenia.append(self._nadaj(klucz, [], teraz))
+        self._nastepny = teraz + POMOCNICY_S
+        for r in self._rozmowcy.values():
+            if self.pomocnicy is not None:
+                self._nastepny = min(self._nastepny, r.prace.kiedy + POMOCNICY_S)
+            if r.katalog is not None:
+                for p in r.katalog._gorace.values():
+                    if p.konce:
+                        self._nastepny = min(self._nastepny, p.konce[0]["koniec"] + ZWLOKA_S)
         return [z for z in zdarzenia if z is not None]
 
     def stan(self, klucz: str) -> dict:

@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
+import threading
 import time
 from types import SimpleNamespace
 
@@ -156,6 +158,73 @@ def test_zamkniecie_zwalnia_pliki_domu(tmp_path):
         except FileNotFoundError:                   # deskryptor katalogu samego listdir, już zamknięty
             pass
     assert [p for p in otwarte if p.startswith(dom)] == []
+
+
+def test_zajety_transkrypt_nie_wstrzymuje_petli_innej_rozmowy(tmp_path, monkeypatch):
+    from test_podagenci_omp import Hub, dopisz, linia, nowy, po
+
+    plik = tmp_path / "2026_op.jsonl"
+    plik.touch()
+    katalog = plik.with_suffix("")
+    katalog.mkdir()
+    w = SimpleNamespace(klucz="op", sesje=tmp_path, sesja="op", skrzynka=tmp_path)
+    widok = po.Czujnik(Hub(), lambda: {"op": w}, lambda _: plik, proc=None, log=pytest.fail)
+    sil = object.__new__(M.silnik.Silnik)
+    sil.rozmowcy = SimpleNamespace(podagenci=widok, sygnatura_omp=lambda: ("op",))
+    sil.log = pytest.fail
+    monkeypatch.setattr(M.silnik, "CZUJNIK_OMP_S", 0.01)
+    prawdziwe = os.open
+    odblokuj = threading.Event()
+    odczyt = []
+
+    async def scenariusz():
+        petla = asyncio.get_running_loop()
+        otwieram = asyncio.Event()
+        odebrano = asyncio.Event()
+        nadaj = widok.hub.nadaj
+
+        def odbierz(typ, dane, **kw):
+            nadaj(typ, dane, **kw)
+            if typ == "rozmowca.podagenci" and dane["podagenci"]:
+                petla.call_soon_threadsafe(odebrano.set)
+
+        widok.hub.nadaj = odbierz
+        widok.tik()
+        p = nowy(katalog, "Test", time.time())
+        dopisz(p, linia("narzedzie", time.time(), nazwa="read"))
+
+        sygnatura = [0]
+        obudzono = asyncio.Event()
+        sil.rozmowcy.sygnatura_omp = lambda: tuple(sygnatura)
+        sil._budz_rozmowcow = lambda **kw: obudzono.set()
+
+        def wolne_otwarcie(nazwa, *a, **kw):
+            if str(nazwa) == str(p):
+                petla.call_soon_threadsafe(otwieram.set)
+                odczyt.append(odblokuj.wait(2))
+            return prawdziwe(nazwa, *a, **kw)
+
+        monkeypatch.setattr(os, "open", wolne_otwarcie)
+        zadanie = asyncio.create_task(sil._czujnik_omp())
+        try:
+            await asyncio.wait_for(otwieram.wait(), 3)
+            sygnatura[0] += 1
+            await asyncio.wait_for(obudzono.wait(), 3)
+            odblokuj.set()                    # nowa wiadomość obudziła rozmowę, zanim podagent skończył odczyt
+            await asyncio.wait_for(odebrano.wait(), 3)
+            assert odczyt == [True]
+            assert widok.stan("s:op")["podagenci"][0]["narzedzie"] == "read"
+            if sys.platform.startswith("linux") and widok._rozmowcy["s:op"].katalog.tryb == "inotify":
+                assert not widok.pora()
+        finally:
+            odblokuj.set()
+            zadanie.cancel()
+            await asyncio.gather(zadanie, return_exceptions=True)
+
+    try:
+        asyncio.run(scenariusz())
+    finally:
+        widok.zamknij()
 
 
 def test_czujnik_omp_nie_budzi_puli_watkow(swiat, monkeypatch):
