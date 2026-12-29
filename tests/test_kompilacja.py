@@ -72,6 +72,14 @@ def model_z(odpowiedzi):
     return f
 
 
+def test_temat_bez_sladu_i_pusty_szkic_nie_sa_zrobione(sk):
+    cel = w.zapisz_szkic(sk, "temat", "Dostawa", "Ustalam: 3 dni", "rozmowa", temat="tematy/dostawa")
+    sk.zapisz_plik("skrzynka/pusty", w.sklej({"typ": "fakt", "zrodlo": "rozmowa"}, "# Pusty\n\n"))
+    r = k.Kompilacja(sk, lambda s, u: pytest.fail("brak źródła albo treści")).uruchom()
+    assert r["bledy"] == 1 and sk.istnieje(cel)
+    assert sk.istnieje("skrzynka/odrzucone/pusty") and not list((sk.root / "skrzynka/zrobione").glob("*.md"))
+
+
 def test_rownolegle_wywolania_modelu_i_straznik_tematu(sk, monkeypatch):
     """Fala do ROWNOLEGLE szkiców: wywołania modelu naraz (w kilku wątkach), zapis po kolei w kolejności skrzynki.
     Drugi szkic tej samej fali o temacie, który pierwszy właśnie zapisał (model drugiego tej notatki nie widział),

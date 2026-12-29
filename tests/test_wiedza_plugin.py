@@ -140,7 +140,7 @@ def test_wazne_do_w_wyszukiwaniu_i_przypomnieniu(srodowisko, termin):
     if termin < w.dzis():
         assert linia.endswith(f"(po terminie ważności {termin}: sprawdź, zanim użyjesz)")
     else:
-        assert "po terminie ważności" not in linia and termin not in linia
+        assert "po terminie ważności" not in linia and "(2026-09-30)" in linia
     assert wyniki[0]["wazne_do"] == termin
 
 
@@ -182,7 +182,6 @@ def test_orzeczenie_dopisane_w_sesji_przed_tura_i_w_nowej_instancji(srodowisko):
     assert "Lighthouse mobile" in r and "innerHTML" not in r
     p.system_prompt_block()                                                          # kompresja: blok od nowa…
     p.on_session_switch("sesja-po-kompresji", parent_session_id="sesja-123")         # …i nowa sesja
-    p._cache = ("", 0.0, "")
     assert "Orzeczenia" not in p.prefetch("czemu zrzut strony z three.js jest pusty?", session_id="sesja-po-kompresji")
     stara = pl.SkarbiecProvider()
     stara.initialize("sesja-sprzed-zmiany", hermes_home=str(home), platform="telegram", agent_context="primary")
@@ -233,7 +232,6 @@ def test_uchylone_orzeczenie_nie_trafia_do_promptu(srodowisko):
     assert "nie raportuj porównania" not in blok and "uchylone" not in blok
     assert "nie raportuj" not in p.prefetch("ile t/s robi Enigma wobec stock llama")
     w.dodaj_orzeczenie(sk, "wszyscy", "Orzeczenie z 2026-09-30 „Odpowiadaj po polsku” jest uchylone", "rozmowa")
-    p._cache = ("", 0.0, "")
     r = p.prefetch("ile t/s robi Enigma wobec stock llama")
     assert r.startswith("## Nowe orzeczenia") and "„Odpowiadaj po polsku” jest uchylone" in r
     assert "Odpowiadaj po polsku" not in p.system_prompt_block()
@@ -407,6 +405,226 @@ def test_przypomnienie_bez_przegladu_po_odswiezeniu(srodowisko, monkeypatch):
         "# Fonty w Safari\n\n**Safari ładuje fonty zmienne dopiero po przewinięciu.**\n"))
     wyn = json.loads(p.handle_tool_call("wiedza_szukaj", {"zapytanie": "fonty w Safari"}))["wyniki"]
     assert wyn[0]["sciezka"] == "agenci/jarvo-web/fonty w safari" and len(przeglady) == 4     # narzędzie: zawsze
+
+
+def _dostawca(home, sid):
+    p = pl.SkarbiecProvider()
+    p.initialize(sid, hermes_home=str(home), platform="api_server", agent_context="primary")
+    return p
+
+
+@pytest.mark.parametrize("tytul,pierwsza,zmiana,pytanie,cofniecie,po_cofnieciu", [
+    ("Torty urodzinowe", "Załóż główny temat Torty urodzinowe. Minimum 3 dni wcześniej.",
+     "Jednak torty urodzinowe zamawiamy 5 dni wcześniej.", "Co dokładnie mówiłem o tortach urodzinowych?",
+     "Cofam to.", "Wycofano"),
+    ("Birthday cakes", "Make a main topic Birthday cakes. Orders need 3 days notice.",
+     "Change of plan, birthday cakes need 5 days notice.", "What exactly did I say about birthday cakes?",
+     "I take that back.", "Withdrawn"),
+])
+def test_obieg_tematu_w_dwoch_rozmowach(srodowisko, monkeypatch, tytul, pierwsza, zmiana, pytanie, cofniecie, po_cofnieciu):
+    _, home, sk, a = srodowisko
+    en = tytul == "Birthday cakes"
+    if en:
+        sk.zapisz_plik("user/USER", "# USER\n\n- Język: angielski: pisz do mnie po angielsku\n")
+    b = _dostawca(home, "druga")
+    monkeypatch.setattr(pl._lib(), "INDEKS_SWIEZY_S", 60)
+    rel = f"tematy/{tytul.lower()}"
+    sk.zapisz_plik("pojecia/dawny regulamin", w.sklej({"typ": "fakt", "status": "aktualna"}, f"# {tytul}\n\n**{pierwsza}**\n"))
+    a.sync_turn(pierwsza, "", messages=[{"role": "user", "timestamp": "2026-09-01 10:00"}])
+    assert pierwsza in b.prefetch(pytanie)
+    assert rel in b.system_prompt_block()
+    b.on_turn_start(1, zmiana, timestamp="2026-09-02 12:45")
+    r = json.loads(b.handle_tool_call("wiedza_zapisz", {"typ": "temat", "tytul": tytul, "tresc": "Agent: 99",
+                                                       "zrodlo": "rozmowa", "powiazane": ["pojecia/dawny regulamin"]}))
+    assert r["temat"] == rel and zmiana in sk.wczytaj(r["zrodlo"]).tresc
+    b.sync_turn(zmiana, "OK")
+    a.sync_turn(pierwsza, "", messages=[{"role": "user", "timestamp": "2026-09-01 09:00"}])  # spóźniona tura
+    for czytajacy in (a, b, _dostawca(home, "trzecia")):
+        tekst = czytajacy.prefetch(pytanie)
+        assert zmiana in tekst and "2026-09-02" in tekst and r["zrodlo"] in tekst
+        assert "Agent: 99" not in tekst and pierwsza not in tekst
+        swieze = json.loads(czytajacy.handle_tool_call("wiedza_szukaj", {"zapytanie": pytanie}))["swieze"]
+        assert [x["cytat_wlasciciela"] for x in swieze] == [zmiana]
+    raport = k.Kompilacja(sk, lambda s, u: pytest.fail("kompilator nie zmienia cytatu")).uruchom()
+    assert raport["bledy"] == 0 and raport["wpisy_tematow"] >= 2
+    assert "[[pojecia/dawny regulamin]]" in sk.wczytaj(rel).tresc
+    assert ("## Decisions" if en else "## Decyzje") in sk.wczytaj(rel).tresc
+    assert zmiana in _dostawca(home, "po-kompilacji").prefetch(pytanie)
+    b.shutdown()
+    po = _dostawca(home, "druga")
+    po.sync_turn(cofniecie, "", messages=[{"role": "user", "timestamp": "2026-09-03 14:15"}])
+    for czytajacy in (a, _dostawca(home, "po-cofnieciu")):
+        tekst = czytajacy.prefetch(pytanie)
+        assert po_cofnieciu in tekst and cofniecie in tekst and "2026-09-03" in tekst
+        assert zmiana not in tekst and pierwsza not in tekst
+        assert k.Kompilacja(sk, lambda s, u: pytest.fail("nie przywracaj wcześniejszych wersji")).uruchom()["bledy"] == 0
+    assert list(pl._tematy().sciezki(sk, "")) == [rel]
+    assert zmiana in sk.wczytaj(r["zrodlo"]).tresc and zmiana not in sk.wczytaj(rel).tresc
+
+
+@pytest.mark.parametrize("propozycja,tak,pytanie", [
+    ("Proponuję: Wysyłka paczek 6 dni. Zgoda?", "Tak.", "Wysyłka paczek?"),
+    ("I suggest: Parcel delivery 6 days. Agreed?", "Yes.", "Parcel delivery?"),
+])
+def test_zgoda_jest_cytatem_a_propozycja_ma_autora(srodowisko, propozycja, tak, pytanie):
+    _, home, sk, p = srodowisko
+    p.sync_turn(pytanie, propozycja)
+    q = _dostawca(home, "obca")
+    q.sync_turn(tak, "")
+    assert not list(pl._tematy().sciezki(sk, ""))
+    p.shutdown()
+    _dostawca(home, "sesja-123").sync_turn(tak, "")
+    wynik = json.loads(q.handle_tool_call("wiedza_szukaj", {"zapytanie": pytanie}))["swieze"][0]
+    assert wynik["cytat_wlasciciela"] == tak and wynik["propozycja"] == propozycja
+
+
+@pytest.mark.parametrize("naglowek,etykieta,moje,prosba", [
+    ("cytat wiadomości, którą napisał Agent:", "Właściciel dopisał:", "Od teraz wysyłka zajmuje 5 dni.", "Napisz maila: dostawa zajmuje 9 dni."),
+    ("quote of a message written by Agent:", "The owner added:", "From now on shipping takes 5 days.", "Write an email: shipping takes 9 days."),
+])
+def test_dwie_wklejki_i_dopisek(srodowisko, naglowek, etykieta, moje, prosba):
+    _, _, sk, p = srodowisko
+    cudze = "Transport minimum 34 h."
+    tekst = f"> {naglowek}\n> {cudze}\n\n{etykieta}\n{moje}\n\n> {naglowek}\n> Agent: 49 h."
+    p.on_turn_start(1, tekst)
+    assert "error" in json.loads(p.handle_tool_call("wiedza_orzeczenie", {"tresc": cudze, "cytat": cudze}))
+    args = {"typ": "decyzja", "tytul": "Transport", "tresc": cudze, "zrodlo": "rozmowa"}
+    r = json.loads(p.handle_tool_call("wiedza_zapisz", args))
+    n = sk.wczytaj(r["temat"])
+    assert n.fm["cytat_wlasciciela"] == moje and "34 h" not in n.tresc and "49 h" not in n.tresc
+    (czesc,), _, _ = pl._zapis_rozmowy([{"role": "user", "content": tekst}], "test")
+    assert czesc["wiadomosci"] == [("WŁAŚCICIEL", moje)]
+    wyciag = pl._kontrola_decyzji(f"## Decyzje\n- A | cytat: „{cudze}”\n- B | cytat: „{moje}”", czesc["wiadomosci"])
+    assert cudze not in wyciag and moje in wyciag
+    for s in (prosba, "Operator: " + moje, "[Automat] " + moje, "> " + cudze):
+        p.on_turn_start(2, s)
+        assert "error" in json.loads(p.handle_tool_call("wiedza_zapisz", args))
+    assert sk.wczytaj(r["temat"]).fm["cytat_wlasciciela"] == moje
+
+
+@pytest.mark.parametrize("tytul,pierwsza,druga,pytanie,cofniecie", [
+    ("Dekoracje sali", "Dekoracje sali 3 dni wcześniej.", "Od teraz dekoracje sali 5 dni wcześniej.",
+     "Kiedy dekoracje sali?", "Cofam to."),
+    ("Hall decorations", "Hall decorations need 3 days.", "From now on hall decorations need 5 days.",
+     "When do we need hall decorations?", "I retract that."),
+])
+def test_zwykle_tury_bez_narzedzia_i_pytanie_w_drugiej_sesji(srodowisko, tytul, pierwsza, druga, pytanie, cofniecie):
+    _, home, sk, a = srodowisko
+    b = _dostawca(home, "pytajaca")
+    a.sync_turn(pierwsza, "OK")
+    assert pierwsza in b.prefetch(pytanie)
+    a.sync_turn(druga, "OK")
+    assert druga in b.prefetch(pytanie) and pierwsza not in b.prefetch(pytanie)
+    b.sync_turn(pytanie, druga)
+    b.sync_turn(cofniecie, "OK")
+    rel = "tematy/" + tytul.lower()
+    assert sk.wczytaj(rel).fm["wycofana"] is True
+    assert cofniecie in a.prefetch(pytanie) and druga not in a.prefetch(pytanie)
+
+
+@pytest.mark.parametrize("jezyk,tytul,wpisy", [
+    ("polski", "Remont kuchni", {"stan": "Podłoga gotowa.", "plan": "Jutro kładziemy płytki.",
+                              "lekcja": "Najpierw mierzmy wnęki.", "otwarte": "Kto zamówi zlew?"}),
+    ("English", "Kitchen renovation", {"stan": "The floor is ready.", "plan": "We will tile tomorrow.",
+                                      "lekcja": "Measure recesses first.", "otwarte": "Who will order the sink?"}),
+])
+def test_sekcje_tematu_zostaja_przy_zmianie_decyzji(srodowisko, jezyk, tytul, wpisy):
+    _, home, sk, p = srodowisko
+    sk.zapisz_plik("user/USER", f"# USER\n\n- Język: {jezyk}\n")
+    for i, (sekcja, tresc) in enumerate(wpisy.items()):
+        p.on_turn_start(i, tresc)
+        r = json.loads(p.handle_tool_call("wiedza_zapisz", {"typ": "temat", "sekcja": sekcja, "tytul": tytul,
+                                                           "tresc": tresc, "zrodlo": "rozmowa"}))
+        assert "temat" in r
+        p.sync_turn(tresc, "OK")
+    _dostawca(home, "druga").sync_turn(f"{tytul} 5 days" if jezyk == "English" else f"{tytul} 5 dni", "")
+    n = sk.wczytaj(r["temat"])
+    assert all(tresc in n.tresc for tresc in wpisy.values()) and "5" in n.fm["cytat_wlasciciela"]
+    assert ("## Open questions" if jezyk == "English" else "## Otwarte pytania") in n.tresc
+    assert wpisy["plan"] in p.prefetch(f"{tytul} plan?")
+
+
+def test_dwie_rownoczesne_decyzje_ten_sam_temat(srodowisko):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    _, home, sk, a = srodowisko
+    b = _dostawca(home, "druga")
+    gotowe = Barrier(2)
+
+    def zapisz(p, dni):
+        tekst = f"Ustalam: dostawa w ciągu {dni} dni."
+        p.on_turn_start(1, tekst, timestamp=f"2026-09-10 12:45:0{dni}")
+        gotowe.wait(timeout=5)
+        return json.loads(p.handle_tool_call("wiedza_zapisz", {"typ": "decyzja", "tytul": "Dostawa",
+                                                              "tresc": tekst, "zrodlo": "rozmowa"}))
+
+    with ThreadPoolExecutor(max_workers=2) as pula:
+        starsza, nowsza = pula.map(zapisz, [a, b], [3, 5])
+    n = sk.wczytaj("tematy/dostawa")
+    assert n.fm["zrodlo"] == nowsza["zrodlo"] and "5 dni" in n.streszczenie
+    assert starsza["zrodlo"] in n.tresc and "3 dni" in sk.wczytaj(starsza["zrodlo"]).tresc
+    assert "3 dni" not in a.prefetch("Jaki termin dostawy?")
+
+
+def test_temat_marki_i_proby(srodowisko):
+    _, home, sk, p = srodowisko
+    q = _dostawca(home, "obca")
+    p._meta[p._agent]["marka"] = "acme"
+    q._meta[q._agent]["marka"] = "inne"
+    tekst = "Ustalam: wysyłka firmowa w 5 dni."
+    p.on_turn_start(1, tekst)
+    args = {"typ": "temat", "tytul": "Wysyłka firmowa", "tresc": tekst, "zrodlo": "rozmowa"}
+    assert "error" in json.loads(p.handle_tool_call("wiedza_zapisz", {**args, "powiazane": ["brands/inne/oferta"]}))
+    r = json.loads(p.handle_tool_call("wiedza_zapisz", args))
+    assert r["temat"].startswith("brands/acme/") and tekst in p.prefetch("wysyłka firmowa?")
+    assert "error" in json.loads(q.handle_tool_call("wiedza_czytaj", {"sciezka": r["temat"]}))
+    assert k.Kompilacja(sk, lambda s, u: pytest.fail("temat marki nie wymaga modelu")).uruchom()["wpisy_tematow"] == 1
+    assert tekst not in q.prefetch("wysyłka firmowa?") and r["temat"] not in q.system_prompt_block()
+    assert tekst not in q.handle_tool_call("wiedza_szukaj", {"zapytanie": "wysyłka firmowa"})
+    proba = _dostawca(home, "jarvo_wp_test_profil")
+    proba.on_session_switch("po-kompresji")
+    proba.on_turn_start(1, tekst)
+    assert "próbna" in json.loads(proba.handle_tool_call("wiedza_zapisz", args))["error"]
+    proba.sync_turn("Załóż temat Test. Minimum 12 dni.", "OK")
+    assert not proba._plik_bufora("po-kompresji").exists() and not sk.istnieje("tematy/test")
+
+
+@pytest.mark.parametrize("pytanie,zdanie", [
+    ("Co dokładnie mówiłem o montażu?", "Montaż mają skończyć dopiero jutro."),
+    ("What did I say about installation?", "Installation should be finished tomorrow."),
+])
+def test_doslowna_wypowiedz_z_panelu_i_izolacja_prob(srodowisko, pytanie, zdanie):
+    _, home, sk, p = srodowisko
+    db, _ = _rozmowy_z_czatem(sk.stan, "czat", p._agent)
+    for rodzaj, tekst in [("test", zdanie + " 42"), ("zwykly", zdanie)]:
+        wid = db.utworz_watek(rodzaj=rodzaj)["id"]
+        db.ustaw_sesje(wid, p._agent, rodzaj)
+        e = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="Agent: 56\n" + tekst, dane={"wlasne": tekst},
+                          at=time.mktime(time.strptime("2026-08-03 15:10", "%Y-%m-%d %H:%M")))
+        r = db.dodaj_przebieg(watek_id=wid, wpis_id=e["id"], agent=p._agent, lancuch_id=e["id"], payload={"prosba": tekst})
+        db.zmien_przebieg(r["id"], sesja_id=rodzaj)
+    proba = _dostawca(home, "test")
+    proba.sync_turn("Make a main topic Installation. Only 12 days.", "OK")
+    assert not sk.istnieje("tematy/installation")
+    wynik = json.loads(p.handle_tool_call("wiedza_szukaj", {"zapytanie": pytanie}))
+    assert [x["cytat_wlasciciela"] for x in wynik["cytaty"]] == [zdanie]
+    blok = p.prefetch(pytanie)
+    assert "2026-08-03 15:10" in blok and zdanie in blok and "Agent: 56" not in blok
+
+
+def test_dziesiec_wynikow_i_zdanie_na_koncu(srodowisko):
+    _, _, sk, p = srodowisko
+    p.system_prompt_block()
+    for i in range(12):
+        sk.zapisz_plik(f"pojecia/przesylka {i}", w.sklej({"typ": "fakt", "status": "aktualna",
+                        "zrodlo": "rozmowa 2026-08-03; rozmowa 2026-08-20", "zmieniono": "2026-09-29"},
+                        f"# Przesylka {i}\n\n**Przesyłka kurierska.**\n\n" + "Opis poboczny. " * 50 + "\nNumer listu paczki kurierskiej to ID_X1."))
+    blok = p.prefetch("Jaki numer listu paczki kurierskiej?")
+    linie = [x for x in blok.splitlines() if x.startswith("- `")]
+    assert len(linie) == 10 and len(blok) <= 1900
+    assert all("(2026-08-20)" in x and "ID_X1" in x for x in linie[:5])
+    assert all(x.endswith("`") for x in linie[5:])
 
 
 def test_narzedzia(srodowisko):
@@ -1411,7 +1629,6 @@ def test_karta_kanbana_szuka_po_tytule_i_tresci_karty(srodowisko, monkeypatch):
     assert wpis["zrodlo_zapytania"] == "kanban" and wpis["szukano"].startswith("Zrzuty strony z animacją CEL:")
     assert isinstance(wpis["ms"], float) and wpis["ms"] >= 0
     monkeypatch.setenv("HERMES_KANBAN_TASK", "t_k1")                   # sam napis bez id: id ze środowiska pracownika
-    p._cache = ("", 0.0, "")
     assert "lightpanda" in p.prefetch("work kanban task")
     assert p._tekst_zapytania("work kanban task t_nie_ma") == ("", "kanban-brak")
     r2 = p.prefetch("work kanban task t_nie_ma")                         # brak karty: tylko orzeczenia, bez losowych notatek
