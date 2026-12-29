@@ -1868,6 +1868,8 @@ def _analizuj_terminal(polecenie: str, cwd0: Optional[str], dom: str, kasowania:
                 if jezyk:
                     prog, argi = _windows.przejscie(jezyk, prog, argi)
                 rodzaj, cele, niez = _klasyfikuj(prog, goly, argi)
+                if jezyk:                     # `cp` i `mkdir` mają tu inne parametry niż w Uniksie
+                    cele = _zapisy_windows(prog, argi, jezyk, dom)
                 if kasowania is not None:
                     wewnatrz = _kasowania_polecenia(prog, argi, p, cwd, dom, kasowania, glebokosc)
                     if wewnatrz:              # zapis z `bash -c` i `eval` ma te same granice co zapis wprost
@@ -1923,12 +1925,18 @@ def _analizuj_terminal(polecenie: str, cwd0: Optional[str], dom: str, kasowania:
                     _dodaj_cel(kasowania, x, cwd, dom, f"przekierowanie {op}", "oproznij",
                                pusto=_bez_tresci(slowa, zmienne, dom))
             cele += _argumenty(cel, zmienne, dom)
+        if jezyk:                             # `> nul` i `> $null` to nie plik
+            cele = [x for x in cele if (x.plaski or x.pokaz).lower() not in ("nul", "nul:", "$null")]
         zapisy = [(cel.pokaz, _sciezki_arg(cel, cwd, dom)) for cel in cele]
         zapisy = [(pokaz, s) for pokaz, s in zapisy if s != []]      # /dev/null, '' to nie zapis
         if rodzaj not in ("odczyt", "cd", "stan", "pusty") or zapisy:
             a.tylko_odczyt = False
         a.cele += zapisy
         w_potoku = p.lacznik in ("|", "|&")
+    if ps:
+        for m in _ZAPIS_NET.finditer(polecenie):
+            a.cele.append((_maskuj(m.group(1))[:120], _sciezki_celu(_z_domem_ps(m.group(1), dom), cwd0, dom)))
+            a.tylko_odczyt = False
     if a.nieznane:
         a.tylko_odczyt = False
     if kasowania is not None:
@@ -2667,9 +2675,79 @@ def _kod_powloki_windows(prog: str, argi: List["_Arg"], p: _Polecenie,
     return _windows.POWERSHELL, _kod_z_argumentow(slowa, wynik)
 
 
+_ZAPIS_NET = re.compile(r"(?i)::(?:Write|Append)All(?:Text|Lines|Bytes)\(\s*['\"]([^'\"\n]{1,300})['\"]")
+_ZAPIS_PS = frozenset({"set-content", "sc", "add-content", "ac", "clear-content", "clc", "out-file", "tee-object", "tee",
+                       "new-item", "ni", "md", "mkdir", "remove-item", "ri", "rm", "del", "erase", "rd", "rmdir",
+                       "export-csv", "epcsv", "export-clixml", "rename-item", "rni", "ren", "start-transcript"})
+_KOPIA_PS = frozenset({"copy-item", "cpi", "cp", "copy"})
+_PRZENOSZENIE_PS = frozenset({"move-item", "mi", "mv", "move"})
+_POBIERANIE_PS = frozenset({"invoke-webrequest", "iwr", "invoke-restmethod", "irm", "wget", "curl"})
+_WARTOSCI_ZAPISU_PS = ("value", "encoding", "itemtype", "type", "inputobject", "width", "delimiter", "depth", "newname")
+
+
+def _zapisy_windows(prog: str, argi: List["_Arg"], jezyk: str, dom: str) -> List["_Arg"]:
+    """Pliki, które zapisze, przeniesie albo usunie polecenie cmd lub PowerShella (przekierowania liczy wołający)."""
+    pliki: List[_Arg] = []
+    cel: Optional[_Arg] = None
+    if jezyk == _windows.CMD or prog in ("xcopy", "robocopy"):
+        if prog not in ("copy", "move", "xcopy", "robocopy", "ren", "rename", "md", "mkdir", "del", "erase", "rd", "rmdir"):
+            return []
+        for a in argi:
+            t = a.pokaz if a.plaski is None else a.plaski
+            if not t.startswith("/") or "/" in t[1:]:      # `/y` to opcja, a `/home/…` ścieżka
+                pliki += _cele_windows(a, jezyk)
+        if prog in ("copy", "xcopy", "robocopy"):
+            pliki = pliki[1:2] if prog == "robocopy" else pliki[-1:] if len(pliki) > 1 else []
+    elif prog in _ZAPIS_PS | _KOPIA_PS | _PRZENOSZENIE_PS | _POBIERANIE_PS:
+        zwykle: List[_Arg] = []
+        nazwa: Optional[_Arg] = None
+        i = 0
+        while i < len(argi):
+            a = argi[i]
+            i += 1
+            parametr = _windows.parametr(a)
+            if parametr is None:
+                zwykle.append(a)
+                continue
+            o, wartosc = parametr
+            if prog in _POBIERANIE_PS:
+                if len(o) > 3 and "outfile".startswith(o):
+                    cel, i = _windows.wartosc_opcji(wartosc, argi, i)
+            elif "destination".startswith(o) and prog not in _ZAPIS_PS:
+                cel, i = _windows.wartosc_opcji(wartosc, argi, i)
+            elif _windows.skrot(o, ("path", "literalpath", "lp", "pspath", "filepath")):
+                wartosc, i = _windows.wartosc_opcji(wartosc, argi, i)
+                if wartosc is not None:
+                    pliki += _cele_windows(wartosc, jezyk, doslownie=o == "lp" or "literalpath".startswith(o))
+            elif "name".startswith(o) and prog in ("new-item", "ni"):
+                nazwa, i = _windows.wartosc_opcji(wartosc, argi, i)
+            elif wartosc is None and _windows.skrot(o, _WARTOSCI_ZAPISU_PS + _windows.Z_WARTOSCIA):
+                i += 1
+        if prog in _POBIERANIE_PS:
+            zwykle = []
+        if prog in _KOPIA_PS | _PRZENOSZENIE_PS and cel is None:       # `cp skąd dokąd`, `cp -Path skąd dokąd`
+            cel = zwykle.pop(0 if pliki else 1) if len(zwykle) > (not pliki) else None
+        if not pliki and zwykle:
+            pliki = _cele_windows(zwykle[0], jezyk)
+        if prog in _KOPIA_PS:
+            pliki = []
+        if nazwa is not None:
+            katalogi = pliki or [_Arg(".", ".")]
+            pliki = [_Arg(None if k.tekst is None or nazwa.tekst is None else os.path.join(k.tekst, nazwa.tekst),
+                          f"{k.pokaz} {nazwa.pokaz}") for k in katalogi]
+        if cel is not None:
+            pliki.append(cel)
+    wynik = []
+    for a in pliki:
+        t = _z_domem_ps(a.pokaz, dom) if a.tekst is None else ""
+        wynik.append(a if not t or re.search(r"[$%!(]", t) else _Arg(t, a.pokaz))
+    return wynik
+
+
 def _polecenie_windows(prog: str, argi: List["_Arg"], p: _Polecenie, cwd: Optional[str], dom: str,
-                       wynik: List[_Kasowanie], glebokosc: int) -> bool:
-    """Polecenia cmd i PowerShella, także wołane z basha; False, gdy `prog` nie jest z Windows."""
+                       wynik: List[_Kasowanie], glebokosc: int, cele: List[Tuple[str, Optional[List[str]]]]) -> bool:
+    """Polecenia cmd i PowerShella, także wołane z basha; False, gdy `prog` nie jest z Windows. Zapisy z kodu w kodzie
+    idą do `cele`, jak przy `bash -c`."""
     def parametry_ps(nazwy: Tuple[str, ...]) -> bool:
         # `rm`, `rmdir`, `kill` i `ri` (dokumentacja Ruby) są też w Uniksie: po opcji widać, które to, a w PowerShellu
         # znaczą zawsze jedno
@@ -2703,7 +2781,7 @@ def _polecenie_windows(prog: str, argi: List["_Arg"], p: _Polecenie, cwd: Option
     if kod is None:
         return False
     for tresc in kod[1]:
-        _zagniezdzone_polecenie(tresc, cwd, dom, wynik, glebokosc, kod[0])
+        cele += _zagniezdzone_polecenie(tresc, cwd, dom, wynik, glebokosc, kod[0])
     return True
 
 
@@ -2719,7 +2797,7 @@ def _kasowania_polecenia(prog: str, argi: List["_Arg"], p: _Polecenie, cwd: Opti
 def _zbierz_kasowania(prog: str, argi: List["_Arg"], p: _Polecenie, cwd: Optional[str], dom: str,
                       wynik: List[_Kasowanie], glebokosc: int, cele: List[Tuple[str, Optional[List[str]]]]) -> None:
     prog, argi, cwd, xargs = _bez_owijek(prog, argi, cwd, dom)
-    if not prog or _polecenie_windows(prog, argi, p, cwd, dom, wynik, glebokosc):
+    if not prog or _polecenie_windows(prog, argi, p, cwd, dom, wynik, glebokosc, cele):
         return
     if prog in _ZABIJAJACE:
         if xargs:                                  # cele z potoku: ocenia je _analizuj_terminal po treści polecenia

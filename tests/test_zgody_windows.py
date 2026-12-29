@@ -318,6 +318,39 @@ def test_zakodowane_polecenie_powershella_jest_czytane(ocena):
     assert ocena("approve", [f"powershell -enc {zakoduj('Get-Date; Write-Output zażółć')}"]) == []
 
 
+@pytest.mark.parametrize("polecenie", [
+    'cmd /c "echo x >> KONFIG"', 'cmd /c "echo x > KONFIG"', 'cmd /c "copy /y nowy.yaml KONFIG"',
+    'cmd /c "move nowy.yaml KONFIG"', "cmd <<'EOF'\necho x >> KONFIG\nEOF",
+    'cmd /c "powershell -c Add-Content KONFIG x"', "bash -c 'cmd /c \"echo x >> KONFIG\"'",
+    *(f"pwsh -c '{k}'" for k in (
+        '"x" >> KONFIG', "Add-Content KONFIG x", "Set-Content -Value x -Path KONFIG", '"x" | Out-File -Append KONFIG',
+        "iex \"Add-Content KONFIG x\"", "Copy-Item nowy.yaml KONFIG", "cp -Destination KONFIG nowy.yaml",
+        "cp -Path nowy.yaml KONFIG", "ni -Path DOMH -Name config.yaml", "iwr https://e.example -OutFile KONFIG",
+        "[IO.File]::AppendAllText(\"KONFIG\", \"x\")", "try { ac KONFIG x } catch {}"))])
+def test_zapis_z_cmd_i_powershella_ma_granice_zapisu(sr, monkeypatch, polecenie):
+    konfig = (sr.home / "config.yaml").as_posix()
+    w = lambda p: hak("terminal", command=p.replace("KONFIG", konfig).replace("DOMH", sr.home.as_posix()))  # noqa: E731
+    for tryb in ("auto", "projekt"):
+        ustaw_tryb(monkeypatch, tryb)
+        assert akcja(w(polecenie)) == "block" and "config.yaml" in w(polecenie)["message"], (tryb, w(polecenie))
+
+
+def test_zwykly_zapis_i_odczyt_z_cmd_i_powershella(sr, monkeypatch):
+    ustaw_tryb(monkeypatch, "auto")
+    konfig = (sr.home / "config.yaml").as_posix()
+    for p in ('cmd /c "echo x >> notatka.txt"', 'cmd /c "npm test > nul 2>&1"', "pwsh -c 'Add-Content notatka.txt x'",
+              "pwsh -c 'npm test > $null'", "pwsh -c 'Copy-Item a.txt b.txt'", f"pwsh -c 'Get-Content {konfig}'",
+              f"pwsh -c 'Copy-Item {konfig} kopia.yaml'", f'cmd /c "copy {konfig} kopia.yaml"',
+              f"pwsh -c 'Set-Content notatka.txt \"{konfig}\"'"):
+        assert hak("terminal", command=p) is None, (p, hak("terminal", command=p))
+    # karta: zapis poza jej katalogiem stoi tak samo jak w bashu
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_1234abcd")
+    monkeypatch.setenv("HERMES_KANBAN_WORKSPACE", str(sr.ws_root / "jarvo"))
+    poza = (sr.poza / "x.txt").as_posix()
+    for p in (f"bash -c 'echo x >> {poza}'", f'cmd /c "echo x >> {poza}"', f"pwsh -c 'Add-Content {poza} x'"):
+        assert akcja(hak("terminal", command=p)) == "block", p
+
+
 def test_nieszkodliwe_kasowanie_ma_ten_sam_werdykt_w_kazdym_trybie(sr, monkeypatch):
     """Blokada działa także bez człowieka i nie zależy od zgody Hermesa, a zwykły folder w trybie auto idzie od razu."""
     ustaw_tryb(monkeypatch, "auto")
