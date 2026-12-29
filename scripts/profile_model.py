@@ -92,11 +92,11 @@ def _przenies_zgody(obecny, nowy) -> None:
 def _wybor_wlasciciela(obecny, z_budowy: dict | None, ostatni_floty: dict | None) -> bool:
     """Czy sekcja `model` obecnego configu to wybór człowieka, a nie model poprzedniej budowy."""
     model = model_of(obecny)
-    if not model or ostatni_floty is None:
+    if not model:
         return False
     if any(obecny["model"].get(k) for k in WLASNY_DOSTAWCA):
         return True
-    return model != ostatni_floty and model != z_budowy
+    return ostatni_floty is not None and model != ostatni_floty and model != z_budowy
 
 
 def config_profilu(zrodlo: Path, prof: Path, klucze: dict | None = None, ustaw=None) -> None:
@@ -107,12 +107,12 @@ def config_profilu(zrodlo: Path, prof: Path, klucze: dict | None = None, ustaw=N
         return
     cel = prof / "config.yaml"
     model_floty = model_of(nowy)
-    try:
-        ostatni_floty = json.loads((prof / MARK).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        ostatni_floty = None
     wybrany = None
     with fleetlib.zamek_configu(cel):
+        try:
+            ostatni_floty = json.loads((prof / MARK).read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError):
+            ostatni_floty = None
         obecny = load(cel)
         if isinstance(obecny, dict):
             _przenies_zgody(obecny, nowy)
@@ -122,11 +122,12 @@ def config_profilu(zrodlo: Path, prof: Path, klucze: dict | None = None, ustaw=N
         if ustaw is not None and klucze:
             ustaw(nowy, klucze)
         dump(nowy, cel)
+        if model_floty is not None and model_floty != ostatni_floty:
+            from jarvo import przenosne
+            przenosne.zapisz_atomowo(prof / MARK, json.dumps(model_floty))
     if wybrany:
         print(f"  model wybrany przez właściciela zostaje: {wybrany.get('provider')} / {wybrany.get('default')}")
         recalibrate(prof, wybrany.get("default"))
-    if model_floty is not None:
-        (prof / MARK).write_text(json.dumps(model_floty), encoding="utf-8")
 
 
 def main(argv: list[str]) -> int:

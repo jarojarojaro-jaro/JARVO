@@ -156,8 +156,8 @@ def test_proces_w_tle_trzymajacy_wyjscie_nie_wstrzymuje(monkeypatch):
 
 def test_wyjscie_kod_cisza_i_brak_programu(tmp_path):
     linie, cisze = [], []
-    kod = proces.strumien([sys.executable, "-c", "import time, sys; print('zażółć', flush=True); time.sleep(1); "
-                           "print('b', file=sys.stderr); sys.exit(7)"], linie.append, cisza=0.3, na_cisze=cisze.append,
+    kod = proces.strumien([sys.executable, "-c", "import time, sys; print('zażółć', flush=True); time.sleep(0.65); "
+                           "print('b', file=sys.stderr); sys.exit(7)"], linie.append, cisza=0.2, na_cisze=cisze.append,
                           env={**os.environ, "PYTHONUTF8": "1"}, limit=30)
     assert kod == 7 and linie == ["zażółć", "b"] and cisze
     with pytest.raises(OSError):

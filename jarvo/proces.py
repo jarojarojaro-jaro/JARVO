@@ -252,8 +252,13 @@ def strumien(argv: list, na_linie: Callable[[str], None], *, cwd=None, env: dict
             teraz = time.monotonic()
             if limit is not None and teraz - start >= limit:
                 raise LimitCzasu(_nazwa(argv), limit)
+            czekaj = TAKT
+            if limit is not None:
+                czekaj = min(czekaj, start + limit - teraz)
+            if cisza is not None and na_cisze is not None:
+                czekaj = min(czekaj, ostatnia + cisza - teraz)
             try:
-                linia = linie.get(timeout=min(TAKT, TAKT if limit is None else max(start + limit - teraz, 0.01)))
+                linia = linie.get(timeout=max(czekaj, 0.01))
             except queue.Empty:
                 teraz = time.monotonic()
                 if cisza is not None and na_cisze is not None and teraz - ostatnia >= cisza:

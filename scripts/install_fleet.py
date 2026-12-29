@@ -52,7 +52,7 @@ Polecenia Hermesa: `<python venvu Hermesa> -P -m hermes_cli.main -p default …`
 --dane, nigdy z domyślnym katalogiem Hermesa właściciela; `-p default` nie pozwala lepkiemu active_profile przenieść
 polecenia do innego profilu, a -P nie wpuszcza do sys.path katalogu bieżącego. Skrypty pomocnicze (S08) działają
 w tym procesie, więc skrypt uruchamiamy Pythonem Hermesa (share_keys czyta katalog zmiennych Hermesa); ich zapis
-YAML idzie na czas wywołania przez _zapis_yaml_lf (LF na każdym systemie, zapis tylko przy zmianie treści).
+YAML zapisuje fleetlib.rt_yaml (LF na każdym systemie, zapis tylko przy zmianie treści).
 wiedza.py idzie jako osobny proces. Bez bash, sed, diff, cp i ln: filecmp, shutil, hashlib.
 Każda linia logu (także wyjście Hermesa i ślad błędu) przechodzi przez maskowanie znanych sekretów z plików .env.
 Drugi przebieg niczego nie zmienia (sprawdzone na Windows 11 z Hermesem f97608f: 10 profili, puste `zmiany`, bez
@@ -362,23 +362,6 @@ def _kopiuj_plik(zrodlo: Path, cel: Path) -> bool:
     return True
 
 
-def _zapis_yaml_lf(dump: Callable) -> Callable:
-    """dump(dane, ścieżka) skryptów pomocniczych (fleetlib.rt_yaml) z LF na każdym systemie i bez zapisu, gdy treść ta
-    sama: ruamel i PyYAML piszą tam w trybie tekstowym, więc na Windows dawałyby CRLF, a config.yaml zmieniałby się
-    przy każdym przebiegu (Hermes pisze LF)."""
-    def zapisz(dane, sciezka) -> None:
-        sciezka = Path(sciezka)
-        tmp = sciezka.with_name(f".{sciezka.name}.jarvo-yaml")
-        try:
-            dump(dane, tmp)
-            tresc = tmp.read_bytes().replace(b"\r\n", b"\n")
-        finally:
-            tmp.unlink(missing_ok=True)
-        if not (sciezka.is_file() and sciezka.read_bytes() == tresc):
-            przenosne.zapisz_atomowo(sciezka, tresc)
-    return zapisz
-
-
 def _zyje(pid: int) -> bool:
     """Czy proces o tym PID-zie jeszcze działa (blokada skarbca bez żywego właściciela to resztka po awarii)."""
     if pid <= 0:
@@ -542,18 +525,10 @@ class Flota:
         return self.uruchom([self.hermes_python, "-P", "-m", "hermes_cli.main", *argumenty], pokaz=pokaz)
 
     def pomocnik(self, nazwa: str, argv: list[str]) -> int:
-        """main(argv) skryptu pomocniczego z scripts/ w tym procesie, z wyjściem w logu. Na czas wywołania jego zapis
-        YAML (`dump` z fleetlib.rt_yaml) idzie przez _zapis_yaml_lf; potem moduł wraca do pierwotnego stanu."""
+        """main(argv) skryptu pomocniczego z scripts/ w tym procesie, z wyjściem w logu."""
         modul = importlib.import_module(nazwa)
-        dump = getattr(modul, "dump", None)
-        if dump is not None:
-            modul.dump = _zapis_yaml_lf(dump)
-        try:
-            with self.do_logu():
-                return int(modul.main([str(x) for x in argv]) or 0)
-        finally:
-            if dump is not None:
-                modul.dump = dump
+        with self.do_logu():
+            return int(modul.main([str(x) for x in argv]) or 0)
 
     def yaml(self, plik: Path) -> dict:
         try:
@@ -883,12 +858,8 @@ class Flota:
         """Config z budowy z wyborami właściciela (profile_model.py) i kluczami z --ustawienia-profili w jednym
         zapisie: brama nie przeczyta w trakcie wdrożenia configu bez nich. Ta sama treść = bez zapisu."""
         modul = importlib.import_module("profile_model")
-        dump, modul.dump = modul.dump, _zapis_yaml_lf(modul.dump)
-        try:
-            with self.do_logu():
-                modul.config_profilu(zrodlo, home, self.klucze_profilu(agent), ustaw_klucze)
-        finally:
-            modul.dump = dump
+        with self.do_logu():
+            modul.config_profilu(zrodlo, home, self.klucze_profilu(agent), ustaw_klucze)
 
     def ustaw_klucze_profilu(self, agent: str, config: Path) -> None:
         """Same klucze z --ustawienia-profili w config.yaml zainstalowanego profilu (jarvo telefon, jarvo local-ai);
@@ -907,7 +878,7 @@ class Flota:
                 cfg = {}
             zmiana = ustaw_klucze(cfg, klucze)
             if zmiana:
-                _zapis_yaml_lf(dump)(cfg, config)
+                dump(cfg, config)
         if zmiana:
             self.log(f"  ustawienia instalacji w profilu {agent}: {', '.join(sorted(klucze))}")
 

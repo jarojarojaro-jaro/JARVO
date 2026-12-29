@@ -529,11 +529,14 @@ def test_nowy_soul_czysci_prompt_trwajacych_rozmow(tmp_path):
 
 def test_zapis_yaml_pomocnikow_z_lf_i_tylko_przy_zmianie(tmp_path):
     plik = tmp_path / "config.yaml"
-    zapisz = install_fleet._zapis_yaml_lf(lambda dane, p: Path(p).write_text(f"a: {dane}\n", encoding="utf-8"))
-    zapisz(1, plik)
+    from scripts import fleetlib
+    _, zapisz = fleetlib.rt_yaml()
+    zapisz({'a': 1}, plik)
     assert plik.read_bytes() == b"a: 1\n"
+    if sys.platform != 'win32':
+        assert plik.stat().st_mode & 0o077 == 0
     przed = plik.stat().st_mtime_ns
-    zapisz(1, plik)
+    zapisz({'a': 1}, plik)
     assert plik.stat().st_mtime_ns == przed and sorted(p.name for p in tmp_path.iterdir()) == ["config.yaml"]
 
 

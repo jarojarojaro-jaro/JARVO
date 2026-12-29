@@ -73,6 +73,17 @@ def test_wlasny_dostawca_z_adresem_i_kluczem_przetrwa(prof):
     assert model(prof) == {"provider": "openrouter", "default": "b", "base_url": "https://posrednik.example/v1"}
 
 
+@pytest.mark.parametrize('znacznik', [None, '{'])
+def test_powrot_z_wlasnym_serwerem_nawet_bez_znacznika(prof, znacznik):
+    if znacznik is not None:
+        (prof / pm.MARK).write_text(znacznik, encoding='utf-8')
+    cfg(prof, 'custom', 'model-wlasciciela', base_url='https://owner.example/v1')
+    for domyslny in ('alpha', 'beta'):
+        update(prof, 'openrouter', domyslny)
+        assert model(prof) == {'default': 'model-wlasciciela', 'provider': 'custom', 'base_url': 'https://owner.example/v1'}
+        assert json.loads((prof / pm.MARK).read_text())['default'] == domyslny
+
+
 def test_panel_choice_recalibrates_soul(prof):
     """Model zmieniony w panelu dostaje w SOUL kalibrację swojej rodziny (ta sama rola)."""
     soul = f"# Web\n\nprotokół\n\n{fl.calibration_section('gpt-6-luna', False)}\n\n## Język\n"

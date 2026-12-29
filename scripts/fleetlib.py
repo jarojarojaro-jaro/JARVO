@@ -201,26 +201,33 @@ def zamek_configu(config: Path):
 def rt_yaml():
     """(load, dump) dla plików konfiguracji Hermesa: ruamel zachowuje komentarze i cudzysłowy (środowisko Hermesa),
     bez niego PyYAML. load(ścieżka) zwraca None dla brakującego pliku."""
+    import sys
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.append(str(REPO_ROOT))
+    from jarvo import przenosne
     try:
         from ruamel.yaml import YAML  # type: ignore
     except ImportError:  # pragma: no cover - lokalnie bez ruamel
         import yaml  # type: ignore
+        czytaj = yaml.safe_load
 
-        def load(p: Path):
-            return yaml.safe_load(p.read_text(encoding="utf-8")) if p.exists() else None
-
-        def dump(data, p: Path) -> None:
-            p.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
-        return load, dump
-    y = YAML()
-    y.preserve_quotes = True
+        def zapisz(dane, strumien):
+            yaml.safe_dump(dane, strumien, allow_unicode=True, sort_keys=False)
+    else:
+        y = YAML()
+        y.preserve_quotes = True
+        czytaj, zapisz = y.load, y.dump
 
     def load(p: Path):
-        return y.load(p.read_text(encoding="utf-8")) if p.exists() else None
+        return czytaj(p.read_text(encoding='utf-8')) if p.exists() else None
 
     def dump(data, p: Path) -> None:
-        with p.open("w", encoding="utf-8") as f:
-            y.dump(data, f)
+        # Nie zapisuj konfiguracji pośrednio w pliku z domyślnymi prawami katalogu.
+        buf = io.StringIO()
+        zapisz(data, buf)
+        tresc = buf.getvalue().replace('\r\n', '\n').encode('utf-8')
+        if not p.is_file() or p.read_bytes() != tresc:
+            przenosne.zapisz_atomowo(p, tresc, tryb=0o600)
     return load, dump
 
 
