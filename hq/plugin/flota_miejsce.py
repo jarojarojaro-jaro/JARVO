@@ -42,8 +42,9 @@ SWIEZY_S = 20.0                 # obraz panelu
 ROZPED_S = 60.0                 # tyle praca się rozpędza: do tej chwili liczy się rezerwacja, potem prawdziwe zużycie
 BEZ_PROCESU_S = 90.0            # rezerwacja bez procesu, który by ją trzymał
 ZAPAS_WLASCICIELA = 1.0
-SWIEZE_ZDALNE_S = 240.0         # pomiar maszyny młodszy niż tyle jest jej obciążeniem
+SWIEZE_ZDALNE_S = 300.0         # pomiar maszyny młodszy niż tyle jest jej obciążeniem
 MILCZY_S = 600.0                # maszyna, która milczy w kolejnych pomiarach dłużej niż tyle, jest niedostępna
+TLO_PUSTEGO = 0.25              # tyle limitu może brać tło (panel, usługi, system) na komputerze, na którym nikt nie pracuje
 ZDALNE_CO_S = 45.0              # pytanie o wolną maszynę nie mierzy częściej
 LIMIT_POMIARU_S = 60.0
 RDZENIE_MASZYNY = 4.0           # maszyna bez podanej liczby rdzeni
@@ -199,11 +200,16 @@ def rozstrzygnij(obraz: Mapping, rezerwacje_: list[dict], p: Prosba, konf: Konfi
     serwer = maszyny.get(SERWER) or {}
     rdzenie = liczba(serwer.get("rdzenie")) or float(os.cpu_count() or 1)
     pojemnosc = rdzenie * konf.limit
-    # cały limit nigdy nie jest wolny, więc prośba o tyle albo więcej rusza na pustym komputerze
-    potrzeba = min(p.rdzenie, pojemnosc * 0.9)
 
     def cpu(x: Mapping) -> float:
         return liczba(x.get("cpu"))
+
+    # Praca, która prosi o cały limit albo więcej, nigdy go całego nie dostanie: rusza, gdy nikt z floty nie zajmuje
+    # komputera, czyli gdy wolne jest wszystko poza zwykłym tłem. Rezerwacja i tak zapisuje tyle, o ile prosi.
+    potrzeba = p.rdzenie
+    if p.rdzenie >= pojemnosc * 0.9:
+        tlo = sum(cpu(x) for x in prace if not _nazwana(x))
+        potrzeba = pojemnosc * 0.9 - min(tlo, pojemnosc * TLO_PUSTEGO)
 
     def zarezerwowane(r: Mapping, maszyna: str) -> float:
         """Świeża rezerwacja zajmuje swoje rdzenie, zanim widać ją w pomiarze."""
@@ -232,18 +238,30 @@ def rozstrzygnij(obraz: Mapping, rezerwacje_: list[dict], p: Prosba, konf: Konfi
     if miesci_sie and p.rdzenie <= pojemnosc:
         return Odpowiedz("wolne", wolne=wolne)
     kto = _najciezsza(prace, rezerwacje_, p)
-    for m in konf.maszyny:
+
+    def miejsce_na(m: Maszyna) -> float | None:
+        """Wolne rdzenie maszyny; None = nie bierze ciężkiej pracy albo nie wiadomo, co z nią."""
         s = maszyny.get(m.id)
-        if not m.ciezka or s is None or s.get("stan") == "niedostepna":
-            continue
-        ile = m.rdzenie or RDZENIE_MASZYNY
+        if not m.ciezka or s is None or s.get("stan") in ("niedostepna", "nieznana"):
+            return None
+        ile = _rdzenie(m)
         zmierzone = liczba(s.get("zajete"), None) if teraz - liczba(s.get("pomiar_at")) < SWIEZE_ZDALNE_S else None
         if zmierzone is None:               # bez pomiaru maszyna, na której ktoś pracuje, jest zajęta
             zmierzone = ile if s.get("kto") else 0.0
-        if ile * konf.limit - zmierzone - sum(zarezerwowane(r, m.id) for r in rezerwacje_) >= p.rdzenie:
-            return Odpowiedz("idz", maszyna=m, zajete=kto)
-    # większa niż ten komputer i żadna maszyna jej nie weźmie: bierze to, co jest tutaj
-    return Odpowiedz("wolne", wolne=wolne) if miesci_sie else Odpowiedz("czekaj", zajete=kto)
+        return ile * konf.limit - zmierzone - sum(zarezerwowane(r, m.id) for r in rezerwacje_)
+
+    wolne_maszyny = [(m, w) for m in konf.maszyny if (w := miejsce_na(m)) is not None]
+    cel = next((m for m, w in wolne_maszyny if w >= p.rdzenie), None)
+    if cel is None and miesci_sie:
+        return Odpowiedz("wolne", wolne=wolne)      # żadna maszyna nie da więcej niż ten komputer
+    if cel is None:                                 # pusta maszyna tej wielkości: ta sama reguła co tutaj
+        cel = next((m for m, w in wolne_maszyny if _rdzenie(m) >= p.rdzenie >= _rdzenie(m) * konf.limit * 0.9
+                    and w >= _rdzenie(m) * konf.limit * 0.9), None)
+    return Odpowiedz("idz", maszyna=cel, zajete=kto) if cel else Odpowiedz("czekaj", zajete=kto)
+
+
+def _rdzenie(m: Maszyna) -> float:
+    return m.rdzenie or RDZENIE_MASZYNY
 
 
 def _najciezsza(prace: list[dict], rezerwacje_: list[dict], p: Prosba) -> dict:
@@ -323,45 +341,61 @@ def rezerwacje(stan: Path, teraz: float) -> list[dict]:
 
 
 def zapytaj(stan: Path, konf: Konfiguracja, p: Prosba, *, zegar: Callable[[], float] = time.time) -> Odpowiedz:
-    """Zapytaj o miejsce i od razu je zajmij. Odczyt i zapis rezerwacji idą pod jedną blokadą."""
+    """Zapytaj o miejsce i od razu je zajmij. Odczyt i zapis rezerwacji idą pod jedną blokadą; pomiar pozostałych
+    maszyn (do minuty) idzie poza nią, a po nim rozstrzygnięcie zaczyna się od nowa."""
     stan = Path(stan)
     stan.mkdir(parents=True, exist_ok=True)
-    obraz = swiezy_obraz(stan, konf, zegar())
-    if konf.maszyny and rozstrzygnij(obraz, rezerwacje(stan, zegar()), p, konf, zegar()).wynik != "wolne":
+    obraz, zmierzone = swiezy_obraz(stan, konf, zegar()), not konf.maszyny
+    while True:
+        with _obok("przenosne").zamek(stan / "flota-rezerwacje.lock"):
+            teraz = zegar()
+            zajete = _bez_wlasnej(rezerwacje(stan, teraz), p)
+            odp = rozstrzygnij(obraz, zajete, p, konf, teraz)
+            if odp.wynik == "wolne" or zmierzone:
+                maszyna = SERWER if odp.wynik == "wolne" else odp.maszyna.id if odp.maszyna else None
+                if maszyna:
+                    # na inną maszynę praca dopiero pojedzie: rezerwacja trzyma miejsce przez chwilę, potem widać pomiar
+                    pid = p.pid if maszyna == SERWER else None
+                    zajete.append({"kto": p.kto, "nazwa": p.nazwa, "opis": p.opis, "maszyna": maszyna, "rdzenie": p.rdzenie,
+                                   "od": teraz, "do": teraz + p.minuty * 60 if p.minuty else None, "pid": pid,
+                                   "start": start_procesu(pid) if pid else None, "wlasciciel": _wlasciciela(obraz, p)})
+                    zapisz(stan / PLIK_REZERWACJI, {"lista": zajete})
+                return odp
         # tutaj nie ma miejsca: dokąd iść, mówi świeży stan pozostałych maszyn
         odswiez_zdalne(stan, konf, ZDALNE_CO_S, zegar=zegar)
-        doloz_zdalne(stan, konf, obraz)
-    with _obok("przenosne").zamek(stan / "flota-rezerwacje.lock"):
-        teraz = zegar()
-        # to samo zadanie pyta drugi raz (kolejny etap): nowa rezerwacja zastępuje starą
-        zajete = [r for r in rezerwacje(stan, teraz) if (r.get("pid") != p.pid if p.pid is not None else not (
-            r.get("pid") is None and r.get("kto") == p.kto and r.get("opis") == p.opis))]
-        odp = rozstrzygnij(obraz, zajete, p, konf, teraz)
-        maszyna = {"wolne": SERWER, "idz": odp.maszyna.id if odp.maszyna else None}.get(odp.wynik)
-        if maszyna:
-            # na inną maszynę praca dopiero pojedzie: rezerwacja trzyma miejsce przez chwilę, potem widać pomiar
-            pid = p.pid if maszyna == SERWER else None
-            zajete.append({"kto": p.kto, "nazwa": p.nazwa, "opis": p.opis, "maszyna": maszyna, "rdzenie": p.rdzenie,
-                           "od": teraz, "do": teraz + p.minuty * 60 if p.minuty else None, "pid": pid,
-                           "start": start_procesu(pid) if pid else None, "wlasciciel": _wlasciciela(obraz, p)})
-        zapisz(stan / PLIK_REZERWACJI, {"lista": zajete})
-    return odp
+        obraz, zmierzone = swiezy_obraz(stan, konf, zegar()), True
+        doloz_zdalne(stan, konf, obraz, zegar())
+
+
+def _bez_wlasnej(lista_: list[dict], p: Prosba) -> list[dict]:
+    """Rezerwacje innych prac. Polecenie zastępuje rezerwację swojego procesu, a bez niej jedną, którą ta sama praca
+    dostała, gdy przedtem tylko zapytała. Samo pytanie niczego nie zastępuje: dwa równoległe z tym samym opisem to
+    mogą być dwie prace (drugie dostaje „czekaj”, najdłużej do końca BEZ_PROCESU_S)."""
+    if p.pid is None:
+        return lista_
+    swoja = next((r for r in lista_ if r.get("pid") == p.pid), None) or next(
+        (r for r in lista_ if p.kto and r.get("pid") is None and r.get("kto") == p.kto
+         and r.get("opis") in ("", p.opis)), None)
+    return [r for r in lista_ if r is not swoja]
 
 
 def swiezy_obraz(stan: Path, konf: Konfiguracja, teraz: float) -> dict:
-    """Obraz z panelu, a gdy panel nie działa, własny pomiar jednej sekundy (bez nazw prac)."""
+    """Obraz z panelu, a gdy panel nie działa, własny pomiar jednej sekundy (prace bez opisów)."""
     d = czytaj(Path(stan) / PLIK_OBRAZU)
     if 0 <= teraz - liczba(d.get("at")) < SWIEZY_S:
         return d
     zuzycie = _obok("flota_zuzycie")
-    maszyny, pomiar = [], zuzycie.Pomiar.nowy()
+    maszyny, prace, pomiar = [], [], zuzycie.Pomiar.nowy()
     if pomiar is not None:
         reguly = zuzycie.Reguly(zdalne=konf.zdalne())
         pomiar.zmierz(reguly)
         time.sleep(1)
         if (o := pomiar.zmierz(reguly)) is not None:
             maszyny.append(serwer_json(o, konf.limit))
-    return {"maszyny": maszyny, "prace": []}
+            prace = [{"id": k, "nazwa": re.sub(r"^.*[:/]|\.(service|scope)$", "", k), "cpu": round(z.cpu, 2),
+                      "rodzaj": "system" if k == "system" else "tlo" if k == "silnik" else "usluga" if k.startswith("j:")
+                      else "rozmowa"} for k, z in o.prace.items()]
+    return {"maszyny": maszyny, "prace": prace}
 
 
 # ----------------------------------------------------------------------------------------------- pozostałe maszyny
@@ -387,8 +421,8 @@ def _wyjscie(argv: tuple[str, ...], limit: float) -> str:
 def odswiez_zdalne(stan: Path, konf: Konfiguracja, co_s: float, *, limit: float = LIMIT_POMIARU_S,
                    zegar: Callable[[], float] = time.time) -> bool:
     """Obciążenie pozostałych maszyn poleceniem z konfiguracji, gdy ostatnie pytanie jest starsze niż `co_s` sekund.
-    Maszyna, o której polecenie teraz milczy, zostaje przy ostatnim pomiarze, dopóki ten nie przeterminuje się
-    (`MILCZY_S`); pozostałe dostają świeży. Maszyna usunięta z listy znika też stąd."""
+    Maszyna, o której polecenie teraz milczy, zostaje przy ostatnim pomiarze, dopóki ten jest świeży
+    (`SWIEZE_ZDALNE_S`), a po `MILCZY_S` jest niedostępna; pozostałe dostają świeży. Maszyna usunięta z listy znika też stąd."""
     plik = Path(stan) / PLIK_ZDALNYCH
     stare = czytaj(plik)
     teraz = zegar()
@@ -410,8 +444,9 @@ def odswiez_zdalne(stan: Path, konf: Konfiguracja, co_s: float, *, limit: float 
     return True
 
 
-def doloz_zdalne(stan: Path, konf: Konfiguracja, obraz: dict) -> None:
-    """Ostatni pomiar maszyn dołożony do obrazu; maszyna spoza obrazu dostaje swój wiersz."""
+def doloz_zdalne(stan: Path, konf: Konfiguracja, obraz: dict, teraz: float) -> None:
+    """Ostatni pomiar maszyn dołożony do obrazu; maszyna spoza obrazu dostaje swój wiersz. Pomiar starszy niż
+    SWIEZE_ZDALNE_S nic nie mówi o teraz: stan jest `nieznana`, a nie sprzed pół godziny."""
     d = czytaj(Path(stan) / PLIK_ZDALNYCH)
     pomiary = d.get("maszyny") if isinstance(d.get("maszyny"), dict) else {}
     maszyny = obraz.setdefault("maszyny", [])
@@ -423,6 +458,9 @@ def doloz_zdalne(stan: Path, konf: Konfiguracja, obraz: dict) -> None:
         z = pomiary.get(m.id)
         if not isinstance(z, dict):
             continue
+        stary = not 0 <= teraz - liczba(z.get("widziana")) < SWIEZE_ZDALNE_S
+        if stary and not konf.pomiar:       # polecenie pomiaru zdjęte z konfiguracji: maszyna bez pomiaru
+            continue
         rdzenie = liczba(z.get("rdzenie")) or m.rdzenie or RDZENIE_MASZYNY
         cpu = liczba(z.get("cpu"), None)
         zajete = round(cpu / 100 * rdzenie, 2) if cpu is not None else None
@@ -430,7 +468,11 @@ def doloz_zdalne(stan: Path, konf: Konfiguracja, obraz: dict) -> None:
         w.update(rdzenie=rdzenie, zajete=zajete, pamiec_zajeta=liczba(z.get("pamiec"), None),
                  pamiec_razem=liczba(z.get("pamiec_razem"), None),
                  pomiar_at=liczba(z.get("at"), liczba(z.get("widziana"), None)) if zajete is not None else None)
-        if stan_ == "running" and liczba(d.get("at")) - liczba(z.get("widziana")) < MILCZY_S:
+        if liczba(d.get("at")) - liczba(z.get("widziana")) >= MILCZY_S:
+            w["stan"] = "niedostepna"
+        elif stary:
+            w.update(stan="nieznana", zajete=None, pomiar_at=None)
+        elif stan_ == "running":
             w["stan"] = stan_maszyny(zajete or 0.0, rdzenie, konf.limit)
         elif stan_ in ("suspended", "paused", "stopped"):
             w["stan"] = "spi"
@@ -453,7 +495,7 @@ def sesje_omp(sesje: Mapping, dom: str) -> dict[str, str]:
 
 def pytajacy(env: Mapping[str, str], sesje: Mapping, obraz: Mapping) -> tuple[str, str]:
     """(właściciel w obrazie, nazwa): podagent i sesja omp z `PI_SESSION_FILE`, zadanie i sesja Hermesa z otoczenia."""
-    dom = env.get("HOME") or str(Path.home())
+    dom = str(Path.home()) if WINDOWS else env.get("HOME") or str(Path.home())
     kto = ""
     if env.get("PI_SESSION_FILE"):
         kto = _obok("flota_zuzycie").z_pliku_sesji(env["PI_SESSION_FILE"], sesje_omp(sesje, dom)) or ""

@@ -42,7 +42,8 @@ def os_(tmp_path, monkeypatch):
     s.wiadomosc("o", "Napraw audyt kodu i sprawdź serwer", 3000, "pracuje", agent="s:op", watek="v")
     s.wiadomosc("m", "[Automat Operatora, nie JARO] Limit podagentów", 3500, "wlaczony", 3501, "s:op", "v", dopisany_do="o")
     s.wiadomosc("q", "Potem policz ceny dostaw", 4100, "kolejka", watek="u")
-    s.wiadomosc("g", "Sprawdź pocztę", 100, koniec=160, watek="u")
+    s.wiadomosc("g", "Faktura FV/2026/99 do zapłaty.\nSprawdź pocztę", 100, koniec=160, watek="u",
+                dane=json.dumps({"wlasne": "Sprawdź pocztę"}))
     s.c.execute("UPDATE wpisy SET utworzony_at = utworzony_at")
     Zuz = F.OBR._obok("flota_zuzycie")
 
@@ -52,7 +53,9 @@ def os_(tmp_path, monkeypatch):
         {"nazwa": "Neon", "opis": "przegląd panelu", "stan": "pracuje", "od": t - 1500, "model": "claude-opus-5-6",
          "poziom": "high", "faza": "model", "krok_at": t - 1200, "kroki": 4},
         {"nazwa": "Testy", "opis": "egzamin floty", "stan": "pracuje", "od": t - 700, "model": "gpt-6.3-astra", "faza": "narzedzie"},
-        {"id": "p:77:1:10", "rodzaj": "program", "nazwa": "tunel", "stan": "pracuje", "od": t - 900}],
+        {"id": "p:77:1:10", "rodzaj": "program", "nazwa": "tunel", "stan": "pracuje", "od": t - 900},
+        {"id": "p:88:1:10", "rodzaj": "praca", "nazwa": "Recenzent", "opis": "ocena zmian", "stan": "pracuje", "od": t - 600,
+         "model": "gpt-6.3-astra", "rodzic": "s:op/Testy"}],
         pomiar=Zuz.Obraz(rdzenie=4, zajete=3.1, pamiec_razem=32 * GB, pamiec_zajeta=8 * GB, jarvo_czeka=0.02, prace={
             "sesja:x": z(0.6), "s:op/Testy": z(1.9, "f2", polecenie="pytest -q"), "w:op/77": z(0.0), "silnik": z(0.2),
             "system": z(0.2), "s:op": z(0.0), "profil:jarvo-web": z(0.1)}))
@@ -144,10 +147,11 @@ def test_os_teraz(os_, jezyk, szerokosc):
         bez = st.locator(".j-ost > .j-ost-zwin", has_text="Bez pracy" if pl else "Idle")
         assert all(x in bez.inner_text() for x in ("Web", "2 maszyny" if pl else "2 machines", "GPU 7900 XTX"))
         assert ("Niedostępne: flota-04" if pl else "Unavailable: flota-04") in bez.inner_text()
-        # pracują cztery: Jarvo, Operator i dwaj podagenci; sesja po turze i tunel się nie liczą
-        assert ("PRACUJĄ 4" if pl else "4 WORKING") in tekst.upper()
+        # pracuje pięciu: Jarvo, Operator, dwaj podagenci i pomocnik z modelem; sesja po turze i tunel się nie liczą
+        assert ("PRACUJE 5" if pl else "5 WORKING") in tekst.upper()
         wiersze = st.locator(".j-ost-w")
-        assert [w.get_attribute("data-praca") for w in wiersze.all()] == ["sesja:x", "s:op/Testy", "s:op", "s:op/Neon"]
+        assert [w.get_attribute("data-praca") for w in wiersze.all()] == ["sesja:x", "s:op/Testy", "s:op", "s:op/Neon", "w:op/88"]
+        assert "Astra" in st.inner_text('[data-praca="w:op/88"]') and "Recenzent" in st.inner_text('[data-praca="w:op/88"]')
         assert "Napraw audyt kodu" in st.inner_text('[data-praca="s:op"]')           # nie treść automatu
         assert "Opus 5.6" in st.inner_text('[data-praca="s:op"]') and "op\n" not in tekst
         assert ("stoi od 20 min" if pl else "stuck for 20 min") in st.inner_text('[data-praca="s:op/Neon"]').lower()
@@ -172,11 +176,28 @@ def test_os_teraz(os_, jezyk, szerokosc):
         assert st.locator("[data-praca], [data-zadanie]").count() == 0
         st.evaluate("location.hash = '#/os'")
         st.wait_for_selector('[data-praca="sesja:x"]')
+        # zleceniem są słowa właściciela, a w szczegółach jest też cała wiadomość z cytatem
+        wpis = st.locator('.j-osf-w[data-zadanie="p:g"]')
+        assert "FV/2026/99" not in wpis.inner_text()
+        wpis.locator("button").first.click()
+        st.wait_for_selector("text=FV/2026/99")
+        assert ("Cała wiadomość z wklejonym cytatem" if pl else "Whole message with the pasted quote").lower() in wpis.inner_text().lower()
+        # serwer przestaje odpowiadać: obraz starzeje się sam, a praca w toku wraca na listę dnia
+        d = json.loads((os_.s.state / "flota-teraz.json").read_text(encoding="utf-8"))
+        d["at"] = time.time() - 36
+        (os_.s.state / "flota-teraz.json").write_text(json.dumps(d), encoding="utf-8")
+        with st.expect_response("**/flota/teraz"):
+            pass
+        st.route("**/flota/teraz", lambda r: r.fulfill(status=500, body="{}"))
+        assert st.locator('.j-osf-w[data-zadanie="p:a"]').count() == 0
+        st.wait_for_selector('.j-osf-w[data-zadanie="p:a"]', timeout=20000)
+        assert st.locator(".j-ost-stare").count() == 1
+        st.unroute("**/flota/teraz")
         # stary obraz (silnik stanął): mówi, sprzed ilu minut jest, a praca w toku wraca na listę dnia
         d = json.loads((os_.s.state / "flota-teraz.json").read_text(encoding="utf-8"))
-        d["at"] -= 600
+        d["at"] = time.time() - 605
         (os_.s.state / "flota-teraz.json").write_text(json.dumps(d), encoding="utf-8")
-        st.wait_for_selector(".j-ost-stare", timeout=8000)
+        st.wait_for_function("document.querySelector('.j-ost-stare')?.textContent.includes('10 min')", timeout=8000)
         assert ("Obraz sprzed 10 min" if pl else "This picture is 10 min old") in st.inner_text(".j-ost-stare")
         st.wait_for_selector('.j-osf-w[data-zadanie="p:a"]')
         # Operator kończy turę: przechodzi do linii bez pracy, podagenci pracują dalej
@@ -184,7 +205,7 @@ def test_os_teraz(os_, jezyk, szerokosc):
         os_.pomiar.prace["s:op"].pamiec = 900 << 20
         os_.runda()
         st.wait_for_selector('[data-praca="s:op"]', state="detached", timeout=8000)
-        assert ("PRACUJĄ 3" if pl else "3 WORKING") in st.inner_text(".j-ost").upper()
+        assert ("PRACUJĄ 4" if pl else "4 WORKING") in st.inner_text(".j-ost").upper()
         assert bledy == []
         b.close()
 

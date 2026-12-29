@@ -6,7 +6,7 @@ w `<dane>/jarvo/state/flota-teraz.json`: czytają go widok osi (`GET /flota/tera
 we flocie” przed turą agenta (wiedza/plugin/flota_teraz.py), więc wszyscy widzą to samo.
 
 `Teraz.runda(zbieracz, teraz)` woła zbieracz osi (os_floty.Zbieracz.runda) co 5 s, a gdy nikt nie patrzy na oś, pomiar
-jest co drugą rundę. Pozostałe maszyny mierzy polecenie z konfiguracji, tylko przy otwartym widoku.
+jest co drugą rundę. Pozostałe maszyny mierzy polecenie z konfiguracji, przy otwartym widoku albo zajętym serwerze.
 Czysty Python; testy: tests/test_flota_obraz.py.
 """
 
@@ -116,14 +116,15 @@ class Teraz:
         try:
             d = self.zloz(konf, wpisy, listy, zb, obraz, teraz)
             self.m.zapisz(self.plik, d)
-            self._zmierz_zdalne(konf)
+            self._zmierz_zdalne(konf, next((m["stan"] for m in d["maszyny"] if m["id"] == self.m.SERWER), "wolna"))
         except Exception as exc:
             self.log(f"jarvo-hq: obraz floty: {type(exc).__name__}")
         return zmiany
 
-    def _zmierz_zdalne(self, konf) -> None:
-        """Obciążenie pozostałych maszyn w tle i tylko wtedy, gdy ktoś patrzy na oś."""
-        if not konf.pomiar or not self._patrzy() or not self._zdalne.acquire(blocking=False):
+    def _zmierz_zdalne(self, konf, serwer: str) -> None:
+        """Obciążenie pozostałych maszyn w tle: gdy ktoś patrzy na oś albo gdy serwer jest zajęty, bo wtedy agent przed
+        turą dostaje listę wolnych maszyn."""
+        if not konf.pomiar or not (self._patrzy() or serwer != "wolna") or not self._zdalne.acquire(blocking=False):
             return
 
         def mierz() -> None:
@@ -227,7 +228,7 @@ class Teraz:
         maszyny += [{"id": m.id, "nazwa": m.nazwa, "rdzenie": m.rdzenie, "ciezka": m.ciezka, "kto": self._kto_na(prace, m.id)}
                     for m in konf.maszyny]
         d = {"at": teraz, "maszyny": maszyny, "prace": prace, "zajete_od": self.zajete_od(prace, teraz)}
-        self.m.doloz_zdalne(self.stan, konf, d)
+        self.m.doloz_zdalne(self.stan, konf, d, teraz)
         return d
 
     def _z_osi(self, wpisy: dict, zb, teraz: float) -> list[dict]:

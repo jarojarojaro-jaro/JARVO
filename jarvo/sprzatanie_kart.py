@@ -63,7 +63,7 @@ def koniec_przebiegu(bazy: list[Path], karta: str, przebieg: str) -> float | Non
 
 
 def _systemctl() -> str | None:
-    return shutil.which("systemctl", path="/usr/bin:/bin")
+    return shutil.which("systemctl", path="/usr/bin:/bin:/run/current-system/sw/bin")
 
 
 def scope_kart(uruchom: Callable = subprocess.run) -> list[str] | None:
@@ -107,11 +107,11 @@ def scope_karty(karta: str, uruchom: Callable = subprocess.run) -> list[str] | N
 
 
 def grupy_karty(karta: str) -> list[Path]:
-    """Grupy systemowe (cgroup v2) działających procesów zadania, wprost z jądra, bez pytania systemd."""
-    if not KARTA.fullmatch(karta):
+    """Grupy systemowe (cgroup v2) działających procesów zadania na tym koncie, wprost z jądra, bez pytania systemd."""
+    if not KARTA.fullmatch(karta) or not hasattr(os, "getuid"):
         return []
     wynik = []
-    for g in GRUPY.glob(f"**/hermes-worker-kanban-{karta}-run-*.scope"):
+    for g in (GRUPY / f"user-{os.getuid()}.slice").glob(f"**/hermes-worker-kanban-{karta}-run-*.scope"):
         with contextlib.suppress(OSError):
             if WZOR_SCOPE.fullmatch(g.name) and "populated 1" in (g / "cgroup.events").read_text():
                 wynik.append(g)
@@ -122,9 +122,14 @@ def zatrzymaj_karte(karta: str, *, czekaj: float = CZAS_NA_KONIEC, uruchom: Call
                     spij: Callable = time.sleep, zegar: Callable = time.monotonic) -> tuple[list[str], list[str] | None]:
     """Zatrzymuje wszystkie scope'y zadania teraz: SIGTERM (`stop --no-block`), po `czekaj` s SIGKILL całego scope
     i jeszcze `czekaj` s na zniknięcie. Zwraca (zatrzymane, wciąż żywe); druga lista pusta = żaden proces zadania
-    nie żyje, None = nie wiadomo, bo systemd nie odpowiada (procesy i tak dostały SIGKILL)."""
+    nie żyje, None = nie wiadomo, bo systemd nie odpowiada (procesy i tak dostały SIGKILL). Numer spoza wzoru zadania
+    to ValueError przed jakimkolwiek poleceniem: idzie do wzorca nazwy, a ten nie może objąć cudzych procesów."""
+    if not KARTA.fullmatch(karta):
+        raise ValueError(f"zły numer zadania: {karta!r}")
     systemctl = _systemctl()
-    scope = scope_karty(karta, uruchom) if systemctl else []
+    if systemctl is None:
+        return _zabij_grupy(karta, czekaj, spij, zegar)
+    scope = scope_karty(karta, uruchom)
     if scope == []:
         return [], []
 
@@ -157,6 +162,19 @@ def zatrzymaj_karte(karta: str, *, czekaj: float = CZAS_NA_KONIEC, uruchom: Call
             with contextlib.suppress(OSError):
                 (g / "cgroup.kill").write_text("1")
     return (scope if scope is not None else sorted(widziane)), zywe()
+
+
+def _zabij_grupy(karta: str, czekaj: float, spij: Callable, zegar: Callable) -> tuple[list[str], list[str]]:
+    """Bez systemctl pyta samo jądro: kończy grupy zadania (`cgroup.kill`) i mówi, które jeszcze żyją. Bez grup
+    systemowych (macOS, Windows, kontener bez systemd) pracownik nie ma scope, więc nie ma czego kończyć."""
+    grupy = grupy_karty(karta)
+    for g in grupy:
+        with contextlib.suppress(OSError):
+            (g / "cgroup.kill").write_text("1")
+    koniec = zegar() + czekaj
+    while (zywe := [g.name for g in grupy_karty(karta)] if grupy else []) and zegar() < koniec:
+        spij(0.5)
+    return [g.name for g in grupy], zywe
 
 
 def sprzataj(dane: Path, *, teraz: float | None = None, zapas: float = ZAPAS,

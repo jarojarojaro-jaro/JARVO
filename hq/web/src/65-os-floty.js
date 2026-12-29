@@ -17,7 +17,7 @@
 // pozycji paska. Oba języki tutaj: pakiet „en” ich nie ma. Testy kluczy czytają te bloki razem z 04-i18n.js.
 Object.assign(SLOWNIK.pl, {
   "osf.teraz": "Teraz", "osf.reszta": "Reszta dnia", "osf.caly_dzien": "Zadania dnia",
-  "osf.st_czeka": "czeka w kolejce", "osf.st_w_toku": "w toku", "osf.st_pytanie": "pytanie", "osf.st_gotowe": "gotowe", "osf.st_przerwane": "przerwane", "osf.st_blad": "błąd",
+  "osf.st_czeka": "czeka w kolejce", "osf.st_w_toku": "w toku", "osf.st_pytanie": "pytanie", "osf.st_gotowe": "gotowe", "osf.st_przerwane": "przerwane", "osf.st_blad": "błąd", "osf.st_nieznany": "wynik nieznany",
   "osf.od": "od {godz}", "osf.chwila": "<1 min", "osf.min": "{n} min", "osf.godz": "{h} h {m} min",
   "osf.z_telefon": "telefon {nazwa}", "osf.z_komputer": "komputer", "osf.z_pulpit": "pulpit", "osf.rutyna": "rutyna", "osf.wlasciciel": "Ty",
   "osf.rodzaj": "Rodzaj", "osf.r_panel": "rozmowa w panelu", "osf.r_karta": "karta", "osf.r_rutyna": "rutyna",
@@ -25,7 +25,7 @@ Object.assign(SLOWNIK.pl, {
   "osf.kanal": "Kanał", "osf.k_panel": "panel", "osf.k_lista": "lista zadań",
   "osf.k_cron": "harmonogram (cron)", "osf.k_terminal": "terminal",
   "osf.start": "Start", "osf.koniec": "Koniec", "osf.wywolania": "Wywołania", "osf.urzadzenia": "Urządzenia",
-  "osf.prompt": "Prompt", "osf.wynik": "Wynik", "osf.brak_wyniku": "Jeszcze bez wyniku.", "osf.otworz": "Otwórz rozmowę",
+  "osf.prompt": "Prompt", "osf.zlecenie": "Zlecenie", "osf.calosc": "Cała wiadomość z wklejonym cytatem", "osf.wynik": "Wynik", "osf.brak_wyniku": "Jeszcze bez wyniku.", "osf.otworz": "Otwórz rozmowę",
   "osf.pod": "podzadanie", "osf.dzien_ma": "{dzien}: są zadania",
   "osf.odwolaj": "Odwołaj zadanie", "osf.odwolaj_pewno": "Na pewno odwołać?", "osf.odwolaj_nie": "Nie odwołuj",
   "osf.odwolaj_trwa": "Odwołuję…",
@@ -47,7 +47,7 @@ Object.assign(SLOWNIK.pl, {
 });
 Object.assign(SLOWNIK.en, {
   "osf.teraz": "Now", "osf.reszta": "Rest of the day", "osf.caly_dzien": "Tasks of the day",
-  "osf.st_czeka": "queued", "osf.st_w_toku": "in progress", "osf.st_pytanie": "question", "osf.st_gotowe": "done", "osf.st_przerwane": "stopped", "osf.st_blad": "error",
+  "osf.st_czeka": "queued", "osf.st_w_toku": "in progress", "osf.st_pytanie": "question", "osf.st_gotowe": "done", "osf.st_przerwane": "stopped", "osf.st_blad": "error", "osf.st_nieznany": "result unknown",
   "osf.od": "since {godz}", "osf.chwila": "<1 min", "osf.min": "{n} min", "osf.godz": "{h} h {m} min",
   "osf.z_telefon": "phone {nazwa}", "osf.z_komputer": "computer", "osf.z_pulpit": "desktop", "osf.rutyna": "routine", "osf.wlasciciel": "You",
   "osf.rodzaj": "Kind", "osf.r_panel": "panel conversation", "osf.r_karta": "card", "osf.r_rutyna": "routine",
@@ -55,7 +55,7 @@ Object.assign(SLOWNIK.en, {
   "osf.kanal": "Channel", "osf.k_panel": "panel", "osf.k_lista": "task list",
   "osf.k_cron": "schedule (cron)", "osf.k_terminal": "terminal",
   "osf.start": "Start", "osf.koniec": "End", "osf.wywolania": "Calls", "osf.urzadzenia": "Devices",
-  "osf.prompt": "Prompt", "osf.wynik": "Result", "osf.brak_wyniku": "No result yet.", "osf.otworz": "Open conversation",
+  "osf.prompt": "Prompt", "osf.zlecenie": "Request", "osf.calosc": "Whole message with the pasted quote", "osf.wynik": "Result", "osf.brak_wyniku": "No result yet.", "osf.otworz": "Open conversation",
   "osf.pod": "subtask", "osf.dzien_ma": "{dzien}: has tasks",
   "osf.odwolaj": "Cancel task", "osf.odwolaj_pewno": "Really cancel?", "osf.odwolaj_nie": "Keep it",
   "osf.odwolaj_trwa": "Cancelling…",
@@ -86,7 +86,7 @@ const osfApi = {
 
 // ------------------------------------------------------------------------------------------------- wpisy (czyste)
 // stan wpisu → klasa etykiety `.j-st` (kolory stanów rozmówców: czerwień pracy, pomarańczowe pulsujące pytanie)
-const OSF_STANY = { w_toku: "pracuje", pytanie: "czeka", czeka: "przerwane", gotowe: "wolny", przerwane: "przerwane", blad: "blad" };
+const OSF_STANY = { w_toku: "pracuje", pytanie: "czeka", czeka: "przerwane", gotowe: "wolny", przerwane: "przerwane", blad: "blad", nieznany: "przerwane" };
 const OSF_ZASOBY = ["telefon", "komputer", "pulpit"];
 const OSF_KANALY = ["panel", "lista", "cron", "terminal"];
 const OSF_RODZAJE = ["panel", "karta", "rutyna", "omp", "podagent", "praca"];
@@ -354,8 +354,9 @@ function OsfPelny({ w, id }) {
     </dl>
     ${p.watek_id && html`<p class="j-osf-akcje"><a class="j-link" href=${Trasa.zbuduj({ widok: "watek", watek: p.watek_id })}>${T("osf.otworz")} →</a></p>`}
     <${OsfOdwolaj} w=${p}/>
-    <h4 class="j-osf-h">${T("osf.prompt")}</h4>
-    ${pelny ? html`<pre class="j-osf-prompt">${p.prompt || p.tytul}</pre>`
+    <h4 class="j-osf-h">${T(p.wlasne ? "osf.zlecenie" : "osf.prompt")}</h4>
+    ${pelny ? html`<pre class="j-osf-prompt">${p.wlasne || p.prompt || p.tytul}</pre>
+      ${p.wlasne && html`<h4 class="j-osf-h">${T("osf.calosc")}</h4><pre class="j-osf-prompt">${p.prompt}</pre>`}`
       : blad ? html`<p class="j-pasek-pusto" role="alert">${blad}</p>` : html`<p class="j-pasek-pusto"><${Spinner}/></p>`}
     <h4 class="j-osf-h">${T("osf.wynik")}</h4>
     ${wynik ? html`<${TrescMd} tekst=${wynik} klasa="j-msg-t"/>` : html`<p class="j-osf-brak">${T("osf.brak_wyniku")}</p>`}

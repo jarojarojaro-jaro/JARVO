@@ -62,13 +62,16 @@ def test_powod_bledu_wysylki_i_sesji_ma_angielskie_zdanie(c):
                                                  "The profile key of this agent is missing or wrong.")
 
 
-def test_silnik_sklada_obraz_z_podagentem(c):
+def test_silnik_sklada_obraz_z_podagentem(c, monkeypatch):
+    api = load_script("hq/plugin/plugin_api.py", "jarvo_test_os_panel_api")
+    monkeypatch.setattr(api, "_silnik", lambda: c.sil)
+    assert api._prace_sesji("nieznana") is None          # czujnik jeszcze nie patrzył: to nie jest pusta lista
     _podagent(c)
     state = c.jarvo / "state"
     z = OS.Zbieracz(state / "os-floty.db", dane=c.home, rozmowy_db=state / "rozmowy.db", kanban_db=c.home / "kanban.db",
                     raporty_db=state / "raporty.db", telefony=c.home / "brak.json", omp=c.sil.rozmowcy.omp)
     z.obraz = OBR.Teraz(c.jarvo, profile=c.home / "profiles", log=c.logi.append)
-    z.zrodlo_prac = lambda k: c.sil.rozmowcy.podagenci.stan(f"s:{k}")["podagenci"]
+    z.zrodlo_prac = api._prace_sesji
     c.sil.os_floty = z                         # runda idzie w pętli silnika, a zmiany w strumieniu
 
     def praca():

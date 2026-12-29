@@ -13,8 +13,8 @@ Object.assign(SLOWNIK.pl, {
   "ost.z_pelna": "Jarvo ma pierwszeństwo i nie czeka. Najwięcej bierze {kto}: {ile}.",
   "ost.z_zajeta": "Serwer jest zajęty. Najwięcej bierze {kto}: {ile}.",
   "ost.z_wolna": "Serwer ma wolne miejsce.", "ost.z_bez_kogo": "Serwer pracuje, ale nie dla floty.",
-  "ost.n_pelna": "pełna", "ost.n_zajeta": "zajęta", "ost.n_wolna": "wolna", "ost.n_spi": "śpi", "ost.n_niedostepna": "niedostępna",
-  "ost.n_brak": "nikt z floty na niej nie pracuje", "ost.bez_pracy": "Bez pracy: {kto}", "ost.niedostepne": "Niedostępne: {kto}",
+  "ost.n_pelna": "pełna", "ost.n_zajeta": "zajęta", "ost.n_wolna": "wolna", "ost.n_spi": "śpi", "ost.n_niedostepna": "niedostępna", "ost.n_nieznana": "bez świeżego pomiaru",
+  "ost.n_brak": "nikt z floty na niej nie pracuje", "ost.bez_pracy": "Bez pracy: {kto}", "ost.niedostepne": "Niedostępne: {kto}", "ost.nieznane": "Bez świeżego pomiaru: {kto}",
   "ost.maszyn": { one: "{n} maszyna", few: "{n} maszyny", many: "{n} maszyn", other: "{n} maszyny" }, "ost.w_pamieci": "w pamięci {ile}",
   "ost.czeka_w_tle": "czeka na swoje prace w tle", "ost.jednorazowa": "Jednorazowe polecenie", "ost.cpu": "{ile} CPU", "ost.n_zajete": "zajęte {ile}", "ost.czekasz": "czekasz na to", "ost.pytanie": "pyta Cię",
   "ost.po_pracy": "skończył, a jego procesy dalej działają", "ost.do": "jeszcze ok. {ile}",
@@ -33,8 +33,8 @@ Object.assign(SLOWNIK.en, {
   "ost.z_pelna": "Jarvo has priority and is not waiting. {kto} takes the most: {ile}.",
   "ost.z_zajeta": "The server is busy. {kto} takes the most: {ile}.",
   "ost.z_wolna": "The server has free capacity.", "ost.z_bez_kogo": "The server is busy, but not for the fleet.",
-  "ost.n_pelna": "full", "ost.n_zajeta": "busy", "ost.n_wolna": "free", "ost.n_spi": "asleep", "ost.n_niedostepna": "unavailable",
-  "ost.n_brak": "nobody from the fleet is using it", "ost.bez_pracy": "Idle: {kto}", "ost.niedostepne": "Unavailable: {kto}",
+  "ost.n_pelna": "full", "ost.n_zajeta": "busy", "ost.n_wolna": "free", "ost.n_spi": "asleep", "ost.n_niedostepna": "unavailable", "ost.n_nieznana": "no recent reading",
+  "ost.n_brak": "nobody from the fleet is using it", "ost.bez_pracy": "Idle: {kto}", "ost.niedostepne": "Unavailable: {kto}", "ost.nieznane": "No recent reading: {kto}",
   "ost.maszyn": { one: "{n} machine", other: "{n} machines" }, "ost.w_pamieci": "{ile} in memory",
   "ost.czeka_w_tle": "waiting for its background jobs", "ost.jednorazowa": "One-off command", "ost.cpu": "{ile} CPU", "ost.n_zajete": "{ile} used", "ost.czekasz": "you are waiting for this", "ost.pytanie": "asking you",
   "ost.po_pracy": "finished, but its processes are still running", "ost.do": "about {ile} left",
@@ -69,11 +69,12 @@ function ostTrzymaj(prace, poprzednie) {
   return prace.slice().sort((a, b) => (nr.has(a.id) ? nr.get(a.id) : 1e6) - (nr.has(b.id) ? nr.get(b.id) : 1e6));
 }
 
-// Prace w tle, które puścił podagent, to jego praca: jeden wiersz z sumą, a w szczegółach z osobna.
+// Programy w tle, które puścił podagent, to jego praca: jeden wiersz z sumą, a w szczegółach z osobna. Pomocnik z modelem
+// pracuje sam, więc ma własny wiersz.
 function ostZlacz(prace) {
   const wg = new Map(prace.map((p) => [p.id, { ...p }]));
   for (const p of prace) {
-    const szef = p.rodzaj === "praca" && String(p.rodzic || "").includes("/") && wg.get(p.rodzic);
+    const szef = p.rodzaj === "praca" && !p.model && String(p.rodzic || "").includes("/") && wg.get(p.rodzic);
     if (!szef) continue;
     wg.delete(p.id);
     szef.cpu = (szef.cpu || 0) + (p.cpu || 0);
@@ -190,11 +191,13 @@ const ostStoi = (p) => ({ id: p.id, nazwa: ostNazwa(p), czeka: p.czeka,
 
 // „Bez pracy: 4 maszyny, GPU 7900 XTX, Colab”: maszyny do ciężkiej pracy liczbą, reszta nazwą; niedostępna to nie wolna
 function ostWolneTekst(wolne) {
-  const zle = wolne.filter((m) => m.stan === "niedostepna"), dobre = wolne.filter((m) => m.stan !== "niedostepna" && !m.czeka);
+  const zle = wolne.filter((m) => m.stan === "niedostepna"), stare = wolne.filter((m) => m.stan === "nieznana");
+  const dobre = wolne.filter((m) => m.stan !== "niedostepna" && m.stan !== "nieznana" && !m.czeka);
   const ciezkie = dobre.filter((m) => m.ciezka), licz = ciezkie.length > 1;
   const reszta = (stoi) => dobre.filter((m) => !!m.opis === stoi && (!licz || !m.ciezka)).map((m) => m.nazwa);
   const nazwy = [...reszta(true), licz && T("ost.maszyn", { n: ciezkie.length }), ...reszta(false)].filter(Boolean);
   const tekst = [nazwy.length > 0 && T("ost.bez_pracy", { kto: nazwy.join(", ") }),
+    stare.length > 0 && T("ost.nieznane", { kto: stare.map((m) => m.nazwa).join(", ") }),
     zle.length > 0 && T("ost.niedostepne", { kto: zle.map((m) => m.nazwa).join(", ") })].filter(Boolean).join(" · ");
   // sama sesja, która czeka na swoje prace w tle: linia zostaje, żeby dało się ją rozwinąć
   return tekst || wolne.filter((m) => m.czeka).map((m) => `${m.nazwa}: ${T("ost.czeka_w_tle")}`).join(" · ");
@@ -267,8 +270,7 @@ function OsfTeraz({ zadania, dziala }) {
       if (document.visibilityState === "visible") {
         try {
           const n = await osfApi.teraz();
-          // stary obraz (panel go nie odświeża) nie zabiera z listy dnia prac w toku
-          if (zywy && n && n.at) { setD({ ...n, odebrany: Date.now() / 1000 }); dziala(n.teraz - n.at < OST_STARY_S); }
+          if (zywy && n && n.at) setD({ ...n, odebrany: Date.now() / 1000 });
         } catch (_) { /* bez sieci zostaje ostatni obraz z informacją, sprzed ilu minut jest */ }
       }
       if (zywy) t = setTimeout(krok, OST_CO_MS);
@@ -277,6 +279,10 @@ function OsfTeraz({ zadania, dziala }) {
     document.addEventListener("visibilitychange", krok);
     return () => { zywy = false; clearTimeout(t); document.removeEventListener("visibilitychange", krok); dziala(false); };
   }, []);
+  // stary obraz (panel go nie odświeża albo nie odpowiada) nie zabiera z listy dnia prac w toku; zegar telefonu może iść
+  // inaczej niż serwera
+  const wiek = d ? d.teraz - d.at + Math.max(0, teraz - d.odebrany) : 0, swiezy = !!d && wiek <= OST_STARY_S;
+  useEffect(() => { dziala(swiezy); }, [swiezy]);
   const kolejnosc = useRef([]);
   const o = useMemo(() => {
     const n = ostPodzial(d);
@@ -287,12 +293,12 @@ function OsfTeraz({ zadania, dziala }) {
   const kolor = useKolory(o.prace.filter((p) => (p.cpu || 0) >= 0.05));
   const przelacz = useCallback((id) => setOtwarte((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }), []);
   if (!d) return null;
-  const r = o.serwer ? o.serwer.rdzenie : 1, wiek = d.teraz - d.at + Math.max(0, teraz - d.odebrany);   // zegar telefonu może iść inaczej niż serwera
+  const r = o.serwer ? o.serwer.rdzenie : 1;
   const wiersz = (p) => html`<${OstWiersz} key=${p.id} p=${p} r=${r} maszyny=${o.maszyny} kolor=${kolor} teraz=${teraz}
     otwarty=${otwarte.has(p.id)} przelacz=${przelacz} zadanie=${p.zadanie && zadania.find((w) => w.id === p.zadanie)}/>`;
   const wszystkie = o.prace.concat(o.wTle), zasoby = ostZasoby(d, wszystkie), pracuje = o.prace.filter((p) => p.stan !== "po_pracy").length;
   return html`<section class="j-ost" aria-label=${T("osf.teraz")}>
-    ${wiek > OST_STARY_S && html`<p class="j-ost-stare" role="alert">${T("ost.stare", { ile: ostTrwa(wiek) })}</p>`}
+    ${!swiezy && html`<p class="j-ost-stare" role="alert">${T("ost.stare", { ile: ostTrwa(wiek) })}</p>`}
     ${o.serwer ? html`<${OstSerwer} s=${o.serwer} prace=${wszystkie} reszta=${o.reszta.concat(o.stoi)} kolor=${kolor}/>`
       : html`<p class="j-ost-zdanie">${T("ost.bez_pomiaru")}</p>`}
     ${zasoby.zajete.length > 0 && html`<ul class="j-ost-maszyny">${zasoby.zajete.map((z) => html`<${OstZasob} key=${z.id} z=${z} teraz=${teraz}/>`)}</ul>`}

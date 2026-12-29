@@ -4,6 +4,7 @@ jarvo/os_floty_cli.py: `jarvo flota stop --json`). Bez Hermesa i bez systemd: tr
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import types
@@ -17,6 +18,17 @@ from fastapi.testclient import TestClient
 from jarvo import os_floty_cli
 
 OS = load_script("hq/plugin/os_floty.py", "jarvo_test_os_floty_odwolaj")
+
+
+def _uklad(tmp_path, en=False):
+    """Układ instalacji w tmp z językiem właściciela w USER.md."""
+    u = types.SimpleNamespace(dane=tmp_path, jarvo_dane=tmp_path / "jarvo")
+    if en:
+        (u.jarvo_dane / "knowledge" / "user").mkdir(parents=True)
+        (u.jarvo_dane / "knowledge" / "user" / "USER.md").write_text("- Język: angielski: pisz po angielsku\n", encoding="utf-8")
+    return u
+
+
 KARTA = "t_5b554892"
 WYNIK = {"zadanie": KARTA, "lista": "zarchiwizowane na liście zadań", "lista_ok": True,
          "zatrzymane": ["a.scope", "b.scope"], "zywe": [], "czas_s": 1.2, "kod": 0}
@@ -105,28 +117,30 @@ def test_odwolaj_procesem_limit_czasu_i_brak_start(tmp_path):
         OS.odwolaj_procesem(KARTA, start=start, uruchom=za_dlugo)
 
 
-def test_cli_stop_json_i_tekst(monkeypatch, capsys):
+def test_cli_stop_json_i_tekst(monkeypatch, capsys, tmp_path):
     """`jarvo flota stop`: --json wypisuje słownik z `odwolaj`, bez flagi tekst jak dotąd; kod wyjścia z wyniku."""
     wolania = []
     wynik = {**WYNIK, "zywe": ["a.scope"], "kod": 1}
     monkeypatch.setattr(os_floty_cli, "odwolaj",
                         lambda u, karta, powod, ot, *, uruchom: wolania.append((karta, powod)) or wynik)
     a = types.SimpleNamespace(zadanie=f" {KARTA} ", powod=["bo", "tak"], json=True)
-    assert os_floty_cli.polecenie_stop(None, a, None) == 1
+    u = _uklad(tmp_path)
+    assert os_floty_cli.polecenie_stop(u, a, None) == 1
     assert json.loads(capsys.readouterr().out) == wynik
     assert wolania == [(KARTA, "bo tak")]
     a.json = False
-    assert os_floty_cli.polecenie_stop(None, a, None) == 1
+    assert os_floty_cli.polecenie_stop(u, a, None) == 1
     tekst = capsys.readouterr().out
     assert f"Zadanie {KARTA} odwołane przez właściciela" in tekst and "zatrzymane przebiegi: 2" in tekst
     assert "żywe procesy zadania: a.scope" in tekst
 
 
-def test_cli_stop_zly_numer(monkeypatch, capsys):
+@pytest.mark.parametrize("en,slowo", [(False, "Użycie"), (True, "Usage")])
+def test_cli_stop_zly_numer(monkeypatch, capsys, tmp_path, en, slowo):
     monkeypatch.setattr(os_floty_cli, "odwolaj", lambda *_a, **_k: pytest.fail("nie powinno ruszyć"))
     a = types.SimpleNamespace(zadanie="zadanie", powod=["powód"], json=True)
-    assert os_floty_cli.polecenie_stop(None, a, None) == 2
-    assert "Użycie" in capsys.readouterr().err
+    assert os_floty_cli.polecenie_stop(_uklad(tmp_path, en), a, None) == 2
+    assert slowo in capsys.readouterr().err
 
 
 def test_trasa_za_ochrona_csrf_routera_wtyczki(monkeypatch):
@@ -150,13 +164,14 @@ def test_trasa_za_ochrona_csrf_routera_wtyczki(monkeypatch):
 SCOPE = f"hermes-worker-kanban-{KARTA}-run-7.scope"
 
 
-def _zatrzymaj(monkeypatch, tmp_path, odpowiedzi, grupa=True):
+def _zatrzymaj(monkeypatch, tmp_path, odpowiedzi, grupa=True, systemd=True, konczy=True):
     """`zatrzymaj_karte` przy systemd, który na kolejne pytania o procesy odpowiada wpisami `odpowiedzi` (None = milczy)."""
     from jarvo import sprzatanie_kart as sk
-    monkeypatch.setattr(sk, "_systemctl", lambda: "/usr/bin/systemctl")
+    monkeypatch.setattr(sk, "_systemctl", lambda: "/usr/bin/systemctl" if systemd else None)
     monkeypatch.setattr(sk, "GRUPY", tmp_path)
-    for nazwa in ([SCOPE, "hermes-worker-kanban-t_00ff00ff-run-1.scope"] if grupa else []):
-        g = tmp_path / "user-1.slice" / nazwa
+    moj, obcy = f"user-{os.getuid()}.slice", f"user-{os.getuid() + 1}.slice"      # to samo zadanie na innym koncie nie jest nasze
+    for konto, nazwa in ([(moj, SCOPE), (moj, "hermes-worker-kanban-t_00ff00ff-run-1.scope"), (obcy, SCOPE)] if grupa else []):
+        g = tmp_path / konto / nazwa
         g.mkdir(parents=True)
         (g / "cgroup.events").write_text("populated 1\nfrozen 0\n")
         (g / "cgroup.kill").write_text("")
@@ -170,7 +185,11 @@ def _zatrzymaj(monkeypatch, tmp_path, odpowiedzi, grupa=True):
         if o is None:
             raise subprocess.TimeoutExpired(argv, 10)
         return subprocess.CompletedProcess(argv, 0, "".join(f"{x} loaded active running x\n" for x in o), "")
-    wynik = sk.zatrzymaj_karte(KARTA, uruchom=uruchom, spij=lambda _s: None, zegar=lambda: next(zegar))
+    def spij(_s):                       # jądro opróżnia grupy, które dostały cgroup.kill
+        for p in tmp_path.glob("*/*/cgroup.kill") if konczy else ():
+            if p.read_text() == "1":
+                (p.parent / "cgroup.events").write_text("populated 0\nfrozen 0\n")
+    wynik = sk.zatrzymaj_karte(KARTA, uruchom=uruchom, spij=spij, zegar=lambda: next(zegar))
     zabite = sorted(p.parent.name for p in tmp_path.glob("*/*/cgroup.kill") if p.read_text() == "1")
     return wynik, [w for w in wolania if w[0] != "list-units"], zabite
 
@@ -180,6 +199,28 @@ def test_milczacy_systemd_to_nie_wiem_a_procesy_i_tak_gina(monkeypatch, tmp_path
     assert zywe is None and zatrzymane == [SCOPE] and zabite == [SCOPE]           # cudze zadanie pracuje dalej
     wzor = f"hermes-worker-kanban-{KARTA}-run-*.scope"
     assert polecenia == [["stop", "--no-block", wzor], ["kill", "--kill-whom=all", "--signal=SIGKILL", wzor]]
+
+
+def test_bez_systemctl_pyta_i_konczy_samo_jadro(monkeypatch, tmp_path):
+    assert _zatrzymaj(monkeypatch, tmp_path, [], systemd=False) == (([SCOPE], []), [], [SCOPE])
+    (zatrzymane, zywe), polecenia, _z = _zatrzymaj(monkeypatch, tmp_path / "2", [], systemd=False, konczy=False)
+    assert (zatrzymane, zywe, polecenia) == ([SCOPE], [SCOPE], [])               # dalej żyje: nie udaje końca
+    assert _zatrzymaj(monkeypatch, tmp_path / "3", [], grupa=False, systemd=False)[0] == ([], [])
+
+
+@pytest.mark.parametrize("karta", ["*", "t_*", "t_5b55*", "t_5b554892-run-1.scope", "", "t_5b554892\n", "--all"])
+def test_zly_numer_nie_wysyla_zadnego_sygnalu(monkeypatch, tmp_path, karta):
+    from jarvo import sprzatanie_kart as sk
+    monkeypatch.setattr(sk, "GRUPY", tmp_path)
+    kill = tmp_path / f"user-{os.getuid()}.slice" / SCOPE / "cgroup.kill"
+    kill.parent.mkdir(parents=True)
+    (kill.parent / "cgroup.events").write_text("populated 1\n")
+    kill.write_text("")
+    for systemctl in ("/usr/bin/systemctl", None):
+        monkeypatch.setattr(sk, "_systemctl", lambda s=systemctl: s)
+        with pytest.raises(ValueError):
+            sk.zatrzymaj_karte(karta, uruchom=lambda *_a, **_k: pytest.fail("poszło polecenie"))
+    assert kill.read_text() == "" and sk.grupy_karty(karta) == []
 
 
 def test_systemd_milknie_w_trakcie_a_potem_wraca(monkeypatch, tmp_path):
@@ -194,7 +235,7 @@ def test_polecenie_i_trasa_mowia_nie_wiem(monkeypatch, tmp_path, capsys):
     from jarvo import srodowisko
     monkeypatch.setattr(srodowisko, "biezace", lambda _u: {})
     monkeypatch.setattr(sk, "zatrzymaj_karte", lambda *_a, **_k: ([], None))
-    u = types.SimpleNamespace(dane=tmp_path)
+    u = _uklad(tmp_path)
     a = types.SimpleNamespace(zadanie=KARTA, powod=["stop"], json=True)
     assert os_floty_cli.polecenie_stop(u, a, None) == 1
     d = json.loads(capsys.readouterr().out)
@@ -202,5 +243,9 @@ def test_polecenie_i_trasa_mowia_nie_wiem(monkeypatch, tmp_path, capsys):
     a.json = False
     assert os_floty_cli.polecenie_stop(u, a, None) == 1
     assert "nie wiem" in capsys.readouterr().out
+    _uklad(tmp_path, en=True)
+    assert os_floty_cli.polecenie_stop(u, a, None) == 1
+    out = capsys.readouterr().out
+    assert f"Task {KARTA} cancelled by the owner: no Hermes" in out and "unknown, the system does not answer" in out
     odp = _klient(monkeypatch, lambda _k: d).post(f"/flota/os/k:{KARTA}/odwolaj").json()["odwolanie"]
     assert odp["nieznane"] is True and odp["ok"] is False

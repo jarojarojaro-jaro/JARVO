@@ -1929,7 +1929,7 @@ Zaplecze widoku `#/os` (`hq/plugin/os_floty.py`, testy `tests/test_os_floty.py`)
 jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy składa panel ze źródeł.
 
 - **Baza** `<dane>/jarvo/state/os-floty.db` (WAL, 0600, na Windows lista dostępu tylko dla właściciela): tabela `zadania` (id, rodzaj, agent, zlecil, kanal, tytul,
-  prompt, stan, start_at, koniec_at, wynik, wynik_pelny, wywolania, zasoby JSON, rodzic, watek_id, klucz,
+  prompt, wlasne, stan, start_at, koniec_at, wynik, wynik_pelny, wywolania, zasoby JSON, rodzic, watek_id, klucz,
   zmieniono_at, szukaj) i `stan` (znaczniki ostatnio przeczytanego per źródło). Pisze tylko zbieracz; trasy, CLI i hak czytają
   `mode=ro`. `klucz` to klucz zadania jak u strażnika telefonu (zgody/plugin `_klucz_zadania`): `sesja:<session_id>`
   przebiegu (jego sesja, a przed jej nadaniem sesja członka wątku) i obcej tury, `karta:<task_id>` karty; omp
@@ -1947,8 +1947,8 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   - przebiegi panelu (`rozmowy.db`, `p:<id>`, rodzaj `panel`): nowe od znacznika `utworzony_at` (z zakładką 2 min)
     i wszystkie otwarte; pracuje/wysylanie/przyjety → `w_toku`, kolejka/czeka_na_ture → `czeka`, czeka_na_zgode → `pytanie`,
     gotowe → `gotowe`, zatrzymane/przerwane/anulowane → `przerwane`, blad/zgubione → `blad`; `wlaczony` (dopisek
-    w trakcie tury) ma stan tury, do której doszedł, i ją jako `rodzic`. Prompt z wpisu właściciela (z wklejonym cytatem same jego
-    słowa, `dane.wlasne`; albo `payload.prosba`), wywołania = kroki z narzędziem, wynik: odpowiedź skrzynki omp (`panel-<id>.json`) albo ostatni
+    w trakcie tury) ma stan tury, do której doszedł, i ją jako `rodzic`. Prompt to cały wpis właściciela (albo
+    `payload.prosba`); gdy był w nim wklejony cytat, jego słowa są osobno w `wlasne` i z nich jest tytuł i opis pracy, wywołania = kroki z narzędziem, wynik: odpowiedź skrzynki omp (`panel-<id>.json`) albo ostatni
     tekst asystenta tury Hermesa (`czytnik.odpowiedz_tury`, tylko przebiegi skończone w ostatnich 2 dniach), przy
     błędzie komunikat błędu. Agent sesji omp bez przedrostka `s:`;
   - karty (`kanban.db`, `k:<task_id>`, rodzaj `karta`, kanał `lista`): pierwszy obieg wszystkie, potem karty
@@ -1975,7 +1975,7 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   `null`. Kopia bazy z 28.11 (1031 wpisów, 22 dni): „sms” 28 trafień z 6 dni w ~15 ms, „huntera” ~7 ms (bez
   kolumny, w locie: 200–420 ms).
 - **Podagenci i prace w tle sesji omp** (`a:<sesja>:<nazwa>:<start>`, rodzaj `podagent`; `b:<sesja>:<id>`, rodzaj
-  `praca`): lista rozmówcy z panelu (`podagenci_omp.py`), jeden wpis na bieg; zniknięcie z listy bez wyniku nie jest „gotowe”. Tytuł to nazwa
+  `praca`): lista rozmówcy z panelu (`podagenci_omp.py`), jeden wpis na bieg; zniknięcie z listy bez wyniku nie jest „gotowe”: agent dostaje `przerwane`, a program `nieznany` („wynik nieznany”), który nie wchodzi do zwykłego czasu trwania. Tytuł to nazwa
   i jedno zdanie, w `zasoby` stoją model (`model:<nazwa>`) i maszyny. Na dole dnia są w jednej zwiniętej sekcji, a pod nią w drugiej meldunki automatów.
 - **Tura sesji omp z dosłanymi wiadomościami:** w toku jest ostatnia wiadomość właściciela, a wcześniejszą zamyka
   chwila następnej (`TuraOmp`); meldunek automatu niczego nie przejmuje. Wiadomość przyjęta, której tura nie wzięła,
@@ -2002,8 +2002,8 @@ tylko gdy jest na ekranie), `jarvo flota miejsce` i blok przed turą, więc wszy
   tylko te cztery nazwy, niczego innego nie zapisuje ani nie pokazuje; polecenia przechodzą przez ukrywanie sekretów.
 - **Maszyny** poza serwerem opisuje `konfig/flota-maszyny.json` (bez pliku jest sam serwer): `{"limit": 0.8, "maszyny":
   [{"id", "nazwa", "wzory": [napis z polecenia], "rdzenie", "ciezka": true, "jak": "polecenie dla agenta"}], "pomiar":
-  [polecenie, które wypisuje {"<id>": {"stan", "cpu", "rdzenie", "pamiec", "pamiec_razem", "at"}}]}`. Pomiar idzie tylko
-  przy otwartym widoku (co 3 min) i przy pytaniu o miejsce. Tunel i przekierowanie portu nie są pracą na maszynie.
+  [polecenie, które wypisuje {"<id>": {"stan", "cpu", "rdzenie", "pamiec", "pamiec_razem", "at"}}]}`. Pomiar idzie
+  przy otwartym widoku albo zajętym serwerze (co 3 min) i przy pytaniu o miejsce. Tunel i przekierowanie portu nie są pracą na maszynie.
 - **Stan serwera** liczy się od limitu prac floty (80%): od 60% limitu zajęty, od 90% „pracuje pełną parą”. Przeciążony
   jest dopiero wtedy, gdy żywy Jarvo naprawdę czeka na procesor (`cpu.pressure` grupy `jarvo.service`, co najmniej 15%
   czasu z ostatnich 10 s), bo prace w tle mu ustępują. Rdzenie zabrane przez gospodarza maszyny wirtualnej (`steal`)
@@ -2018,9 +2018,9 @@ tylko gdy jest na ekranie), `jarvo flota miejsce` i blok przed turą, więc wszy
 - **Kto pracuje:** praca z modelem jest wierszem, choć nie zajmuje procesora. Rozmowa po turze, która tylko trzyma
   pamięć (poniżej 0,4 rdzenia), jest w linii „Bez pracy” z modelem następnej tury albo „czeka na swoje prace w tle”.
 - **Nazwa usługi** serwera to opis jej jednostki systemd (`Description`, bez nawiasu), a tura sesji omp nazwa rozmówcy.
-- **Opis pracy** to słowa ostatniego zlecenia właściciela, a nie meldunek programu; po przerwie dłuższej niż 30 minut
+- **Opis pracy** to słowa ostatniego zlecenia właściciela z tej samej rozmowy, a nie meldunek programu; po przerwie dłuższej niż 30 minut
   program zaczyna własną pracę i opisem jest jego wiadomość.
-- **Milcząca maszyna** zostaje przy ostatnim pomiarze, a po 10 minutach kolejnych pytań bez odpowiedzi jest niedostępna;
+- **Milcząca maszyna** zostaje przy ostatnim pomiarze najwyżej 5 minut, potem jest „bez świeżego pomiaru” i nikt nie jest na nią wysyłany, a po 10 minutach kolejnych pytań bez odpowiedzi jest niedostępna;
   pozostałe mają świeży pomiar. Obraz, którego panel nie odświeża, mówi, sprzed ilu minut jest, a prace w toku wracają
   wtedy do listy dnia.
 
@@ -2030,10 +2030,13 @@ tylko gdy jest na ekranie), `jarvo flota miejsce` i blok przed turą, więc wszy
 (`hq/plugin/flota_miejsce.py`, funkcja `zapytaj`) odpowiada jednym zdaniem: wolne (kod 0 i od razu rezerwacja; polecenie po `--`
 rusza), zajęte przez kogo, od kiedy i do kiedy mniej więcej, i na którą maszynę iść (kod 75). Koniec bierze się
 z `--minut` albo ze zwykłego czasu wcześniejszych biegów tej samej pracy. Rezerwacje leżą w `state/flota-rezerwacje.json`
-pod blokadą, więc dwa pytania w tej samej sekundzie nie dostaną tego samego miejsca, i znikają razem z procesem. Praca,
+pod blokadą, więc dwa pytania w tej samej sekundzie nie dostaną tego samego miejsca, i znikają razem z procesem. Samo pytanie trzyma miejsce
+90 s i niczego nie zastępuje: drugie takie samo to może być druga praca. Zastępuje je dopiero `-- polecenie` tej samej pracy. Praca,
 na którą czeka właściciel (jego rozmowa z agentem i zadania z niej), ma pierwszeństwo: praca w tle zostawia jej rdzeń
 zapasu i sama jej nie zatrzymuje. Nikt nie przerywa cudzej pracy wiadomością. Bez pomiaru (macOS, Windows) liczą
 się rdzenie komputera i rezerwacje, dopóki żyje ich proces, a praca większa niż komputer rusza, gdy jest pusty.
+Prośba o cały limit (80% rdzeni) albo więcej rusza wtedy, gdy oprócz zwykłego tła (panel, usługi, system, najwyżej ćwierć
+limitu) nikt nie pracuje; rezerwacja zapisuje tyle rdzeni, o ile prosiła. Ta sama reguła dotyczy pustej maszyny tej wielkości.
 
 - **`jarvo flota os [--dzien RRRR-MM-DD] [--agent a] [--szukaj tekst] [--pelne <id>] [--json]`**
   (`jarvo/os_floty_cli.py`): ten sam odczyt w terminalu; linia kończy się `#<id>` do `--pelne` (prompt i pełny

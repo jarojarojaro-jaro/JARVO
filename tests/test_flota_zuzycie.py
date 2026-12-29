@@ -22,6 +22,16 @@ def test_plik_sesji_daje_sesje_i_podagenta():
     assert Z.z_pliku_sesji("/d/sesje/-tmpx/2026_a.jsonl", sesje) is None
 
 
+@pytest.mark.parametrize("polecenie,tunel", [
+    ("ssh -N host", True), ("ssh -fN -L 8080:127.0.0.1:8080 flota-02", True), ("ssh -NT flota-02", True),
+    ("/usr/bin/ssh -L 1:h:1 -p22 -o A=B -fNT flota-02", True), ("autossh -M 0 -N flota-02", True), ("ssh -W h:22 skok", True),
+    ("ssh flota-02 pytest -N", False), ("ssh -o ProxyCommand=N -i -N flota-02 make", False), ("ssh flota-02", False),
+    ("grep -N ssh", False)])
+def test_tunel_to_nie_praca_a_flaga_zdalnego_polecenia_to_nie_tunel(polecenie, tunel):
+    assert Z.tunel_ssh(polecenie.split()) is tunel
+    assert Z.tunel_ssh(["bash", "-c", "exec " + polecenie]) is tunel
+
+
 def test_stat_z_nawiasem_i_skrot_polecenia():
     t = "42 (a) b (c) S 7 1 1 0 -1 4 0 0 0 0 11 22 33 44 20 0 1 0 987 0 0"
     assert Z.stat_procesu(t) == ("a) b (c", 7, 33, 77, 987)

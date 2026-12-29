@@ -407,6 +407,35 @@ def test_cli_flota_os(swiat, capsys):
     assert a.funkcja(u, a, [], None) == 2
 
 
+def test_cli_flota_os_po_angielsku(swiat, capsys):
+    from jarvo import cli
+    s = swiat
+    s.z.zbierz()
+    _historia(s)
+    s.z._zapisz(s.z._wpis(id_="t:c", rodzaj="panel", agent="jarvo", zlecil="JARO", kanal="lista", stan="nieznany",
+                          prompt="Oferta 7\nprzetłumacz", wlasne="przetłumacz", start_at=T0, koniec_at=T0 + 5))
+    s.z._baza().commit()
+    u = types.SimpleNamespace(jarvo_dane=s.dane / "jarvo")
+    user = u.jarvo_dane / "knowledge" / "user"
+
+    def flota(*argi):
+        a = cli._parser().parse_args(["flota", *argi])
+        return a.funkcja(u, a, [], None), capsys.readouterr()
+    assert "Zlecenie:\nprzetłumacz\n\nCała wiadomość z wklejonym cytatem:\nOferta 7\nprzetłumacz" in flota("os", "--pelne", "t:c")[1].out
+    user.mkdir(parents=True)
+    (user / "USER.md").write_text("- Język: angielski: pisz po angielsku\n", encoding="utf-8")
+    out = flota("os", "--dzien", "2026-11-28")[1].out
+    assert out.startswith("Fleet timeline 2026-11-28:") and "Now (running and questions):" in out and "Queued:" in out
+    assert "jarvo-web ← jarvo (task list)  Strona OLX" in out and "Full entry: jarvo flota os --pelne <id>" in out
+    assert "unknown   jarvo ← owner (task list)  przetłumacz" in out
+    out = flota("os", "--pelne", "t:c")[1].out
+    assert "requested by owner" in out and "Request:\nprzetłumacz\n\nWhole message with the pasted quote:\nOferta 7" in out
+    assert "Result:\n(none)" in out
+    assert flota("os", "--szukaj", "zolw")[1].out.startswith("Fleet timeline, search “zolw”: 3 matches")
+    assert flota("os", "--pelne", "p:nie-ma")[1].err == "There is no task p:nie-ma on the fleet timeline.\n"
+    assert flota("os", "--szukaj", " ")[0] == 2 and flota("os", "--dzien", "x")[1].err == "Give the day as YYYY-MM-DD.\n"
+
+
 def test_cli_flota_stop_odwoluje_zadanie_i_konczy_jego_procesy(tmp_path, capsys, monkeypatch):
     """`jarvo flota stop`: zapis odwołania, komentarz i archiwum na liście zadań, koniec wszystkich procesów zadania;
     kod 0 tylko, gdy żaden nie żyje (8.12 „zatrzymane” zadanie pracowało dalej)."""
@@ -499,8 +528,10 @@ def test_migracja_starej_bazy_bez_klucza(swiat):
     stary.commit()
     assert "klucz" not in {r[1] for r in stary.execute("PRAGMA table_info(zadania)")}
     stary.close()
+    assert OS.wpis(s.plik, "p:historia")["tytul"] == "Stare zadanie"       # odczyt przed startem panelu z nową wersją
     s.z.zbierz()
     c = sqlite3.connect(s.plik)
+    assert "wlasne" in {r[1] for r in c.execute("PRAGMA table_info(zadania)")}
     assert "klucz" in {r[1] for r in c.execute("PRAGMA table_info(zadania)")}
     assert "zadania_klucz" in {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
     c.close()

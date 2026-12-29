@@ -84,7 +84,7 @@ OPIS_MAKS = 220
 PROBNY_WATEK, PROBNA_SESJA = "wp_", "jarvo_wp_"      # rozmowa próbna: nie zostawia śladu na osi
 
 STANY_OTWARTE = ("w_toku", "pytanie", "czeka")
-STANY_KONCOWE = ("gotowe", "przerwane", "blad")
+STANY_KONCOWE = ("gotowe", "przerwane", "blad", "nieznany")     # nieznany: program się skończył, wyniku nie ma
 # przebiegi panelu (rozmowy.py STANY_*) → stan wpisu; `wlaczony` = dopisek w trakcie tury: stan tury, do której doszedł
 STAN_PRZEBIEGU = {"kolejka": "czeka", "wysylanie": "w_toku", "przyjety": "w_toku", "pracuje": "w_toku",
                   "czeka_na_ture": "czeka", "zatrzymywanie": "w_toku", "dopisany": "w_toku",
@@ -100,9 +100,9 @@ ZLECIL_KARTY = {"": "JARO", "user": "JARO", "dashboard": "JARO", "cli": "JARO", 
 ZRODLO_OMP = {"telegram": ("JARO", "telegram"), "terminal": ("JARO", "terminal"), "operator": ("Operator", "terminal"),
               "reczne": ("Operator", "terminal")}
 
-KOLUMNY = ("id", "rodzaj", "agent", "zlecil", "kanal", "tytul", "prompt", "stan", "start_at", "koniec_at", "wynik",
+KOLUMNY = ("id", "rodzaj", "agent", "zlecil", "kanal", "tytul", "prompt", "wlasne", "stan", "start_at", "koniec_at", "wynik",
            "wynik_pelny", "wywolania", "zasoby", "rodzic", "watek_id", "klucz")
-SKROT = tuple(k for k in KOLUMNY if k not in ("prompt", "wynik_pelny")) + ("zmieniono_at",)
+SKROT = tuple(k for k in KOLUMNY if k not in ("prompt", "wlasne", "wynik_pelny")) + ("zmieniono_at",)
 
 SCHEMAT = """
 CREATE TABLE IF NOT EXISTS zadania (
@@ -113,6 +113,7 @@ CREATE TABLE IF NOT EXISTS zadania (
   kanal TEXT NOT NULL,
   tytul TEXT NOT NULL,
   prompt TEXT NOT NULL DEFAULT '',
+  wlasne TEXT NOT NULL DEFAULT '',
   stan TEXT NOT NULL,
   start_at REAL,
   koniec_at REAL,
@@ -217,7 +218,7 @@ def nadawca(tekst: Any) -> str | None:
 def slowa_wlasciciela(tekst: Any, dane: Any) -> str:
     """Zlecenie z wiadomości: dopisek pod wklejonym cytatem (`dane.wlasne`), a nie cytat. Wiadomość sprzed tego pola
     ma cytat w liniach „>”; sam cytat bez dopisku zostaje cały."""
-    d = _json(dane, None)
+    d = dane if isinstance(dane, dict) else _json(dane, None)
     wlasne = d.get("wlasne") if isinstance(d, dict) else None
     if isinstance(wlasne, str) and wlasne.strip():
         return wlasne
@@ -398,7 +399,8 @@ def wpis(plik: Path | str, id_: str) -> dict | None:
         r = conn.execute("SELECT * FROM zadania WHERE id = ?", (id_,)).fetchone()
     finally:
         conn.close()
-    return _wiersz(r, (*KOLUMNY, "zmieniono_at")) if r else None
+    # baza sprzed kolumny `wlasne` dostaje ją dopiero przy starcie panelu
+    return _wiersz(r, [k for k in (*KOLUMNY, "zmieniono_at") if k in r.keys()]) if r else None
 
 
 # ----------------------------------------------------------------------------------------------- zbieracz
@@ -472,6 +474,8 @@ class Zbieracz:
             if "klucz" not in kolumny:
                 db.execute("ALTER TABLE zadania ADD COLUMN klucz TEXT")
             db.execute(INDEKS_KLUCZA)
+            if "wlasne" not in kolumny:
+                db.execute("ALTER TABLE zadania ADD COLUMN wlasne TEXT NOT NULL DEFAULT ''")
             if "szukaj" not in kolumny:          # baza sprzed szukania: kolumna wypełniona w miejscu, wpisy zostają
                 db.execute("ALTER TABLE zadania ADD COLUMN szukaj TEXT NOT NULL DEFAULT ''")
             db.create_function("normuj", 3, normuj, deterministic=True)
@@ -564,11 +568,11 @@ class Zbieracz:
         if not stary_znany:
             stary = self._stary(nowy["id"])
         w = {k: nowy.get(k) for k in KOLUMNY}
-        for k in ("tytul", "prompt", "wynik", "wynik_pelny"):
+        for k in ("tytul", "prompt", "wlasne", "wynik", "wynik_pelny"):
             w[k] = str(w[k] or "")
         w["zasoby"] = list(w["zasoby"] or [])
         if stary is not None:
-            for k in ("tytul", "prompt", "wynik", "wynik_pelny"):
+            for k in ("tytul", "prompt", "wlasne", "wynik", "wynik_pelny"):
                 if not w[k] and stary[k]:
                     w[k] = stary[k]
             for k in ("start_at", "wywolania", "rodzic", "watek_id", "klucz"):
@@ -595,12 +599,14 @@ class Zbieracz:
         return self.utajnij(str(t or ""))[:maks]
 
     def _wpis(self, *, id_: str, rodzaj: str, agent: str, zlecil: str, kanal: str, prompt: str = "", tytul: str = "",
+              wlasne: str = "",
               stan: str, start_at=None, koniec_at=None, wynik: str = "", wywolania=None, zasoby=(), rodzic=None,
               watek_id=None, klucz=None) -> dict:
-        prompt = self._tekst(prompt)
+        prompt, wlasne = self._tekst(prompt), self._tekst(wlasne)
         wynik_pelny = self._tekst(wynik)
         return {"id": id_, "rodzaj": rodzaj, "agent": agent or "?", "zlecil": zlecil, "kanal": kanal,
-                "tytul": tytul_z(self.utajnij(tytul)) if tytul else tytul_z(prompt), "prompt": prompt, "stan": stan,
+                "tytul": tytul_z(self.utajnij(tytul)) if tytul else tytul_z(wlasne or prompt),
+                "prompt": prompt, "wlasne": wlasne if wlasne != prompt else "", "stan": stan,
                 "start_at": start_at, "koniec_at": koniec_at, "wynik": skrot_wyniku(wynik_pelny),
                 "wynik_pelny": wynik_pelny, "wywolania": wywolania, "zasoby": list(zasoby), "rodzic": rodzic,
                 "watek_id": watek_id, "klucz": klucz}
@@ -714,8 +720,8 @@ class Zbieracz:
             if omp and koniec_w_turze is None and r["stan"] == "wlaczony" and stary and stary["stan"] in STANY_OTWARTE:
                 koniec_w_turze = teraz                    # tura skończyła się teraz, a nie wtedy, gdy doszła wiadomość
             payload = _json(r["payload"], {}) or {}
-            prompt = slowa_wlasciciela(r["wpis_tekst"], r["wpis_dane"]) \
-                or (payload.get("prosba") if isinstance(payload, dict) else "") or ""
+            prompt = str(r["wpis_tekst"] or (payload.get("prosba") if isinstance(payload, dict) else "") or "")
+            wlasne = slowa_wlasciciela(prompt, r["wpis_dane"])      # zlecenie; cytat zostaje w całej wiadomości
             koniec = (koniec_w_turze or r["zakonczony_at"] or r["ostatnie_zdarzenie_at"] or r["utworzony_at"]) \
                 if stan in STANY_KONCOWE else None
             wynik = ""
@@ -726,12 +732,12 @@ class Zbieracz:
             kroki = _json(r["kroki"], None)
             zlecil = {"wlasciciel": "JARO", "decyzja": "JARO", "nadzor": "JARO"}.get(r["zrodlo"], agent)
             if zlecil == "JARO":             # Operator i programy piszą z panelu jak właściciel, ale podpisują się
-                zlecil = nadawca(prompt) or zlecil
+                zlecil = nadawca(wlasne) or zlecil
             if r["zrodlo"] == "przekaz" and r["przekaz_z"]:
                 z = str(agenci_przekazu.get(r["przekaz_z"]) or agent)
                 zlecil = z[2:] if z.startswith("s:") else z
             self._zapisz(self._wpis(
-                id_=id_, rodzaj="panel", agent=agent, zlecil=zlecil, kanal="panel", prompt=prompt, stan=stan,
+                id_=id_, rodzaj="panel", agent=agent, zlecil=zlecil, kanal="panel", prompt=prompt, wlasne=wlasne, stan=stan,
                 start_at=r["utworzony_at"], koniec_at=koniec, wynik=wynik,
                 wywolania=sum(1 for k in kroki if isinstance(k, dict) and k.get("narzedzie"))
                 if isinstance(kroki, list) else None,
@@ -1014,12 +1020,14 @@ class Zbieracz:
         zlecil, kanal = ZRODLO_OMP.get(zrodlo, ("rutyna", "cron"))
         if zrodlo == "telegram" and str(d.get("nazwa") or w.nazwa) != w.nazwa:
             zlecil, kanal = "rutyna", "cron"                 # skrypt piszący do skrzynki (czuwanie, wyścigi)
+        prompt, wlasne = str(d.get("tekst") or ""), ""
         if zlecil == "JARO":
-            zlecil = nadawca(d.get("tekst")) or zlecil
-        elif zlecil == "Operator" and str(d.get("tekst") or "").lstrip().startswith("Od Jarva"):
+            wlasne = slowa_wlasciciela(prompt, d)
+            zlecil = nadawca(wlasne) or zlecil
+        elif zlecil == "Operator" and prompt.lstrip().startswith(("Od Jarva", "From Jarvo")):
             zlecil = "jarvo"
         return self._wpis(id_=f"o:{w.klucz}:{stem}", rodzaj="omp", agent=w.klucz, zlecil=zlecil, kanal=kanal,
-                          prompt=str(d.get("tekst") or ""), stan=stan, start_at=start, koniec_at=koniec,
+                          prompt=prompt, wlasne=wlasne, stan=stan, start_at=start, koniec_at=koniec,
                           wynik=str(wynik or ""))
 
     def _omp_w_toku(self, w, teraz: float, widziane: set[str]) -> tuple[Any, bool]:
@@ -1087,12 +1095,13 @@ class Zbieracz:
                     continue
                 self._zapisz(nowy, stary, stary_znany=True)
         for stary in otwarte.values():
-            # zniknięcie z listy nie jest dowodem powodzenia: agent bez odpowiedzi jest przerwany, a program skończony
+            # zniknięcie z listy nie jest dowodem powodzenia: agent bez odpowiedzi jest przerwany, a program ma stan
+            # `nieznany` i nie wchodzi do czasów udanych biegów (`zwykle_trwa`)
             if stary["rodzaj"] == "podagent" or any(z.startswith("model:") for z in _json(stary["zasoby"], [])):
                 self._zamknij_wpis(stary, "przerwane", teraz)
             else:
                 en = _obok("flota_miejsce").po_angielsku(self.dane / "jarvo" / "knowledge" / "user" / "USER.md")
-                self._zamknij_wpis(stary, "gotowe", teraz, "The program ended; its result is unknown." if en
+                self._zamknij_wpis(stary, "nieznany", teraz, "The program ended; its result is unknown." if en
                                    else "Program się skończył; jego wyniku nie znam.")
 
     # ---- dane do obrazu „teraz” (flota_obraz.py)
@@ -1102,7 +1111,8 @@ class Zbieracz:
         out = []
         for r in self._baza().execute(
                 "SELECT id, rodzaj, agent, zlecil, tytul, stan, start_at, zasoby, rodzic, watek_id, klucz, "
-                "CASE WHEN rodzaj IN ('panel', 'omp') THEN substr(prompt, 1, 600) ELSE '' END AS prompt FROM zadania "
+                "CASE WHEN rodzaj IN ('panel', 'omp') THEN substr(COALESCE(NULLIF(wlasne, ''), prompt), 1, 600) ELSE '' END "
+                "AS prompt FROM zadania "
                 "WHERE stan IN ('w_toku', 'pytanie') ORDER BY COALESCE(start_at, zmieniono_at), id").fetchall():
             w = _wiersz(r, r.keys())
             prompt = w.pop("prompt")
@@ -1115,22 +1125,30 @@ class Zbieracz:
                 w["wlasciciela"], rodzic = x["zlecil"] == "JARO", x["rodzic"]
             opis = krotki_opis(prompt)
             if automat(prompt):         # meldunek w trakcie pracy nie jest jej opisem
-                opis = self._zlecenie_wlasciciela(w["agent"], w["start_at"]) or opis
+                opis = self._zlecenie_wlasciciela(w["agent"], w["watek_id"], w["start_at"]) or opis
             w["opis"] = self._tematy.get(w["agent"]) or opis or w["tytul"]
             out.append(w)
         return out
 
-    def _zlecenie_wlasciciela(self, agent: str, do_kiedy: float | None) -> str:
-        """Ostatnie zlecenie właściciela sprzed `do_kiedy`: wstecz po meldunkach programów, dopóki praca szła bez
-        przerwy. Po przerwie automat zaczyna własną pracę i jej opisem jest jego wiadomość."""
+    def _zlecenie_wlasciciela(self, agent: str, watek: str | None, do_kiedy: float | None) -> str:
+        """Ostatnie zlecenie właściciela z tej samej rozmowy sprzed `do_kiedy`: wstecz po meldunkach programów, dopóki
+        praca szła bez przerwy. Po przerwie automat zaczyna własną pracę i jej opisem jest jego wiadomość. Wiadomość
+        sesji omp spoza panelu nie ma wątku, bo sesja ma jedną rozmowę."""
         if do_kiedy is None:
             return ""
+        wiersze = self._baza().execute(
+            "SELECT substr(COALESCE(NULLIF(wlasne, ''), prompt), 1, 600) AS prompt, zlecil, start_at, "
+            "COALESCE(koniec_at, ?) AS koniec FROM zadania WHERE agent = ? AND rodzaj IN ('panel', 'omp') "
+            "AND (watek_id = ? OR watek_id IS NULL OR ? IS NULL) AND start_at >= ? AND start_at < ? ORDER BY start_at",
+            (do_kiedy, agent, watek, watek, do_kiedy - 86400, do_kiedy)).fetchall()
+        # praca bez przerwy: liczy się koniec najdłuższej z wcześniejszych, a nie ostatniego krótkiego dopisku
+        konce, najdalej = [], float("-inf")
+        for r in wiersze:
+            najdalej = max(najdalej, r["koniec"])
+            konce.append(najdalej)
         nastepna = do_kiedy
-        for r in self._baza().execute(
-                "SELECT substr(prompt, 1, 600) AS prompt, zlecil, start_at, koniec_at FROM zadania WHERE agent = ? "
-                "AND rodzaj IN ('panel', 'omp') AND start_at >= ? AND start_at < ? ORDER BY start_at DESC LIMIT 20",
-                (agent, do_kiedy - 86400, do_kiedy)).fetchall():
-            if nastepna - (r["koniec_at"] or nastepna) > PRZERWA_W_PRACY_S:
+        for r, koniec in zip(reversed(wiersze), reversed(konce)):
+            if nastepna - koniec > PRZERWA_W_PRACY_S:
                 return ""
             nastepna = r["start_at"]
             if automat(r["prompt"]):

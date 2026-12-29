@@ -4,7 +4,10 @@ i od kiedy zajmuje maszyny, trasa GET /flota/teraz i blok przed turą."""
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import subprocess
+import sys
 import time
 import types
 from datetime import datetime, timezone
@@ -157,6 +160,51 @@ def test_zleceniem_jest_dopisek_a_nie_wklejony_cytat(s):
     assert [w["opis"] for w in s.z.otwarte()] == ["przetłumacz to", "Proponuję zwrot.", "a co z ceną?"]
 
 
+def test_cytat_zostaje_w_tresci_i_w_szukaniu(s):
+    mail = "Dzień dobry, faktura FV/2026/99 do zapłaty. przetłumacz to"
+    s.wiadomosc("a", mail, 100, koniec=120, dane=json.dumps({"wlasne": "przetłumacz to"}))
+    w = s.os(130)["p:a"]
+    assert (w["tytul"], w["wlasne"], w["prompt"]) == ("przetłumacz to", "przetłumacz to", mail)
+    assert OS.wpis(s.z.plik, "p:a")["prompt"] == mail
+    t = OS.szukaj(s.z.plik, "FV/2026/99")["zadania"]
+    assert [z["id"] for z in t] == ["p:a"] and "FV/2026/99" in t[0]["trafienie"]["tekst"]
+    # wiadomość do sesji omp spoza panelu
+    s.sesja_omp()
+    nowe = s.tmp / "op" / "skrzynka" / "nowe"
+    nowe.mkdir(parents=True)
+    tresc = "> Proponuję zwrot.\n> Jutro.\n\na co z ceną?"
+    (nowe / "20261227-100000-7.json").write_text(json.dumps({"nazwa": "Operator", "tekst": tresc, "message_id": "7",
+                                                             "czas": "2026-12-27 10:00:00"}), encoding="utf-8")
+    w = s.os(140)["o:op:20261227-100000-7"]
+    assert (w["tytul"], w["wlasne"], w["prompt"], w["zlecil"]) == ("a co z ceną?", "a co z ceną?", tresc, "JARO")
+
+
+@pytest.mark.parametrize("tekst", ["Od Jarva: sprawdź", "From Jarvo: please check"])
+def test_przekaz_od_jarva_w_obu_jezykach(s, tekst):
+    s.sesja_omp()
+    nowe = s.tmp / "op" / "skrzynka" / "nowe"
+    nowe.mkdir(parents=True)
+    (nowe / "20261227-100000-x.json").write_text(json.dumps({"nazwa": "Operator", "tekst": tekst, "zrodlo": "operator",
+                                                             "czas": "2026-12-27 10:00:00"}), encoding="utf-8")
+    assert s.os(140)["o:op:20261227-100000-x"]["zlecil"] == "jarvo"
+
+
+def test_automat_nie_bierze_opisu_z_innej_rozmowy(s):
+    s.wiadomosc("a", "kup prezent", 100, koniec=220, watek="v")
+    s.wiadomosc("b", "[Strażnik CPU serwera, nie właściciel] Zatrzymaj", 300, "pracuje", watek="w")
+    s.os(310)
+    assert [w["opis"] for w in s.z.otwarte()] == ["[Strażnik CPU serwera, nie właściciel] Zatrzymaj"]
+
+
+def test_dluga_tura_wlasciciela_przed_meldunkiem_nie_jest_przerwa(s):
+    """Zlecenie trwało 40 min, w środku był krótki meldunek; następny przyszedł 5 min po końcu tury."""
+    s.wiadomosc("a", "napraw audyt kodu", 0, koniec=2400, agent="s:op", watek="v")
+    s.wiadomosc("m", "[Automat Operatora, nie JARO] ok", 300, koniec=300, agent="s:op", watek="v")
+    s.wiadomosc("n", "[Automat Operatora, nie JARO] gotowe", 2700, "pracuje", agent="s:op", watek="v")
+    s.os(2710)
+    assert [w["opis"] for w in s.z.otwarte()] == ["napraw audyt kodu"]
+
+
 def test_po_wiadomosci_automatu_zostaje_zlecenie_wlasciciela(s):
     """27.12: Oś pokazywała jako pracę Operatora „[Automat Operatora, nie JARO] Limit podagentów…”."""
     s.wiadomosc("a", "napraw audyt kodu", 100, koniec=200, agent="s:op", watek="v")
@@ -253,7 +301,21 @@ def test_podagent_i_praca_w_tle_maja_wpis_od_startu_do_konca(s):
     assert s.os(197)["b:op:p:7:1:120"]["stan"] == "w_toku"              # ani lista innej sesji
     s.z.prace = {"op": []}
     b = s.os(200)["b:op:p:7:1:120"]
-    assert b["stan"] == "gotowe" and "wyniku nie znam" in b["wynik"]     # koniec bez wyniku nie udaje powodzenia
+    assert b["stan"] == "nieznany" and "wyniku nie znam" in b["wynik"]   # koniec bez wyniku nie udaje powodzenia
+    for t in (210, 220):                                                # ani nie zaniża zwykłego czasu udanych biegów
+        s.z.prace = {"op": [{"id": f"p:7:1:{t}", "nazwa": "budowa", "stan": "pracuje", "od": T + t}]}
+        s.os(t)
+        s.z.prace = {"op": []}
+        s.os(t + 2)
+    s.z._trwaja.clear()
+    assert s.z.zwykle_trwa("budowa") is None
+    user = s.jarvo / "knowledge" / "user"
+    user.mkdir(parents=True)
+    (user / "USER.md").write_text("- Język: angielski: pisz po angielsku\n", encoding="utf-8")
+    s.z.prace = {"op": [{"id": "p:8:1:230", "nazwa": "render", "stan": "pracuje", "od": T + 230}]}
+    s.os(231)
+    s.z.prace = {"op": []}
+    assert s.os(235)["b:op:p:8:1:230"]["wynik"] == "The program ended; its result is unknown."
     s.z.prace = {"op": [{"nazwa": "Audyt", "stan": "pracuje", "od": T + 300, "zasoby": ["model:opus"]}]}
     s.os(310)
     s.z.prace = {"op": []}
@@ -363,6 +425,50 @@ def test_nazwa_uslugi_z_opisu_jednostki():
         assert OBR.agent_sesji(sesja) == agent, sesja
 
 
+def test_nazwa_uslugi_pyta_systemd_raz(s, monkeypatch):
+    t, pytania = _teraz(s), []
+
+    def run(argv, **_kw):
+        pytania.append(argv[-1])
+        return types.SimpleNamespace(stdout="Kopia Jarva (tajne)\n" if argv[-1] == "kopia.service" else "\n")
+    monkeypatch.setattr(OBR.subprocess, "run", run)
+    wpisy = {"op": types.SimpleNamespace(nazwa="Operator")}
+    assert [t._nazwa_uslugi(j, wpisy) for j in ("kopia.service", "kopia.service", "radio.service", "jarvo-sesja@op.service")] == [
+        "Kopia Jarva", "Kopia Jarva", "radio", "Operator"]
+    assert pytania == ["kopia.service", "radio.service"]
+
+
+@pytest.mark.linux_only
+def test_zgloszona_praca_zna_podagenta_ktory_ja_puscil(s, tmp_path):
+    t = _teraz(s)
+    sk = tmp_path / "skrzynka"
+    (sk / "w-tle").mkdir(parents=True)
+    proc = subprocess.Popen([sys.executable, "-c", "print(1, flush=True); input()"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            env={**os.environ, "PI_SESSION_FILE": "/d/s/1_a/Render.jsonl"})
+    try:
+        proc.stdout.readline()
+        (sk / "w-tle" / "1.json").write_text(json.dumps({"praca": 77, "pid": proc.pid, "jednostka": "budowa.scope"}), encoding="utf-8")
+        (sk / "w-tle" / "2.json").write_text("[zepsuty", encoding="utf-8")
+        w = types.SimpleNamespace(skrzynka=sk)
+        assert t._zgloszenie(w, 77, {"op": "/d/s"}) == ("budowa.scope", "s:op/Render")
+        assert t._zgloszenie(w, 78, {"op": "/d/s"}) == ("", "")
+    finally:
+        proc.communicate(b"\n")
+
+
+@pytest.mark.parametrize("zajete,mierzy", [(3.6, True), (0.2, False)])
+def test_zajety_serwer_mierzy_maszyny_takze_bez_otwartej_osi(s, zajete, mierzy):
+    (s.jarvo / "konfig").mkdir(parents=True)
+    (s.jarvo / "konfig" / "flota-maszyny.json").write_text(json.dumps({"maszyny": [{"id": "f3", "ciezka": True}], "pomiar": [
+        sys.executable, "-c", 'print(\'{"f3": {"stan": "suspended"}}\')']}), encoding="utf-8")
+    Zuz = OBR._obok("flota_zuzycie")
+    t = _teraz(s, None, Zuz.Obraz(rdzenie=4, zajete=zajete, pamiec_razem=1, pamiec_zajeta=1, jarvo_czeka=0.0, prace={}))
+    s.zegar[0] = T + 100
+    s.z.runda()
+    assert t._zdalne.acquire(timeout=20)                                # koniec pomiaru w tle
+    assert (s.state / "flota-zdalne.json").exists() is mierzy
+
+
 def test_trasa_teraz(s):
     fastapi = pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
@@ -392,7 +498,8 @@ def test_blok_mowi_kto_zajmuje_serwer_i_gdzie_isc(tmp_path):
         baza.with_name("flota-teraz.json").write_text(json.dumps({"at": T, "maszyny": [
             {"id": "serwer", "rdzenie": 4, "zajete": 3.0, "zabrane": 0.2, "stan": stan},
             {"id": "f1", "nazwa": "flota-01", "ciezka": True, "stan": "zajeta", "kto": []},
-            {"id": "f3", "nazwa": "flota-03", "ciezka": True, "stan": "spi", "kto": []}], "prace": [
+            {"id": "f3", "nazwa": "flota-03", "ciezka": True, "stan": "spi", "kto": []},
+            {"id": "f4", "nazwa": "flota-04", "ciezka": True, "stan": "nieznana", "kto": []}], "prace": [
             {"id": "s:op/Testy", "nazwa": "Testy", "rodzaj": "podagent", "cpu": 1.6},
             {"id": "sesja:x", "klucze": ["sesja:moja"], "nazwa": "Jarvo", "rodzaj": "rozmowa", "cpu": 0.8},
             {"id": "silnik", "nazwa": "silnik", "rodzaj": "tlo", "cpu": 0.4}]}), encoding="utf-8")

@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import shlex
 import sys
 import time
 from dataclasses import dataclass, field
@@ -31,6 +32,7 @@ POWLOKI = frozenset(("bash", "sh", "dash", "zsh", "env", "nice", "timeout", "set
 _KARTA = re.compile(r"hermes-worker-kanban-(t_[0-9a-f]+)-run-")
 _OTOCZENIE = {b"PI_SESSION_FILE": "sesja_omp", b"HERMES_KANBAN_TASK": "karta", b"HERMES_SESSION_ID": "sesja",
               b"HERMES_HOME": "dom"}
+_SSH_Z_WARTOSCIA = "BbcDEeFIiJLlmMOoPpQRSw"        # opcje ssh, które biorą wartość (autossh: M)
 _KONKRETNY = ("w:", "s:", "karta:", "sesja:")
 
 
@@ -63,11 +65,20 @@ class Obraz:
     prace: dict[str, Zuzycie] = field(default_factory=dict)
 
 
+def _sciezka(p: str) -> tuple[str, str]:
+    """(ścieżka z `/`, postać do porównania): Windows ma `\\` i nie rozróżnia wielkości liter."""
+    if re.match(r"[A-Za-z]:[\\/]|\\\\", p):
+        p = p.replace("\\", "/")
+        return p, p.lower()
+    return p, p
+
+
 def z_pliku_sesji(plik: str, sesje: dict[str, str]) -> str | None:
     """`<katalog>/<sesja>.jsonl` → `s:op`, `<katalog>/<sesja>/<Nazwa>…` → `s:op/Nazwa`."""
+    plik, porownanie = _sciezka(plik)
     for klucz, katalog in sesje.items():
-        katalog = katalog.rstrip("/") + "/"
-        if not plik.startswith(katalog):
+        katalog = _sciezka(katalog)[1].rstrip("/") + "/"
+        if not porownanie.startswith(katalog):
             continue
         _sesja, jest, podagent = plik[len(katalog):].partition("/")
         return f"s:{klucz}/{podagent.split('/', 1)[0].removesuffix('.jsonl')}" if jest else f"s:{klucz}"
@@ -81,6 +92,31 @@ def skrot_polecenia(argi: list[str]) -> str:
     od = next((i for i, s in enumerate(slowa) if s not in POWLOKI and not s.startswith("-") and "=" not in s
                and not re.fullmatch(r"[\d.]+", s)), 0)
     return " ".join(slowa[od:])[:POLECENIE_MAKS]
+
+
+def tunel_ssh(argi: list[str]) -> bool:
+    """`ssh -N`, `-fN`, `-NT`, `-W`: samo połączenie. Flaga po nazwie hosta należy już do zdalnego polecenia."""
+    if len(argi) >= 2 and argi[0].rsplit("/", 1)[-1] in ("bash", "sh", "dash", "zsh"):
+        # ta sama linia w powłoce, która go uruchomiła (`sh -c "exec ssh -N …"`)
+        try:
+            argi = shlex.split(argi[-1])
+        except ValueError:
+            return False
+    od = next((i for i, a in enumerate(argi) if a.rsplit("/", 1)[-1] in ("ssh", "autossh")), None)
+    if od is None or any(a not in ("exec", "nohup", "setsid", "env") and "=" not in a for a in argi[:od]):
+        return False
+    reszta = iter(argi[od + 1:])
+    for a in reszta:
+        if not a.startswith("-") or a == "--":
+            return False                         # host: dalej jest zdalne polecenie
+        for i, flaga in enumerate(a[1:], 2):
+            if flaga in "NW":
+                return True
+            if flaga in _SSH_Z_WARTOSCIA:
+                if i == len(a):
+                    next(reszta, None)           # wartość w następnym argumencie
+                break
+    return False
 
 
 def _czytaj(plik) -> str | None:
@@ -303,7 +339,7 @@ class Pomiar:
         p.pracownik = "agent.managed_worker" in argi
         p.polecenie = skrot_polecenia(argi)
         # tunel i samo połączenie nie są pracą na tamtej maszynie
-        tunel = "-N" in argi or "port-forward" in argi or any("w-tle-jednostka" in a for a in argi)
+        tunel = tunel_ssh(argi) or "port-forward" in argi or any("w-tle-jednostka" in a for a in argi)
         p.zdalna = None if tunel else next((m for m, wzory in self.reguly.zdalne.items()
                                             if any(w and w in a for w in wzory for a in argi)), None)
 

@@ -9,7 +9,45 @@ import pytest
 from conftest import REPO, load_script
 
 B = load_script("hq/plugin/bledy_en.py", "jarvo_test_bledy_en")
-PL = re.compile(r"[ąćęłńóśźż]|\b(?:nie|sesji|modelu|tury|praca)\b", re.I)
+PL = re.compile(r"[ąćęłńóśźż]|\b(?:nie|sesji|modelu|tury|praca|zatrzymana|przerwana|skrzynka|brak|wpis|kod|od|z)\b", re.I)
+
+
+def _zdania_skrzynki(plik, funkcje=None):
+    """Powody przypisywane w kodzie do `blad`, `powod` i `przerwanie`; wstawki f-stringów to „7”."""
+    def napisy(w):
+        if isinstance(w, ast.JoinedStr):
+            yield "".join(x.value if isinstance(x, ast.Constant) else "7" for x in w.values)
+        elif isinstance(w, ast.Constant):
+            if isinstance(w.value, str) and len(w.value) > 5:
+                yield w.value
+        else:
+            for x in ast.iter_child_nodes(w):
+                yield from napisy(x)
+    for f in ast.walk(ast.parse((REPO / plik).read_text(encoding="utf-8"))):
+        if isinstance(f, ast.FunctionDef) and (funkcje is None or f.name in funkcje):
+            for w in ast.walk(f):
+                if isinstance(w, (ast.Assign, ast.AugAssign)):
+                    cele = w.targets if isinstance(w, ast.Assign) else [w.target]
+                    if any(getattr(c, "attr", getattr(c, "id", "")) in ("blad", "powod", "przerwanie") for c in cele):
+                        yield from napisy(w.value)
+
+
+def test_kazdy_powod_ze_skrzynki_sesji_ma_angielskie_zdanie():
+    zdania = {x.strip("; ") for x in _zdania_skrzynki("jarvo/sesje_omp.py", ("padl", "zamknij", "obsluz", "petla", "pracuj"))}
+    assert {"tura bez odpowiedzi", "przerwana w omp", "omp skończył się sam"} <= zdania and len(zdania) >= 8, zdania
+    for pl in zdania:
+        assert not PL.search(B.po_angielsku(pl)), pl
+    braki = {x for x in _zdania_skrzynki("hq/plugin/omp_sesje.py") if x != "message"}
+    assert "brak sesji" in braki
+    for pl in braki:
+        assert not PL.search(B.po_angielsku(f"Rozmówca jest niedostępny ({pl}).")), pl
+
+
+def test_sygnal_z_naszego_kodu_po_angielsku_bez_polskiego_powodu():
+    pl = ("proces omp skończył się w trakcie tury (kod -15); SIGTERM od sesje_omp.Rpc.zamknij (pid 7: python x): "
+          "restart skrzynki, wiadomości czekają")
+    assert B.po_angielsku(pl) == ("the omp process ended during the turn (code -15); SIGTERM from sesje_omp.Rpc.zamknij "
+                                  "(details in the session log)")
 
 
 def _bledy_bez_en():

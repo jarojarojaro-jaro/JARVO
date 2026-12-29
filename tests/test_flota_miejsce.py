@@ -79,6 +79,32 @@ def test_praca_za_duza_dla_komputera_idzie_na_maszyne_ktora_ja_wezmie():
     assert _r(niedostepna, M.Prosba(rdzenie=2)).wynik == "wolne"
 
 
+def _tlo(cpu, **kw):
+    return _serwer(prace=[{"id": "silnik", "rodzaj": "tlo", "cpu": cpu / 2}, {"id": "system", "rodzaj": "system", "cpu": cpu / 2},
+                          *kw.pop("prace", ())], **kw)
+
+
+def test_prosba_o_caly_komputer_rusza_przy_zwyklym_tle_ale_nie_obok_cudzej_pracy():
+    caly = M.Prosba(rdzenie=4)
+    assert _r(_tlo(0.4, zajete=0.4), caly).wynik == "wolne"                  # panel i system 10%, nikt nie pracuje
+    praca = {"id": "s:op/X", "nazwa": "X", "rodzaj": "podagent", "cpu": 0.5}
+    assert _r(_tlo(0.4, zajete=0.9, prace=[praca]), caly).wynik == "czekaj"
+    assert _r(_tlo(1.6, zajete=1.6), caly).wynik == "czekaj"                 # tło ponad ćwierć limitu to już obciążenie
+    # rezerwacja całego komputera zajmuje cały, a nie tyle, ile było wolne
+    r = {"kto": "a", "maszyna": "serwer", "rdzenie": 4.0, "od": T - 1}
+    assert _r(_tlo(0.4, zajete=0.4), M.Prosba(rdzenie=0.5), [r]).wynik == "czekaj"
+
+
+def test_prosba_o_caly_komputer_idzie_na_pusta_maszyne_tej_samej_wielkosci():
+    def odp(ile=4, rez=(), **maszyna):
+        return _r(_serwer(zajete=2.0, inne=[{"id": "flota-03", "stan": "wolna", "kto": [], **maszyna}]), M.Prosba(rdzenie=ile), rez)
+    assert (odp().wynik, odp().maszyna.id) == ("idz", "flota-03")
+    assert odp(zajete=1.0, pomiar_at=T - 20).wynik == "czekaj"
+    assert odp(rez=[{"kto": "a", "maszyna": "flota-03", "rdzenie": 4.0, "od": T - 1}]).wynik == "czekaj"
+    assert odp(ile=5).wynik == "czekaj"
+    assert odp(ile=1.5, stan="nieznana").wynik == "czekaj"                  # nikt nie wie, co się na niej dzieje
+
+
 def test_bez_pomiaru_licza_sie_rdzenie_i_rezerwacje(monkeypatch):
     """macOS, Windows i komputer bez cgroup v2: wolne, dopóki rezerwacje nie zajmą rdzeni, także długo po starcie."""
     monkeypatch.setattr(M.os, "cpu_count", lambda: 4)
@@ -143,6 +169,55 @@ def test_rezerwacja_znika_z_procesem_a_ponowione_pytanie_ja_zastepuje(tmp_path):
     assert M.rezerwacje(tmp_path, time.time()) == []
 
 
+@pytest.mark.parametrize("kto", ["", "s:op/Testy"])
+def test_dwa_takie_same_pytania_bez_polecenia_to_dwie_prace(tmp_path, kto):
+    """Dwa skrypty w terminalu albo dwa podzadania jednej sesji: drugie nie kasuje rezerwacji pierwszego."""
+    _panel(tmp_path)
+
+    def pytaj(**kw):
+        return M.zapytaj(tmp_path, M.Konfiguracja(), M.Prosba(kto=kto, rdzenie=2, **kw)).wynik
+    assert [pytaj(), pytaj()] == ["wolne", "czekaj"]
+    # polecenie po własnym pytaniu bierze jego miejsce; nieznany pytający nie dowodzi, że to ta sama praca
+    assert pytaj(opis="pytest", pid=os.getpid()) == ("wolne" if kto else "czekaj")
+    assert len(M.rezerwacje(tmp_path, time.time())) == 1
+    assert pytaj() == "czekaj"
+
+
+def test_przegrany_wyscig_o_serwer_idzie_na_wolna_maszyne(tmp_path, monkeypatch):
+    """Obie prace widzą wolny serwer, a przed blokadą drugiej pierwsza go zajmuje: druga pyta o maszyny i jedzie."""
+    _panel(tmp_path)
+    konf = M.Konfiguracja.z({"maszyny": [{"id": "f3", "rdzenie": 4, "ciezka": True}], "pomiar": [
+        sys.executable, "-c", 'print(\'{"f3": {"stan": "running", "cpu": 5, "rdzenie": 4}}\')']})
+    przenosne = M._obok("przenosne")
+    prawdziwy, wyniki = przenosne.zamek, []
+
+    def zamek(plik, *a, **kw):
+        if not wyniki:
+            wyniki.append("")
+            wyniki[0] = M.zapytaj(tmp_path, konf, M.Prosba(kto="a", rdzenie=2)).wynik
+        return prawdziwy(plik, *a, **kw)
+    monkeypatch.setattr(przenosne, "zamek", zamek)
+    odp = M.zapytaj(tmp_path, konf, M.Prosba(kto="b", rdzenie=2))
+    assert (wyniki, odp.wynik, odp.maszyna and odp.maszyna.id) == (["wolne"], "idz", "f3")
+    assert [(r["kto"], r["maszyna"]) for r in M.rezerwacje(tmp_path, time.time())] == [("a", "serwer"), ("b", "f3")]
+
+
+def test_stary_pomiar_maszyny_nie_mowi_o_teraz(tmp_path):
+    """O 10:00 maszyna była pełna albo wolna, potem nikt jej nie mierzył: o 10:30 nie wiadomo, jaka jest."""
+    konf = M.Konfiguracja.z({"maszyny": [{"id": "a", "rdzenie": 4, "ciezka": True}], "pomiar": ["x"]})
+    for cpu in (90, 2):
+        M.zapisz(tmp_path / M.PLIK_ZDALNYCH, {"at": T, "maszyny": {"a": {"stan": "running", "cpu": cpu, "rdzenie": 4, "widziana": T}}})
+
+        def po(s, k=konf):
+            obraz = {"maszyny": []}
+            M.doloz_zdalne(tmp_path, k, obraz, T + s)
+            return obraz["maszyny"][0]
+        assert po(60)["stan"] == ("pelna" if cpu == 90 else "wolna")
+        assert (po(1800)["stan"], po(1800)["zajete"], po(1800)["pomiar_at"]) == ("nieznana", None, None)
+    bez = M.Konfiguracja.z({"maszyny": [{"id": "a", "rdzenie": 4, "ciezka": True}]})
+    assert po(1800, bez).get("stan") is None            # polecenie pomiaru zdjęte: maszyna bez pomiaru, a nie nieznana
+
+
 def test_milczaca_i_usunieta_maszyna_nie_zatrzymuje_pozostalych(tmp_path):
     """Polecenie pomiaru raz podaje obie maszyny, potem tylko drugą: druga ma świeże liczby, pierwsza ostatnie, a po
     MILCZY_S jest niedostępna. Maszyna zdjęta z listy znika."""
@@ -155,7 +230,7 @@ def test_milczaca_i_usunieta_maszyna_nie_zatrzymuje_pozostalych(tmp_path):
         odpowiedz.write_text(json.dumps(d), encoding="utf-8")
         assert M.odswiez_zdalne(tmp_path, k, 45, zegar=lambda: zegar[0])
         obraz = {"maszyny": [], "prace": []}
-        M.doloz_zdalne(tmp_path, k, obraz)
+        M.doloz_zdalne(tmp_path, k, obraz, zegar[0])
         return {m["id"]: m for m in obraz["maszyny"]}
     pelna = {"stan": "running", "cpu": 80, "rdzenie": 4}
     d = mierz({"a": pelna, "b": {**pelna, "cpu": 25}, "x": pelna})
@@ -193,6 +268,17 @@ def test_kto_pyta():
     assert M.pytajacy({"HERMES_SESSION_ID": "b"}, {}, obraz) == ("sesja:a", "jarvo")
     assert M.pytajacy({"HERMES_KANBAN_TASK": "t_1", "HERMES_SESSION_ID": "b"}, {}, obraz) == ("karta:t_1", "t_1")
     assert M.pytajacy({}, {}, obraz) == ("", "")
+
+
+def test_kto_pyta_na_windowsie(monkeypatch):
+    monkeypatch.setattr(M, "WINDOWS", True)
+    monkeypatch.setattr(M.Path, "home", staticmethod(lambda: "C:\\Users\\jan"))
+    plik = "c:\\Users\\Jan\\sesje\\s1\\Testy.jsonl"
+    for katalog in ("~/sesje", "~\\sesje", "C:\\Users\\jan\\sesje\\", "C:/Users/jan/sesje"):
+        # HOME z Git Basha (/c/Users/jan) nie jest ścieżką Windowsa
+        assert M.pytajacy({"HOME": "/c/Users/jan", "PI_SESSION_FILE": plik}, {"op": {"panel": {"sesje": katalog}}}, {}) == \
+            ("s:op/Testy", "Testy"), katalog
+    assert M.pytajacy({"PI_SESSION_FILE": plik}, {"op": {"panel": {"sesje": "~/inne"}}}, {}) == ("", "")
 
 
 def test_zdania_w_obu_jezykach():

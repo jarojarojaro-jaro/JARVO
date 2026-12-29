@@ -52,6 +52,8 @@ CZESCI = (
     (re.compile(r"sygnał z zewnątrz \("), "signal from outside ("),
     (re.compile(r": nie wysłała go skrzynka ani kod Jarva, który zapisuje sygnały w tym logu"),
      ": not sent by the session inbox or by Jarvo"),
+    # kto wysłał sygnał: funkcja programu zostaje, a polski powód z logu sesji nie
+    (re.compile(r"\b(SIG[A-Z]+) od ([\w.]+)[^\n]*"), r"\1 from \2 (details in the session log)"),
     (re.compile(r"^kod (-?\d+)$"), r"code \1"),
 )
 _NIEDOSTEPNY = re.compile(r"Rozmówca jest niedostępny \((.+)\)\.$")
