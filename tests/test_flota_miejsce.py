@@ -234,7 +234,7 @@ def test_milczaca_i_usunieta_maszyna_nie_zatrzymuje_pozostalych(tmp_path):
         return {m["id"]: m for m in obraz["maszyny"]}
     pelna = {"stan": "running", "cpu": 80, "rdzenie": 4}
     d = mierz({"a": pelna, "b": {**pelna, "cpu": 25}, "x": pelna})
-    assert (d["a"]["stan"], d["b"]["stan"], d["b"]["zajete"], d["c"].get("stan")) == ("pelna", "wolna", 1.0, None)
+    assert (d["a"]["stan"], d["b"]["stan"], d["b"]["zajete"], d["c"]["stan"]) == ("pelna", "wolna", 1.0, "nieznana")
     assert not M.odswiez_zdalne(tmp_path, konf, 45, zegar=lambda: zegar[0] + 44)        # świeży pomiar bez pytania
     zegar[0] += 60
     d = mierz({"b": pelna, "a": "nie odpowiada"})
@@ -244,6 +244,16 @@ def test_milczaca_i_usunieta_maszyna_nie_zatrzymuje_pozostalych(tmp_path):
     assert (d["a"]["stan"], d["b"]["stan"]) == ("niedostepna", "spi")
     zegar[0] += 60
     assert set(mierz({"b": pelna}, M.Konfiguracja.z({"maszyny": [{"id": "b"}], "pomiar": list(konf.pomiar)}))) == {"b"}
+
+
+@pytest.mark.parametrize("odczyt", [{}, {"cpu": -1}, {"cpu": 0, "at": T - M.SWIEZE_ZDALNE_S}, {"cpu": 0, "at": T + 10}])
+def test_widoczna_maszyna_bez_wiarygodnego_cpu_nie_dostaje_pracy(tmp_path, odczyt):
+    konf = M.Konfiguracja.z({"maszyny": [{"id": "a", "rdzenie": 4, "ciezka": True}], "pomiar": ["pomiar"]})
+    maszyna = {"stan": "running", "widziana": T, **odczyt}
+    M.zapisz(tmp_path / M.PLIK_ZDALNYCH, {"at": T, "maszyny": {"a": maszyna}})
+    obraz = _serwer(zajete=4)
+    M.doloz_zdalne(tmp_path, konf, obraz, T)
+    assert _r(obraz, M.Prosba(rdzenie=2), konf=konf).wynik == "czekaj"
 
 
 @pytest.mark.posix_only

@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Zawieszony pomiar maszyny nie blokuje sprawdzania pozostałych, a brak wiarygodnego pomiaru obciążenia nie oznacza wolnego miejsca.
 - Komputer zatrzymuje dalsze kroki, gdy strona doklei cyfry przed kwotą, a numer kierunkowy rozpoznaje tylko w polu telefonu.
 - Po wybraniu zdjęcia strzałki reagują już podczas ładowania podglądu, a zamykany pasek telefonu nie przechwytuje dotknięć kolejnego ekranu.
 - Pierwsze spotkanie chroni zapisany opis przed pustą odpowiedzią z innego okna, ukrywa dane logowania podane w zdaniu i usuwa stary adres strony po zmianie profilu.

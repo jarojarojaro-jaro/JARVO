@@ -16,6 +16,7 @@ Czysty Python; testy: tests/test_flota_miejsce.py.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import math
@@ -492,7 +493,8 @@ def doloz_zdalne(stan: Path, konf: Konfiguracja, obraz: dict, teraz: float) -> N
             if konf.pomiar:
                 w["stan"] = "nieznana"
             continue
-        stary = not 0 <= teraz - liczba(z.get("widziana")) < SWIEZE_ZDALNE_S
+        widziana = liczba(z.get("widziana"), None)
+        stary = widziana is None or not 0 <= teraz - widziana < SWIEZE_ZDALNE_S
         if stary and not konf.pomiar:       # polecenie pomiaru zdjęte z konfiguracji: maszyna bez pomiaru
             continue
         rdzenie = liczba(z.get("rdzenie")) or m.rdzenie or RDZENIE_MASZYNY
@@ -504,10 +506,11 @@ def doloz_zdalne(stan: Path, konf: Konfiguracja, obraz: dict, teraz: float) -> N
                  pomiar_at=liczba(z.get("at"), liczba(z.get("widziana"), None)) if zajete is not None else None)
         if liczba(d.get("at")) - liczba(z.get("widziana"), liczba(z.get("milczy_od"))) >= MILCZY_S:
             w.update(stan="niedostepna", zajete=None, pomiar_at=None)
-        elif stary:
+        elif stary or (stan_ == "running" and (zajete is None or zajete < 0 or
+                                              not 0 <= teraz - w["pomiar_at"] < SWIEZE_ZDALNE_S)):
             w.update(stan="nieznana", zajete=None, pomiar_at=None)
         elif stan_ == "running":
-            w["stan"] = stan_maszyny(zajete or 0.0, rdzenie, konf.limit)
+            w["stan"] = stan_maszyny(zajete, rdzenie, konf.limit)
         elif stan_ in ("suspended", "paused", "stopped"):
             w["stan"] = "spi"
         else:
