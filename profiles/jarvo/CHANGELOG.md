@@ -3,7 +3,7 @@
 ## Niewydane
 - Pierwsze spotkanie chroni zapisany opis przed pustą odpowiedzią z innego okna, ukrywa dane logowania podane w zdaniu i usuwa stary adres strony po zmianie profilu.
 - Wysiłek myślenia przy pierwszym otwarciu nie proponuje poziomu, który po wczytaniu katalogu model by odrzucił.
-- Okna w stopce rozmowy pojawiają się bez czekania na animację, a dymki korzystają z gotowego tła.
+- Okna w stopce rozmowy i w nagłówku są od razu na swoim miejscu przy pierwszym dotknięciu, a dymki korzystają z gotowego tła.
 - Po zapisie w Mózgu pod potwierdzeniem nie pojawia się już stary licznik ani poprzednia treść pamięci.
 - Classic rozróżnia niezależne decyzje tego samego tematu, źródła i słowa autora, oddziela rozmowy próbne, przypomina kontekst krótkich pytań i prostuje niepotwierdzony zapis w pamięci.
 - Usunięcie próby zachowuje katalogi używane przez inne zadania, także przez skrót na innej tablicy, a po przerwaniu można je dokończyć bez ponownego uruchomienia pracy.

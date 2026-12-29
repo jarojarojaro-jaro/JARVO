@@ -990,11 +990,10 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .jarvo-app *:not(.j-spin), .jarvo-app *::before, .jarvo-app *::after { border-radius: 0 !important; }
 /* płyta modułu (pasek, nagłówek, kompozytor, moduły widoków): stal na poziomie „moduł”, światło na górnej krawędzi */
 .j-pasek, .j-gora, .j-komp { background: var(--j-stal), var(--j-tlo-pasek); box-shadow: var(--j-cien-1); }
-/* moduły wjeżdżają na miejsce i zatrzaskują się (raz, przy wejściu widoku; tylko opacity i transform, wypełnienie
-   „backwards”: po animacji moduł nie trzyma transformacji, więc menu `position: fixed` w środku liczą się od okna) */
+/* Nagłówek i kompozytor mają menu position: fixed. Transformacja rodzica choćby na jedną klatkę
+   ustawia menu względem niego zamiast okna i przykrywa je przyciskiem przewijania. */
 @keyframes j-modul { from { opacity: 0; transform: translateY(var(--j-dy, 12px)); } }
-.j-gora { animation: j-modul .42s var(--j-serwo) backwards; --j-dy: -12px; }
-.j-komp, .j-rap-r, .j-kal, .j-rap-rodzaje, .j-mozg-nav, .j-ust > .j-sz-glowna { animation: j-modul .42s var(--j-serwo) .06s backwards; }
+.j-rap-r, .j-kal, .j-rap-rodzaje, .j-mozg-nav, .j-ust > .j-sz-glowna { animation: j-modul .42s var(--j-serwo) .06s backwards; }
 /* etykieta (sekcja, moduł): mono, wersaliki, z włosem do końca rzędu */
 .j-et { display: flex; align-items: center; gap: 10px; font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--j-tekst-3); }
 .j-et::after { content: ""; flex: 1; height: 1px; background: var(--j-linia); }
@@ -2805,7 +2804,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-rap-glowna { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
 .j-rap-wpisy { margin: 28px 0 10px; font: 600 12px/18px var(--j-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--j-tekst-2); }
 /* Lista, Historia i brief wymieniają zawartość pod nieruchomym paskiem nawigacji. */
-.j-rap > .j-gora { animation: none; }
 .j-rap-nawig { align-self: stretch; display: flex; align-items: stretch; box-shadow: inset 2px 0 0 var(--j-rowek); }
 .j-rap-nawig > .j-btn { height: auto; width: 44px; }
 .j-rap-nawig > .j-btn:last-child .j-tip { left: auto; right: 0; transform: none; }   /* przy prawej krawędzi okna */

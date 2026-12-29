@@ -49,6 +49,7 @@
     if (!/^wp?_[0-9a-f]{21}$/.test(id || "") || zapytania[`${hq}/rozmowy/${id}`]) return;
     pobierz(`${hq}/rozmowy/${id}`);
     pobierz(`${hq}/rozmowy/${id}/os`);
+    pobierz(`${hq}/rozmowy/${id}/opcje`);
   };
   // rozmowa: z adresu (#/r/<wątek>), rozmówcy (#/o/<klucz>) albo, na komputerze bez adresu, ostatniego rozmówcy
   let cel = (/^#\/[ro]\/([^/?]+)/.exec(location.hash) || [])[1] || "", watek = cel;

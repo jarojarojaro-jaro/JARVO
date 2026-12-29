@@ -839,4 +839,4 @@ function limityPoZapisie(wynik) {
   limityInnegoKonta(wynik);
   OPCJE.clear();
 }
-Zasoby.daj({ Stopka, ModelStartu, limityPoZapisie, limityOdczytane });
+Zasoby.daj({ Stopka, ModelStartu, opcjeWatku, limityPoZapisie, limityOdczytane });

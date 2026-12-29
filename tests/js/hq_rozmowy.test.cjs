@@ -68,36 +68,31 @@ async function proba(browser, lang, pierwsza, telefon) {
   page.setDefaultTimeout(3500);
   try {
     await page.goto(`http://127.0.0.1:${server.address().port}/#/${telefon ? "o/f:jarvo" : `r/${A}`}`);
-    const model = page.locator(".j-pig-w button").first(), wysilek = page.locator(".j-pig-w .is-zb").first();
     const teraz = () => page.evaluate(() => performance.now());
     const otworz = async (co) => {
-      const m = co === "model", guzik = m ? model : wysilek;
-      if (telefon) {
-        // Pierwsza dostępna klatka, bez oczekiwania Playwright na stabilność układu.
-        const punkt = await page.waitForFunction((sel) => {
-          const el = document.querySelector(sel);
-          if (!el) return false;
-          const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-          if (!el.contains(document.elementFromPoint(x, y))) return false;
-          el.addEventListener("pointerdown", () => performance.mark("dotyk"), { once: true });
-          return { x, y };
-        }, m ? ".j-pig-w button" : ".j-pig-w .is-zb");
-        const { x, y } = await punkt.jsonValue();
-        await page.touchscreen.tap(x, y);
-      } else {
-        await guzik.waitFor();
-        await guzik.evaluate((el) => el.addEventListener("pointerdown", () => performance.mark("dotyk"), { once: true }));
-        await guzik.tap();
-      }
+      const m = co === "model";
+      // Obie szerokości: pierwsza dostępna klatka, bez czekania na koniec animacji.
+      const punkt = await page.waitForFunction((sel) => {
+        const el = document.querySelector(sel);
+        if (!el?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+        const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+        if (!el.contains(document.elementFromPoint(x, y))) return false;
+        el.addEventListener("pointerdown", (e) => performance.mark("dotyk", { startTime: e.timeStamp }), { once: true });
+        return { x, y };
+      }, m ? ".j-pig-w button" : ".j-pig-w .is-zb");
+      const { x, y } = await punkt.jsonValue();
+      await page.touchscreen.tap(x, y);
       const okno = page.getByRole("dialog", { name: m ? (pl ? "Wybór modelu" : "Model picker") : (pl ? "Wysiłek myślenia" : "Thinking effort") });
       const cel = okno.locator(m ? '.j-wm-m[aria-current="true"]' : '.j-ww-suwak');
       await page.waitForFunction((sel) => {
         const el = document.querySelector(sel);
-        if (!el) return false;
+        if (!el?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
         const r = el.getBoundingClientRect();
         return r.height && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
       }, m ? '.j-wm-m[aria-current="true"]' : '.j-ww-suwak');
       const ms = await page.evaluate(() => Math.round(performance.measure("gotowe", "dotyk").duration));
+      if (telefon) assert.ok(await page.evaluate(() => document.elementFromPoint(8, 8)?.classList.contains("j-wys-tlo")),
+        "zasłona okna ma od razu blokować dotyk nagłówka rozmowy");
       const stan = await cel.evaluate((el) => el.title || el.getAttribute("aria-valuetext"));
       if (stan !== (m ? wybor[A] : poziomy[wybor[A]][1])) bledy.push(`${co}: ${stan}`);
       return ms;

@@ -530,4 +530,10 @@ function AplikacjaJarvo() {
 
 // Zakładkę /jarvo rejestruje loader (dist/index.js ze scripts/hqbuild.py): wczytuje ten pakiet dopiero na /jarvo
 // i owija App w osłonę błędów. Aplikacja sama chowa powłokę Hermesa i zdejmuje zasłonę startową.
+// W pełnym dashboardzie nie ma start.js. Przy bezpośrednim wejściu w wątek katalog może już
+// jechać, gdy React składa pierwszą stronę. Stopka odbierze to samo żądanie z opcjeWatku.
+if (!window.__JARVO_START__) {
+  const id = Trasa.biezaca().watek;
+  if (id) Zasoby.wczytaj("stopka").then(() => Zasoby.wez("opcjeWatku")(id)).catch(() => {});
+}
 window.__JARVO_APP__ = { App: AppJarvo };

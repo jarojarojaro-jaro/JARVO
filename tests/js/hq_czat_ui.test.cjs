@@ -330,6 +330,7 @@ async function lekkiStart(browser, lang) {
     // odpowiedź ze startu i jedno odświeżenie po połączeniu strumienia; oś dopytuje już tylko o nowe pozycje
     for (const u of ["app", "rozmowy\\?filtr=rozmowy&limit=50", `rozmowy/${A}`]) assert.equal(ile(new RegExp(`^GET /${u}$`)), 2, u);
     assert.equal(ile(new RegExp(`^GET /rozmowy/${A}/os$`)), 1);
+    assert.equal(ile(new RegExp(`^GET /rozmowy/${A}/opcje$`)), 1);
     assert.deepEqual(s.bledy, []);
     await page.goto(`${s.url}sessions`);
     assert.equal(await pelny(), true);
@@ -420,17 +421,11 @@ async function startNaPrawdziwym(browser, telefon) {
         if (w) { wyniki.push({ lang, telefon, obciazenie: Number(os.loadavg()[0].toFixed(1)), ...w }); console.log(JSON.stringify(wyniki.at(-1))); }
         continue;
       }
-      // cudza praca na maszynie próbnej tylko wydłuża czas, więc liczy się najlepszy z trzech, a czwartego nie ma
       await proba(`progi ${lang} ${telefon ? "telefon" : "komputer"}`, async () => {
-        const naj = {};
-        let zle;
-        for (let i = 0; i < 3 && (!i || zle.length); i++) {
-          const w = await czasy(browser, lang, telefon);
-          assert.deepEqual(w.bledy, []);
-          for (const k of Object.keys(PROG)) if (w[k] >= 0) naj[k] = Math.min(naj[k] ?? Infinity, w[k]);
-          zle = Object.keys(PROG).filter((k) => !(naj[k] <= PROG[k])).map((k) => `${k}: ${naj[k]} ms, próg ${PROG[k]}`);
-        }
-        console.log(JSON.stringify({ lang, telefon, obciazenie: Number(os.loadavg()[0].toFixed(1)), ...naj }));
+        const w = await czasy(browser, lang, telefon);
+        console.log(JSON.stringify({ lang, telefon, obciazenie: Number(os.loadavg()[0].toFixed(1)), ...w }));
+        assert.deepEqual(w.bledy, []);
+        const zle = Object.keys(PROG).filter((k) => !(w[k] >= 0 && w[k] <= PROG[k])).map((k) => `${k}: ${w[k]} ms, próg ${PROG[k]}`);
         assert.deepEqual(zle, []);
       });
       await proba("zachowanie", () => zachowanie(browser, lang, telefon));
