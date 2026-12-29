@@ -482,6 +482,21 @@ def test_niedokonczona_sprawa_wraca_z_terminem_i_schodzi_po_udanej_probie(p):
     assert [z["los"]["stan"] for z in p.lista()["zlecone"]][:1] == ["zamkniete"]
 
 
+def test_lista_polecen_bierze_wynik_tury_dopisku_i_nie_miesza_go_z_archiwum(p):
+    with p.a._baza() as db:
+        for i in range(3):
+            db.execute('INSERT INTO zlecenia(profil,pytanie,zasada,at,klucz,wyslane) VALUES(?,?,?,?,?,?)',
+                       ('jarvo-web', ['Opisać tramwaj?', 'Wysłać obraz?', 'Odpisać?'][i], 'z', p.teraz-i, f'akt-{i}', p.teraz))
+        db.execute("INSERT INTO prace VALUES ('akt-1',?)", (json.dumps({'stan':'blad','kto':'jarvo-web','wynik':'Brak danych.'}),))
+    def dopisek():
+        wid = p.watek('jarvo-web')
+        w = p.db.dodaj_wpis(wid, rodzaj='wlasciciel', tekst='Tramwaj', klucz='akt-0')
+        rodzic = p.db.dodaj_przebieg(watek_id=wid, agent='jarvo-web', lancuch_id='inny', stan='pracuje')
+        p.db.dodaj_przebieg(watek_id=wid, wpis_id=w['id'], agent='jarvo-web', dopisany_do=rodzic['id'], stan='wlaczony')
+    p.na_petli(dopisek)
+    assert [z['praca']['stan'] for z in p.lista()['zlecone']] == ['pracuje', 'blad', 'czeka']
+
+
 def test_dwa_kroki_jednego_polecenia_maja_osobne_przyciski(p):
     polecenie(p, "Czy zapisać nas na Sarvam Challenge?", "Czy zapisać nas na FrontierOR Challenge?")
     p.skoncz("Zrobiłem, co mogłem.\n\nWYNIK 1: czeka na właściciela | potwierdź mail od Sarvam | 2026-12-26 18:00\n"

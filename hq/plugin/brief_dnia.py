@@ -412,19 +412,27 @@ class BriefDnia(raporty.Archiwum):
             return ""
         return self.utajnij(sil.czytnik.odpowiedz_tury(agent, [sesja], wiadomosc)).strip()
 
+    def _stany_prac(self, klucze) -> dict[str, dict]:
+        """Jeden odczyt bazy rozmów na listę. Dopisek ma własny czas, ale wynik tury, do której trafił."""
+        if not klucze:
+            return {}
+        pola = ', '.join(f'CASE WHEN q.id IS NULL THEN p.{k} ELSE q.{k} END AS {k}'
+                         for k in ('stan', 'agent', 'sesja_id', 'user_msg_id', 'zakonczony_at'))
+        wiersze = odczytaj(self.rozmowy,
+            f"SELECT w.klucz, p.utworzony_at, {pola} FROM wpisy w JOIN przebiegi p ON w.id = p.wpis_id "
+            "LEFT JOIN przebiegi q ON q.id = p.dopisany_do "
+            f"WHERE w.klucz IN ({','.join('?' * len(klucze))}) ORDER BY p.utworzony_at DESC, p.id DESC", tuple(klucze))
+        out = {}
+        for p in wiersze:
+            if p['klucz'] in out:
+                continue
+            stan = SKONCZONE_STANY.get(p['stan'], 'pracuje')
+            wynik = self._odpowiedz_tury(p['agent'], p['sesja_id'], p['user_msg_id']) if stan == 'gotowe' else ''
+            out[p['klucz']] = {'stan': stan, 'kto': p['agent'], 'od': p['utworzony_at'], 'do': p['zakonczony_at'], 'wynik': wynik}
+        return out
+
     def stan_pracy(self, klucz: str) -> dict:
-        """Co dzieje się po wiadomości o tym kluczu: {stan: czeka | pracuje | gotowe | blad, kto, od, do, wynik}."""
-        pola = "SELECT p.* FROM przebiegi p"
-        w = odczytaj(self.rozmowy, f"{pola} JOIN wpisy w ON w.id = p.wpis_id WHERE w.klucz = ? "
-                     "ORDER BY p.utworzony_at DESC LIMIT 1", (klucz,))
-        if not w:
-            return {"stan": "czeka"}
-        p, od = w[0], w[0]["utworzony_at"]
-        if p["dopisany_do"]:            # wiadomość dopisana do trwającej pracy: liczy się tamta
-            p = next(iter(odczytaj(self.rozmowy, f"{pola} WHERE p.id = ?", (p["dopisany_do"],))), p)
-        stan = SKONCZONE_STANY.get(p["stan"], "pracuje")
-        wynik = self._odpowiedz_tury(p["agent"], p["sesja_id"], p["user_msg_id"]) if stan == "gotowe" else ""
-        return {"stan": stan, "kto": p["agent"], "od": od, "do": p["zakonczony_at"], "wynik": wynik}
+        return self._stany_prac([klucz]).get(klucz, {'stan': 'czeka'})
 
     def _praca(self, db, klucz: str) -> dict:
         """Stan pracy po wiadomości o tym kluczu: skończona z `prace`, trwająca z rozmów."""
@@ -445,10 +453,10 @@ class BriefDnia(raporty.Archiwum):
                     db.execute("INSERT OR IGNORE INTO prace (klucz, stan) VALUES (?, ?)",
                                (klucz, json.dumps(p, ensure_ascii=False)))
 
-    def _los_polecenia(self, db, z: dict, imiona: list[str]) -> tuple[dict, dict]:
+    def _los_polecenia(self, db, z: dict, imiona: list[str], praca=None) -> tuple[dict, dict]:
         """Praca po poleceniu i to, co z niej wyszło dla tego pytania. Stan tury („gotowe”) mówi tylko, że agent skończył
         odpowiadać."""
-        praca = {"wynik": "", **self._praca(db, z["klucz"])}
+        praca = {"wynik": "", **(praca if praca is not None else self._praca(db, z["klucz"]))}
         if praca["stan"] == "gotowe":
             los = wyn.los_zlecenia(praca["wynik"], z["nr"], z["jedyne"], z["pytanie"], z["profil"], imiona,
                                    praca.get("do") or praca.get("od") or z["at"])
@@ -465,11 +473,17 @@ class BriefDnia(raporty.Archiwum):
         # polecenie wychodzi najpóźniej dobę po ułożeniu, a kolejność idzie za chwilą, którą widać na liście
         polecenia = zlecone(db, teraz - 3 * DZIEN_S, teraz)
         najnowsze = sorted((z for z in polecenia if z["wyslane"] >= teraz - 2 * DZIEN_S), key=lambda z: (-z["at"], -z["id"]))
-        for z in najnowsze[:12]:
-            ost = ostatnie(polecenia, z, imiona)
-            praca, los = self._los_polecenia(db, ost, imiona)
+        if not najnowsze:
+            return []
+        pary = [(z, ostatnie(polecenia, z, imiona)) for z in najnowsze[:12]]
+        klucze = {z['klucz'] for para in pary for z in para}
+        prace = {k: json.loads(stan) for k, stan in db.execute(
+            f"SELECT klucz, stan FROM prace WHERE klucz IN ({','.join('?' * len(klucze))})", tuple(klucze))}
+        prace.update(self._stany_prac(klucze - prace.keys()))
+        for z, ost in pary:
+            praca, los = self._los_polecenia(db, ost, imiona, prace.get(ost['klucz'], {'stan': 'czeka'}))
             if ost is not z:
-                praca = self._praca(db, z["klucz"])
+                praca = prace.get(z['klucz'], {'stan': 'czeka'})
             # lista pokazuje stan, a odpowiedź agenta stoi w briefie i w rozmowie
             out.append({"profil": z["profil"], "pytanie": z["pytanie"], "at": z["at"], "praca": {**praca, "wynik": ""},
                         "los": {"stan": los["stan"], "termin": los["termin"]}})
