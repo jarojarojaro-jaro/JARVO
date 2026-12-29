@@ -609,7 +609,8 @@ class Silnik:
     def angielski(self) -> bool:
         """Właściciel używa Jarva po angielsku (`Język` w USER.md, jak wiedza/plugin/tematy.py)."""
         try:
-            profil = (self.jarvo_dir / "knowledge" / "user" / "USER.md").read_text(encoding="utf-8", errors="replace")
+            skarbiec = Path(os.environ.get("JARVO_KNOWLEDGE_DIR") or self.jarvo_dir / "knowledge")
+            profil = (skarbiec / "user" / "USER.md").read_text(encoding="utf-8", errors="replace")
         except OSError:
             return False
         return bool(re.search(r"^\s*-?\s*(?:Język|Language):\s*(?:angielski|english|en)\b", profil[:20000], re.I | re.M))

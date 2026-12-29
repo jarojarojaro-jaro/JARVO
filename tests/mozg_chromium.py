@@ -64,7 +64,7 @@ def mozg(swiat, tmp_path, monkeypatch):  # noqa: F811
     s.sk.zapisz_plik("projekty/panel", s.lib.sklej({"typ": "projekt", "status": "aktualna", "zmieniono": dzis}, "# Panel zamówień\n\nTreść.\n"))
     s.zasady = zasiej_zasady(s.lib, s.sk, tmp_path / "tozsamosc")
     s.lib.synchronizuj_pamiec(s.sk, swiat.home / "profiles" / "jarvo", "jarvo")
-    swiat.sil.mozg = MZ.Zmiany(s.sk.root)
+    swiat.sil.mozg = MZ.Zmiany(s.sk.root, s.sk.stan)
 
     web, node = REPO / "hq" / "web", Path(os.environ["NODE_MODULES"])
     zrodla = sorted(p for p in (web / "src").glob("*.js") if p.name < "64")
@@ -243,6 +243,32 @@ def test_mozg(mozg, jezyk, szerokosc):
 
             assert st.evaluate("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.j-mozg').scrollWidth <= innerWidth")
             assert bledy == []
+        finally:
+            b.close()
+
+
+@pytest.mark.parametrize("jezyk,szerokosc", [("pl", 390), ("en", 1280)])
+def test_niezainstalowany_profil_pokazuje_kopie_bez_edycji(mozg, jezyk, szerokosc):
+    nazwa = "agenci/jarvo-ads/pamięć ads"
+    fm = {"typ": "tozsamosc", "edycja": "pamiec", "pamiec": "memory", "profil": "jarvo-ads", "status": "aktualna"}
+    mozg.sk.zapisz_plik(nazwa, mozg.lib.sklej(fm, "# Pamięć Ads\n\n**Kampania w maju.**\n\n## Plan\n\nDawny plan.\n"))
+    spis = mozg.sk.stan / "wiedza-agenci.json"
+    spis.write_text('{"jarvo-ads":{"short":"Ads"}}', encoding="utf-8")
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=os.environ.get("CHROME") or shutil.which("chromium"))
+        try:
+            p = b.new_page(viewport={"width": szerokosc, "height": 860})
+            p.add_init_script(f"localStorage.setItem('hermes-locale','{jezyk}')")
+            p.goto(mozg.adres + "#/mozg?o=" + quote(nazwa, safe=""))
+            expect(p.locator(".j-mozg-kto")).to_have_text("Kopia w skarbcu, tylko do odczytu" if jezyk == "pl" else "Vault copy, read only")
+            expect(p.locator(".j-mozg-edytuj")).to_have_count(0)
+            p.locator(".j-mozg-czesc summary", has_text="Plan").click()
+            expect(p.locator(".j-mozg-strona")).to_contain_text("Dawny plan.")
+            if jezyk == "en":
+                expect(p.locator("#j-mozg-tytul")).to_have_text("Ads’s memory")
+                spis.write_text('{"jarvo-ads":{"short":"Studio"}}', encoding="utf-8")
+                expect(p.locator("#j-mozg-tytul")).to_have_text("Studio’s memory", timeout=9000)
+            _zrzut(p, f"kopia-{jezyk}")
         finally:
             b.close()
 

@@ -2718,8 +2718,9 @@ def _start_silnika():
     try:
         s = roz.silnik.Silnik(moduly=roz, home=HOME, jarvo_dir=core.JARVO_DIR, api_base=API_BASE, agenci=AGENCI,
                               hub=hub, log=_log_hq, stan_aktualizacji=_update_state, raporty=RAPORTY, os_floty=OS_FLOTY,
-                              lokalne=LOKALNE, mozg=mozg_zrodla.Zmiany(os.environ.get("JARVO_KNOWLEDGE_DIR")
-                                                                       or core.JARVO_DIR / "knowledge"))
+                              lokalne=LOKALNE, mozg=mozg_zrodla.Zmiany(
+                                  os.environ.get("JARVO_KNOWLEDGE_DIR") or core.JARVO_DIR / "knowledge",
+                                  os.environ.get("JARVO_STATE_DIR") or core.JARVO_DIR / "state"))
         RAPORTY.angielski = s.angielski
         roz.silnik.zarejestruj(s).start(czekaj=2.0)
         roz.silnik.zahacz_uvicorn(hub.zamknij_wszystkie)

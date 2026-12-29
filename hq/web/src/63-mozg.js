@@ -630,11 +630,14 @@ function MozgStrona({ z, id, dane, mapa, href, cel, nazwaMiejsca, barwa, wstecz,
   // „Edytuj”: pamięć agenta = edytor wpisów, plik Jarva (SOUL, ZASADY) = prośba w nowej rozmowie, zwykła notatka
   // skarbca = uwaga do Jarva, notatka źródła z rozmówcą (Kernel) = szkic prośby w jego rozmowie
   const pam = skarbiec && edycja === "pamiec" && (pamiec === "memory" || pamiec === "user");
+  const tylkoOdczyt = pam && n?.tylko_odczyt;
   const edytuj = !skarbiec ? (z.rozmowca ? () => mozgPoprosRozmowce(z.rozmowca, `${id}.md`) : null)
+    : tylkoOdczyt ? null
     : pam ? () => { setZapisano(false); setEdytor({ klucz: pamiec, profil }); }
     : edycja === "repo" ? () => mozgPopros(plik || id)
     : () => setEdytor("uwaga");
   const kto = !skarbiec ? L("Zmianę wnosi agent, który prowadzi te notatki", "The agent who keeps these notes applies the change")
+    : tylkoOdczyt ? L("Kopia w skarbcu, tylko do odczytu", "Vault copy, read only")
     : pam ? (profil ? L("Działa od następnej rozmowy agenta", "Works from the agent's next chat") : L("Działa od następnej rozmowy z Jarvem", "Works from Jarvo's next chat"))
     : edycja === "repo" ? L("Plik Jarva: zmienia go Jarvo na Twoją prośbę", "Jarvo's file: he changes it when you ask") : "";
   return html`<article ref=${ref} tabIndex="-1" class="j-mozg-strona" aria-labelledby="j-mozg-tytul" style=${{ "--c": barwa }}>

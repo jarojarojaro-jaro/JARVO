@@ -223,8 +223,9 @@ class Zmiany:
 
     POMIJANE = frozenset({"zrodla", "skrzynka"})
 
-    def __init__(self, skarbiec: Path):
+    def __init__(self, skarbiec: Path, stan: Path | None = None):
         self.skarbiec = Path(skarbiec)
+        self._agenci = (Path(stan) if stan else self.skarbiec.parent / "state") / "wiedza-agenci.json"
         self._katalogi: list[str] = []
         self._stan: tuple | None = None
 
@@ -234,7 +235,12 @@ class Zmiany:
         if self._stan is None or czasy != self._stan[0]:
             self._katalogi = self._przejrzyj()
             czasy = self._czasy()
-        stan = (czasy, self._tematy())
+        try:
+            st = self._agenci.stat()
+            agenci = st.st_ino, st.st_mtime_ns, st.st_size
+        except OSError:
+            agenci = None
+        stan = (czasy, self._tematy(), agenci)
         zmiana, self._stan = stan != self._stan, stan
         return zmiana
 
@@ -263,11 +269,17 @@ class Zmiany:
             try:
                 with os.scandir(k) as wpisy:
                     for w in wpisy:
-                        if w.name.endswith(".md"):
-                            st = w.stat()
-                            wynik.append((w.path, st.st_mtime_ns, st.st_size))
+                        if not w.name.endswith(".md"):
+                            continue
+                        try:
+                            if not w.is_file(follow_symlinks=False):
+                                continue
+                            st = w.stat(follow_symlinks=False)
+                        except OSError:
+                            continue        # podmiana jednej notatki nie zasłania kolejnych
+                        wynik.append((w.path, st.st_mtime_ns, st.st_size))
             except OSError:
-                continue                    # plik podmieniany w tej chwili: następna runda
+                continue
         return tuple(sorted(wynik))
 
 

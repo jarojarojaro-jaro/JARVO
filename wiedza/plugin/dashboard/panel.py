@@ -84,9 +84,15 @@ class Panel:
         czeka = False
         widok = {}
         cel = n.fm.get("pamiec")
-        if self.dane and n.typ == "tozsamosc" and n.fm.get("edycja") == "pamiec" and cel in ("memory", "user"):
-            # Frontmatter nie może sam wskazać pamięci innego profilu. Tylko własna notatka tego agenta.
-            katalog, agent, meta = self._profil_pamieci(n.fm.get("profil", ""))
+        profil = None
+        if n.typ == "tozsamosc" and n.fm.get("edycja") == "pamiec" and cel in ("memory", "user"):
+            # Archiwum pozostaje migawką nawet po ponownej instalacji agenta o tej samej nazwie.
+            if not n.sciezka.startswith(self.lib.ARCHIWUM + "/") and n.fm.get("status") != "wycofana":
+                profil = self._profil_pamieci(n.fm.get("profil", ""), do_odczytu=True)
+            if profil is None:
+                widok["tylko_odczyt"] = True
+        if profil is not None:
+            katalog, agent, meta = profil
             if self.lib.notatka_pamieci(agent, cel, meta)[0] != n.sciezka:
                 raise ValueError("Notatka nie należy do tej pamięci")
             stan = self.lib.stan_pamieci(katalog, cel, meta)
@@ -173,8 +179,9 @@ class Panel:
         tematy._odswiez_stan(sekcje, self.lib.dzis())
         zdania = [(str(r["czas_decyzji"]), r["propozycja"] or r["cytat_wlasciciela"]) for r in reguly if not r["wycofana"]]
         for linia in sekcje["stan"]:
-            czas, _, tekst = linia.removeprefix("- ").partition(" · ")
-            zdania.append((czas, tekst))
+            naglowek, _, tekst = linia.partition(" · ")
+            if tekst.strip() and (data := _DATA_WPISU_RE.fullmatch(naglowek)):
+                zdania.append((data[1], tekst))
         if n.fm.get("jezyk_tematu") and zdania:
             opis = max(zdania, key=lambda z: z[0])[1]
         elif n.fm.get("jezyk_tematu") and reguly:
@@ -192,13 +199,15 @@ class Panel:
     def _odcisk(self) -> tuple:
         """Wszystko, z czego powstaje graf: czas i rozmiar notatek, pliki specjalne (cele linków), spis zasianych błędów
         i dzień (stan tematu starszy niż 30 dni schodzi do dziennika)."""
-        try:
-            st = (self.sk.stan / self.lib.ZASIANE_BLEDY).stat()
-            zasiane = (st.st_mtime_ns, st.st_size)
-        except OSError:
-            zasiane = None
+        def sygnatura(plik):
+            try:
+                st = (self.sk.stan / plik).stat()
+                return st.st_ino, st.st_mtime_ns, st.st_size
+            except OSError:
+                return None
         specjalne = tuple(sorted(n for n in self.lib.PLIKI_SPECJALNE if (self.sk.root / n).is_file()))
-        return self.sk.pliki_ze_stanem(), specjalne, zasiane, self.lib.dzis()
+        return (self.sk.pliki_ze_stanem(), specjalne, sygnatura(self.lib.ZASIANE_BLEDY),
+                sygnatura("wiedza-agenci.json"), self.lib.dzis())
 
     def graf_gotowy(self) -> Graf:
         """Graf z pamięci procesu, dopóki nie zmieni się skarbiec. Zamek trzyma się przez budowę, więc równoczesne
@@ -230,21 +239,27 @@ class Panel:
         return {"szkic": rel}
 
     # ---- pamięć agentów (Mózg: edytor wpisów; docs/WIEDZA.md §2a): ten sam plik i format, który czyta Hermes
-    def _profil_pamieci(self, profil: str = "") -> tuple[Path, str, Optional[dict]]:
+    def _profil_pamieci(self, profil: str = "", *, do_odczytu: bool = False) -> tuple[Path, str, Optional[dict]] | None:
         """(katalog profilu, agent, wpis z wiedza-agenci.json) dla pamięci agenta `profil` (puste = Jarvo). Tylko agent
         floty z ostatniego zasiewu (state/wiedza-agenci.json) z katalogiem w <dane>/profiles; inna nazwa = ValueError (400),
         brak katalogu = FileNotFoundError (404). Nazwa nigdy nie staje się ścieżką, zanim nie trafi w listę floty."""
         if self.dane is None:
+            if do_odczytu:
+                return None
             raise FileNotFoundError("brak katalogu danych (profil agenta nieznany)")
         agent = str(profil or "").strip() or self.lib.PROFIL_TOZSAMOSCI
         meta = None
         if agent != self.lib.PROFIL_TOZSAMOSCI:
             flota = self.lib.meta_agentow(self.sk.stan)
+            if do_odczytu and agent not in flota:
+                return None
             if agent not in flota or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", agent):
                 raise ValueError(f"`{agent[:64]}` nie jest agentem floty")
             meta = flota[agent]
         katalog = self.dane / "profiles" / agent
         if not katalog.is_dir():
+            if do_odczytu:
+                return None
             raise FileNotFoundError(f"profil `{agent}` nie jest zainstalowany")
         return katalog, agent, meta
 
@@ -256,9 +271,20 @@ class Panel:
             blad = None
             for nazwa in SKANERY:
                 try:
-                    return importlib.import_module(nazwa).first_threat_message(tekst, scope="strict")
-                except Exception as e:      # noqa: BLE001 - każda awaria kontroli wstrzymuje zapis
-                    blad = blad or e
+                    modul = importlib.import_module(nazwa)
+                except ModuleNotFoundError as e:
+                    blad = e
+                    if e.name in (nazwa, nazwa.partition(".")[0]):
+                        continue             # starszy Hermes ma tylko tools.threat_patterns
+                    break
+                except Exception as e:
+                    blad = e
+                    break
+                try:
+                    return modul.first_threat_message(tekst, scope="strict")
+                except Exception as e:      # awaria aktywnego skanera nie jest zgodą na słabszą kontrolę
+                    blad = e
+                    break
             print(f"jarvo-wiedza: skaner wpisów pamięci nie działa ({type(blad).__name__})", file=sys.stderr)
             raise self.lib.BladPamieci("skaner_niedostepny", SKANER_PL, 503, komunikat=SKANER_PL, komunikat_en=SKANER_EN)
         return skanuj
@@ -288,7 +314,7 @@ class Panel:
         except self.lib.BladPamieci as e:
             if e.kod != "zmieniona" or e.dane["aktualna"]["wpisy"] != [w.replace("\r\n", "\n").strip() for w in wpisy]:
                 raise
-            self.lib.zapisz_pamiec(katalog, cel, wpisy, e.dane["aktualna"]["wersja"], skaner, meta)
+            # Pod zamkiem potwierdzono ten sam zapis. Nadrób tylko ewentualne opóźnienie lustra.
         try:
             lustro = self._odbij_pamiec(katalog, agent, cel, meta, przed)
         except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError, RuntimeError) as e:
@@ -299,8 +325,12 @@ class Panel:
 
     def _odbij_pamiec(self, katalog: Path, agent: str, cel: str, meta: Optional[dict], przed: List[str]) -> bool:
         """Lustro zapisanej pamięci w skarbcu, wpis w LOG, punkt zapisu i indeks. False = stan lustra trzyma inny proces."""
-        if self.lib.synchronizuj_pamiec(self.sk, katalog, agent, str((meta or {}).get("marka") or "")).get("zajete"):
+        zmiany = self.lib.synchronizuj_pamiec(self.sk, katalog, agent, str((meta or {}).get("marka") or ""))
+        if zmiany.get("zajete"):
             return False
+        if cel not in zmiany["zmienione"]:
+            self._ix().zamknij()
+            return True
         wynik = self.lib.stan_pamieci(katalog, cel, meta)
         kto = "Jarva" if agent == self.lib.PROFIL_TOZSAMOSCI else agent
         blok = self.lib.Blokada(self.sk.stan, 2.0)

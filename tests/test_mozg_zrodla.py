@@ -161,6 +161,59 @@ def test_czujnik_widzi_zapis_w_skarbcu_i_nie_przeglada_go_bez_zmian(tmp_path, mo
     assert not z.runda()
 
 
+def test_znikajacy_plik_nie_zaslania_innych_tematow(tmp_path, monkeypatch):
+    tematy = tmp_path / "tematy"
+    tematy.mkdir()
+    for nazwa in ("a.md", "b.md"):
+        (tematy / nazwa).write_text("# Temat", encoding="utf-8")
+    skanuj = os.scandir
+    z = MZ.Zmiany(tmp_path)
+    assert z.runda()
+    with skanuj(tematy) as wpisy:
+        pierwszy, drugi = list(wpisy)
+
+    class Znika:
+        name = pierwszy.name
+        path = pierwszy.path
+
+        def is_file(self, **kw):
+            return True
+
+        def stat(self, **kw):
+            raise FileNotFoundError(self.name)
+
+    from contextlib import nullcontext
+    monkeypatch.setattr(os, "scandir", lambda k: nullcontext(iter((Znika(), drugi))) if str(k) == str(tematy) else skanuj(k))
+    z.runda()
+    (tematy / drugi.name).write_text("# Nowa treść tematu", encoding="utf-8")
+    with skanuj(tematy) as wpisy:
+        drugi = next(w for w in wpisy if w.name != pierwszy.name)
+    assert z.runda() and not z.runda()
+
+
+def test_zmiana_przypisania_bez_zmiany_notatki(tmp_path):
+    stan = tmp_path / "osobny-stan"
+    stan.mkdir()
+    sk = tmp_path / "sk"
+    sk.mkdir()
+    z = MZ.Zmiany(sk, stan)
+    assert z.runda() and not z.runda()
+    (stan / "wiedza-agenci.json").write_text('{"jarvo-ads":{"short":"Studio"}}', encoding="utf-8")
+    assert z.runda() and not z.runda()
+
+
+def test_jezyk_wlasciciela_z_wybranego_skarbca(tmp_path, monkeypatch):
+    silnik = load_script("hq/plugin/silnik.py", "jarvo_test_silnik_jezyk")
+    s = types.SimpleNamespace(jarvo_dir=tmp_path)
+    profil = tmp_path / "wybrany" / "user" / "USER.md"
+    profil.parent.mkdir(parents=True)
+    monkeypatch.setenv("JARVO_KNOWLEDGE_DIR", str(profil.parent.parent))
+    profil.write_text("- Language: English\n", encoding="utf-8")
+    assert silnik.Silnik.angielski(s)
+    profil.write_text("- Język: polski\n", encoding="utf-8")
+    assert not silnik.Silnik.angielski(s)
+
+
 def test_silnik_nie_pyta_czujnika_bez_otwartej_karty_i_nadrabia_po_powrocie(tmp_path):
     silnik = load_script("hq/plugin/silnik.py", "jarvo_test_silnik_mozg")
     (tmp_path / "tematy").mkdir()
