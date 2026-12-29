@@ -158,25 +158,74 @@ def _przygotuj(args: Dict[str, Any], platforma: str, cfg: dict) -> Dict[str, Any
     return nowe
 
 
-def _dopisz(wynik: Any, args: Dict[str, Any], platforma: str, cfg: dict, session_id: str) -> Any:
-    dane = json.loads(wynik)
-    if not dane.get("success"):
-        return wynik
+def _awaria(co: str, e: Exception) -> None:
+    """Do logu sam rodzaj błędu: jego treść i ślad potrafią nieść polecenie, ścieżki i fragment listy zadań."""
+    logger.warning("jarvo-zgody: %s (%s)", co, type(e).__name__)
+
+
+def _przypisz(jid: str, zalozenie: bool, platforma: str, session_id: str) -> tuple[Optional[dict], Dict[str, str]]:
+    """(zapisane zadanie albo None, gdy go nie da się odczytać; pola do wyniku). Zapis, który rzucił błąd, mógł mimo to
+    dojść, więc rozstrzyga ponowny odczyt, a nie sam wyjątek."""
     from cron.jobs import get_job, update_job
-    jid = str(dane.get("job_id") or (dane.get("job") or {}).get("job_id") or args.get("job_id") or "")
-    zadanie = get_job(jid) or {}
-    if (platforma == "api_server" and session_id and Z_ROZMOWY.fullmatch(jid)
-            and (args["action"] == "create" or not zadanie.get("origin") and zadanie.get("deliver") == "local")):
-        cel = {"platform": platforma, "chat_id": session_id}
-        po = update_job(jid, {"origin": cel})
-        if not po or po.get('origin') != cel:
-            dane['uwaga'] = ('Nie potwierdzono przypisania przypomnienia do rozmowy. Sprawdź jego stan przed ponowieniem. '
-                             'Delivery to this conversation is not confirmed. Check the reminder before retrying.')
-            return json.dumps(dane, ensure_ascii=False)
+    cel = {"platform": platforma, "chat_id": session_id}
+    dotyczy = platforma == "api_server" and bool(session_id) and Z_ROZMOWY.fullmatch(jid) is not None
+    zadanie = None
+    try:
+        zadanie = get_job(jid)
+        if not dotyczy or zadanie and not zalozenie and (zadanie.get("origin") or zadanie.get("deliver") != "local"):
+            return zadanie, {}
+        zadanie = update_job(jid, {"origin": cel})
+    except Exception as e:  # noqa: BLE001 - rutyna już jest zapisana; o skutku decyduje odczyt niżej
+        _awaria("przypisanie rutyny do rozmowy przerwane", e)
+        try:
+            zadanie = get_job(jid)
+        except Exception as e2:  # noqa: BLE001
+            _awaria("stan rutyny po awarii nieczytelny", e2)
+            zadanie = None
+    if not dotyczy:
+        return zadanie, {}
+    if zadanie and cel.items() <= (zadanie.get("origin") or {}).items():
         raz = (zadanie.get("schedule") or {}).get("kind") == "once"
-        dane["wynik"] = ("Panel wpisze wynik do tej rozmowy, także gdy nic nowego nie będzie albo się nie uda." if raz
-                         else "Panel wpisze do tej rozmowy każdy wynik, także nieudany; przebieg bez nic nowego milczy.")
-    brak = [] if zadanie.get("no_agent") else braki(str(zadanie.get("prompt") or ""), zadanie, cfg)
+        return zadanie, {"wynik": (
+            "Panel wpisze wynik do tej rozmowy, także gdy nic nowego nie będzie albo się nie uda." if raz
+            else "Panel wpisze do tej rozmowy każdy wynik, także nieudany; przebieg bez nic nowego milczy.")}
+    if zadanie:
+        return zadanie, {"uwaga": (
+            f"Przypomnienie jest zapisane (job_id={jid}), nie zakładaj go drugi raz. Nie potwierdzono przypisania do tej "
+            "rozmowy, więc wynik może trafić tylko do głównej rozmowy agenta albo do Aktualizacji. Ponów przypisanie: "
+            f"cronjob_manage update z job_id={jid} i tym samym prompt; jeśli się nie uda, powiedz o tym właścicielowi. "
+            f"The reminder is saved (job_id={jid}); do not create it again. Delivery to this conversation is not confirmed, "
+            "so the result may appear only in the agent's main conversation or in Updates. Retry with cronjob_manage "
+            f"update, job_id={jid} and the same prompt; if that fails, tell the owner.")}
+    return None, {"uwaga": (
+        f"Nie potwierdzono, że przypomnienie (job_id={jid}) jest na liście ani że wynik wróci do tej rozmowy. Nie zakładaj "
+        "go drugi raz: najpierw sprawdź cronjob_manage list i powiedz właścicielowi, jaki jest stan. "
+        f"The reminder (job_id={jid}) and its delivery to this conversation are not confirmed. Do not create it again: "
+        "check cronjob_manage list first and tell the owner what you found.")}
+
+
+def _dopisz(wynik: Any, args: Dict[str, Any], platforma: str, cfg: dict, session_id: str) -> Any:
+    try:
+        dane = json.loads(wynik)
+    except (TypeError, ValueError):
+        return wynik
+    if not isinstance(dane, dict) or not dane.get("success"):
+        return wynik
+    jid = str(dane.get("job_id") or (dane.get("job") or {}).get("job_id") or args.get("job_id") or "")
+    zadanie, pola = _przypisz(jid, args["action"] == "create", platforma, session_id)
+    dane.update(pola)
+    if "uwaga" in pola:
+        return json.dumps(dane, ensure_ascii=False, indent=2)
+    zadanie = zadanie or {}
+    try:
+        brak = [] if zadanie.get("no_agent") else braki(str(zadanie.get("prompt") or ""), zadanie, cfg)
+    except Exception as e:  # noqa: BLE001 - rutyna i jej rozmowa są zapisane
+        _awaria("narzędzia rutyny niesprawdzone", e)
+        brak = []
+        dane["uwaga"] = (
+            f"Rutyna jest zapisana (job_id={jid}), nie zakładaj jej drugi raz. Nie udało się sprawdzić, czy dostanie "
+            "wszystkie narzędzia z polecenia. "
+            f"The routine is saved (job_id={jid}); do not create it again. Its tools could not be checked.")
     if brak:
         dane["uwaga"] = (
             f"Rutyna jest zapisana, ale nie dostanie: {', '.join(brak)}. Jeśli polecenie tego wymaga, popraw je teraz "
@@ -195,14 +244,16 @@ def rutyna_z_rozmowy(tool_name: str = "", args: Any = None, next_call: Any = Non
         return next_call(args)
     from gateway.session_context import get_session_env
     platforma = str(get_session_env("HERMES_SESSION_PLATFORM", "") or "cli").strip().lower()
-    cfg = _konfiguracja()
-    args = _przygotuj(args, platforma, cfg)
-    wynik = next_call(args)
     try:
-        return _dopisz(wynik, args, platforma, cfg, str(session_id or ""))
-    except Exception:  # noqa: BLE001 - rutyna już jest zapisana, a błąd tutaj kazałby modelowi założyć drugą
-        logger.warning("jarvo-zgody: rutyna zapisana, ale bez rozmowy albo kontroli narzędzi", exc_info=True)
-        return wynik
+        cfg = _konfiguracja()
+        args = _przygotuj(args, platforma, cfg)
+    except Exception as e:  # noqa: BLE001 - przepuszczony wyjątek Hermes pomija i zapisuje rutynę bez rozmowy i narzędzi
+        _awaria("rutyna z rozmowy nieprzygotowana", e)
+        return json.dumps({"success": False, "error": (
+            "Nic nie zapisano: nie udało się ustalić narzędzi i rozmowy tej rutyny. Spróbuj jeszcze raz, a gdy to nie "
+            "pomoże, powiedz o tym właścicielowi. Nothing was saved: the tools and conversation for this routine could "
+            "not be determined. Try once more, and if it fails again, tell the owner.")}, ensure_ascii=False)
+    return _dopisz(next_call(args), args, platforma, cfg, str(session_id or ""))
 
 
 def owin_brak(oryginal, bez_czlowieka):
