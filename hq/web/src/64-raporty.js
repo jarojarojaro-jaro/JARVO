@@ -780,15 +780,16 @@ function Lista({ dzienBriefu }) {
   }, (e) => setBlad(e.tekst ? e.tekst() : String(e)));
   // stan agenta zmienia się w trakcie pracy, którą zlecił z listy: karta ma to pokazać od razu
   const wToku = d && d.w_toku ? d.w_toku : [];
-  const maPrace = (warunek) => d && [wToku, d.wierzch, d.dawno].some((lista) => lista?.some((k) => k.prace?.some(warunek)));
-  const trwaPraca = maPrace((p) => p.stan === "czeka" || p.stan === "pracuje");
+  const praceKart = d && [wToku, d.wierzch, d.dawno];
+  const trwaPraca = praceKart?.some((lista) => lista.some((k) => k.prace?.some((p) => p.stan === "czeka" || p.stan === "pracuje")));
   const praca = trwaPraca ? rozmowcy.map((r) => `${r.cel}:${r.stan}`).join() : "";
   useEffect(() => { wczytaj(); }, [wersja, praca]);
   // lista zna z briefu tylko miejsce i pytania; raporty i losy pytań przychodzą z otwartym briefem, a potem tylko po zmianie
   const najnowszy = d && d.brief, zAdresu = dzienBriefu && !(najnowszy && najnowszy.dzien === dzienBriefu), czeka = !!najnowszy && !najnowszy.koniec && !najnowszy.archiwum;
   const otwarty = dzienBriefu || (czeka && dniaBrief.lista !== najnowszy.dzien ? najnowszy.dzien : null);
   // miejsce w briefie (`krok`, `koniec`) nic w nim nie zmienia; skład z pierwszego kroku poznaje się po nowym `od`
-  const znak = d && otwarty ? JSON.stringify([najnowszy && { ...najnowszy, krok: null, koniec: null }, wToku.map((k) => k.prace)]) : null;
+  const znak = d && otwarty ? JSON.stringify([najnowszy && { ...najnowszy, krok: null, koniec: null },
+    praceKart.flatMap((lista) => lista.filter((k) => k.prace).map((k) => [k.id, k.prace]))]) : null;
   const [caly, setCaly] = useState(null);
   const [proba, setProba] = useState(0);
   const [bezBriefu, setBezBriefu] = useState(null);       // {dzien, blad}: cały brief się nie wczytał
@@ -858,7 +859,7 @@ function Lista({ dzienBriefu }) {
               ${reszta.map(([n, cicha]) => html`<${Zwiniete} key=${n} tytul=${`${T(`akt.${n}`)} (${d[n].length})`}><div class="j-akt-w">${d[n].map((k) => karta(k, cicha))}</div></${Zwiniete}>`)}
   ${(d.zlecone || []).length > 0 && html`<${Zwiniete} tytul=${`${T("akt.zlecone")} (${d.zlecone.length})`}><p class="j-akt-zlec">${T(d.zlecone.some(niedokonczoneZlecenie) ? "akt.zlecone_pod_otwarte" : "akt.zlecone_pod")}</p><ul class="j-akt-zlec-l">${d.zlecone.map((x, i) => html`<li key=${i}>
                 <time datetime=${new Date(x.at * 1000).toISOString()}>${kiedyAkt(x.at)}</time><span><b>${imieAgenta(x.profil).toUpperCase()}</b>${x.pytanie}
-                ${niedokonczoneZlecenie(x) && html`<em>${zdanieLosu(null, { los: "niedokonczone", sprawa: x.los }, x.profil)}</em>`}</span></li>`)}</ul></${Zwiniete}>`}
+                ${niedokonczoneZlecenie(x) && html`<em>${zdanieLosu(null, { los: "niedokonczone", sprawa: x.los }, x.profil)}${x.los.co?.length ? `: ${x.los.co.join(" ")}` : ""}</em>`}</span></li>`)}</ul></${Zwiniete}>`}
               <a class="j-akt-stopka" href=${Trasa.zbuduj({ widok: "aktualizacje", historia: true })}>${T("akt.przejrzane", { n: d.dzis.wpisy })}${d.dzis.powtorki > 0 ? `, ${T("akt.w_tym", { n: T("rap.powtorki", { n: d.dzis.powtorki }) })}` : ""} →</a></div>
           </div>
         </div>`}

@@ -491,7 +491,7 @@ class BriefDnia(raporty.Archiwum):
                 praca = prace.get(z['klucz'], {'stan': 'czeka'})
             # lista pokazuje stan, a odpowiedź agenta stoi w briefie i w rozmowie
             out.append({"profil": z["profil"], "pytanie": z["pytanie"], "at": z["at"], "praca": {**praca, "wynik": ""},
-                        "los": {"stan": los["stan"], "termin": los["termin"]}})
+                        "los": los})
         return out
 
     def karty_z_wynikow(self) -> bool:
@@ -735,7 +735,13 @@ class BriefDnia(raporty.Archiwum):
         """Które sprawy czekają na jutrzejszy brief: przyszły po dzisiejszym i do rana nic im nie grozi. Liczy się tylko
         dzisiejszy, rozpoczęty brief: od północy do nowego na liście i w liczniku stoi wszystko."""
         r = db.execute("SELECT od FROM briefy WHERE dzien = ? AND krok IS NOT NULL", (dzien_iso(teraz),)).fetchone()
-        return lambda s: r is not None and s["stan"] == "otwarta" and _do_rana(s, r[0], teraz)
+        if r is None:
+            return lambda s: False
+        # Jednorazowe przypomnienie ma dotrzeć o zamówionej porze, także bez własnego terminu w treści.
+        przypomnienia = {w[0] for w in db.execute(
+            "SELECT id FROM raporty WHERE ts >= ? AND jednorazowa = 1", (granice_dnia(teraz)[0],))}
+        return lambda s: (s["stan"] == "otwarta" and _do_rana(s, r[0], teraz)
+                          and przypomnienia.isdisjoint(s["karta"]["zrodla"]))
 
     # ------------------------------------------------------------------------------------------- odczyt briefu
     def _briefy(self, db, teraz: float) -> tuple[dict | None, list[str]]:
@@ -820,7 +826,7 @@ class BriefDnia(raporty.Archiwum):
             b["glowny"]["zdania"] = [z for z in b["glowny"]["zdania"]
                                      if not wyn.nic_nie_czeka(z["pl"]) and not wyn.nic_nie_czeka(z["en"])]
             b["glowny"]["mimo_to_czeka"] = wyn.nic_nie_czeka(b["glowny"].get("tekst") or "")
-        return {**b, "odpowiedzi": self._odpowiedzi_briefu(db, b["dzien"]), "sami": sami}
+        return {**b, "odpowiedzi": losy.odpowiedzi, "sami": sami}
 
     # ------------------------------------------------------------------------------------------- przejście
     def krok_briefu(self, dzien: str | None, krok: int, koniec: bool) -> bool:
@@ -884,6 +890,8 @@ class _LosyPytan:
         self.imiona = archiwum.imiona()
         self.znane = {s["id"]: s for s in sprawy(db, 0.0)}
         self.w_briefie = {k["id"]: red.czytaj_karte(k) for k in _karty(b)}
+        self.odpowiedzi = archiwum._odpowiedzi_briefu(db, b["dzien"])
+        self.zapisane = {(o["sprawa"], o["pytanie"]["pl"]): o for o in self.odpowiedzi}
         self.polecenia = zlecone(db, b["od"] - PAMIEC_SPRAW_S, float("inf"))
         self.karty = {(r["wpis"], r["pytanie"]): r["sprawa"]
                       for r in db.execute("SELECT wpis, pytanie, sprawa FROM pytania_kart")}
@@ -918,12 +926,17 @@ class _LosyPytan:
                      and (m := wyn.na_karcie(s["karta"], tresc, self.imiona))), None)
 
     def _z_karty(self, sid: int, k: dict, nr: int | None) -> dict | None:
-        """Pytanie numer `nr` karty; karta z briefu nie wie, co właściciel odpowiedział później, a wie to żywa."""
-        q = (k["pytania"] + k["dawne"])[nr] if nr is not None else None
-        if q is None or q["odp"] is not None or sid not in self.znane:
+        """Raport i karta muszą pokazać tę samą odpowiedź, także po ponownym otwarciu sprawy."""
+        if nr is None:
+            return None
+        q = (k["pytania"] + k["dawne"])[nr]
+        if o := self.zapisane.get((sid, q["pl"])):
+            return {**q, "odp": o["odp"], "odp_at": o["at"]}
+        if q["odp"] is not None or sid not in self.znane:
             return q
         zywa = self.znane[sid]["karta"]
-        return next((x for x in zywa["pytania"] + zywa["dawne"] if x["pl"] == q["pl"] and x["odp"] is not None), q)
+        return next((x for x in zywa["pytania"] + zywa["dawne"]
+                     if x["pl"] == q["pl"] and x["od"] == q["od"] and x["odp"] is not None), q)
 
     def _pytanie(self, rid: str, profil: str, ts: float, tresc: str) -> dict:
         p = wyn.karta_z_pytania({"id": rid, "profil": profil, "ts": ts}, tresc, ts)["pytania"][0]

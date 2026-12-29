@@ -539,6 +539,7 @@ def test_agenci_rozstrzygaja_sami_od_najnowszego_z_tym_co_nie_wyszlo(p):
     oddane(p, "Czy zapisać nas na Sarvam?", "WYNIK 1: zrobione", p.teraz - 30 * GODZ)
     oddane(p, "Czy wysłać raport do Dmitrii?", "WYNIK 1: nie udało się | skrzynka pełna", p.teraz - 5 * GODZ)
     oddane(p, "Czy opublikować wpis o Fireworks?", "WYNIK 1: zrobione", p.teraz - 60 * GODZ)      # sprzed ponad dwóch dni
+    assert p.lista()["zlecone"][0]["los"]["co"] == ["skrzynka pełna"]
     assert [(z["pytanie"], z["los"]["stan"], z["at"]) for z in p.lista()["zlecone"]] == [
         ("Czy wysłać raport do Dmitrii?", "nie_wyszlo", p.teraz - 5 * GODZ), ("Czy zapisać nas na Sarvam?", "zamkniete", p.teraz - 30 * GODZ)]
 
@@ -598,7 +599,10 @@ def test_nowa_odpowiedz_na_tej_samej_karcie_nie_zmienia_porannej_historii(p):
     p.redaguj(decyzja(nowe, sprawa=k["id"]))
     p.odpowiedz(k, klucz="klucz-0003", pytania=[nowe]).raise_for_status()
     p.otworz()
-    assert [(o["pytanie"]["pl"], o["odp"]) for o in p.brief()["odpowiedzi"]] == [(HOSTING, "nie")]
+    b = p.brief()
+    assert [(o["pytanie"]["pl"], o["odp"]) for o in b["odpowiedzi"]] == [(HOSTING, "nie")]
+    q, = [q for e in b["ekrany"] for r in e["raporty"] for q in r["pytania"]]
+    assert (q["calosc"], q["odp"], q["at"]) == (HOSTING, "nie", czas(8.5))
     assert len(p.wpisy("jarvo-web")) == 3
 
 
@@ -999,7 +1003,15 @@ def test_petla_blad_jednego_etapu_nie_zatrzymuje_reszty(p, monkeypatch):
     assert [y["klucz"] for y in polecenia] == ["akt-1"] and not p.a.do_wyslania()
 
 
-def test_przypomnienie_zostaje_choc_model_je_pominie(p):
+@pytest.mark.parametrize("po_briefie", [False, True])
+def test_przypomnienie_zostaje_choc_model_je_pominie(p, po_briefie):
+    if po_briefie:
+        z_faktura(p)
+        p.teraz = czas(8.5)
+        p.a.zapisz_brief()
+        p.krok(1, koniec=True).raise_for_status()
+        p.c.post("/aktualizacje/obejrzane").raise_for_status()
+        p.teraz = czas(14)
     p.raport("Sprawdź, czy Andre odpisał: nie odpisał.", "jarvo", zadanie="przyp", zbierz=False)
     (p.tmp / "profiles/jarvo/cron/jobs.json").write_text(json.dumps({"jobs": [
         {"id": "przyp", "name": "Andre", "prompt": "Sprawdź, czy Andre odpisał.", "enabled": False, "state": "completed",
@@ -1007,7 +1019,10 @@ def test_przypomnienie_zostaje_choc_model_je_pominie(p):
          "origin": {"platform": "api_server", "chat_id": "s-1"}}]}), encoding="utf-8")
     assert [r["jednorazowa"] for r in p.a.zbierz()] == [True]
     p.redaguj(PUSTO)
-    assert [k["rodzaj"] for k in p.lista()["wierzch"]] == ["wiedz"]
+    p.otworz()
+    l = p.lista()
+    assert [k["rodzaj"] for k in l["wierzch"] if k["nowa"]] == ["wiedz"]
+    assert l["na_rano"] == 0 and p.c.get("/raporty").json()["nieprzeczytane"] == 1
 
 
 def test_pytanie_do_modelu_idzie_do_zapasowego_dostawcy(monkeypatch):

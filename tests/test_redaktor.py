@@ -423,6 +423,17 @@ def test_zamkniecie_jednego_punktu_nie_chowa_innych_pytan(zrodlo, powod):
     assert not r.zamkniete
 
 
+@pytest.mark.parametrize("tekst", ["Piekarnia: kupić serwer za 49 PLN?", "Piekarnia: buy a server for 49 PLN?"])
+def test_raport_nie_zamyka_sprawy_do_ktorej_wlasnie_dodal_pytanie(tekst):
+    s = sprawa(karta(rodzaj="zepsute", profil="jarvo-web", tytul="Piekarnia"))
+    k = {"sprawa": 1, "rodzaj": "decyzja", "tytul": t("Piekarnia"),
+         "pytania": [{**t(tekst), "z": ["W1"], "powod": "platnosc"}]}
+    r = przyjmij({"karty": [k], "zamknij": [{"sprawa": 1, "powod": "zalatwione", "z": ["W1"]}]},
+                 [wpis(tekst, profil="jarvo-web")], [s])
+    assert [(nr, p["pl"]) for nr, c in r.karty for p in red.otwarte(c, TERAZ)] == [(1, tekst)]
+    assert not r.zamkniete
+
+
 def test_raport_zamyka_tylko_swoja_sprawe_bez_pytan():
     s = sprawa(karta(rodzaj="zepsute", profil="jarvo-web", tytul="Katalog Piekarni"))
     o = {"karty": [], "zamknij": [{"sprawa": 1, "powod": "zalatwione", "z": ["W1"]}]}

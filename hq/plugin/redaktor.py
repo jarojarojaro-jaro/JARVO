@@ -1464,7 +1464,8 @@ def przyjmij(odpowiedz: str, teraz: float, wpisy: list[dict], pelne: dict[str, s
         stan = {"zalatwione": "zalatwiona", "odlozone": "odlozona"}.get(pole(v, "powod"))
         sprawa = next((s for s in sprawy if s["id"] == id_ and s["stan"] != stan), None)
         # Los każdego pytania rozstrzyga osobno _osadz. Zamknięcie całej karty omijałoby tę kontrolę.
-        if stan is None or sprawa is None or otwarte(sprawa["karta"], teraz):
+        if (stan is None or sprawa is None or otwarte(sprawa["karta"], teraz)
+                or any(nr == id_ for nr, _ in wynik.karty)):
             continue
 
         def zrodlo(z, sprawa=sprawa):

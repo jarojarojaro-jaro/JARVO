@@ -243,6 +243,27 @@ def test_wynik_pierwszej_odpowiedzi_przy_drugim_otwartym_pytaniu(p, adres, jezyk
             b.close()
 
 
+@pytest.mark.parametrize("jezyk,szerokosc", [("pl", 390), ("en", 1280)])
+def test_powod_porazki_widac_na_liscie_zleconych(p, adres, jezyk, szerokosc):  # noqa: F811
+    pl = jezyk == "pl"
+    pytanie = "Czy zapisać nas na Sarvam?" if pl else "Should Hacker sign us up for Sarvam?"
+    powod = "Skrzynka jest pełna" if pl else "The mailbox is full"
+    T.polecenie(p, pytanie)
+    p.teraz += 60
+    p.skoncz(("WYNIK 1: nie udało się | " if pl else "RESULT 1: failed | ") + powod)
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=os.environ.get("CHROME") or shutil.which("chromium"))
+        try:
+            st, bledy = otworz(b, adres, p, jezyk, szerokosc)
+            st.locator("summary", has_text="Agenci rozstrzygają sami" if pl else "Agents decide these themselves").click()
+            expect(st.locator(".j-akt-zlec-l em")).to_contain_text(powod)
+            sprawdz_uklad(st, szerokosc)
+            zrzut(st, "przyczyna-" + jezyk)
+            assert not bledy
+        finally:
+            b.close()
+
+
 def test_lista_odpowiedz_po_zamknieciu_karty_i_gest(p, adres):  # noqa: F811
     p.raport(f"Do decyzji:\n1. {FAKTURA['pl']}", "jarvo-web")
     p.redaguj(decyzja(FAKTURA["pl"], tytul="Faktura za hosting"))
