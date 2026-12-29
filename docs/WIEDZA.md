@@ -542,6 +542,12 @@ operacja) i po, wpis w LOG, indeks, INDEX i listy hubów od nowa (`wiedza.porzad
 
 ## 7. Wyszukiwanie i koszt
 
+Podczas pisania i dyktowania panel może przygotować wektor pytania w lokalnej usłudze po krótkiej pauzie.
+Tekst szkicu nie trafia do notatek ani do dostawcy modelu. Po zmianie rozmowy lub usunięciu tekstu panel wycofuje szkic.
+Przygotowany wektor można wykorzystać przez 30 sekund tylko dla identycznego wejścia; wybór notatek i uprawnienia
+są liczone przy wysyłaniu. Bez usługi pozostaje wyszukiwanie słowami. Wyszukiwanie uwzględnia też `lodz` dla `Łódź`
+i stosuje folder razem z zakresem marki przed wyborem najlepszych trafień.
+
 **Słowa: FTS5 + linki.** Indeks SQLite (`state/wiedza.db`): tabela FTS5 `unicode61 remove_diacritics 2`
 („wydajność” = „wydajnosc”), kolumny tytuł (waga 3), streszczenie (2), treść (1), tagi (1,5), klucze notatki (1, niżej),
 folder, agent; zapytanie z prefiksami (`landing*`) i BM25. Zapytanie bierze do 12 słów bez stopsłów; dłuższe (treść karty,

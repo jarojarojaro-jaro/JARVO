@@ -59,7 +59,7 @@ def test_zasiew_huby_orzeczenia_docs_git(skarbiec, tmp_path):
     huby = {p.name for p in sk.root.rglob("_hub-*.md")}
     assert huby == {"_hub-skarbiec.md", "_hub-agenci.md", "_hub-projekty.md", "_hub-marki.md", "_hub-inspiracje.md", "_hub-ty.md",
                     "_hub-podmioty.md", "_hub-pojecia.md", "_hub-orzeczenia.md", "_hub-rozmowy.md", "_hub-briefy.md", "_hub-bledy.md",
-                    "_hub-jarvo.md", "_hub-archiwum.md", "_hub-web.md", "_hub-łowca.md"}
+                    "_hub-jarvo.md", "_hub-archiwum.md", "_hub-web.md", "_hub-łowca.md", "_hub-tematy.md"}
     # dwa `_hub-jarvo` (hub tożsamości `jarvo/` i hub agenta `agenci/jarvo/`): linki zawsze pełną ścieżką
     assert (sk.root / "jarvo/_hub-jarvo.md").is_file() and (sk.root / "agenci/jarvo/_hub-jarvo.md").is_file()
     hub = (sk.root / "agenci/jarvo-web/_hub-web.md").read_text(encoding="utf-8")
@@ -209,6 +209,53 @@ def test_szukaj_po_polsku_bez_ogonkow_i_krok_po_linkach(skarbiec):
     ix.zamknij()
 
 
+@pytest.mark.parametrize("pytanie, termin", [("lodz", "Łódź"), ("shipping", "shipping")])
+def test_folder_i_marka_przed_limitem_oraz_link_po_przypomnieniu(skarbiec, pytanie, termin):
+    sk = skarbiec
+    ix = w.Indeks(sk)
+    try:
+        for i in range(10):
+            notatka(sk, f"brands/beta/{i}", pytanie, pytanie)
+        notatka(sk, "brands/acme/cel", "Cel", "Destination")
+        ix.odswiez()
+        notatka(sk, "brands/acme/start", "Start", f"Destination: {termin}", linki=["brands/acme/cel"])
+        ix.db.execute("DELETE FROM meta WHERE klucz = 'odswiezono'")
+        ix.odswiez_przed_tura()
+        assert ix.szukaj(pytanie, limit=1, folder="brands/acme")[0]["sciezka"] == "brands/acme/start"
+        assert not ix.szukaj(pytanie, folder="brands/acme", zakres=("brands/beta/",))
+        assert ix.szukaj(pytanie, folder="brands", zakres=("brands/acme/",))[0]["sciezka"] == "brands/acme/start"
+        ix.odswiez()
+        assert ("brands/acme/start", "brands/acme/cel", 1) in {(r["z"], r["do_"], r["rozwiazany"]) for r in ix.linki()}
+    finally:
+        ix.zamknij()
+
+
+def test_rownolegle_odswiezenie_nie_gubi_nowej_notatki(skarbiec, monkeypatch):
+    pierwszy, drugi = w.Indeks(skarbiec), w.Indeks(skarbiec)
+    skan = skarbiec.pliki_ze_stanem
+    drugi.db.execute("PRAGMA busy_timeout = 0")
+    def skanuj():
+        pliki = skan()
+        monkeypatch.setattr(skarbiec, "pliki_ze_stanem", skan)
+        notatka(skarbiec, "pojecia/dodana", "A new note", "Konwalia", aliasy=["lily of the valley"])
+        try:
+            drugi.odswiez()
+        except sqlite3.OperationalError as e:
+            assert e.sqlite_errorcode == sqlite3.SQLITE_BUSY
+        return pliki
+    try:
+        pierwszy.odswiez()
+        drugi.odswiez()
+        monkeypatch.setattr(skarbiec, "pliki_ze_stanem", skanuj)
+        pierwszy.odswiez(pelny=True)
+        drugi.odswiez()
+        assert drugi.szukaj("Konwalia")[0]["sciezka"] == "pojecia/dodana"
+        assert "A new note" in drugi.rozszerz("lily of the valley")
+    finally:
+        pierwszy.zamknij()
+        drugi.zamknij()
+
+
 def test_linki_w_pamieci_jak_z_dysku_i_bez_przeliczania_bez_zmian(skarbiec):
     """Rozwiązywanie z `mapa()` daje to samo co sprawdzanie dysku; odświeżenie bez zmian nie przelicza linków."""
     sk = skarbiec
@@ -297,6 +344,18 @@ def test_inspiracje_wlasny_format_w_grafie_i_szukaniu(skarbiec):
     assert f"[[{karta}|" in (sk.root / "inspiracje/_hub-inspiracje.md").read_text(encoding="utf-8")
     assert {"z": karta, "do": "inspiracje/_hub-inspiracje", "auto": False} in ix.graf()["linki"]
     ix.zamknij()
+
+
+def test_te_same_slowa_w_roznych_sesjach_i_markach(skarbiec):
+    def zapisz(sesja, marka):
+        return w.zapisz_szkic(skarbiec, "fakt", "Launch", "Plan spotkania", "czat", "jarvo",
+                              skad=sesja, marka=marka, temat="Projekt")
+    a = zapisz("pierwsza", "sowa")
+    assert a == zapisz("pierwsza", "sowa")
+    b, c = zapisz("druga", "sowa"), zapisz("druga", "fala")
+    assert len({a, b, c}) == 3
+    assert skarbiec.wczytaj(b).fm["temat"] == "Projekt"
+    assert skarbiec.wczytaj(b).fm["marka"] == "sowa"
 
 
 def test_szkic_i_odmowy(skarbiec, capsys):

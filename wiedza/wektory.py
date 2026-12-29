@@ -127,10 +127,35 @@ class ModelE5:
         self.tok = Tokenizer.from_file(str(katalog / PLIK_TOKENIZERA))
         self.tok.enable_truncation(MAX_TOKENOW)
         self.tok.enable_padding()
-        self.id = model_id(katalog)
+        self.id = model_id(katalog) + "-single"
+        self._dostep = threading.Condition()
+        self._pytania = 0
+        self._zajety = False
         self.wymiar = len(self(["query: test"])) // 4
 
     def __call__(self, teksty: list[str]) -> bytes:
+        # Kwantyzacja zależy od pozostałych tekstów paczki. Notatka powinna mieć ten sam wektor
+        # po pełnej odbudowie i po pojedynczej zmianie. Między notatkami pierwszeństwo ma pytanie.
+        if all(t.startswith("passage: ") for t in teksty):
+            return b"".join(self._kolejka([t], False) for t in teksty)
+        return self._kolejka(teksty, True)
+
+    def _kolejka(self, teksty: list[str], pytanie: bool) -> bytes:
+        with self._dostep:
+            self._pytania += pytanie
+            try:
+                self._dostep.wait_for(lambda: not self._zajety and (pytanie or not self._pytania))
+                self._zajety = True
+            finally:
+                self._pytania -= pytanie
+        try:
+            return self._osadz(teksty)
+        finally:
+            with self._dostep:
+                self._zajety = False
+                self._dostep.notify_all()
+
+    def _osadz(self, teksty: list[str]) -> bytes:
         np = self.np
         enc = self.tok.encode_batch(list(teksty))
         ids = np.array([e.ids for e in enc], dtype=np.int64)
@@ -281,7 +306,7 @@ class _Obsluga(http.server.BaseHTTPRequestHandler):
             self._odrzuc_tresc()                               # najpierw treść, potem odpowiedź
             self._odpowiedz(401, {"blad": "brak tokenu"})
             return
-        if self.path not in ("/osadz", "/szukaj"):
+        if self.path not in ("/osadz", "/szukaj", "/szkic"):
             self._odrzuc_tresc()
             self._odpowiedz(404, {"blad": "nieznana ścieżka"})
             return
@@ -300,6 +325,20 @@ class _Obsluga(http.server.BaseHTTPRequestHandler):
             return
         cialo = cialo if isinstance(cialo, dict) else {}
         teksty, n, zakres = cialo.get("teksty"), cialo.get("n"), cialo.get("zakres", [])
+        if self.path == "/szkic":
+            klucz, nr = cialo.get("klucz"), cialo.get("nr")
+            if (not isinstance(klucz, str) or not 1 <= len(klucz) <= 64 or type(nr) is not int or nr < 0
+                    or not isinstance(teksty, list) or len(teksty) > _lib().MAX_ZDAN
+                    or not all(isinstance(t, str) and t.startswith("query: ") and len(t) <= MAX_ZNAKOW_TEKSTU for t in teksty)):
+                self._odpowiedz(400, {"blad": "nieprawidłowy szkic"})
+                return
+            try:
+                gotowe = self.server.szkic(klucz, nr, teksty)
+            except (RuntimeError, ValueError):
+                self._odpowiedz(500, {"blad": "błąd modelu"})
+                return
+            self._odpowiedz(200, {"model": self.server.model, "ok": gotowe})
+            return
         if not isinstance(teksty, list) or not 0 < len(teksty) <= MAX_TEKSTOW or not all(isinstance(t, str) for t in teksty):
             self._odpowiedz(400, {"blad": f'{{"teksty": [napisy]}}, od 1 do {MAX_TEKSTOW}'})
             return
@@ -308,7 +347,7 @@ class _Obsluga(http.server.BaseHTTPRequestHandler):
             self._odpowiedz(400, {"blad": '{"teksty": [napisy], "n": liczba od 1, "zakres": [napisy]}'})
             return
         try:
-            bajty = self.server.koder([t[:MAX_ZNAKOW_TEKSTU] for t in teksty])
+            bajty = self.server.pytanie([t[:MAX_ZNAKOW_TEKSTU] for t in teksty])
         except Exception as e:  # noqa: BLE001  błąd modelu: 500 dla tego zapytania, usługa działa dalej
             self.server.log(f"wektory: błąd osadzania: {type(e).__name__}: {e}"[:300])
             self._odpowiedz(500, {"blad": "błąd modelu"})
@@ -342,7 +381,60 @@ class SerwerWektorow(http.server.ThreadingHTTPServer):
         self.stan = Path(stan)
         self.plik = self.stan / _lib().WEKTORY_STAN
         self.macierz = MacierzWektorow(self.stan / "wiedza.db", self.model, self.wymiar)
+        self._szkice: dict[str, tuple[int, float, bytes, bytes]] = {}
+        self._zamek_szkicow = threading.Lock()
+        self._przygotowanie = threading.Semaphore(1)
         self._zapisz_stan()
+
+    @staticmethod
+    def _odcisk(teksty: list[str]) -> bytes:
+        return hashlib.sha256(json.dumps(teksty, ensure_ascii=False).encode()).digest()
+
+    def service_actions(self) -> None:
+        # Wygaszamy też w spoczynku, bez następnego żądania.
+        if self._szkice:
+            with self._zamek_szkicow:
+                granica = time.monotonic() - 30
+                while self._szkice:
+                    pierwszy = next(iter(self._szkice))
+                    if self._szkice[pierwszy][1] > granica:
+                        break
+                    del self._szkice[pierwszy]
+
+    def szkic(self, klucz: str, nr: int, teksty: list[str]) -> bool:
+        # Klucz oznacza jedno pole pisania. Do kolejki nie odkładamy tekstu, a starsze żądanie
+        # kończące się po wyczyszczeniu pola nie może przywrócić wyniku.
+        with self._zamek_szkicow:
+            if klucz in self._szkice and self._szkice[klucz][0] >= nr:
+                return False
+            self._szkice.pop(klucz, None)
+            if len(self._szkice) >= 32:
+                del self._szkice[next(iter(self._szkice))]
+            wpis = self._szkice[klucz] = (nr, time.monotonic(), b"", b"")
+        if not teksty:
+            return True
+        if not self._przygotowanie.acquire(blocking=False):
+            return False
+        try:
+            wektor = self.koder(teksty)
+        finally:
+            self._przygotowanie.release()
+        with self._zamek_szkicow:
+            if self._szkice.get(klucz) is wpis:
+                self._szkice[klucz] = (nr, wpis[1], self._odcisk(teksty), wektor)
+                return True
+        return False
+
+    def pytanie(self, teksty: list[str]) -> bytes:
+        # Tylko czysty wektor identycznego wejścia modelu. Ranking, zakres agenta, aktualne
+        # decyzje i treść notatek pobieramy dopiero we właściwej turze.
+        if self._szkice and teksty[0].startswith("query: "):
+            odcisk = self._odcisk(teksty)
+            with self._zamek_szkicow:
+                for _, ts, klucz, wektor in self._szkice.values():
+                    if odcisk == klucz and time.monotonic() - ts < 30:
+                        return wektor
+        return self.koder(teksty)
 
     def _zapisz_stan(self) -> None:
         self.stan.mkdir(parents=True, exist_ok=True)

@@ -149,6 +149,7 @@ async function plikApi(sciezka, zapas) {
 }
 
 Object.assign(api, {
+  szkic: (cialo) => zadanie("POST", "/szkic", cialo, { korzen: "/api/plugins/jarvo-wiedza", bez401: true }).catch(() => null),
   rozmowy: {
     lista: (p) => zadanie("GET", `/rozmowy${zapytanieUrl(p)}`),                 // {filtr, q, limit, przed}
     utworz: (cialo) => zadanie("POST", "/rozmowy", cialo, { ponawiaj: !!cialo.wiadomosc }),   // {tytul, koordynator, czat?, wiadomosc?}

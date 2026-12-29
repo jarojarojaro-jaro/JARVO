@@ -37,6 +37,32 @@ function zapiszSzkic(k, tekst, pliki) {
   });
 }
 
+// Wyłącznie lokalny model wektorów. Zmiana rozmowy lub adresata unieważnia wysłany szkic.
+function useSzkicPamieci(tekst, agent, watek) {
+  const okno = useRef(null);
+  const wyczysc = () => {
+    const o = okno.current;
+    if (o) api.szkic({ klucz: o.klucz, nr: ++o.nr, tekst: "" });
+    okno.current = null;
+  };
+  useEffect(() => wyczysc, [agent, watek]);
+  useEffect(() => {
+    const t = tekst.trim();
+    if (!agent || t.startsWith("/") || t.length > 4096 || !/\S+\s+\S+\s+\S+/.test(t)) {
+      wyczysc();
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      if (!okno.current) okno.current = { klucz: Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16))), nr: 0 };
+      const o = okno.current;
+      api.szkic({ klucz: o.klucz, nr: ++o.nr, tekst: t });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [tekst, agent, watek]);
+  // Nie kasuj przygotowanego wektora zanim trafi do niego wysłana wiadomość.
+  return () => { okno.current = null; };
+}
+
 // ------------------------------------------------------------------------------------------------- wybór adresata
 // `baza`: kto dostaje wiadomość bez wyboru (koordynator albo DO_CZAT), `rdzen`: wybór, który znaczy „bez wyboru”
 function ChipAdresata({ wybor, koordynator, baza, rdzen, opcje, onWybierz }) {
@@ -193,6 +219,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
 
   const a = useMemo(() => (staly ? Pisanie.adresat("", null, aliasy, koordynator, nazwy)
     : Pisanie.adresat(tekst, wybrany === DO_CZAT ? null : wybrany, aliasy, baza, nazwy)), [staly, tekst, wybrany, aliasy, baza, koordynator, nazwy]);
+  const wyslanoSzkic = useSzkicPamieci(tekst, a.agenci.length === 1 && a.agenci[0] !== DO_CZAT ? a.agenci[0] : null, watek);
   const ustawWybor = (agent) => {
     sklep.zmien("adresaci", { [kluczA]: agent || undefined });
     if (!watek) Pamiec.daj(DO_PAMIEC, agent || null);
@@ -328,6 +355,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     if (Komendy.parsuj(tekst)) { wykonajKomende(tekst.trim()); return; }
     // powyżej progu WIELU (wzmianki.py i 12-wzmianki.js) pytamy, zanim praca pójdzie do kilku agentów naraz
     if (a.wielu && !(await akcje.zapytaj({ rodzaj: "wielu", dane: { n: a.agenci.length } }))) return;
+    wyslanoSzkic();
     akcje.wyslij({ watek, tekst: tekst.trim(), pliki, obrazy, adresaci: a.zrodlo === "wybor" ? a.adresaci : null, koordynator, czat: !watek && czat });
     setTekst(""); setPliki([]); setObrazy([]); setWzm(null);
     stan.current = { tekst: "", pliki: [], obrazy: [] };

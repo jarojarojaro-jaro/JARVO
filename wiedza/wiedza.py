@@ -109,6 +109,8 @@ FOLDERY_SKARBCA: dict[str, dict] = {
     "user": {"tytul": "Ty", "hub": "_hub-ty", "pisze": "kompilator", "kompilator": True, "recall": True,
              "opis": ("Kim jesteś, czym się zajmujesz, Twoja firma, decyzje i preferencje (`user/USER.md` z wywiadu Jarva, "
                       "`user/pamięć jarva o tobie` z pamięci Hermesa, fakty z rozmów).")},
+    "tematy": {"tytul": "Tematy", "hub": "_hub-tematy", "pisze": "skrypt", "kompilator": False, "recall": True,
+               "opis": "Główne tematy rozmów: aktualne ustalenia i odsyłacze do źródeł."},
     "projekty": {"tytul": "Projekty", "hub": "_hub-projekty", "pisze": "kompilator", "kompilator": True, "recall": True,
                  "opis": "Jedna notatka na misję albo projekt: stan, decyzje, wyniki (linki do plików), marka, agenci."},
     "brands": {"tytul": "Marki", "hub": "_hub-marki", "pisze": "skrypt", "kompilator": False, "recall": True,
@@ -159,7 +161,7 @@ PLIKI_SPECJALNE = {"INDEX.md", "LOG.md", "LINT.md", "SCHEMA.md"}
 # własne formaty (brand kit, karta strony referencyjnej z DESIGN.md dembrandta, USER.md, źródła, szkice, archiwum briefów)
 BEZ_FRONTMATTERU = ("brands/", "inspiracje/", "user/", "zrodla/", "skrzynka/", "briefy/")
 TYPY = {"hub", "agent", "projekt", "podmiot", "pojecie", "fakt", "decyzja", "lekcja", "zrodlo", "rozmowa", "orzeczenia", "skill",
-        "blad", "tozsamosc"}
+        "blad", "tozsamosc", "temat"}
 STATUSY = {"aktualna", "do-sprawdzenia", "sprzeczna", "przestarzala", "generowane", "wycofana"}
 WYMAGANE = ("typ", "utworzono", "zmieniono", "status")
 BEZ_ZRODLA = {"hub", "agent", "orzeczenia", "skill"}         # generowane z repo i floty (linki robi zasiew)
@@ -248,7 +250,7 @@ RRF_K = 60                        # miejsce na liście → punkty 1 / (k + pozyc
 # Hybryda: szersza lista znajduje wspólne trafienia BM25 i wektorów, mniejsze k premiuje czołówkę.
 # Na kopiach przed i po aktualizacjach sprawdzamy osobno pytania rzeczowe i potoczne.
 WEKTOROW_HYBRYDY = 60
-RRF_K_HYBRYDY = 30
+RRF_K_HYBRYDY = 3                 # pierwsze trafienie jednej listy nie ginie pod słabymi trafieniami obu
 SILNIKI = ("wektory", "hybryda", "slowa")
 # wybór pomiarem `wiedza.py ocena`: na żywym skarbcu 10.12.2026 (909 notatek, 56 pytań z trzech zestawów właściciela)
 # hybryda trafia 38, wektory 34; na zestawie syntetycznym tests/data/wiedza-ocena.json (33 pytania) hybryda 32/33,
@@ -271,8 +273,7 @@ KLUCZE_TRESC = 1800               # znaków początku treści notatki w pytaniu 
 KLUCZE_WATKI = 3                  # wywołań modelu naraz przy nadrabianiu (jak ROWNOLEGLE kompilacji)
 KLUCZE_PACZKA = 20                # notatek na jeden zapis pliku kluczy przy nadrabianiu (przerwanie traci najwyżej porcję)
 KLUCZE_CZEKAJ_S = 60.0            # nadrabianie czeka tyle na blokadę skarbca przy zapisie porcji (kompilacja trwa minuty)
-WERSJA_INDEKSU = "5"              # 3: sekcje i streszczenia hubów, 4: sekcja z samą tabelą, 5: kolumna `klucze`; inna wersja
-                                  # = jedno pełne odświeżenie (tabela FTS od nowa)
+WERSJA_INDEKSU = "6-classic"      # dodatkowe formy słów z ł; inna wersja wymaga odbudowy pochodnej tabeli FTS
 INDEKS_SWIEZY_S = 20.0            # przypomnienie przed turą bez przeglądu plików, gdy dowolny proces odświeżył indeks tyle
                                   # sekund temu (Indeks.odswiez_przed_tura): przegląd to ok. 100 ms przy 2 000 notatek,
                                   # a notatka zmieniona w tym czasie wraca w przypomnieniu najpóźniej po INDEKS_SWIEZY_S
@@ -1325,7 +1326,13 @@ def stan_kluczy(ix: "Indeks") -> dict:
 # tabela FTS5 indeksu słów: kolumny w kolejności wag bm25 (Indeks._bm25); inna kolumna = nowa WERSJA_INDEKSU (pełne
 # odświeżenie tworzy tabelę od nowa, bo FTS5 nie dodaje kolumn)
 TABELA_FTS = ("CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(sciezka UNINDEXED, tytul, streszczenie, tresc, tagi, klucze, "
-              "tokenize='unicode61 remove_diacritics 2')")
+              "plaskie, tokenize='unicode61 remove_diacritics 2')")
+
+
+def _plaskie(*teksty: str) -> str:
+    """FTS5 usuwa znaki diakrytyczne, ale nie kreskę w ł. Oryginały są też źródłem dla modelu."""
+    return " ".join(sorted({s.lower().replace("ł", "l") for t in teksty if "ł" in t or "Ł" in t
+                            for s in re.findall(r"[^\W_]+", t) if "ł" in s or "Ł" in s}))
 
 
 class Indeks:
@@ -1368,7 +1375,7 @@ class Indeks:
     def zamknij(self) -> None:
         self.db.close()
 
-    def odswiez(self, pelny: bool = False) -> dict:
+    def odswiez(self, pelny: bool = False, *, linki: bool = True) -> dict:
         """Indeks przyrostowy po mtime i rozmiarze. Linki przeliczane w całości, ale tylko gdy coś się zmieniło
         (notatka, lista plików specjalnych) albo przy `pelny`; bez zmian odświeżenie to sam przegląd katalogów. Czas
         końca stoi w meta (`odswiezono`: przypomnienia wszystkich procesów pomijają po nim przegląd, odswiez_przed_tura).
@@ -1377,16 +1384,19 @@ class Indeks:
         i zmieniona notatka dostaje je przy wstawieniu, a zmieniony sam plik kluczy (podpis: mtime i rozmiar, w meta)
         zmienia tylko wiersze notatek, których klucze są inne (_odswiez_klucze), bez czytania notatek i bez wektorów."""
         pelny = pelny or self._przebuduj
-        stan_plikow = self.sk.pliki_ze_stanem()
-        pliki = list(stan_plikow)
-        zbior = set(pliki)
-        specjalne = ",".join(sorted(n for n in PLIKI_SPECJALNE if (self.sk.root / n).is_file()))
-        stare = {r["sciezka"]: (r["mtime"], r["rozmiar"]) for r in self.db.execute("SELECT sciezka, mtime, rozmiar FROM pliki")}
-        podpis = self._podpis_kluczy()
-        podpis_indeksu = self.db.execute("SELECT wartosc FROM meta WHERE klucz = 'klucze'").fetchone()
-        nowe = zmienione = 0
-        notatki: dict[str, Notatka] = {}
         with self.db:
+            # Skan i zapis muszą widzieć ten sam stan. Inaczej przebudowa może skasować nowy wpis FTS innego procesu.
+            if not self.db.in_transaction:
+                self.db.execute("BEGIN IMMEDIATE")
+            stan_plikow = self.sk.pliki_ze_stanem()
+            pliki = list(stan_plikow)
+            zbior = set(pliki)
+            specjalne = ",".join(sorted(n for n in PLIKI_SPECJALNE if (self.sk.root / n).is_file()))
+            stare = {r["sciezka"]: (r["mtime"], r["rozmiar"]) for r in self.db.execute("SELECT sciezka, mtime, rozmiar FROM pliki")}
+            podpis = self._podpis_kluczy()
+            podpis_indeksu = self.db.execute("SELECT wartosc FROM meta WHERE klucz = 'klucze'").fetchone()
+            nowe = zmienione = 0
+            notatki: dict[str, Notatka] = {}
             if pelny:          # przebudowa: tabela FTS od nowa ze schematem tej wersji (TABELA_FTS); zmiana danych przed
                 self.db.execute("DELETE FROM aliasy")    # DROP otwiera transakcję (sqlite3), więc nowa tabela wchodzi
                 self.db.execute("DELETE FROM klucze")    # razem z całą przebudową, a inne procesy do końca widzą starą
@@ -1414,9 +1424,8 @@ class Indeks:
                 klucze = self._teksty_kluczy(podpis).get(rel, "")
                 self._dodaj_sekcje(n, klucze)
                 tagi = n.fm.get("tagi")
-                self.db.execute("INSERT INTO fts(sciezka, tytul, streszczenie, tresc, tagi, klucze) VALUES (?,?,?,?,?,?)",
-                                (rel, n.tytul, n.streszczenie, LISTA_RE.sub("", n.tresc),
-                                 " ".join(tagi) if isinstance(tagi, list) else str(tagi or ""), klucze))
+                self._dodaj_fts(rel, n.tytul, n.streszczenie, LISTA_RE.sub("", n.tresc),
+                                " ".join(tagi) if isinstance(tagi, list) else str(tagi or ""), klucze)
                 self._zapisz_odcisk(rel, klucze)
                 self.db.execute("INSERT OR REPLACE INTO pliki VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                 (rel, n.mtime, n.rozmiar, n.tytul, n.streszczenie, n.typ, str(n.fm.get("status") or ""),
@@ -1443,7 +1452,11 @@ class Indeks:
                 self.db.execute("INSERT OR REPLACE INTO meta VALUES ('klucze', ?)", (podpis,))
             # linki: całość od nowa (potrzebne do lintu, grafu i rozszerzania wyników), gdy cokolwiek się zmieniło
             stan_linkow = self.db.execute("SELECT wartosc FROM meta WHERE klucz = 'linki'").fetchone()
-            if pelny or nowe or zmienione or usuniete or stan_linkow is None or stan_linkow[0] != specjalne:
+            zmiana = bool(pelny or nowe or zmienione or usuniete)
+            if not linki and zmiana:
+                # Przypomnienie nie czyta grafu. Zostaw obowiązek odbudowy następnemu pełnemu odczytowi.
+                self.db.execute("DELETE FROM meta WHERE klucz = 'linki'")
+            elif linki and (zmiana or stan_linkow is None or stan_linkow[0] != specjalne):
                 znikniete: list[str] = []
                 for rel in list(pliki):
                     if rel in notatki:
@@ -1490,7 +1503,7 @@ class Indeks:
         w każdym innym miejscu. None = przegląd pominięty."""
         if not self._przebuduj and 0 <= time.time() - self._odswiezono() < INDEKS_SWIEZY_S:
             return None
-        return self.odswiez()
+        return self.odswiez(linki=False)
 
     def _odswiezono(self) -> float:
         """Czas końca ostatniego odświeżenia indeksu przez dowolny proces (meta `odswiezono`); 0.0 bez znacznika albo
@@ -1547,9 +1560,15 @@ class Indeks:
         for rowid, s in self.db.execute("SELECT rowid, sciezka FROM fts").fetchall():
             klucze = zmiana.get(s.split("#", 1)[0])
             if klucze is not None:
-                self.db.execute("UPDATE fts SET klucze = ? WHERE rowid = ?", (klucze, rowid))
+                pola = self.db.execute("SELECT tytul, streszczenie, tresc, tagi FROM fts WHERE rowid = ?", (rowid,)).fetchone()
+                self.db.execute("UPDATE fts SET klucze = ?, plaskie = ? WHERE rowid = ?",
+                                (klucze, _plaskie(*pola, klucze), rowid))
         for rel, klucze in zmiana.items():
             self._zapisz_odcisk(rel, klucze)
+
+    def _dodaj_fts(self, sciezka: str, tytul: str, streszczenie: str, tresc: str, tagi: str, klucze: str) -> None:
+        self.db.execute("INSERT INTO fts(sciezka, tytul, streszczenie, tresc, tagi, klucze, plaskie) VALUES (?,?,?,?,?,?,?)",
+                        (sciezka, tytul, streszczenie, tresc, tagi, klucze, _plaskie(tytul, streszczenie, tresc, tagi, klucze)))
 
     def _dodaj_sekcje(self, n: Notatka, klucze: str) -> None:
         """Sekcje `## ` długiej notatki jako osobne wpisy indeksu (`ścieżka#Sekcja`: FTS, wektory, wyniki szukania):
@@ -1561,8 +1580,7 @@ class Indeks:
             self.db.execute("INSERT OR REPLACE INTO sekcje VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                             (s, n.sciezka, n.mtime, n.rozmiar, f"{n.tytul}: {nazwa}", stresz, n.typ, str(n.fm.get("status") or ""),
                              str(n.fm.get("agent") or ""), n.folder, str(n.fm.get("zmieniono") or "")))
-            self.db.execute("INSERT INTO fts(sciezka, tytul, streszczenie, tresc, tagi, klucze) VALUES (?,?,?,?,?,?)",
-                            (s, f"{n.tytul}: {nazwa}", stresz, tekst, "", klucze))
+            self._dodaj_fts(s, f"{n.tytul}: {nazwa}", stresz, tekst, "", klucze)
 
     def _usun_sekcje(self, rodzic: str) -> None:
         for (s,) in self.db.execute("SELECT sciezka FROM sekcje WHERE rodzic = ?", (rodzic,)).fetchall():
@@ -1673,6 +1691,16 @@ class Indeks:
         notatki z zakresu, już w zapytaniu (BM25 z warunkiem SQL, wektory przefiltrowane), więc wyników jest do `limit`.
         Archiwum (notatki wycofane i zastąpione) tylko z `folder="archiwum"`: link i stara ścieżka prowadzą do następcy."""
         silnik = silnik if silnik in SILNIKI else SILNIK
+        if folder:
+            # Limit obu rankingów ma dotyczyć przecięcia folderu i uprawnień, a nie całego skarbca.
+            prefiks = folder.rstrip("/") + "/"
+            if not zakres or any(z.endswith("/") and prefiks.startswith(z) for z in zakres):
+                zakres = (prefiks,)
+            else:
+                zakres = tuple(z for z in zakres if z.startswith(prefiks))
+                if not zakres:
+                    self.silnik = "slowa"
+                    return []
         wek = None
         if wektory is not None and silnik != "slowa":
             n = WEKTOROW_HYBRYDY if silnik == "hybryda" else WEKTOROW_W_RANKINGU
@@ -2031,6 +2059,11 @@ class KlientWektorow:
         """{"model", "wymiar", "pid", "od"} działającej usługi albo None."""
         w = self._zapytaj("GET", "/zdrowie", czas_s=czas_s)
         return w if w and w.get("model") == self.model else None
+
+    def przygotuj_pytanie(self, klucz: str, nr: int, tekst: str) -> bool:
+        teksty = [f"query: {z}" for z in zdania_zapytania(tekst)] if tekst else []
+        r = self._zapytaj("POST", "/szkic", {"klucz": klucz, "nr": nr, "teksty": teksty})
+        return bool(r and r.get("model") == self.model and r.get("ok"))
 
     def osadz(self, teksty: list[str], czas_s: float | None = None) -> list[array.array] | None:
         """Znormalizowane wektory tekstów (z prefiksami e5: „query: ”, „passage: ”) albo None."""
@@ -3864,7 +3897,8 @@ def zasiej(sk: Skarbiec, fleet: dict | None, docs: Path | None, schema: Path | N
 # ------------------------------------------------------------------------------------------------ szkice i orzeczenia
 
 def zapisz_szkic(sk: Skarbiec, typ: str, tytul: str, tresc: str, zrodlo: str, agent: str = "", tagi: list | None = None,
-                 linki: list | None = None, skad: str = "", marka: str = "", sygnatury_bledu: list | None = None) -> str:
+                 linki: list | None = None, skad: str = "", marka: str = "", sygnatury_bledu: list | None = None,
+                 temat: str = "") -> str:
     """Szkic w skrzynka/. `marka`: szkic agenta biznesowego (kompilacja kładzie notatki tylko w `brands/<marka>/` albo
     `agenci/<agent>/`). Typ `blad` (księga błędów) wymaga sygnatur (dosłowne fragmenty komunikatu albo `/wyrażenie/`)
     i akapitu „Jak poprawnie:” w treści."""
@@ -3875,7 +3909,7 @@ def zapisz_szkic(sk: Skarbiec, typ: str, tytul: str, tresc: str, zrodlo: str, ag
     if not zrodlo.strip():
         raise ValueError("szkic musi mieć źródło (karta, rozmowa, plik, adres)")
     syg = sygnatury({"sygnatury": list(sygnatury_bledu or [])})
-    sekret = zawiera_sekret("\n".join([tytul, tresc, *syg]))
+    sekret = zawiera_sekret("\n".join([tytul, tresc, temat, *syg]))
     if sekret:
         raise ValueError(f"szkic zawiera sekret ({sekret}); sekrety nigdy nie trafiają do skarbca")
     if typ == "blad":
@@ -3890,10 +3924,13 @@ def zapisz_szkic(sk: Skarbiec, typ: str, tytul: str, tresc: str, zrodlo: str, ag
                              "„Jak poprawnie: …” (konkretny następny krok)")
     elif syg:
         raise ValueError("`sygnatury` ma tylko szkic błędu (typ blad)")
-    skrot = hashlib.sha1(f"{tytul}{tresc}{dzis()}".encode()).hexdigest()[:6]
+    tozsamosc = (tytul, tresc, dzis(), agent, skad, marka, temat)
+    skrot = hashlib.sha256(json.dumps(tozsamosc, ensure_ascii=False).encode()).hexdigest()[:12]
     rel = f"skrzynka/{dzis()}-{slug_ascii(agent or 'agent', 16)}-{slug_ascii(tytul)}-{skrot}"
     fm = {"szkic": True, "typ": typ, "tytul": tytul.strip(), "agent": agent or "", "zrodlo": zrodlo.strip(), "utworzono": dzis(),
           "skad": skad or "", "tagi": tagi or [], "linki": linki or []}
+    if temat:
+        fm["temat"] = temat
     if syg:
         fm["sygnatury"] = syg
     if marka:

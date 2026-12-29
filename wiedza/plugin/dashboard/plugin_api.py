@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import json
 import os
 import sys
 from pathlib import Path
@@ -94,6 +95,31 @@ async def graph():
 @router.get("/search")
 async def search(q: str, folder: str = "", limit: int = 12):
     return {"wyniki": await _w(PANEL.search, q, folder or None, limit)}
+
+
+@router.post("/szkic")
+async def szkic(request: Request):
+    """Przygotowanie wyszukiwania w RAM. Nie zwracamy notatek ani nie zapisujemy tekstu."""
+    dane = bytearray()
+    async for fragment in request.stream():
+        if len(dane) + len(fragment) > 32768:
+            raise HTTPException(413)
+        dane.extend(fragment)
+    try:
+        body = json.loads(dane)
+    except ValueError:
+        raise HTTPException(400) from None
+    if not isinstance(body, dict):
+        raise HTTPException(400)
+    klucz, nr, tekst = body.get("klucz"), body.get("nr"), body.get("tekst")
+    if (not isinstance(klucz, str) or not 1 <= len(klucz) <= 64 or type(nr) is not int or nr < 0
+            or not isinstance(tekst, str) or len(tekst) > 4096):
+        raise HTTPException(400)
+    if tekst and (tekst.lstrip().startswith("/") or PANEL.lib.zawiera_sekret(tekst)):
+        tekst = ""
+    klient = PANEL.lib.KlientWektorow(PANEL.sk.stan)
+    ok = klient.dostepny and await asyncio.to_thread(klient.przygotuj_pytanie, klucz, nr, tekst)
+    return {"ok": ok}
 
 
 @router.post("/remark")

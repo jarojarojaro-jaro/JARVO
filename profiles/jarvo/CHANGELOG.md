@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Mózg znajduje także „Łódź” po wpisaniu „lodz”, szuka w wybranym folderze i przygotowuje pytanie podczas pisania bez zapisywania szkicu w skarbcu.
+- Wysiłek myślenia jest dostępny z licznika rozmowy, a jego odświeżanie nie pobiera już całej historii kroków.
 - Sprzątanie starych wersji po `jarvo update` nigdy nie usuwa działającego środowiska Hermesa.
 - W rozmowie o karcie graficznej słowo „karta” zostaje kartą.
 - Komputer Jarva czeka na wczytanie ramki płatności, a niewczytaną oznacza i nie klika w nią.
