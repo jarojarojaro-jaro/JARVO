@@ -2,6 +2,7 @@
 (komputer/jarvo_cua.py)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import sys
@@ -99,6 +100,39 @@ def test_cofniecie_tylko_przed_uzyciem(tmp_path, uzyta):
         assert zgoda_karty.zgoda_platnosci(tmp_path, "sklep.test") is None
         with pytest.raises(zgoda_karty.RozstrzygnietaProsba):
             zapisz(False)
+
+
+@pytest.mark.parametrize("wariant", ["odmowa", "wygasla", "uszkodzona", "brak", "inny_watek", "inny_agent", "nowsza"])
+def test_niewazne_klikniecie_nie_staje_sie_zwyklym_poleceniem(tmp_path, wariant):
+    from hq.plugin.rozmowy import Rozmowy
+
+    tryb = tmp_path / "jarvo/konfig/platnosci-na-polecenie"
+    tryb.parent.mkdir(parents=True)
+    tryb.touch()
+    db = Rozmowy(tmp_path / "jarvo/state/rozmowy.db")
+    db.migruj()
+    try:
+        wid = db.utworz_watek()["id"]
+        zrodlo = ("w_inny" if wariant == "inny_watek" else wid) + ":zakup"
+        z = zgoda_karty.zapisz_zgode_platnosci(
+            tmp_path, "5 PLN", "sklep.test", zrodlo=zrodlo, teraz=1000 if wariant == "wygasla" else None,
+            adresat="jarvo-web" if wariant == "inny_agent" else "jarvo")
+        wpis = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="Tak", klucz=z["id"])
+        db.dodaj_przebieg(watek_id=wid, wpis_id=wpis["id"], agent="jarvo", sesja_id="zakup", stan="pracuje")
+        rozmowa = hashlib.sha256(b"zakup").hexdigest()[:16]
+        if wariant in {"odmowa", "brak", "uszkodzona", "nowsza"}:
+            assert zgoda_karty.polecenie_rozmowy(tmp_path, rozmowa) == z["id"]
+        if wariant == "odmowa":
+            zgoda_karty.zapisz_zgode_platnosci(tmp_path, "5 PLN", "sklep.test", zrodlo=zrodlo, odmowa=True)
+        elif wariant == "uszkodzona":
+            (tmp_path / zgoda_karty.PLIK_PLATNOSCI).write_text("[", encoding="utf-8")
+        elif wariant == "brak":
+            zgoda_karty.wycofaj_zgode_platnosci(tmp_path, z["id"])
+        elif wariant == "nowsza":
+            zgoda_karty.zapisz_zgode_platnosci(tmp_path, "6 PLN", "sklep.test", zrodlo=wid + ":inny")
+        assert zgoda_karty.polecenie_rozmowy(tmp_path, rozmowa) is None
+    finally:
+        db.zamknij()
 
 
 def test_cofniecie_po_korekcie_zegara(tmp_path):

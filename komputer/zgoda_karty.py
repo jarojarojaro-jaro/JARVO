@@ -429,8 +429,10 @@ def polecenie_rozmowy(dane: Path | None, rozmowa: str | None) -> str | None:
                     # Kliknięta zgoda jest jednorazowa, a dalsze kroki tej samej tury (3-D Secure, CVV, ponowienie)
                     # idą jak zwykłe polecenie właściciela.
                     z = zgoda_platnosci(dane)
-                    if (z and z["id"] == klucz and z["zrodlo"].startswith(wid + ":")
-                            and z.get("adresat") == "jarvo" and z["uzyta_at"] is None):
+                    if not (z and z["id"] == klucz and z["zrodlo"].startswith(wid + ":")
+                            and z.get("adresat") == "jarvo"):
+                        return None
+                    if z["uzyta_at"] is None:
                         return klucz
                 return pid
         finally:

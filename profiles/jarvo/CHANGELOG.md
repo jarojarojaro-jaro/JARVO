@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Cofnięte, wygasłe lub nieczytelne potwierdzenie płatności nie działa jak nowe polecenie właściciela.
+
 - W wąskim oknie przyciski adresata i modelu nie nachodzą na siebie, a odznaka w menu telefonu ma większe pole dotyku.
 
 - Zaproszenie do pierwszego spotkania i rozpoczęcia prawdziwej pracy widać w zwykłej rozmowie, ale nie w próbnej.

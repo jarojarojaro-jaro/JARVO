@@ -300,6 +300,7 @@ na przycisku. Model ocenia polecenie, sklep i kwotę, więc błędna interpretac
 Tryb nie obejmuje zadań z listy ani innych agentów. Komputer nie blokuje w tej turze żadnego kliknięcia płatności
 (kolejna próba, CVV i potwierdzenie po 3-D Secure, kwota, strona), tylko zapisuje każdą próbę w historii (decyzja JARO 19.12).
 Tryb działa na kolejnych stronach HTTPS, również po przejściu do pośrednika i w turze z aktywnego potwierdzenia w tej rozmowie.
+Gdy turę uruchomiło kliknięcie zgody, musi ona pozostać ważna dla Jarva i tej rozmowy, także przy dokończeniu płatności.
 Historia innych poleceń na tej samej domenie nie blokuje zakupu. Przed nowym poleceniem sprawdź stan poprzedniego zamówienia:
 nowa wiadomość może uruchomić kolejne obciążenie. Zasady zgody na domenę poniżej dotyczą trybu standardowego.
 Wybór dostawy i metody płatności oraz „Kup teraz” nie trafiają do historii prób.
