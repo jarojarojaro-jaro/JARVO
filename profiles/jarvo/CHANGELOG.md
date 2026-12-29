@@ -2,6 +2,9 @@
 
 ## Niewydane
 
+- Brief uwzględnia strefę czasową przy terminie i nie przywraca spóźnionych pytań z kolejnego raportu.
+- Diagnoza telefonu wskazuje sposób naprawy ustawień, a lista dostawców obsługuje adresy IPv6.
+
 - Przypomnienia o tej samej nazwie wracają do swoich rozmów, a po przerwaniu harmonogramu widać, czy zadanie rzeczywiście udało się nadrobić.
 - Z Osi floty otworzysz właściwą rozmowę także po zakończeniu przypomnienia.
 - Zgoda na AppleScript nie obejmuje pozostałych czynności wpisanych w tym samym poleceniu.

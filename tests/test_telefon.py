@@ -154,6 +154,50 @@ def lista_dostawcow(inst, tresc) -> Path:
     return plik
 
 
+def test_lokalni_dostawcy_w_profilu_i_diagnozie(inst):
+    lista = [{"url": url, "model": "m", "key_env": "K"} for url in (
+        "http://localhost:8000", "http://127.0.0.1/v1", "http://[::1]:8080/v1", "https://[2001:db8::2]/api")]
+    lista_dostawcow(inst, lista)
+    assert wlacz(inst) == 0
+    assert json.loads(wpis(inst, "jarvo")["env"]["PHONEUSE_TASK_PROVIDERS"]) == lista
+    nazwy = ["localhost", "127.0.0.1", "::1", "2001:db8::2"]
+    assert telefon.opis_stanu(inst.u)["szybcy_dostawcy"] == nazwy
+    assert ", ".join(nazwy) in telefon.sprawdzenia(inst.u)[0]["opis"]
+
+
+@pytest.mark.parametrize("adres", [
+    "api\nsekret", "api/v 1", "api\t", "api:0", "api:", "api:65536", "api:abc", "api\\x",
+    "[::1]x", "[::1", "[1:::2]", "999.1.1.1", "a..b", "api/%xx", "user:sekret@api", "api?sekret", "api/#sekret",
+])
+def test_zly_adres_uniewaznia_cala_liste(inst, adres):
+    lista_dostawcow(inst, [SZYBKI, {**SZYBKI, "url": "https://" + adres}])
+    lista, blad = telefon.szybcy_dostawcy(inst.u)
+    assert not lista and "nr 2" in blad and "sekret" not in blad
+
+
+@pytest.mark.parametrize("jezyk,popraw,aktualizuj", [
+    ("pl", "Popraw", "Zaktualizuj PHONEUSE"), ("en", "Fix", "Update PHONEUSE")])
+def test_doctor_rada_dla_listy_i_sterownika(inst, monkeypatch, capsys, jezyk, popraw, aktualizuj):
+    monkeypatch.setenv("JARVO_JEZYK", jezyk)
+    lista_dostawcow(inst, [{**SZYBKI, "url": "https://api/v1?key=sekret"}])
+    assert wlacz(inst) == 0 and jarvo(inst, "status", "--json") == 0
+    w = telefon.sprawdzenia(inst.u)[0]
+    assert w["stan"] == "uwaga" and popraw in w["rada"] and "jarvo telefon on" in w["rada"]
+    assert "sekret" not in str(w) + "".join(capsys.readouterr())
+    lista_dostawcow(inst, [SZYBKI])
+    (inst.phoneuse / "tools" / "phone_mcp.py").write_text("# old", encoding="utf-8")
+    w = telefon.sprawdzenia(inst.u)[0]
+    assert w["stan"] == "uwaga" and aktualizuj in w["rada"] and "jarvo telefon on" in w["rada"]
+
+
+def test_restart_domyslnie_w_jezyku_uzytkownika(inst, monkeypatch, capsys):
+    monkeypatch.setenv("JARVO_JEZYK", "en")
+    assert telefon.restart_gdy_wolno(inst.u, "Local AI") == 0
+    assert "gateway was restarted" in capsys.readouterr().out
+    assert telefon.restart_gdy_wolno(inst.u, "Local AI", jezyk="pl") == 0
+    assert "Brama Jarva zrestartowana" in capsys.readouterr().out
+
+
 def test_wykonawca_pyta_najpierw_szybkich_dostawcow(inst, capsys):
     """Lista z konfig/telefon-wykonawcy.json idzie do serwera (klucze zostają w swoich plikach), a dostawca głównego
     modelu stoi za nią jako zapas; zmiana modelu profilu zmienia zapas przy następnym zapisie."""

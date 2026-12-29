@@ -5,6 +5,8 @@ import io
 import json
 import time
 
+import pytest
+
 from jarvo import flota, local_ai, sciezki, telefon
 from jarvo.sciezki import Uklad
 
@@ -45,8 +47,10 @@ def test_wpis_trafia_do_wszystkich_profili_tylko_po_wlaczeniu(tmp_path, monkeypa
     assert flota.ustawienia_profili(u, ["jarvo"])["wszystkie"]["providers.local-ai"]["enabled"] is False
 
 
-def test_restart_bramy_czeka_na_rozmowe_w_toku(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("jezyk,komunikat", [("pl", "trwa praca (Jarvo: rozmowa)"), ("en", "agents are working (Jarvo: conversation)")])
+def test_restart_bramy_czeka_na_rozmowe_w_toku(tmp_path, monkeypatch, capsys, jezyk, komunikat):
     """29.11: restart po `jarvo local-ai on` przerwał turę Jarva, bo patrzył tylko na karty kanbana."""
+    monkeypatch.setenv("JARVO_JEZYK", jezyk)
     u = _uklad(tmp_path)
     monkeypatch.setattr(telefon, "karty_w_toku", lambda u_: [])
     restarty = []
@@ -55,7 +59,7 @@ def test_restart_bramy_czeka_na_rozmowe_w_toku(tmp_path, monkeypatch, capsys):
     praca.parent.mkdir(parents=True)
     praca.write_text(json.dumps({"aktywne": 1, "opis": ["Jarvo: rozmowa"], "at": time.time()}))
     assert telefon.restart_gdy_wolno(u, "Local AI") == 0 and not restarty
-    assert "trwa praca (Jarvo: rozmowa)" in capsys.readouterr().out
+    assert komunikat in capsys.readouterr().out
     praca.write_text(json.dumps({"aktywne": 1, "opis": ["s:op: rozmowa"], "at": time.time()}))   # sesja omp bez bramy
     assert telefon.restart_gdy_wolno(u, "Local AI") == 0 and restarty == [1]
 

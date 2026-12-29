@@ -785,6 +785,36 @@ def test_nieprzejrzany_brief_czeka_po_polnocy_a_raport_nie_wraca_nazajutrz(p):
     assert any("Nic się nie zmieniło" in t for t in raporty) and not any("Fireworks" in t for t in raporty)
 
 
+@pytest.mark.parametrize("stare, aktualne", [
+    ("Kiroween: wysłać zgłoszenie do 24.12 07:30?", "Sprawdzono 24.12 07:30, kupić bilet na koncert?"),
+    ("Kiroween: submit by Dec 24, 7:30 AM?", "Checked Dec 24, 7:30 AM, should we buy concert tickets?"),
+])
+def test_spozniony_brief_nie_przywraca_pytania_po_terminie(p, stare, aktualne):
+    p.teraz = czas(8.5)
+    p.raport(f"Do decyzji:\n1. {stare}", ts=czas(6.8))
+    p.raport(f"Czeka na Ciebie (2 decyzje):\n1. {stare}\n2. {aktualne}", "jarvo", ts=czas(7.8))
+    p.redaguj(PUSTO)
+    p.a.zapisz_brief()
+    assert [(q["pl"], q["termin"]) for k in p.lista()["wierzch"] for q in k["pytania"]] == [(aktualne, None)]
+
+
+def test_pytania_wygasaja_w_strefie_terminu(p):
+    p.teraz = czas(8.5)
+    pt = "Orion: submit by 8pm PT?"
+    sgt = "Alpha: wysłać zgłoszenie do 24.12 16:00 SGT?"
+    p.raport(f"Do decyzji:\n1. {pt}\n2. {sgt}", ts=czas(7))
+    p.redaguj(PUSTO)
+    p.a.zapisz_brief()
+    def pytania():
+        return {q["pl"]: q["termin"] for k in p.lista()["wierzch"] for q in k["pytania"]}
+    koniec = dt.datetime(2026, 12, 25, 4, tzinfo=dt.timezone.utc).timestamp()
+    assert pytania() == {pt: koniec, sgt: koniec - 20 * GODZ}
+    p.teraz = koniec - 1
+    assert pytania() == {pt: koniec}
+    p.teraz = koniec + 1
+    assert not pytania()
+
+
 def test_pytanie_ktorego_redaktor_nie_zabral_ma_w_briefie_przyciski(p):
     pytania = ["Zapłacić 1200 zł?", "Kiroween: wysłać zgłoszenie do 24.12 7:30?", "Backup zrobiony w nocy."]
     p.raport("Do decyzji:\n" + "\n".join(f"{i}. {t}" for i, t in enumerate(pytania, 1)))

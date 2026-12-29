@@ -60,6 +60,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import importlib.util
+import ipaddress
 import json
 import math
 import os
@@ -186,7 +187,32 @@ WYKONAWCA = {"commandcode": ("https://api.commandcode.ai/provider/v1", "COMMANDC
 # tools/README.md); klucz wskazują key_env i key_file, więc wpis profilu go nie zawiera
 DOSTAWCY_WYKONAWCY = ("jarvo", "konfig", "telefon-wykonawcy.json")
 LISTA_DOSTAWCOW = "PHONEUSE_TASK_PROVIDERS"
-HOST_DOSTAWCY = re.compile(r"https?://(?:[^/@\s]*@)?([^/\s:@]+)")
+# Bazowy URL API: bez danych logowania, zapytania i fragmentu. Sprawdzamy surowy tekst,
+# bo urlsplit usuwa m.in. tabulatory i znaki końca wiersza.
+_ADRES_DOSTAWCY = re.compile(
+    r"https?://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(?::([0-9]{1,5}))?"
+    r"(?:/(?:[A-Za-z0-9._~!$&'()*+,;=:@/-]|%[0-9a-fA-F]{2})*)?"
+)
+
+
+def _host_dostawcy(url: str) -> str:
+    m = _ADRES_DOSTAWCY.fullmatch(url)
+    if not m or (m[2] and not 1 <= int(m[2]) <= 65535):
+        return ""
+    host = m[1]
+    try:
+        if host.startswith("["):
+            ipaddress.IPv6Address(host[1:-1])
+            return host[1:-1]
+        if re.fullmatch(r"[0-9.]+", host):
+            ipaddress.IPv4Address(host)
+        elif len(host.removesuffix(".")) > 253 or not all(
+                re.fullmatch(r"(?!-)[A-Za-z0-9-]{1,63}(?<!-)", czesc)
+                for czesc in host.removesuffix(".").split(".")):
+            return ""
+    except ValueError:
+        return ""
+    return host
 
 
 def _dostawca_dobry(d) -> bool:
@@ -196,7 +222,7 @@ def _dostawca_dobry(d) -> bool:
     if not isinstance(d, dict) or not all(map(napis, ("url", "model", "key_env"))):
         return False
     first_s, extra = d.get("first_s", 1), d.get("extra")
-    return bool(HOST_DOSTAWCY.match(d["url"]) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", d["key_env"])
+    return bool(_host_dostawcy(d["url"]) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", d["key_env"])
                 and all(k not in d or napis(k) for k in ("name", "key_file")) and (extra is None or isinstance(extra, dict))
                 and type(first_s) in (int, float) and 0 < first_s < 3600)
 
@@ -225,7 +251,7 @@ def szybcy_dostawcy(u: Uklad) -> tuple[list[dict], str]:
 
 
 def _nazwy(dostawcy: list[dict]) -> list[str]:
-    return [d.get("name") or HOST_DOSTAWCY.match(d["url"])[1] for d in dostawcy]
+    return [d.get("name") or _host_dostawcy(d["url"]) for d in dostawcy]
 
 
 def _tekst_listy(dostawcy: list[dict]) -> str:
@@ -502,8 +528,10 @@ _RESTART_OPIS = {
 }
 
 
-def restart_gdy_wolno(u: Uklad, co: str, *, jezyk: str = "pl") -> int:
+def restart_gdy_wolno(u: Uklad, co: str, *, jezyk: str | None = None) -> int:
     """`restart_bramy_gdy_wolno` z komunikatem w terminalu; 1 tylko wtedy, gdy restart się nie udał."""
+    if jezyk is None:
+        jezyk = angielski.jezyk()
     wynik, opis = restart_bramy_gdy_wolno(u)
     if jezyk == "en":
         opis = szczegol_en(wynik, opis)
@@ -539,22 +567,18 @@ def _zla_nazwa(telefon: str, przed: str = "") -> int:
     return 2
 
 
-def uwaga_o_liscie(u: Uklad, serwer: Path | str | None) -> str:
-    """Dlaczego lista szybkich dostawców nie zadziała: błąd w pliku albo PHONEUSE bez jej obsługi; "" = działa lub jej
-    nie ma."""
-    dostawcy, blad = szybcy_dostawcy(u)
+def _uwaga_o_liscie(serwer: Path | str | None, dostawcy: list[dict], blad: str) -> tuple[str, str] | None:
     plik = "konfig/" + DOSTAWCY_WYKONAWCY[-1]
     if blad:
-        return _w_jezyku(f"lista szybkich dostawców {plik}: {blad}. Popraw ją i ponów jarvo telefon on; ta wersja listy "
-                         "nie trafi do narzędzia `task`",
-                         f"the list of fast providers {plik}: {blad}. Fix it and run jarvo telefon on again; this "
-                         "version of the list will not reach the `task` tool")
+        return (_w_jezyku(f"lista szybkich dostawców {plik}: {blad}. Ta wersja listy nie trafi do narzędzia `task`",
+                          f"the list of fast providers {plik}: {blad}. This version will not reach the `task` tool"),
+                _w_jezyku("Popraw listę i ponów jarvo telefon on", "Fix the list and run jarvo telefon on again"))
     if dostawcy and not sterownik_zna_liste(serwer):
-        return _w_jezyku(f"ta wersja PHONEUSE nie obsługuje listy szybkich dostawców ({plik}), więc `task` ich nie pyta. "
-                         "Zaktualizuj PHONEUSE i ponów jarvo telefon on",
-                         f"this version of PHONEUSE does not support the list of fast providers ({plik}), so `task` does "
-                         "not ask them. Update PHONEUSE and run jarvo telefon on again")
-    return ""
+        return (_w_jezyku(f"ta wersja PHONEUSE nie obsługuje listy szybkich dostawców ({plik}), więc `task` ich nie pyta",
+                          f"this version of PHONEUSE does not support the list of fast providers ({plik}), so `task` "
+                          "does not ask them"),
+                _w_jezyku("Zaktualizuj PHONEUSE i ponów jarvo telefon on", "Update PHONEUSE and run jarvo telefon on again"))
+    return None
 
 
 def polecenie_on(u: Uklad, a, _reszta=(), _ot=None) -> int:
@@ -576,8 +600,8 @@ def polecenie_on(u: Uklad, a, _reszta=(), _ot=None) -> int:
     zapisz_stan(u, st)
     print(_w_jezyku(f"Telefon dla floty włączony: serwer MCP {serwer} ({python}).",
                     f"Phones for the team are on: MCP server {serwer} ({python})."))
-    if uwaga := uwaga_o_liscie(u, serwer):
-        print(_w_jezyku("Uwaga: ", "Note: ") + uwaga + ".", file=sys.stderr)
+    if uwaga := _uwaga_o_liscie(serwer, *szybcy_dostawcy(u)):
+        print(_w_jezyku("Uwaga: ", "Note: ") + ". ".join(uwaga) + ".", file=sys.stderr)
     try:
         zmienione = ustaw_w_profilach(u, klucze_profili(u))
     except BladTelefonu as e:
@@ -641,7 +665,7 @@ def _zly_profil(profil: str) -> bool:
 
 
 def _restart(u: Uklad, co_pl: str, co_en: str) -> int:
-    return restart_gdy_wolno(u, _w_jezyku(co_pl, co_en), jezyk=angielski.jezyk())
+    return restart_gdy_wolno(u, _w_jezyku(co_pl, co_en))
 
 
 def polecenie_przydziel(u: Uklad, a, _reszta=(), _ot=None) -> int:
@@ -724,12 +748,13 @@ def opis_stanu(u: Uklad) -> dict:
         profile, blad_profili = wpisy_w_profilach(u), None
     except (BladTelefonu, ValueError, IndexError) as e:
         profile, blad_profili = None, str(e)
-    szybcy = szybcy_dostawcy(u)[0]
+    szybcy, blad = szybcy_dostawcy(u)
+    uwaga = _uwaga_o_liscie(serwer, szybcy, blad)
     # wpisy profili, w których stoi inna lista niż w pliku
     stare = [ag for ag, w in (profile or {}).items() if isinstance(w, dict) and w.get("enabled") is not False
              and ((w.get("env") or {}).get(LISTA_DOSTAWCOW) or "") != (_tekst_listy(szybcy) if szybcy else "")]
     return {"wlaczony": bool(st.get("wlaczony")), "wlaczano": bool(st), "kiedy": st.get("kiedy"),
-            "szybcy_dostawcy": _nazwy(szybcy), "uwaga_dostawcow": uwaga_o_liscie(u, serwer) or None,
+            "szybcy_dostawcy": _nazwy(szybcy), "uwaga_dostawcow": ". ".join(uwaga) if uwaga else None,
             "stara_lista": stare,
             "python": str(python), "python_jest": python.is_file(), "sdk": wersja, "blad_sdk": blad_sdk or None,
             "serwer": str(serwer) if serwer else None, "serwer_jest": bool(serwer and serwer.is_file()),
@@ -1007,10 +1032,11 @@ def sprawdzenia(u: Uklad, ot=None) -> list[dict]:
         return [_wynik("telefon (PHONEUSE)", "uwaga", blad, _w_jezyku(
             "Potem jarvo telefon on --phoneuse <katalog PHONEUSE> albo jarvo telefon off.",
             "Then jarvo telefon on --phoneuse <PHONEUSE folder> or jarvo telefon off."))]
-    if uwaga := uwaga_o_liscie(u, serwer):
-        return [_wynik("telefon (PHONEUSE)", "uwaga", uwaga)]
+    dostawcy, blad = szybcy_dostawcy(u)
+    if uwaga := _uwaga_o_liscie(serwer, dostawcy, blad):
+        return [_wynik("telefon (PHONEUSE)", "uwaga", *uwaga)]
     przydzialy_ = ", ".join(f"{ag} → {tel}" for ag, tel in przydzialy(st).items())
-    szybcy = ", ".join(_nazwy(szybcy_dostawcy(u)[0]))
+    szybcy = ", ".join(_nazwy(dostawcy))
     return [_wynik("telefon (PHONEUSE)", "ok",
                    _w_jezyku(f"serwer MCP {SERWER} włączony: jarvo, wszystkie narzędzia",
                              f"MCP server {SERWER} is on: jarvo, all tools")

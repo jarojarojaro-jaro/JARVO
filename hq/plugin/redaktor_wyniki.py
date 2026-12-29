@@ -241,9 +241,6 @@ ZAPRZECZONE = re.compile(
 # „27.12 23:59 SGT = 17:59 CET”, „28.12 23:59 PST = 29.12 07:59 czasu PL”: agent przeliczył już termin na czas właściciela.
 PO_POLSKU = re.compile(
     r"(?:=|\bczyli|\bi\.e\.,?|\bthat is)\s*([^=\n]{0,24}?\d{1,2}(?::\d{2})?(?: ?[ap]m)?)\s*(?:CET|CEST|czasu P|PL\b)", re.I)
-# Godzina ze strefą zaraz za nią: „23:59 EST”, „11:59 PM (PST)”, „20:00 UTC+2”.
-STREFA = re.compile(
-    r"(?:\d|[APap][Mm]) ?(\(?)(CEST|CET|UTC|GMT|EST|EDT|CST|CDT|PST|PDT|AoE|AOE|SGT)\b(?:([+-])(\d{1,2})\b)?")
 # Uwaga o czymś innym, dopisana do odpowiedzi.
 PRZY_OKAZJI = re.compile(r"^\W*(?:przy okazji|poza tym|by the way|also,|unrelated)", re.I)
 ADRES = re.compile(r"https://[^\s)>\]„”,]+")
@@ -263,7 +260,6 @@ STANY = [(stan, re.compile(f"^(?:{w})[.!]?$", re.I)) for stan, w in (
                   r"not (?:done|sent|submitted|finished)|undone|failed"),
     (ROBI_DALEJ, r"w toku|jeszcze nie(?: zrobione)?|(?:zrobione )?cz[ęe][śs]ciowo(?: zrobione)?|in progress|"
                  r"not (?:done )?yet|(?:partly|partially)(?: done)?"))]
-STREFY = {"EST": -5, "EDT": -4, "CST": -6, "CDT": -5, "PST": -8, "PDT": -7, "AoE": -12, "AOE": -12, "SGT": 8}
 KROTKA_NAZWA = re.compile(r"\b(?=[^\W\d_])(\w)\w{1,3} (?:Winter|Challenge|Hackathon|Makeathon)\b")
 # Słowa z nazw wielu konkursów i miesiące: same nie mówią, o który chodzi.
 _NIE_NAZWY = red.WSPOLNE_NAZWY | {"jarvo", "github", "google", "linkedin", "turnstile"}
@@ -299,17 +295,8 @@ def _data_iso(t: str) -> float | None:
         return None
 
 
-def _utc(t: dt.datetime) -> float:
-    return t.replace(tzinfo=dt.timezone.utc).timestamp()
-
-
 def _czas_polski(t: dt.datetime) -> float:
-    """Chwila z zegara w Polsce: „CET” i „czasu PL” znaczą to samo także na komputerze w innej strefie. Lato trwa od ostatniej
-    niedzieli marca do ostatniej niedzieli października, a „CET” pisane latem to czas letni."""
-    def ostatnia_niedziela(miesiac):
-        koniec = dt.date(t.year, miesiac, 31)
-        return koniec - dt.timedelta(days=koniec.isoweekday() % 7)
-    return _utc(t) - (7200 if ostatnia_niedziela(3) <= t.date() < ostatnia_niedziela(10) else 3600)
+    return red.czas_regionu(t, "CET")
 
 
 def _najblizsza(chwile, ts: float) -> float | None:
@@ -322,7 +309,15 @@ def _dokladny(linia: str, ts: float) -> float | None:
     """Termin z datą i godziną, przy którym stoi strefa albo czas już przeliczony na czas właściciela. Agent myli się przy
     przeliczaniu o godzinę (27.12 23:59 SGT to 16:59 CET, a nie 17:59), więc z dwóch różnych zostaje wcześniejszy.
     „Sprawdziłem 26.12 08:15 UTC = 09:15 CET; rejestracja do 29.12 23:59 EST”: każda część zdania ma swój czas."""
-    return _najblizsza((_dokladny_w_czesci(c, ts) for c in linia.split(";")), ts)
+    def czesci():
+        for fragment in linia.split(";"):
+            od = 0
+            for m in PO_POLSKU.finditer(fragment):
+                yield fragment[od:m.end()]
+                od = m.end()
+            if od < len(fragment):
+                yield fragment[od:]
+    return _najblizsza((_dokladny_w_czesci(c, ts) for c in czesci()), ts)
 
 
 def _dokladny_w_czesci(linia: str, ts: float) -> float | None:
@@ -333,18 +328,7 @@ def _dokladny_w_czesci(linia: str, ts: float) -> float | None:
 
     po_polsku = PO_POLSKU.search(linia)
     tam = linia[:po_polsku.start()] if po_polsku else linia
-    od, strefy = 0, []
-    for c in STREFA.finditer(tam):
-        cel = z_godzina(tam[od:c.start(1)])
-        od = c.end()
-        if cel is None:
-            continue
-        if c[2].startswith("CE"):
-            strefy.append(_czas_polski(cel))
-        else:
-            godzin = STREFY.get(c[2], 0) + (-1 if c[3] == "-" else 1) * int(c[4] or 0)
-            strefy.append(_utc(cel) - godzin * 3600)
-    w_strefie = _najblizsza(strefy, ts)
+    w_strefie = _najblizsza(red.daty_w_strefach(tam, dzis), ts)
     przeliczony = None
     if po_polsku:
         cel, tam_ = z_godzina(po_polsku[1]), z_godzina(tam)

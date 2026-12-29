@@ -18,6 +18,7 @@ import os
 import re
 from functools import lru_cache
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 NA_WIERZCHU = 7               # tyle kart najwyżej stoi na wierzchu
 POPRZEDNICH = 6               # z tyloma ostatnimi wpisami tego samego źródła sito porównuje nowy wpis
@@ -232,8 +233,12 @@ INNY_DZIEN = re.compile(
     r"\b(?:pojutrz|poniedzia|wtor|środ|srod|czwart|piąt|piat|sobot|niedziel|(?:mon|tues|wednes|thurs|fri|satur|"
     r"sun)day|next week|tydzie|tygod|(?:pn|pon|wt|śr|sr|czw|(?-i:[Pp]t)|sob|nd|niedz|mon|tues?|wed|thu(?:rs?)?|fri|"
     r"sat|sun)\b)", re.I)
-# Strefa, w której ta sama godzina mija później niż u właściciela, najdalej o tyle (AoE).
-OBCA_STREFA = re.compile(r"\b(?i:utc|gmt|[pecm][sd]?t|aoe)\b")
+# PT/ET to czas miejscowy w dniu terminu, PST/EST to stałe przesunięcia.
+_STREFY = {"EST": -5, "EDT": -4, "CST": -6, "CDT": -5, "MST": -7, "MDT": -6, "PST": -8, "PDT": -7,
+           "AOE": -12, "SGT": 8, "IST": 5.5, "JST": 9, "UTC": 0, "GMT": 0}
+_REGIONY = {"PT": "America/Los_Angeles", "ET": "America/New_York", "CT": "America/Chicago", "MT": "America/Denver",
+            "CET": "Europe/Warsaw", "CEST": "Europe/Warsaw"}
+_STREFA = re.compile(rf"\s*\(?({'|'.join(_STREFY | _REGIONY)})\b(?:([+-])(\d{{1,2}})\b(?::([0-5]\d))?)?", re.I)
 ZOSTALO_GODZIN = re.compile(r"\((?:[^()]{0,40}, )?(\d{1,3}) h\b")
 ZA_ILE_GODZIN = re.compile(r"\b(\d{1,3}) ?h\b")
 DZISIAJ = re.compile(r"dzi[sś]|\b\d{1,2}:\d\d\b")
@@ -303,7 +308,6 @@ DATA = re.compile(
     r"\b(?:(\d{4})-(\d\d)-(\d\d)|(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?|"
     rf"(\d{{1,2}})(?:st|nd|rd|th)? (?:of )?({'|'.join(MIESIACE)}|{MIESIACE_EN})(?:,? (20\d\d))?|"
     rf"({MIESIACE_EN})\.? (\d{{1,2}})(?:st|nd|rd|th)?(?:,? (20\d\d))?)(?:\b|t)", re.I)
-OBCA_STREFA_H = 14            # strefa, w której ta sama godzina mija później niż u właściciela, najdalej o tyle (AoE)
 
 
 def _wzory_kwot() -> list:
@@ -632,7 +636,10 @@ def _miesiac(n: str) -> int:
 
 def daty(tekst: str, przy: dt.date) -> list[tuple[int, dt.date, dt.time | None]]:
     """Daty z tekstu: (gdzie się zaczyna, dzień, godzina zaraz za nią)."""
-    out = []
+    return [(od, d, g) for od, d, g, _ in _daty_z_koncem(tekst, przy)]
+
+
+def _daty_z_koncem(tekst, przy):
     for c in DATA.finditer(tekst):
         if c[1]:
             dzien = _data(c[1], c[2], c[3])
@@ -644,8 +651,43 @@ def daty(tekst: str, przy: dt.date) -> list[tuple[int, dt.date, dt.time | None]]
             dzien = data_z_tekstu(c[11], _miesiac(c[10]), c[12], przy)
         if dzien:
             g = GODZINA_ZA_DATA.search(tekst[c.end():c.end() + 40])
-            out.append((c.start(), dzien, _godzina(g.groups()) if g else None))
-    return out
+            yield c.start(), dzien, _godzina(g.groups()) if g else None, c.end() + (g.end() if g else 0)
+
+
+def czas_regionu(cel: dt.datetime, nazwa: str) -> float:
+    """Na Windows bez tzdata stosuj reguły UE i USA dla współczesnych terminów; jak ZoneInfo, pierwsza z dwóch godzin."""
+    try:
+        return cel.replace(tzinfo=ZoneInfo(_REGIONY[nazwa])).timestamp()
+    except ZoneInfoNotFoundError:
+        pass
+
+    def niedziela(miesiac, od, godzina):
+        d = dt.datetime(cel.year, miesiac, od, godzina)
+        return d + dt.timedelta(days=6 - d.weekday())
+
+    if nazwa in ("CET", "CEST"):
+        zima, lato = 1, niedziela(3, 25, 3) <= cel < niedziela(10, 25, 3)
+    else:
+        zima = _STREFY[nazwa[0] + "ST"]
+        lato = niedziela(3, 8, 3) <= cel < niedziela(11, 1, 2)
+    return cel.replace(tzinfo=dt.timezone.utc).timestamp() - (zima + lato) * 3600
+
+
+def chwila_w_strefie(cel: dt.datetime, tekst: str, koniec: int) -> float | None:
+    m = _STREFA.match(tekst, koniec)
+    if not m:
+        return None
+    nazwa = m[1].upper()
+    if nazwa in _REGIONY:
+        return czas_regionu(cel, nazwa)
+    minuty = int(m[3] or 0) * 60 + int(m[4] or 0)
+    return cel.replace(tzinfo=dt.timezone.utc).timestamp() - _STREFY[nazwa] * 3600 - (-1 if m[2] == "-" else 1) * minuty * 60
+
+
+def daty_w_strefach(tekst: str, przy: dt.date):
+    for _, d, g, koniec in _daty_z_koncem(tekst, przy):
+        if g and (t := chwila_w_strefie(dt.datetime.combine(d, g), tekst, koniec)) is not None:
+            yield t
 
 
 KONIEC_DNIA_G = dt.time(23, 59)
@@ -655,21 +697,37 @@ def termin_wiersza(linia: str, ts: float) -> float | None:
     """Termin z wiersza raportu napisanego o `ts`, dla strażnika zgubionych: ostatni z podanych, także sama godzina
     („submisja 23:59”) i data bez godziny („do 24.12”). Przy karcie tak nie wolno zgadywać: pomyłka chowa jej pytanie."""
     wpis = lokalnie(ts)
-    wszystkie = daty(linia, wpis.date())
+    pozniej = False
+    ostatni = None
+    for od, d, g, koniec in _daty_z_koncem(linia, wpis.date()):
+        pozniej |= d > wpis.date()
+        jawny = TERMIN_PRZED_DATA.search(linia[:od])
+        if not g and not jawny:
+            continue
+        cel = dt.datetime.combine(d, g or KONIEC_DNIA_G)
+        t = chwila_w_strefie(cel, linia, koniec)
+        if t is None:
+            t = chwila_lokalna(cel)
+        # Miniona godzina zdarzenia („sprawdzono 24.12 07:30”) nie zamyka nowego pytania.
+        if (jawny or t > ts) and (ostatni is None or t > ostatni):
+            ostatni = t
+    if ostatni is not None:
+        return ostatni
+    if m := ZOSTALO_GODZIN.search(linia):
+        return ts + int(m[1]) * 3600
     # „do 18:00, 29 grudnia”: godzina nie jest z dnia wpisu
-    pozniej = any(d > wpis.date() for _, d, _ in wszystkie)
-    cel = max((dt.datetime.combine(d, g or KONIEC_DNIA_G) for od, d, g in wszystkie
-               if g or TERMIN_PRZED_DATA.search(linia[:od])), default=None)
-    if cel is None and (m := ZOSTALO_GODZIN.search(linia)):
-        cel = wpis + dt.timedelta(hours=int(m[1]))
-    if cel is None:
-        m = TERMIN_GODZINA.search(linia)
-        g = (_godzina(m.groups()) if m else None) or (KONIEC_DNIA_G if KONIEC_DNIA.search(linia) else None)
-        if g and not pozniej and not INNY_DZIEN.search(linia):
-            cel = dt.datetime.combine(wpis.date() + dt.timedelta(days=bool(JUTRO.search(linia))), g)
-    if cel is None or cel <= wpis:
+    if pozniej or INNY_DZIEN.search(linia):
         return None
-    return chwila_lokalna(cel + dt.timedelta(hours=OBCA_STREFA_H if OBCA_STREFA.search(linia) else 0))
+    m = TERMIN_GODZINA.search(linia)
+    g = _godzina(m.groups()) if m else None
+    if not g:
+        m = KONIEC_DNIA.search(linia)
+        if not m:
+            return None
+        g = KONIEC_DNIA_G
+    cel = dt.datetime.combine(wpis.date() + dt.timedelta(days=bool(JUTRO.search(linia))), g)
+    t = chwila_w_strefie(cel, linia, m.end())
+    return chwila_lokalna(cel) if t is None else t
 
 
 def _poczatek_wpisu(linia: str) -> dt.datetime | None:

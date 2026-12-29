@@ -68,6 +68,7 @@ HTTPError
 HTTPSHandler
 HTTPServer
 IPv4Address
+IPv6Address
 InferenceSession
 JSONDecoder
 LPVOID

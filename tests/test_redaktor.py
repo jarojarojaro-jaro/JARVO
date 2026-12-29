@@ -597,7 +597,30 @@ STREFY = [
     ("Do 29.12 23:59 EST lub do 27.12 23:59 SGT = 17:59 CET.", 1798387140.0),
     ("Submit by Dec 27, 11:59 PM SGT; results Dec 29, 11:59 PM EST.", 1798387140.0),
     ("Sprawdziłem 26.12 08:15 UTC = 09:15 CET; rejestracja do 29.12 23:59 EST.", 1798606740.0),
+    ("Sprawdziłem 26.12 08:15 UTC = 09:15 CET, rejestracja do 29.12 23:59 EST.", 1798606740.0),
+    ("Checked Dec 26, 08:15 UTC = 09:15 CET. Submit by Dec 29, 11:59 PM PT.", 1798617540.0),
 ]
+
+
+@pytest.mark.parametrize("data, utc", [
+    ("2026-03-08 01:30 PT", "2026-03-08 09:30"),
+    ("2026-03-08 03:30 PT", "2026-03-08 10:30"),
+    ("2026-07-01 23:59 ET", "2026-07-02 03:59"),
+    ("2026-07-01 23:59 MST", "2026-07-02 06:59"),
+    ("2026-07-01 01:00 IST", "2026-06-30 19:30"),
+    ("2026-07-01 01:00 JST", "2026-06-30 16:00"),
+    ("2026-03-29 01:30 CET", "2026-03-29 00:30"),
+    ("2026-10-25 01:30 CEST", "2026-10-24 23:30"),
+])
+@pytest.mark.parametrize("bez_bazy", [False, True])
+def test_strefa_w_dniu_terminu(data, utc, bez_bazy, monkeypatch):
+    if bez_bazy:
+        def brak(nazwa):
+            raise red.ZoneInfoNotFoundError(nazwa)
+        monkeypatch.setattr(red, "ZoneInfo", brak)
+    t = dt.datetime.fromisoformat(utc).replace(tzinfo=dt.timezone.utc).timestamp()
+    assert los(f"RESULT 1: failed | blocked | {data}", ts=t - 86400)["termin"] == t
+    assert wyn.termin_pytania(f"Submit by {data}?", t + 60) == t
 
 
 def test_odpowiedz_na_kilka_pytan_rozlicza_kazde_osobno():
