@@ -907,6 +907,7 @@ def test_tura_ktora_omp_zaczal_sam_jest_w_stanie_jako_sama(w, at, monkeypatch):
 
 
 def test_bezczynny_proces_zamyka_sie(w, at, monkeypatch):
+    monkeypatch.setattr(so, "_starczy_na_czuwanie", lambda: False)
     monkeypatch.setattr(so, "BEZCZYNNA_S", 1.5)
     om.wyslij(w, "a", "k1")
     watek = w_tle(w)
@@ -923,6 +924,7 @@ def test_bezczynny_proces_zamyka_sie(w, at, monkeypatch):
 def test_bezczynny_proces_zostaje_gdy_podagent_pracuje(w, at, monkeypatch):
     """29.11: skrzynka zamknęła proces omp po 5 min bez tury i zabiła podagenta, który pracował dalej. Świeży
     transkrypt podagenta w katalogu sesji trzyma proces; stary (ponad PODAGENCI_RUCH_S) już nie."""
+    monkeypatch.setattr(so, "_starczy_na_czuwanie", lambda: False)
     monkeypatch.setattr(so, "BEZCZYNNA_S", 1.0)
     monkeypatch.setattr(so, "PODAGENCI_SPRAWDZ_S", 0.5)
     om.wyslij(w, "a", "k1")

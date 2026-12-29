@@ -217,7 +217,10 @@ Przejęte z kontraktu firstmate i dostosowane do nas:
   i plik sesji. Dopisek z panelu w trakcie tury trafia do niej jako `steer`
   (niedostarczony wraca jako następna tura); `/compact` z panelu idzie przez `komendy/` (w trakcie tury czeka na jej
   koniec); zużycie (model, kontekst i % okna, tokeny, cache, koszt) skrzynka zapisuje na bieżąco w `licznik.json`.
-  Proces omp bez pracy przez `zamykaj_bezczynna_min` (domyślnie 5 min) kończy się i zwalnia sesję; terminal, który
+  Proces omp bez pracy przez `zamykaj_bezczynna_min` (domyślnie 5 min) zostaje w gotowości do doby, dopóki wolne jest
+  co najmniej 25% pamięci i 4 GB; bez niej kończy się i zwalnia sesję. Otwarcie rozmowy w panelu budzi śpiącą sesję.
+  Pracujący podagent trzyma proces także po wgraniu nowej wersji. `jarvo oddaj` potwierdza wiadomość dopiero, gdy
+  skrzynka zapisała ją w turze; z `eval`, ze skryptu i od podagenta zwraca błąd. Terminal, który
   czeka na sesję, prosi skrzynkę o nią (`zwolnij`) i dostaje ją po bieżącej turze. `przed_tura` (lista argumentów)
   skrzynka uruchamia przed każdą turą: Kernel (`kernel.py skrzynka` przekazuje pracę `jarvo sesja gpu skrzynka`) ma tam
   `kernel.py system`, który składa system.md z arsenałem floty; zmieniony plik z `omp_arg` = nowy proces omp między turami.

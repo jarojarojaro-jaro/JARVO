@@ -58,8 +58,8 @@ def test_os_aktywnej_galezi_bez_wynikow_narzedzi(tmp_path):
     u, kroki, s, a, t = o["wpisy"]
     assert (s["przed"], s["po"]) == (611035, 43506)               # panel pisze „611k → 44k”
     assert u["zrodlo"] == "panel" and u["tekst"] == "sprawdź GPU\n\nlink"
-    assert kroki["kroki"] == [{"nazwa": "bash", "intencja": "Sprawdzam GPU", "id": "c1", "wpis": "a1"},
-                              {"nazwa": "read", "intencja": "Czytam log", "id": "c2", "wpis": "a2"}]
+    assert kroki["kroki"] == [{"nazwa": "bash", "intencja": "Sprawdzam GPU", "id": "c1", "wpis": "a1", "czas": "ta1"},
+                              {"nazwa": "read", "intencja": "Czytam log", "id": "c2", "wpis": "a2", "czas": "ta2"}]
     assert a["czeka_na_tak"] is True and a["tekst"] == "Plan: restart bramy."
     assert t["zrodlo"] == "terminal"
     calosc = json.dumps(o, ensure_ascii=False)

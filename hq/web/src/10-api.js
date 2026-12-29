@@ -165,6 +165,8 @@ Object.assign(api, {
     odmowaPlatnosci: (id, prosba) => zadanie("POST", `/rozmowy/${kodujUrl(id)}/odmowa-platnosci`, prosba),
     os: (id, p) => zadanie("GET", `/rozmowy/${kodujUrl(id)}/os${zapytanieUrl(p)}`),   // {przed, po, limit}
     krok: (id, ref, p) => zadanie("GET", `/rozmowy/${kodujUrl(id)}/krok${zapytanieUrl({ ref, ...p })}`),   // {wiecej}
+    praca: (id, praca) => zadanie("GET", `/rozmowy/${kodujUrl(id)}/praca/${kodujUrl(praca)}`),   // podagent albo praca w tle z listy
+    obudz: (id) => zadanie("POST", `/rozmowy/${kodujUrl(id)}/obudz`, {}),   // sesja omp ma czekać na wiadomość w gotowości
     wyslij: (id, cialo) => zadanie("POST", `/rozmowy/${kodujUrl(id)}/wiadomosci`, cialo, { ponawiaj: true }),
     licznik: (id) => zadanie("GET", `/rozmowy/${kodujUrl(id)}/licznik`),   // {licznik: {model, kontekst, okno, procent, wysilek, fast, …}}
     opcje: (id) => zadanie("GET", `/rozmowy/${kodujUrl(id)}/opcje`),       // {opcje: {modele, poziomy, wysilek, fast, …}}

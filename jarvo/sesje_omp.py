@@ -26,8 +26,10 @@ taki proces przy wyjściu przestawił go na starszy punkt rozmowy.
              teksty po ostatnim narzędziu; wiadomość oddana w trakcie tury
              poleceniem `jarvo oddaj` (wywołanie bash; także tekst z `[[oddaj]]`) idzie do właściciela od razu
              i nie wraca w odpowiedzi końcowej, wiadomości do
-             `zrobione/` (z całością) albo `bledy/`. Bez pracy przez `panel.zamykaj_bezczynna_min`
-             (domyślnie 5 min) proces omp się kończy i sesja jest wolna. Przed każdą turą hak `panel.przed_tura`
+             `zrobione/` (z całością) albo `bledy/`. Bez pracy przez `panel.zamykaj_bezczynna_min` (domyślnie 5 min)
+             proces omp zostaje w gotowości do doby (CZUWANIE_S), dopóki serwer ma dość wolnej pamięci; bez niej
+             kończy się i sesja jest wolna. Śpiącą sesję budzi prośba `przygotuj` (właściciel otworzył rozmowę albo
+             pisze). Przed każdą turą hak `panel.przed_tura`
              (Kernel: `kernel.py system` składa system.md z arsenałem); zmieniony plik z `omp_arg`, model
              z panelu albo klucz dopisany w panelu do `panel.sekrety` (hq/plugin/klucze_omp.py; skrzynka czyta je
              przed turą na nowo) = nowy proces omp między turami. Blok startowy (`panel.na_start`): wyjście polecenia wpisu
@@ -42,7 +44,8 @@ Sesja zajęta (terminal albo dzierżawa omp): tura nie startuje, wiadomości cze
 `--session-dir` wpisu). Wiadomość z panelu (`zrodlo: panel`) ma w prompcie nagłówek `[Panel · …]`, starsze
 wiadomości bez `zrodlo` dostają `[Telegram · …]`.
 Proces omp padł: tura `blad` z powodem, następna wiadomość startuje nowy. Restart skrzynki (SIGTERM) w trakcie tury:
-wiadomości zostają w `nowe/`, nowa skrzynka zamyka osierocony proces omp i robi je jeszcze raz.
+wiadomości zostają w `nowe/`, nowa skrzynka zamyka osierocony proces omp i każe je dokończyć (PONOWIENIE); dopiski,
+które doszły do tamtej tury dawniej niż DOPISEK_WRACA_S, sesja ma w historii, więc idą do `zrobione/`.
 Sygnały: każdy sygnał dla omp sesji z naszego kodu idzie przez omp_sesje.sygnal, czyli najpierw linia `sygnał … dla
 omp <pid> od <funkcja> (pid <wołający>: <polecenie>): <powód>` w `sesja.log`; omp zakończony sygnałem bez takiej linii
 ma w logu „sygnał z zewnątrz”. Stop właściciela w panelu to `zatrzymane` (zrobione/ ze znakiem `zatrzymana`), nie błąd;
@@ -73,7 +76,14 @@ from .sciezki import Uklad
 _REPO = Path(__file__).resolve().parents[1]
 NA_RAZ = 6
 BEZCZYNNA_S = 300.0          # proces RPC bez pracy (wpis bez `zamykaj_bezczynna_min`): potem koniec, sesja wolna
-PODAGENCI_RUCH_S = 600.0     # transkrypt podagenta zmieniony w tym czasie = podagent pracuje (długie narzędzie bez linii)
+# Po `bezczynna_s` proces omp zostaje w gotowości najwyżej tyle: start dużej sesji trwa kilkanaście sekund, a jej
+# spoczynek kosztuje tylko pamięć (24.12: Kernel 1,1 GB, Operator 2,3 GB, po 1% rdzenia)
+CZUWANIE_S = 24 * 3600.0
+CZUWANIE_SPRAWDZ_S = 60.0
+KOD_SPRAWDZ_S = 5.0          # wgrano nową wersję, a podagenci pracują: następne sprawdzenie po tylu sekundach
+CZUWANIE_WOLNE, CZUWANIE_WOLNE_B = 0.25, 4 << 30   # tyle pamięci (część całej i bajty) musi przy tym zostać wolne
+PODAGENCI_RUCH_S = 3 * 3600.0   # tura podagenta otwarta, a transkrypt stoi: tyle może czekać na długie zadanie
+PODAGENCI_PO_KONCU_S = 60.0  # podagent skończył: chwila na jego następne zlecenie
 PODAGENCI_SPRAWDZ_S = 60.0   # proces bez tury, a podagenci pracują: następne sprawdzenie po tylu sekundach
 TIK_S = 0.25                 # co tyle skrzynka patrzy w nowe/, komendy/ i prośby, czekając na zdarzenia omp
 SCALANIE_S = 0.05            # delty tekstu i myślenia sklejane w jedną linię pliku tury (panel czyta ogon co 0,05 s)
@@ -83,22 +93,27 @@ ZATRZYMAJ_FORCE_S = 8.0      # zapas do 10 s na odczyt końca procesu i aktualiz
 # 1.12: omp Kernela dostał w turze SIGTERM spoza skrzynki (test repo z atrapą tej samej sesji), wiadomość właściciela
 # poszła do bledy/ bez odpowiedzi. Tura przerwana sygnałem (nie Stop właściciela) rusza jeszcze raz tyle razy
 PRZERWANIA_PONOW = 1
+DOPISEK_WRACA_S = 600.0      # dopisek, który doszedł do przerwanej tury dawniej, jest już w historii sesji
 PONOWIENIE = ("(System: poprzednia tura z tą wiadomością została przerwana w trakcie pracy: proces omp skończył się "
-              "sygnałem. Sprawdź w rozmowie i plikach, co już zrobiłeś, i dokończ, zamiast zaczynać od nowa.)")
+              "przed odpowiedzią. Sprawdź w rozmowie i plikach, co już zrobiłeś, i dokończ, zamiast zaczynać od nowa.)")
 OBRAZ_MAKS = 700_000         # większy obraz idzie tylko ścieżką w tekście (ramka RPC ≤ 1 MiB po base64)
 MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 DIALOGI = ("select", "confirm", "input", "editor", "ask")   # pytania rozszerzeń: skrzynka nie ma kogo zapytać
 ROZSZERZENIE = _REPO / "jarvo" / "omp" / "mozg_sesji.ts"     # mózg sesji w terminalu (omp -e), z kodem instalacji
 URL = re.compile(r"https?://[^\s<>\"')\]]+")
 OBRAZY = tuple(MIME)
-POTWIERDZENIA = ("Zasada potwierdzeń: wdrożenie (jarvo update, restart bramy), publikacja na żywe strony, sudo, "
-                 "rzeczy płatne i kasowanie danych = najpierw plan w odpowiedzi, na jego końcu znacznik "
-                 "[[czeka-na-tak]], i stop. Wykonujesz dopiero po odpowiedzi „tak” w następnej wiadomości.")
+POTWIERDZENIA = ("Zasada potwierdzeń: pracę robisz do końca bez pytania, także wdrożenie i restart. Zgody właściciela "
+                 "wymaga tylko płatność, publikacja na żywej stronie i rzecz, której nie da się cofnąć (kasowanie "
+                 "danych): plan oddajesz właścicielowi ze znacznikiem [[czeka-na-tak]] na końcu, tę jedną rzecz "
+                 "wykonujesz dopiero po odpowiedzi „tak”, a do tego czasu bierzesz następne otwarte polecenie; turę "
+                 "kończysz, gdy żadnego nie ma.")
 # 23.11 Kernel brał dopiski dopiero między krokami testu i odpisał „zapisałem 9 linków”, bez wniosków; 24.11 dopisek
 # doszedł w 6 s, ale właściciel czekał 50 min na koniec tury, zanim zobaczył, że agent go przyjął
 WSTEP_DOPISKU = ("Dopisek od właściciela w trakcie Twojej pracy: zanim zrobisz następny krok, napisz mu jedno zdanie, "
                  "co z nim robisz, poleceniem `jarvo oddaj <<'EOF'` (widzi je od razu w panelu), potem zmień plan "
                  "według dopisku, a odpowiedź na dopisek też oddaj tym poleceniem.")
+WSTEP_AUTOMATU = ("Wiadomość automatu w trakcie Twojej pracy, nie od właściciela: uwzględnij ją w planie i pracuj "
+                  "dalej, a do właściciela pisz tylko wtedy, gdy zmienia jego stan albo wymaga jego decyzji.")
 # Limit konta modelu (29.11 właściciel: „jak się zbliża limit albo hituje, wszystko się stopuje i zapisuje”): tura, która
 # padła na 429, nie idzie do bledy/; wiadomości czekają w nowe/, skrzynka czeka do odnowienia i sama wznawia pracę,
 # a w trakcie tury przy LIMIT_OSTRZEZ zużycia okna sesja dostaje polecenie zabezpieczenia pracy
@@ -365,17 +380,62 @@ log = rdzen.log                 # sesja.log wpisu (ten sam zapis co linie sygna�
 
 
 def podagenci_pracuja(w, teraz: float | None = None) -> bool:
-    """Podagent sesji (narzędzie `task`, transkrypt `<sesje>/<plik sesji bez .jsonl>/<Nazwa>.jsonl`) pisał w ostatnich
-    PODAGENCI_RUCH_S: proces omp nie kończy się na bezczynność, bo zabiłby go w połowie pracy."""
+    """Podagent sesji (narzędzie `task`, transkrypt `<sesje>/<plik sesji bez .jsonl>/<Nazwa>.jsonl`) ma otwartą turę:
+    proces omp nie kończy się na bezczynność ani po wgraniu nowej wersji, bo zabiłby go w połowie pracy. Czekanie na
+    długie zadanie nic nie dopisuje przez kilkadziesiąt minut, więc o pracy mówi ostatni wpis, a nie sam czas zapisu."""
     plik = rdzen.plik_sesji(w)
     if plik is None:
         return False
     teraz = time.time() if teraz is None else teraz
     try:
         with os.scandir(plik.with_suffix("")) as it:
-            return any(e.name.endswith(".jsonl") and teraz - e.stat().st_mtime < PODAGENCI_RUCH_S for e in it)
+            for e in it:
+                if not e.name.endswith(".jsonl") or e.name == "changes.jsonl":
+                    continue
+                cisza = teraz - e.stat().st_mtime
+                if cisza < PODAGENCI_PO_KONCU_S or (cisza < PODAGENCI_RUCH_S and _podagent_w_trakcie(e.path)):
+                    return True
+    except OSError:
+        pass
+    return False
+
+
+def _podagent_w_trakcie(plik: str) -> bool:
+    """Czy ostatni wpis transkryptu zostawia turę otwartą; koniec to odpowiedź bez narzędzia albo `session_exit`."""
+    try:
+        with open(plik, "rb") as f:
+            f.seek(max(0, f.seek(0, os.SEEK_END) - 64 * 1024))
+            ostatni = next((ln for ln in reversed(f.read().split(b"\n")) if ln.strip()), b"")
     except OSError:
         return False
+    try:
+        e = json.loads(ostatni)
+    except ValueError:
+        return bool(ostatni)                       # wpis dłuższy niż ogon to wynik narzędzia
+    if not isinstance(e, dict):
+        return True
+    if e.get("type") == "custom":
+        return e.get("customType") != "session_exit"
+    m = e.get("message") if e.get("type") == "message" else None
+    return not (isinstance(m, dict) and m.get("role") == "assistant"
+                and m.get("stopReason") in ("stop", "aborted", "error"))
+
+
+def _starczy_na_czuwanie() -> bool:
+    """Czy proces omp bez pracy może zostać w pamięci; poza Linuksem nie wiadomo, więc zamyka się po staremu."""
+    try:
+        kb = {ln.split(":")[0]: int(ln.split()[1]) for ln in Path("/proc/meminfo").read_text().splitlines()[:8]}
+        cala, wolna = kb["MemTotal"] * 1024, kb["MemAvailable"] * 1024
+    except (OSError, ValueError, IndexError, KeyError):
+        return False
+    return wolna >= CZUWANIE_WOLNE_B and wolna >= cala * CZUWANIE_WOLNE
+
+
+def od_automatu(m: dict) -> bool:
+    """Wiadomość programu, nie właściciela: z nagłówkiem „[<kto>, nie właściciel]” albo ze źródłem innym niż jego
+    kanały (zwiad, budzik)."""
+    return str(m.get("zrodlo") or "telegram") not in ("telegram", "panel", "terminal") \
+        or rdzen.automat(m.get("tekst")) is not None
 
 
 def polecenie(w, *reszta: str, tura: bool = False) -> list[str]:
@@ -541,7 +601,14 @@ def prompt(w, partia: list[tuple[Path, dict]], model: str = "", myslenie: str = 
     linia = linia_modelu(w, model, myslenie, fast) if linia_silnika is None else linia_silnika
     wstep = linia + "\n" if linia else ""
     if partia:
-        wstep += f"Wiadomości od właściciela ({', '.join(sorted(zrodla))}). Zrób je według zasad sesji. "
+        automaty = sum(od_automatu(m) for _, m in partia)
+        if automaty == len(partia):
+            wstep += "Wiadomości programów, nie od właściciela: zrób, co z nich wynika, według zasad sesji. "
+        else:
+            wstep += f"Wiadomości od właściciela ({', '.join(sorted(zrodla))}). Zrób je według zasad sesji. "
+        if 0 < automaty < len(partia):
+            numery = ", ".join(str(i) for i, (_, m) in enumerate(partia, 1) if od_automatu(m))
+            wstep += f"Napisał je program, nie właściciel: wiadomość {numery}. "
     wstep += ODDAWANIE
     if len(partia) > 1:
         wstep += " Na końcu krótki punkt dla każdej wiadomości."
@@ -552,7 +619,7 @@ def prompt(w, partia: list[tuple[Path, dict]], model: str = "", myslenie: str = 
             bloki.append(blok(w, wznow[1], 1, 1)[0])
     if w.potwierdzenia and ("panel" in zrodla or wznow):
         wstep += "\n" + POTWIERDZENIA
-    if any(m.get("przerwania") for _, m in partia):
+    if any(m.get("przerwania") or m.get("wznowiona") for _, m in partia):
         wstep += "\n" + PONOWIENIE
     # przypomnienie przed pierwszym nagłówkiem: model je widzi, panel (czytnik_omp) pokazuje tylko wiadomości
     pamiec = pamiec_tury(w, [m for _, m in partia], linki) if partia else ""
@@ -568,6 +635,8 @@ def prompt(w, partia: list[tuple[Path, dict]], model: str = "", myslenie: str = 
 def dopisek(w, m: dict) -> tuple[str, list[str]]:
     linki: list[str] = []
     b, obrazy = blok(w, m, 1, 1, linki)
+    if od_automatu(m):
+        return WSTEP_AUTOMATU + "\n\n" + b, obrazy
     pamiec = pamiec_tury(w, [m], linki, rejestruj=False)     # rejestr dopisze po_turze: model może go akurat edytować
     return WSTEP_DOPISKU + "\n\n" + (pamiec + "\n\n" if pamiec else "") + b, obrazy
 
@@ -717,7 +786,8 @@ class Rpc:
         cwd = w.cwd if w.cwd and w.cwd.is_dir() else Path.home()
         self.proc = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                                     env={**os.environ, **rdzen.env_sekretow(w), "OMP_NUM_THREADS": "2"})
+                                     env={**os.environ, **rdzen.env_sekretow(w), "OMP_NUM_THREADS": "2",
+                                          ZMIENNA_ODDANIA: str(w.skrzynka)})
         self.pid, self.od = self.proc.pid, time.time()
         self.zdarzenia: queue.Queue = queue.Queue()
         self._stderr: collections.deque[str] = collections.deque(maxlen=40)
@@ -819,7 +889,7 @@ class Tura:
     narzędzi), dopiski z `nowe/` jako steer, koniec po `prompt_result` i ciszy sesji (`session_settled`).
     `gdzie` None = tura bez wiadomości (omp ruszył sam, np. wynik zadania w tle)."""
 
-    def __init__(self, s: Sesja, partia: list[tuple[Path, dict]], gdzie: tuple[str, str] | None):
+    def __init__(self, s: Sesja, partia: list[tuple[Path, dict]], gdzie: tuple[str, str] | None, pominiete=()):
         self.s, self.w = s, s.w
         self.rpc_tury = getattr(s, "rpc", None)    # proces tej tury (po turze obcej: model i sesja natywna)
         self.silnik = getattr(self.rpc_tury, "nazwa", "omp")
@@ -828,8 +898,9 @@ class Tura:
         self.plik = self.w.tura / f"{self.id}.jsonl"
         self.partia, self.gdzie = list(partia), gdzie
         self.dopiski: dict[str, dict] = {}         # plik w nowe/ → {p, m, tekst, stan}
-        # pliki w nowe/, które czekają na własną turę; te sprzed startu tury (np. ponad partię) nie są dopiskami
-        self.pominiete: set[str] = {p.name for p in rdzen.czekajace(self.w)} if gdzie is not None else set()
+        # pliki w nowe/, które czekają na własną turę: te ponad partię i zwykłe wiadomości skryptów. Wiadomość z chwil
+        # między odczytem partii a startem tury jest dopiskiem (24.12: czekała do końca wielogodzinnej pracy)
+        self.pominiete: set[str] = set(pominiete)
         self.blokady_dopiskow = ExitStack()
         self.przygotowane: queue.Queue = queue.Queue()
         self.po_kompresji: queue.Queue = queue.Queue()   # blok startowy po kompresji w tej turze (tekst do steera)
@@ -1035,7 +1106,7 @@ class Tura:
 
     def wlacz(self, nazwa: str) -> None:
         d = self.dopiski[nazwa]
-        d["stan"], d["m"] = "wlaczony", {**d["m"], "wlaczony": self.id}
+        d["stan"], d["m"] = "wlaczony", {**d["m"], "wlaczony": self.id, "wlaczony_o": time.time()}
         if d["p"].exists():
             rdzen.zapisz_atomowo(d["p"], d["m"])        # przebieg() widzi `wlaczony` od razu
         log(self.w, f"tura {self.id}: dopisek {nazwa} doszedł do tury")
@@ -1134,11 +1205,9 @@ class Tura:
         self.przygotowane.put((nazwa, tekst, obrazy))
 
     def do_ponowienia(self) -> list[tuple[Path, dict]]:
-        """Wiadomości tury (partia i dopiski, które do niej weszły), które po przerwaniu sygnałem ruszą jeszcze raz:
-        jeszcze w nowe/ i przerwane mniej niż PRZERWANIA_PONOW razy."""
+        """Wiadomości tury, które po przerwaniu sygnałem ruszą jeszcze raz (_do_ponowienia), jeszcze w nowe/."""
         wlaczone = [(d["p"], d["m"]) for d in self.dopiski.values() if d["stan"] == "wlaczony"]
-        return [(p, m) for p, m in self.partia + wlaczone
-                if p.exists() and int(m.get("przerwania") or 0) < PRZERWANIA_PONOW]
+        return [(p, m) for p, m in _do_ponowienia(self.partia, wlaczone, time.time()) if p.exists()]
 
     def zamknij(self, ponowi: bool = False) -> bool:
         """Linia `koniec` w pliku tury; True = udana (odpowiedź jest). Nieudana niesie `blad` (ostatnie 300 znaków),
@@ -1182,6 +1251,45 @@ class Tura:
         return "\n\n".join(self.oddane + ([self.odpowiedz] if self.odpowiedz else []))
 
 
+def _do_ponowienia(partia: list, dopiski: list, teraz: float) -> list[tuple[Path, dict]]:
+    """Po przerwaniu wracają wiadomości, od których tura ruszyła, i dopiski z ostatnich DOPISEK_WRACA_S, każda najwyżej
+    PRZERWANIA_PONOW razy: dawniejsze sesja ma już w historii i zrobiłaby je drugi raz. Gdy nic z tego nie zostaje,
+    wraca ostatni dopisek, żeby praca ruszyła dalej."""
+    def moze(m: dict) -> bool:
+        return int(m.get("przerwania") or 0) < PRZERWANIA_PONOW
+    wynik = [x for x in partia if moze(x[1])]
+    wynik += [x for x in dopiski if moze(x[1]) and teraz - float(x[1].get("wlaczony_o") or teraz) <= DOPISEK_WRACA_S]
+    return wynik or [x for x in dopiski if moze(x[1])][-1:]
+
+
+def _bez_sladu_tury(m: dict) -> dict:
+    return {k: v for k, v in m.items() if k not in ("wlaczony", "wlaczony_o")}
+
+
+def _jako_ponowienie(m: dict) -> dict:
+    return {**_bez_sladu_tury(m), "przerwania": int(m.get("przerwania") or 0) + 1}
+
+
+def _po_ubitej_turze(w, wszystkie: list[tuple[Path, dict]]) -> list[tuple[Path, dict]]:
+    """Dopiski, które doszły do tury ubitej razem ze skrzynką (restart serwera), leżą dalej w nowe/: dawne są już
+    w historii sesji i idą do zrobione/, świeże wracają jako ponowienie."""
+    doszly = [x for x in wszystkie if x[1].get("wlaczony_o")]
+    if not doszly:
+        return wszystkie
+    wracaja = {p for p, _ in _do_ponowienia([x for x in wszystkie if not x[1].get("wlaczony_o")], doszly, time.time())}
+    wynik = []
+    for p, m in wszystkie:
+        if m.get("wlaczony_o"):
+            if p not in wracaja:
+                przenies(p, m, w.zrobione, tura=m.get("wlaczony"))
+                log(w, f"dopisek {p.name} doszedł do przerwanej tury {m.get('wlaczony')}: nie idzie drugi raz")
+                continue
+            m = _jako_ponowienie(m)
+            rdzen.zapisz_atomowo(p, m)
+        wynik.append((p, m))
+    return wynik
+
+
 # ---------------------------------------------------------------- skrzynka
 
 class Sesja:
@@ -1195,6 +1303,13 @@ class Sesja:
         self.tura: Tura | None = None
         self.komendy: dict[str, dict] = {}         # id żądania RPC → komenda w toku
         self.statystyki: str | None = None         # id oczekującego get_session_stats
+        # Ten proces omp podał już pełny licznik, następny jest tani. Pierwsze `get_session_stats` czyta transkrypty
+        # wszystkich podagentów (24.12: 1,1 GB, 17 do 87 s) i wstrzymuje następne polecenia, także wiadomość i Stop, więc
+        # idzie dopiero po `bezczynna_s`; do tego czasu skrzynka dolicza zużycie z odpowiedzi (`dolicz`)
+        self.zliczony = False
+        self.statystyki_odmowa = False             # odmowa w tej przerwie bez pracy: następne pytanie po kolejnej turze
+        self.czuwa_do = 0.0                        # do kiedy nie sprawdzać znowu, czy proces może zostać w gotowości
+        self.kod_spr = 0.0                         # ostatnie sprawdzenie, czy wgrano nową wersję
         self.stan_id: str | None = None            # id oczekującego get_state
         self.model, self.okno = "", 0
         self.myslenie, self.fast = "", None        # z get_state procesu (do licznika panelu)
@@ -1225,8 +1340,9 @@ class Sesja:
             self.rpc = Rpc(self.w)
             rdzen.zapisz_stan(self.w, rpc={"pid": self.rpc.pid, "skrzynka": os.getpid(), "od": self.rpc.od})
             log(self.w, f"proces omp rpc {self.rpc.pid}")
+            if not (self.w.skrzynka / rdzen.PLIK_LICZNIKA).exists():
+                self.popraw_licznik({})            # suma z pliku sesji przed wiadomością: później miałaby jej odpowiedź
             self.stan_id = self.rpc.wyslij("get_state")
-            self.licz()
         self.zastosuj_opcje()
         return self.rpc
 
@@ -1248,13 +1364,38 @@ class Sesja:
     def zamknij_proces(self, szybko: bool = False, dlaczego: str = "skrzynka kończy pracę") -> None:
         if self.rpc is not None:
             self.rpc.zamknij(szybko, dlaczego)
-            self.rpc = None
-            self.statystyki = self.stan_id = None
-            rdzen.zapisz_stan(self.w, rpc=None)
+            self._bez_procesu()
+
+    def _bez_procesu(self) -> None:
+        self.rpc = None
+        self.statystyki = self.stan_id = None
+        self.zliczony = self.statystyki_odmowa = False
+        rdzen.zapisz_stan(self.w, rpc=None)
+
+    def przygotuj(self) -> bool:
+        """Prośba panelu (właściciel otworzył rozmowę albo pisze): proces omp wstaje, zanim przyjdzie wiadomość.
+        True = proces czeka na nią."""
+        if not rdzen.prosba_przygotuj(self.w):
+            return False
+        (self.w.skrzynka / rdzen.PLIK_PRZYGOTUJ).unlink(missing_ok=True)
+        if self.rpc is None:
+            if self.silnik_tury() != "omp" or not _starczy_na_czuwanie():
+                return False
+            log(self.w, "proces omp startuje na zapas, zanim przyjdzie wiadomość")
+            self.proces()
+        self.ruch = time.time()
+        return True
 
     def licz(self) -> None:
         if self.rpc is not None and self.statystyki is None and getattr(self.rpc, "nazwa", "omp") == "omp":
             self.statystyki = self.rpc.wyslij("get_session_stats")
+
+    def odswiez_licznik(self) -> None:
+        """Po odpowiedzi i po turze: pełny licznik, gdy ten proces już raz go policzył, inaczej sam zajęty kontekst."""
+        if self.zliczony:
+            self.licz()
+        elif self.rpc is not None and self.stan_id is None and getattr(self.rpc, "nazwa", "omp") == "omp":
+            self.stan_id = self.rpc.wyslij("get_state")
 
     def krok(self, czas: float) -> None:
         e = self.rpc.nastepne(czas) if self.rpc is not None else None
@@ -1264,11 +1405,11 @@ class Sesja:
     def obsluz(self, e: dict) -> None:
         typ = e.get("type")
         if typ == "koniec_procesu":
-            rpc, self.rpc = self.rpc, None
+            rpc = self.rpc
             kod, bledy = rpc.kod(), rpc.bledy()
-            self.statystyki = self.stan_id = None
-            rdzen.zapisz_stan(self.w, rpc=None)
-            przerwanie = None
+            self._bez_procesu()
+            # omp, który w środku tury wyszedł bez błędu, dostał sygnał razem ze skrzynką (stop usługi, restart serwera)
+            przerwanie = "omp skończył się sam" if kod == 0 else None
             sygnal = rdzen.sygnal_konca(kod)
             if sygnal:          # kto: linia omp_sesje.sygnal w sesja.log; bez niej nikt z naszego kodu go nie wysłał
                 od = rdzen.nadawca_sygnalu(self.w, rpc.pid, rpc.od)
@@ -1287,7 +1428,10 @@ class Sesja:
         elif typ == "response" and e.get("id") == self.statystyki:
             self.statystyki = None
             if e.get("success") and isinstance(e.get("data"), dict):
+                self.zliczony, self.statystyki_odmowa = True, False
                 self.zapisz_licznik(e["data"])
+            else:
+                self.statystyki_odmowa = True
         elif typ == "response" and e.get("id") == self.stan_id:
             self.stan_id = None
             d = (e.get("data") or {}) if e.get("success") else {}
@@ -1299,12 +1443,16 @@ class Sesja:
                 self.myslenie = d["thinkingLevel"]
             if isinstance(d.get("fastModeEnabled"), bool):
                 self.fast = d["fastModeEnabled"]
+            if isinstance(d.get("contextUsage"), dict):
+                self.zapisz_kontekst(d["contextUsage"])
         elif typ == "response" and e.get("id") in self.komendy:
             self.komenda_odpowiedz(e)
         elif typ == "model_changed" and self.rpc is not None:
             self.stan_id = self.rpc.wyslij("get_state")
         elif typ == "message_end" and (e.get("message") or {}).get("role") == "assistant":
-            self.licz()
+            if not self.zliczony:
+                self.dolicz(e["message"])
+            self.odswiez_licznik()
         elif typ == "agent_start" and self.tura is None:
             self.tura = Tura(self, [], None)       # omp ruszył sam: strumień też do pliku tury
         elif typ == "auto_compaction_end" and e.get("result") and not e.get("aborted") and self.w.na_start \
@@ -1329,6 +1477,39 @@ class Sesja:
             "cache_odczyt": _liczba(tokeny.get("cacheRead")), "cache_zapis": _liczba(tokeny.get("cacheWrite")),
             "koszt": round(float(koszt), 6) if isinstance(koszt, (int, float)) else 0.0, "czas": time.time(),
             "myslenie": self.myslenie, "fast": self.fast})
+
+    def popraw_licznik(self, zmiany: dict) -> None:
+        """Zmiana w licznik.json; bez niego (albo z zepsutym) podstawą jest suma z pliku sesji (omp_sesje.licznik)."""
+        plik = self.w.skrzynka / rdzen.PLIK_LICZNIKA
+        try:
+            dotad = json.loads(plik.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            dotad = None
+        if not isinstance(dotad, dict):
+            dotad = rdzen.licznik(self.w)
+            dotad.pop("kompresja", None)           # kompresję panel dokłada z pliku sesji
+        rdzen.zapisz_atomowo(plik, {**dotad, **{k: v(dotad.get(k)) if callable(v) else v for k, v in zmiany.items()},
+                                    "czas": time.time()})
+
+    def dolicz(self, wiadomosc: dict) -> None:
+        """Zużycie jednej odpowiedzi modelu (`usage` z `message_end`) dodane do licznika."""
+        u = wiadomosc.get("usage")
+        if not isinstance(u, dict):
+            return
+        zmiany = {nasze: (lambda bylo, n=_liczba(u.get(omp)): _liczba(bylo) + n)
+                  for nasze, omp in (("wejscie", "input"), ("wyjscie", "output"), ("cache_odczyt", "cacheRead"),
+                                     ("cache_zapis", "cacheWrite"))}
+        koszt = u["cost"].get("total") if isinstance(u.get("cost"), dict) else None
+        koszt = float(koszt) if isinstance(koszt, (int, float)) else 0.0
+        self.popraw_licznik({**zmiany, "koszt": lambda bylo: round(float(bylo or 0) + koszt, 6)})
+
+    def zapisz_kontekst(self, u: dict) -> None:
+        """Zajęty kontekst z `get_state`: ta odpowiedź nie czyta transkryptów podagentów."""
+        kontekst, okno = _liczba(u.get("tokens")), _liczba(u.get("contextWindow"))
+        if kontekst and okno:
+            self.popraw_licznik({"model": self.model, "kontekst": kontekst, "okno": okno,
+                                 "procent": round(kontekst * 100 / okno, 1), "myslenie": self.myslenie,
+                                 "fast": self.fast})
 
     # ---- komendy panelu
     def komendy_z_plikow(self) -> None:
@@ -1355,6 +1536,7 @@ class Sesja:
         dane = e.get("data") if isinstance(e.get("data"), dict) else {}
         if k.get("etap") == "licznik":                # compact skończony, liczby po nim z get_session_stats
             if e.get("success"):
+                self.zliczony = True
                 self.zapisz_licznik(dane)
             po = (dane.get("contextUsage") or {}).get("tokens") if e.get("success") else None
             tekst = "Kontekst skompresowany"
@@ -1386,6 +1568,9 @@ class Sesja:
 
     # ---- tury
     def tura_z(self, wszystkie: list[tuple[Path, dict]], blokady: ExitStack) -> None:
+        wszystkie = _po_ubitej_turze(self.w, wszystkie)
+        if not wszystkie:
+            return
         gdzie = cel(self.w, wszystkie[0][1])
         partia = []
         ile = 0
@@ -1407,7 +1592,7 @@ class Sesja:
         rpc = self.proces(tura=True)
         if not all(_zajmij_wiadomosc(p, blokady) for p, _ in partia):
             return  # kolejny obieg ułoży nowy prompt z pozostałych wiadomości
-        t = Tura(self, partia, gdzie)
+        t = Tura(self, partia, gdzie, {p.name for p, _ in wszystkie} - {p.name for p, _ in partia})
         t.obce_do = obce_do
         log(self.w, f"tura {t.id}: {sum(m.get('zrodlo') != 'limit' for _, m in partia)} wiadomości")
         img = obrazy_rpc(obrazy)
@@ -1492,15 +1677,19 @@ class Sesja:
                 except BaseException:                 # restart skrzynki (SIGTERM): wiadomości zostają w nowe/
                     t.blad = "skrzynka zatrzymana w trakcie tury; wiadomości czekają w skrzynce"
                     t.zamknij(ponowi=True)
+                    if not t.zatrzymana:
+                        for p, m in t.partia:          # następna skrzynka powie modelowi, żeby dokończył, a nie zaczynał
+                            if p.exists():
+                                rdzen.zapisz_atomowo(p, {**m, "wznowiona": True})
                     raise
                 ok = t.zamknij()
                 t.f = None
         finally:
             self.tura = None
             rdzen.zapisz_stan(self.w, tura=None)
-        self.ruch = time.time()
+        self.ruch, self.statystyki_odmowa = time.time(), False
         self.po_turze(t, ok, round(time.time() - start))
-        self.licz()
+        self.odswiez_licznik()
 
     # ---- limit konta modelu
     def straz_limitu(self, t: Tura) -> None:
@@ -1558,7 +1747,7 @@ class Sesja:
         w = self.w
         for p, m in wszystkie:
             if p.exists() and "wlaczony" in m:
-                rdzen.zapisz_atomowo(p, {k: v for k, v in m.items() if k != "wlaczony"})
+                rdzen.zapisz_atomowo(p, _bez_sladu_tury(m))
         wybrany = model_tury(w)
         rdzen.zapisz_stan(w, wznow_o=None, wznow_tura=None, limit={"do": t.limit_do, "od": time.time(), "tura": t.id,
                                                   "model": wybrany or self.model, "wybrany": wybrany})
@@ -1650,16 +1839,19 @@ class Sesja:
             # te, które już raz tak wróciły, idą niżej do bledy/
             wracaja = t.do_ponowienia()
             for p, m in wracaja:
-                rdzen.zapisz_atomowo(p, {**{k: v for k, v in m.items() if k != "wlaczony"},
-                                         "przerwania": int(m.get("przerwania") or 0) + 1})
+                rdzen.zapisz_atomowo(p, _jako_ponowienie(m))
             if wracaja:
                 rdzen.zapisz_stan(w, ostatni_blad=time.time())
                 log(w, f"tura {t.id}: przerwana po {sekundy} s ({t.przerwanie[:300]}); wiadomości wracają do kolejki "
                        f"(ponowienie, najwyżej {PRZERWANIA_PONOW}): {', '.join(p.name for p, _ in wracaja)}")
                 ponowione = {p for p, _ in wracaja}
                 wszystkie = [x for x in wszystkie if x[0] not in ponowione]
-                if not wszystkie:
-                    return
+            for p, m in [x for x in wszystkie if x[1].get("wlaczony_o")] if wracaja else []:
+                # dawny dopisek sesja ma już w historii: ani drugi raz do modelu, ani do bledy/
+                przenies(p, m, w.zrobione, odpowiedz=t.pelna, sekundy=sekundy, tura=t.id)
+                wszystkie = [x for x in wszystkie if x[0] != p]
+            if not wszystkie:
+                return
         if not ok:
             for p, m in wszystkie:
                 przenies(p, m, w.bledy, blad=t.blad[-2000:] or f"kod {t.kod}", kod=t.kod, tura=t.id)
@@ -1720,18 +1912,32 @@ class Sesja:
                             self.prowadz(self.tura)
                     continue
                 if self.rpc is None:
+                    if self.przygotuj():
+                        continue
                     return 0
-                if kod_nieaktualny():
+                stary = time.time() - self.kod_spr >= KOD_SPRAWDZ_S and kod_nieaktualny()
+                if stary:
+                    self.kod_spr = time.time()
+                if stary and not podagenci_pracuja(self.w):
                     # 9.12: skrzynka Operatora chodziła od 19:47 na kodzie sprzed ośmiu wgrań (ani razu 5 minut bez
                     # wiadomości), więc poprawki kanału `jarvo oddaj` do niej nie doszły; między turami ustępuje
                     log(self.w, "wgrano nową wersję: skrzynka kończy, następna tura ruszy na nowym kodzie")
                     return 0
+                if self.przygotuj():
+                    continue
                 bez_pracy = time.time() - self.ruch
-                if bez_pracy >= self.bezczynna_s and (self.statystyki is None or bez_pracy >= self.bezczynna_s + 10):
+                if bez_pracy >= self.bezczynna_s and not self.zliczony and not self.statystyki_odmowa:
+                    self.licz()
+                if bez_pracy >= self.bezczynna_s and time.time() >= self.czuwa_do \
+                        and (self.statystyki is None or bez_pracy >= self.bezczynna_s + 10):
                     if podagenci_pracuja(self.w):
                         # 29.11: proces zamknięty po 5 min bez tury zabił podagenta (ChromeStable), który pracował dalej
                         log(self.w, "proces omp bez tury, ale podagenci pracują: zostaje")
                         self.ruch = time.time() - self.bezczynna_s + PODAGENCI_SPRAWDZ_S
+                    elif self.bezczynna_s and bez_pracy < CZUWANIE_S and _starczy_na_czuwanie():
+                        if self.czuwa_do < self.ruch:
+                            log(self.w, "proces omp bez pracy zostaje w gotowości: pamięci jest dość")
+                        self.czuwa_do = time.time() + CZUWANIE_SPRAWDZ_S
                     else:
                         log(self.w, f"proces omp bez pracy {round(time.time() - self.ruch)} s: zamykam, sesja wolna")
                         return 0
@@ -1775,6 +1981,13 @@ def _sprzatnij_po_poprzedniej(w) -> None:
         if '"koniec"' not in ostatnia:
             with plik.open("a", encoding="utf-8") as f:
                 f.write(json.dumps({"typ": "koniec", "ok": False, "kod": 1, "odpowiedz": ""}) + "\n")
+    for p in rdzen.czekajace(w) if t else []:              # model ma dokończyć przerwaną turę, a nie zaczynać ją od nowa
+        try:
+            m = json.loads(p.read_text(encoding="utf-8")) if p.name in (t.get("pliki") or []) else None
+        except (OSError, ValueError):
+            continue
+        if isinstance(m, dict):
+            rdzen.zapisz_atomowo(p, {**m, "wznowiona": True})
     if r or t:
         rdzen.zapisz_stan(w, rpc=None, tura=None)
 
@@ -1925,7 +2138,8 @@ def skrzynka(w) -> int:
     st = rdzen.czytaj_stan(w)
     wznow = isinstance(st.get("wznow_o"), (int, float)) and time.time() >= st["wznow_o"]
     # limit konta albo odnowienie po ostrzeżeniu: skrzynka rusza bez wiadomości (ponowienie co 2 min ją budzi)
-    if not rdzen.czekajace(w) and not rdzen.komendy_czekajace(w) and not st.get("limit") and not wznow:
+    if not rdzen.czekajace(w) and not rdzen.komendy_czekajace(w) and not st.get("limit") and not wznow \
+            and not rdzen.prosba_przygotuj(w):
         return 0
     with w.blokada.open("a") as blok:
         if not wez_blokade(blok):
@@ -2021,8 +2235,9 @@ def wpis(u: Uklad, klucz: str):
 
 
 def koniec_uslugi(_sygnal, _ramka) -> None:
-    """SIGTERM skrzynki (systemctl stop, restart): wyjątek odwija turę, proces omp dostaje SIGTERM, wiadomości
-    zostają w nowe/."""
+    """SIGTERM skrzynki (systemctl stop, restart): wyjątek odwija turę od razu, proces omp dostaje SIGTERM, wiadomości
+    zostają w nowe/. Drugi sygnał nie przerywa sprzątania, bo zostawiłby żywy proces omp."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
     raise SystemExit(128 + signal.SIGTERM)
 
 
@@ -2140,13 +2355,62 @@ def polecenie_przed_restartem(u: Uklad, _a, _reszta, _ot) -> int:
     return przed_restartem(u)
 
 
+ZMIENNA_ODDANIA = "JARVO_SKRZYNKA_SESJI"     # środowisko omp uruchomionego przez skrzynkę: jej katalog
+ODDANIE_CZEKA_S = 8.0
+
+
+def _ta_sama_tresc(zapis: str, tekst: str) -> bool:
+    """Treść wywołania a tekst, który dostało polecenie. Bez cudzysłowu w `<<EOF` powłoka podstawia zmienne, więc
+    zgadzać się muszą kawałki między nimi, w tej samej kolejności."""
+    if tekst in zapis:
+        return True
+    kawalki = re.split(r"\$\([^)]*\)|\$\{[^}]*\}|\$\w+|`[^`]*`|\\", zapis)
+    if len(kawalki) < 2 or not "".join(kawalki).strip():
+        return False
+    i = 0
+    for k in kawalki:
+        i = tekst.find(k.strip(), i)
+        if i < 0:
+            return False
+        i += len(k.strip())
+    return True
+
+
+def _oddanie_w_turze(skrzynka: Path, tekst: str) -> bool:
+    """Czy skrzynka zapisała tę wiadomość w pliku trwającej tury (robi to na początku wywołania narzędzia)."""
+    zwin = " ".join(tekst.split())
+    koniec = time.monotonic() + ODDANIE_CZEKA_S
+    while True:
+        try:
+            tura = json.loads((skrzynka / "stan.json").read_text(encoding="utf-8")).get("tura") or {}
+            linie = (skrzynka / "tura" / f"{tura['id']}.jsonl").read_text(encoding="utf-8").splitlines()
+        except (OSError, ValueError, KeyError, AttributeError, TypeError):
+            linie = []
+        for linia in reversed(linie):
+            if ZNACZNIK_ODDAJ not in linia:
+                continue
+            zapis = str(json.loads(linia).get("tekst") or "").replace(ZNACZNIK_ODDAJ, "")
+            if _ta_sama_tresc(" ".join(zapis.split()), zwin):
+                return True
+        if time.monotonic() >= koniec:
+            return False
+        time.sleep(0.1)
+
+
 def polecenie_oddaj(_u: Uklad, a, reszta, _ot) -> int:
     """`jarvo oddaj`: wiadomość agenta sesji omp do właściciela w trakcie tury. Treść niesie samo wywołanie (skrzynka
     i panel czytają ją z polecenia narzędzia `bash`, czytnik_omp.teksty_oddania: każde `jarvo oddaj` na pozycji
-    polecenia), a polecenie tylko potwierdza, że tekst nie jest pusty."""
+    polecenia). Polecenie potwierdza odbiór, dopiero gdy skrzynka zapisała wiadomość w turze: z narzędzia `eval`, ze
+    skryptu, po `|` albo od podagenta właściciel by jej nie zobaczył, a agent widziałby „oddane”."""
     tekst = " ".join([*(a.tekst or []), *reszta]).strip() or ("" if sys.stdin.isatty() else sys.stdin.read().strip())
     if not tekst:
         print("jarvo oddaj: brak tekstu (podaj go po poleceniu albo przez <<'EOF')", file=sys.stderr)
+        return 2
+    skrzynka = os.environ.get(ZMIENNA_ODDANIA)
+    if os.environ.get("PI_TOOL_BRIDGE_SESSION") or (skrzynka and not _oddanie_w_turze(Path(skrzynka), tekst)):
+        print("jarvo oddaj: właściciel NIE dostał tej wiadomości, bo panel widzi ją tylko w wywołaniu narzędzia bash "
+              "z sesji głównej. Wyślij ją jeszcze raz narzędziem bash: `jarvo oddaj <<'EOF'`, tekst, `EOF`.",
+              file=sys.stderr)
         return 2
     print(f"oddane właścicielowi ({len(tekst)} znaków)")
     return 0

@@ -97,6 +97,13 @@ class Hub:
 class Db:
     def __init__(self):
         self.nieprzeczytane = 0
+        self._meta = {}
+
+    def meta(self, klucz, domyslna=None):
+        return self._meta.get(klucz, domyslna)
+
+    def ustaw_meta(self, klucz, wartosc):
+        self._meta[klucz] = wartosc
 
     def aktywnosc(self, wid, *, at, nieprzeczytane_plus=0, **_):
         self.nieprzeczytane += nieprzeczytane_plus
@@ -130,6 +137,60 @@ def test_os_omp_nowy_plik_sesji_nie_liczy_calej_historii(tmp_path):
     cel["p"] = p
     s._os_omp(r, None)
     assert db.nieprzeczytane == 0
+
+
+TELEGRAM = "[Telegram · 25.12 10:05 · wiadomość 1/1]\nco z plikiem?"
+AUTOMAT = "[Zwiad · 25.12 10:06 · wiadomość 1/1]\nnowy konkurs"
+SYSTEM = "(System: limit konta zużyty w 90%) Zabezpiecz pracę."
+
+
+@pytest.mark.parametrize("urwana, nastepne, liczy", [
+    (PANEL, ["z terminala"], 1), (PANEL, [TELEGRAM], 1), (PANEL, ["z terminala", SYSTEM], 1),
+    (PANEL, ["z terminala", AUTOMAT], 1), (PANEL, [SYSTEM, "z terminala"], 1),
+    (PANEL, [SYSTEM], 0), (PANEL, [AUTOMAT], 0), (PANEL, ["DOPISEK"], 0),       # tę turę dalej liczy jej przebieg
+    ("z terminala", [PANEL], 0), ("z terminala", [PANEL, SYSTEM], 0),
+    ("z terminala", ["DOPISEK"], 1), (TELEGRAM, [SYSTEM], 1)])
+def test_licznik_po_urwanej_turze_patrzy_na_ostatnia_wiadomosc_wlasciciela(tmp_path, urwana, nastepne, liczy):
+    """Tura urwana w środku (omp zginął) nie ma odpowiedzi, a następna wiadomość otwiera nową."""
+    from jarvo import sesje_omp
+    p = plik_sesji(tmp_path)
+    rodzic, n = None, 0
+    krok = [{"type": "text", "text": "sprawdzam"}, {"type": "toolCall", "id": "k", "name": "bash", "arguments": {}}]
+    dopisek = sesje_omp.WSTEP_DOPISKU + "\n\n" + TELEGRAM
+    for x in [urwana, *nastepne]:
+        for rola, tresc in (("user", [{"type": "text", "text": dopisek if x == "DOPISEK" else x}]), ("assistant", krok)):
+            n += 1
+            dopisz(p, msg(f"w{n}", rodzic, rola, tresc))
+            rodzic = f"w{n}"
+    dopisz(p, msg("koniec", rodzic, "assistant", [{"type": "text", "text": "gotowe"}]))
+    assert cz_omp.odpowiedzi(p) == liczy
+
+
+def test_tura_ktora_omp_zaczal_sam_po_turze_z_panelu(tmp_path):
+    """Wynik zadania w tle: omp rusza bez wiadomości, a jego odpowiedzi nie niesie żaden przebieg panelu."""
+    p = plik_sesji(tmp_path)
+    lisc = tura(p, None, PANEL, "Uruchomiłem budowę.")
+    assert cz_omp.odpowiedzi(p) == 0
+    dopisz(p, msg("sam", lisc, "assistant", [{"type": "text", "text": "Budowa skończona, 0 błędów."}]))
+    assert cz_omp.odpowiedzi(p) == 1
+
+
+def test_odpowiedz_przy_wylaczonym_panelu_liczy_sie_po_starcie(tmp_path):
+    p, db = plik_sesji(tmp_path), Db()
+    r = {"klucz": "s:op", "watek_id": "w1"}
+
+    def serwis():
+        return rozmowcy.Serwis(db=db, agenci=None, hub=Hub(), dane=tmp_path,
+                               omp=SimpleNamespace(plik_sesji=lambda w: p), czytnik_omp=cz_omp)
+
+    lisc = tura(p, None, TG, "Pierwsza.")
+    serwis()._os_omp(r, None)
+    assert db.nieprzeczytane == 0                            # historia sprzed pierwszego startu
+    tura(p, lisc, TG, "Druga, panel nie działał.")
+    s = serwis()
+    s._os_omp(r, None)
+    s._os_omp(r, None)
+    assert db.nieprzeczytane == 1
 
 
 # ----------------------------------------------------------------------------------------------- Hermes

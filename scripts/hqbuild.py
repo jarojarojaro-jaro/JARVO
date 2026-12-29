@@ -57,7 +57,7 @@ PLUGIN_FILES = ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "e
                 "siec.py",
                 # sesje omp jako rozmówcy (centrum 1d): skrzynka, stan, ogon tury; oś z pliku sesji bez wyników narzędzi;
                 # podagenci sesji omp na żywo (inotify na katalogu podagentów)
-                "omp_sesje.py", "czytnik_omp.py", "podagenci_omp.py",
+                "omp_sesje.py", "czytnik_omp.py", "podagenci_omp.py", "opis_prac.py",
                 # klucz API dla jednej sesji omp z „Dodaj model” (docs/HQ.md „Klucz API dla sesji omp”)
                 "klucze_omp.py",
                 # model na tym komputerze w oknie MODEL (docs/HQ.md „Model na tym komputerze”): wykrywanie i podpięcie

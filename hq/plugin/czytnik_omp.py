@@ -16,8 +16,9 @@ a żywy dymek skończonej tury zostawał zamiast niej). Wpis osi:
                                                        dopisku właściciela w trakcie tury, treść polecenia
                                                        `jarvo oddaj` (tekst_oddania) i odpowiedź kończąca turę,
                                                        po której sesja pracuje dalej
-    {"id", "czas", "typ": "kroki", "kroki": [{"nazwa", "intencja", "id", "wpis"[, "args"]}, …]}   kolejne narzędzia
-                                                       w jednym wpisie; `id` wywołania i `wpis` asystenta = adres
+    {"id", "czas", "typ": "kroki", "kroki": [{"nazwa", "intencja", "id", "wpis", "czas"[, "args"]}, …]}   kolejne
+                                                       narzędzia w jednym wpisie, każde z czasem swojej wiadomości;
+                                                       `id` wywołania i `wpis` asystenta = adres
                                                        szczegółów; `args` tylko dla telefonu i Komputera
                                                        (argumenty_urzadzenia: phone, cmd, x, y, index)
     {"id", "czas", "typ": "streszczenie", "tekst"}                     compaction (krótkie streszczenie)
@@ -47,6 +48,7 @@ ZNACZNIK_ODDAJ = "[[oddaj]]"     # skończona sprawa oddana w trakcie tury (jarv
 # nim to odpowiedź właścicielowi, więc stoi w rozmowie jako osobna wiadomość, a nie komentarz w zwiniętych krokach
 # (9.12 właściciel trzy razy pytał o to samo, bo odpowiedzi na dopiski były schowane w krokach dwugodzinnej tury)
 WSTEP_DOPISKU = "Dopisek od właściciela w trakcie Twojej pracy:"
+WSTEP_AUTOMATU = "Wiadomość automatu w trakcie Twojej pracy, nie od właściciela:"
 _NAGLOWEK = re.compile(r"^\[(Telegram|Panel|[A-ZŁŚŻŹĆŃÓĘĄ][\w ]{0,20}) · ([^\]\n]*)wiadomość \d+/\d+\]\n", re.M)
 _KLUCZ = re.compile(r"· #([A-Za-z0-9][A-Za-z0-9_-]{0,63}) · $")
 # dopisek skrzynki (jarvo/sesje_omp.py `prompt`) z treścią pobraną spod linków: to kontekst dla modelu, nie słowa
@@ -283,6 +285,10 @@ def _skrot(e: dict) -> dict | None:
                  "tekst": "\n\n".join(b["tekst"] for b in bloki)}
         if WSTEP_DOPISKU in surowy:
             wynik["dopisek"] = True
+        # stoi w środku tury, a nie otwiera nowej: dopisek i wiadomość programu (limit konta, kompresja, zwiad)
+        if WSTEP_DOPISKU in surowy or WSTEP_AUTOMATU in surowy or all(
+                b["tekst"].startswith("(System") or b["zrodlo"] not in ("terminal", "telegram", "panel") for b in bloki):
+            wynik["w_srodku"] = True
         klucze = [b["klucz"] for b in bloki if b["klucz"]]
         if klucze:                                     # wiadomości panelu: odpowiedź należy do ich przebiegów
             wynik["klucze"] = klucze
@@ -292,7 +298,7 @@ def _skrot(e: dict) -> dict | None:
     if rola == "assistant":
         kroki = [{"nazwa": str(c.get("name") or ""), "intencja": opis_kroku(str(c.get("name") or ""), c.get("arguments"),
                                                                         str(c.get("intent") or "")),
-                  "id": str(c.get("id") or ""), "wpis": str(e.get("id") or "")}
+                  "id": str(c.get("id") or ""), "wpis": str(e.get("id") or ""), "czas": czas}
                  for c in m.get("content") or [] if isinstance(c, dict) and c.get("type") == "toolCall"]
         for k, c in zip(kroki, (c for c in m.get("content") or [] if isinstance(c, dict) and c.get("type") == "toolCall")):
             u = argumenty_urzadzenia(k["nazwa"], c.get("arguments"))
@@ -385,13 +391,21 @@ def _czytaj(plik: Path) -> dict:
 
 
 def _z_panelu(wpisy: dict, i: str | None) -> bool:
-    """Tura zaczęła się wiadomością panelu (najbliższy wpis użytkownika w górę gałęzi niesie klucze przebiegów)."""
+    """Czy do tury wpisu weszła wiadomość z panelu: taką turę liczy jej przebieg (`przebiegi._liczy_aktywnosc`).
+    Rozstrzyga ostatnia wiadomość, która otwiera turę: po turze urwanej przed odpowiedzią nie ma wpisu, który by ją
+    oddzielał od następnej, a wiadomości programu i dopiski stoją w środku. Za wcześniejszą odpowiedzią kończącą turę
+    jest już inna tura (omp ruszył sam po wyniku zadania w tle)."""
     widziane = set()
     while i and i not in widziane:
         widziane.add(i)
         rodzic, skrot = wpisy.get(i, (None, None))
         if skrot and skrot["typ"] == "uzytkownik":
-            return bool(skrot.get("klucze"))
+            if skrot.get("klucze"):
+                return True
+            if not skrot.get("w_srodku"):
+                return False
+        elif skrot and skrot["typ"] == "asystent" and not skrot["kroki"]:
+            return False
         i = rodzic
     return False
 
@@ -558,6 +572,7 @@ def os_sesji(plik: Path | str | None, ostatnie: int = 200, obce=()) -> dict:
         kroki = list(w.pop("kroki", []))         # kopia: lista w pamięci czytnika zostaje nietknięta
         if w["typ"] == "uzytkownik":
             oddane.clear()
+            w.pop("w_srodku", None)
             po_dopisku = bool(w.pop("dopisek", False))
         elif w["typ"] == "asystent" and w.get("oddane"):
             oddane.append(w["tekst"])

@@ -21,6 +21,7 @@ Testy: tests/test_raporty_w_rozmowach.py, tests/test_przypomnienia.py.
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from pathlib import Path
@@ -349,7 +350,8 @@ class Serwis:
         """Plik sesji omp urósł (tura z terminala, panelu albo innego kanału, także każdy krok narzędzia): oś wątku na żywo
         (`watek.os`). Aktywność i nieprzeczytane tylko o nowe odpowiedzi kończące turę spoza panelu
         (`czytnik_omp.odpowiedzi`; turę z panelu liczy koniec przebiegu), więc tura z dwudziestoma krokami to jedna
-        wiadomość. Pierwszy odczyt po starcie i nowy plik sesji (inna ścieżka albo i-węzeł) tylko zapamiętują stan."""
+        wiadomość. Licznik z ostatniego odczytu stoi w `meta`, więc odpowiedź z czasu, gdy panel nie działał, liczy się po
+        starcie; bez niego i przy nowym pliku sesji (inna ścieżka albo i-węzeł) odczyt tylko zapamiętuje stan."""
         try:
             plik = self._plik_sesji(w)
             s = plik.stat() if plik else None
@@ -361,6 +363,12 @@ class Serwis:
             return
         n = self.czytnik_omp.odpowiedzi(plik) if syg and self.czytnik_omp is not None else None
         self._pliki[r["klucz"]] = (syg, n)
+        meta = f"odpowiedzi:{r['klucz']}"
+        if stara is None:
+            z = json.loads(self.db.meta(meta, "null"))
+            stara = (tuple(z[:2]), z[2]) if z else None
+        if syg is not None and n is not None and (stara is None or (stara[0] or ())[:2] != syg[:2] or stara[1] != n):
+            self.db.ustaw_meta(meta, json.dumps([*syg[:2], n]))
         if stara is None or syg is None:
             return
         wid = r["watek_id"]

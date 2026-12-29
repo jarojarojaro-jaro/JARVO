@@ -31,8 +31,9 @@ skrzynka i terminal), `stan.json` (`tura {id, pid, start, klucze, sama}` (`sama`
 np. po wyniku zadania w tle), `rpc {pid, skrzynka, od}` (proces `omp --mode rpc` skrzynki), `terminal {pid, od}`),
 `komendy/<klucz>.json` i `komendy/zrobione/` (komendy panelu, np.
 /compact), `licznik.json` (zużycie sesji, skrzynka odświeża je w trakcie tury), `zatrzymaj` (prośba o abort tury),
-`zwolnij` (terminal czeka na sesję: proces RPC kończy się po turze), `nowe/.budzik` (budzi usługę skrzynki: jednostka
-systemd `.path` patrzy na `nowe/`).
+`zwolnij` (terminal czeka na sesję: proces RPC kończy się po turze), `przygotuj` (właściciel otworzył rozmowę albo
+pisze: proces RPC ma wstać przed wiadomością), `nowe/.budzik` (budzi usługę skrzynki: jednostka systemd `.path` patrzy
+na `nowe/`).
 
 Kontrakt dla panelu (CentrumUI; wszystko synchroniczne i szybkie, wołać w wątku albo `asyncio.to_thread`):
 
@@ -114,6 +115,8 @@ W_TLE_S = 60.0              # terminal w tmux bez ekranu i bez zapisu w sesji ty
 START_S = 30.0              # wiadomość w wolnej sesji młodsza niż tyle sekund: skrzynka ją właśnie bierze (start tury)
 _dzierzawy: dict[str, tuple[float, bool | None, tuple | None]] = {}
 PLIK_LICZNIKA, PLIK_ZATRZYMAJ, PLIK_ZWOLNIJ, BUDZIK = "licznik.json", "zatrzymaj", "zwolnij", ".budzik"
+PLIK_PRZYGOTUJ = "przygotuj"
+PRZYGOTUJ_WAZNE_S = 120.0    # starsza prośba o proces na zapas już nic nie znaczy
 # komendy panelu, które skrzynka wykonuje przez RPC omp (jarvo/sesje_omp.py): nazwa → (opis, aliasy)
 KOMENDY = {"compact": ("Skompresuj kontekst sesji; po spacji możesz dodać, na czym się skupić", ("compress",))}
 LICZNIK_PUSTY = {"model": "", "kontekst": 0, "okno": 0, "procent": 0.0, "wejscie": 0, "wyjscie": 0, "cache_odczyt": 0,
@@ -986,7 +989,8 @@ def stan(w: Wpis) -> dict:
         # (25.11: wiadomość z panelu na chwilę pokazała „w terminalu”)
         sk = s.get("skrzynka") if isinstance(s.get("skrzynka"), dict) else None
         if not term_zyje and sk and zyje(sk.get("pid")):
-            wynik["stan"] = "pracuje"
+            # bez wiadomości i komendy skrzynka uruchamia proces na zapas (`przygotuj`) albo go zamyka: sesja jest wolna
+            wynik["stan"] = "pracuje" if nowe or komendy_czekajace(w) else "wolny"
             return wynik
         if term_zyje and terminal_w_tle(term.get("pid")):
             if ostatni_ruch_s(w) >= W_TLE_S:   # wiadomość z panelu zamknie terminal w tle i weźmie sesję
@@ -1064,32 +1068,71 @@ def w_tle(w: Wpis) -> list[dict]:
 
 
 def pomocnicy(w: Wpis) -> list[dict]:
-    """Programy i pomocnicy z rejestru sesji. Czujnik usuwa pola prywatne przed publikacją."""
+    """Zgłoszone prace sesji (programy, osobni agenci, pomocnicy innym narzędziem), jedna na proces główny. Kształt dla
+    czujnika (podagenci_omp.Praca), nie dla panelu: `pid`, `log` i `jednostka` nie wychodzą poza serwer."""
     prace = {}
     for d, pid, znak in _wpisy_tla(w):
-        pom = d.get("pomocnik")
-        agent = isinstance(pom, dict)
-        if not agent:
-            pom = {}
+        pom = d.get("pomocnik") if isinstance(d.get("pomocnik"), dict) else {}
         od = d.get("od")
         if type(od) not in (int, float) or not 0 < od < 1e11:
             od = None
-        widok = {"nazwa": str(pom.get("nazwa") or d.get("opis") or "")[:120],
-                 "id": f"p:{pid}:{znak}:{od}", "rodzaj": "agent" if agent else "program",
-                 "stan": "czeka" if d.get("zegar") else "pracuje", "faza": "narzedzie" if agent else "",
-                 "narzedzie": str(pom.get("narzedzie") or "")[:40], "od": od, "koniec": None,
-                 "_pid": pid, "_log": str(d.get("log") or "")}
-        if pom.get("model"):
-            widok["model"] = str(pom["model"])[:80]
-            if pom.get("poziom"):
-                widok["poziom"] = str(pom["poziom"])[:20]
+        zegar = bool(d.get("zegar"))
+        z = {"id": f"p:{pid}:{znak}:{od}", "pid": pid, "od": od, "zegar": zegar, "czujka": "praca" in d or zegar,
+             "opis": str(pom.get("nazwa") or d.get("opis") or "").strip()[:200], "pomocnik": bool(pom),
+             "log": str(d.get("log") or ""), "jednostka": str(d.get("jednostka") or "")[:200],
+             "model": str(pom.get("model") or "")[:80], "poziom": str(pom.get("poziom") or "")[:20],
+             "narzedzie": str(pom.get("narzedzie") or "")[:40]}
         # Własny wpis pomocnika wygrywa z obserwującą go czujką.
-        if pid not in prace or agent or ("praca" not in d and prace[pid]["rodzaj"] == "program"):
-            prace[pid] = widok
-    return sorted(prace.values(), key=lambda x: (x["od"] or 0, x["nazwa"]))
+        if pid not in prace or z["pomocnik"] or (not z["czujka"] and not prace[pid]["pomocnik"]):
+            prace[pid] = z
+    return sorted(prace.values(), key=lambda x: (x["od"] or 0, x["opis"]))
 
 
 # ---------------------------------------------------------------- skrzynka: wysyłka, przebieg, ogon
+_AUTOMAT = re.compile(r"\s*\[([^\]\n]{1,80}?),?\s+nie (?:JARO|właściciel)\]", re.I)
+
+
+def automat(tekst: str) -> str | None:
+    """Nazwa programu, który napisał wiadomość zaczynającą się od „[Strażnik CPU serwera, nie właściciel]”; None = nie
+    meldunek programu. Ten sam wzór ma `Os.automat` w panelu."""
+    m = _AUTOMAT.match(str(tekst or ""))
+    return m.group(1).strip() if m else None
+
+
+def przygotuj(w: Wpis) -> None:
+    """Prośba o proces omp na zapas: skrzynka uruchamia go, zanim przyjdzie wiadomość (sesje_omp.Sesja.przygotuj).
+    Sesji, która ma już proces RPC skrzynki, nic nie budzi."""
+    if w.blad or w.skrzynka is None or proces_skrzynki(w) is not None:
+        return
+    w.katalogi()
+    (w.skrzynka / PLIK_PRZYGOTUJ).touch()
+    obudz(w)
+
+
+def prosba_przygotuj(w: Wpis, teraz: float | None = None) -> bool:
+    """Czy prośba `przygotuj` jest jeszcze świeża; skrzynka kasuje ją, gdy ją weźmie."""
+    try:
+        kiedy = (w.skrzynka / PLIK_PRZYGOTUJ).stat().st_mtime
+    except OSError:
+        return False
+    return (time.time() if teraz is None else teraz) - kiedy < PRZYGOTUJ_WAZNE_S
+
+
+def uzywana_od(w: Wpis, okres: float, teraz: float | None = None) -> bool:
+    """Czy sesja odpowiadała w ostatnich `okres` sekundach: skrzynka odkłada każdą skończoną wiadomość do `zrobione/`.
+    Licznik tego nie powie, bo przepisuje go też proces, który wstał na zapas."""
+    try:
+        return w.skrzynka is not None and (time.time() if teraz is None else teraz) - w.zrobione.stat().st_mtime < okres
+    except OSError:
+        return False
+
+
+def obudz_uzywana(w: Wpis) -> None:
+    """Po starcie panelu (zwykle aktualizacja albo restart serwera) proces na zapas dostaje tylko sesja, która
+    odpowiadała w ostatniej dobie; inne śpią do otwarcia rozmowy."""
+    if uzywana_od(w, 86400):
+        przygotuj(w)
+
 
 def _plik_klucza(klucz: str) -> str:
     if not KLUCZ_RE.fullmatch(klucz or ""):

@@ -2395,12 +2395,42 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   szukanie i strony notatek działają.
 - **Telefon (≤ 700 px kontenera):** mapa na cały ekran, szukanie i karta poziomu węższe, strona notatki na cały
   ekran; przeciąganie przesuwa, dwa palce przybliżają.
-### Podagenci omp i pomocnicy z innych narzędzi
+### Podagenci omp i prace w tle
 
-Rozmówca omp (Operator, Kernel) pokazuje w pasku podagentów sesji omp (`podagenci_omp.py`, transkrypty w katalogu
-sesji) oraz pomocników uruchomionych innym narzędziem (np. Gemini przez agy). Pomocnika zgłasza wpis
-`<skrzynka>/w-tle/<pid>.json` z polem `pomocnik` `{"nazwa", "model", "poziom", "narzedzie"}` (`omp_sesje.pomocnicy`);
-stoi na liście jako „pracuje”, dopóki żyje proces wpisu. Skrzynka jest czytana co 2 s.
+Rozmówca omp (Operator, Kernel) ma nad kompozytorem pasek „3 subagentów pracuje” (`37-podagenci.js`,
+`37-podagenci-pasek.js`). Lista rozwija się nad pasek, a pasek stoi w miejscu; najnowsza trwająca praca jest na dole.
+Najpierw są subagenci: podagenci sesji omp (`podagenci_omp.py`, transkrypty w katalogu sesji) i osobne agenty (`omp -p`
+albo pomocnik innym narzędziem). Wiersz ma nazwę, model i wysiłek, jedno zdanie o robocie (`opis_prac.py`: nagłówek
+zlecenia, potem rozdział „Cel” albo „Zadanie”, na końcu cel wspólnego kontekstu), to, co agent robi teraz, kroki, koszt
+i czas. Liczby i zdanie są z bieżącego zlecenia, a od początku podagenta tylko w dymku czasu (`razem`). Nowe zlecenie to
+wiadomość, która budzi podagenta po końcu, a w trakcie pracy tylko nowa robota od zlecającego (co najmniej 300 znaków).
+Po 15 minutach bez kroku wiersz mówi „stoi od 18 min”, przy `wait` „czeka od 18 min”, a przy ośmiu takich samych
+poleceniach „powtarza to samo”. Nad subagentami jedna zwinięta linia „2 procesy w tle” rozwija programy (budowa, tunel,
+podgląd) i prace zaplanowane; nie liczą się do pracujących. Otwarty wiersz pokazuje kroki i wiadomości agenta albo
+zlecenie, log i odpowiedź pomocnika (`GET /rozmowy/{wid}/praca/{id}`; szczegóły kroku `GET /rozmowy/{wid}/krok` z `ref`
+zaczynającym się od `p:`; sekrety ukryte, ścieżki zna tylko serwer).
+
+Pracę zgłasza wpis `<skrzynka>/w-tle/<pid>.json` `{"pid", "opis", "od"}`; opcjonalnie `praca` (PID samej pracy, gdy wpis
+trzyma czujka), `zegar` (jeszcze nie ruszyła), `jednostka` (systemd użytkownika), `log`, `pomocnik`
+`{"nazwa", "model", "poziom", "narzedzie"}`. Opis „Nazwa: co robi” dzieli się na nazwę i opis. Resztę serwer czyta
+z `/proc`: otwarty transkrypt omp, plik wyjścia programu, a przez pidfd koniec i kod wyjścia (jądro od 6.15). Pomocnik
+uruchomiony przez kolejkę z tej samej listy jest jej bieżącym krokiem, więc liczy się raz. Skończona praca znika od razu.
+
+**Koniec agenta na osi rozmowy.** Gdy podagent albo agent z `w-tle` skończy, padnie albo zostanie zatrzymany, czujnik
+dopisuje wpis systemowy (`dane.typ` `koniec_pracy`): nazwa, stan, czas pracy, pierwsze zdania wyniku, do trzech linków,
+a po stuknięciu cały wynik (sekrety ukryte). Wpis nie budzi agenta i nie trafia do jego kontekstu, podnosi tylko licznik
+nieprzeczytanych. Końcem jest odpowiedź bez narzędzia od razu, a przerwanie, błąd i `session_exit` po 3 s bez dalszej
+pracy. Agent bez transkryptu i bez kodu wyjścia, który zostawił odpowiedź, ma stan „zakończył pracę”. Koniec programu
+nie trafia do rozmowy. `meta` bazy (`konce:<rozmówca>`) pamięta, od kiedy szukać, katalog sesji i żywych agentów, więc po
+starcie panelu wpis dostaje też to, co skończyło się bez niego. Zdarzenie `rozmowca.koniec` daje jedno powiadomienie na
+końce z 30 s.
+
+**Sesja w gotowości.** Otwarcie rozmowy, a potem pisanie (najwyżej raz na minutę) wysyła `POST /rozmowy/{wid}/obudz`:
+skrzynka uruchamia proces omp, zanim przyjdzie wiadomość. Po starcie panelu to samo dostają sesje, które odpowiadały
+w ostatniej dobie.
+
+Wiadomość zaczynająca się od „[… nie JARO]” albo „[… nie właściciel]” to meldunek programu: w osi jest jedną szarą linią
+z pierwszym zdaniem, a do trwającej tury agenta Hermesa nie wchodzi, tylko czeka na jej koniec.
 
 ### Podagenci w tle (delegate_task)
 

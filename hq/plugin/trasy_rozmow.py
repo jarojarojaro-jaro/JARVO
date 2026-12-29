@@ -1289,13 +1289,19 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         tylko_ta_strona(request)
         sil = s()
         w = await watek_lub_404(sil, wid)
+        praca, _, adres = ref[2:].partition("~") if ref.startswith("p:") else ("", "", ref)
         try:
-            rodzaj, czesci = m.scalanie.czytaj_ref(ref)
+            rodzaj, czesci = m.scalanie.czytaj_ref(adres)
         except ValueError:
             raise BladTrasy(404, "brak", "Nie ma takiego kroku.", "No such step.") from None
 
         def zbierz() -> dict | None:
-            if rodzaj == "o":                      # krok sesji omp rozmówcy tego wątku
+            if praca:                              # krok z podglądu podagenta albo osobnego agenta
+                zrodlo = zrodlo_pracy(sil, w["id"], praca)
+                if rodzaj != "o" or not zrodlo or "sesja" not in zrodlo:
+                    return None
+                surowy = m.czytnik_omp.szczegoly(zrodlo["sesja"], *czesci)
+            elif rodzaj == "o":                    # krok sesji omp rozmówcy tego wątku
                 czyt = getattr(m, "czytnik_omp", None)
                 r = sil.db.rozmowca_watku(w["id"]) if w.get("zaplecze") == "omp" else None
                 plik_ = plik_omp(sil, r)[0] if r and czyt is not None else None
@@ -1319,6 +1325,66 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         if krok is None:
             raise BladTrasy(404, "brak", "Nie ma takiego kroku.", "No such step.")
         return {"krok": {**krok, "ref": ref}}
+
+    podgladany: list = [None]                      # ostatnio oglądany transkrypt: pamięć czytnika trzyma tylko jeden
+
+    def zrodlo_pracy(sil, wid: str, ident: str) -> dict | None:
+        r = sil.db.rozmowca_watku(wid)
+        czujnik = sil.rozmowcy.podagenci
+        return czujnik.zrodlo(r["klucz"], ident) if r and czujnik is not None else None
+
+    def podglad_sesji(ident: str, plik_: str) -> dict:
+        """Kroki i wiadomości podagenta w kształcie osi; adres kroku niesie identyfikator wiersza listy."""
+        if podgladany[0] not in (None, plik_):
+            m.czytnik_omp.zapomnij(podgladany[0])
+        podgladany[0] = plik_
+        pozycje = m.scalanie.pozycje_omp({"klucz": "s:"}, m.czytnik_omp.os_sesji(plik_), ochrona.utajnij_krok)
+        for x in pozycje:
+            x.pop("_i", None)
+            if x.get("tekst"):
+                x["tekst"] = ochrona.utajnij_krok(x["tekst"])
+            for k in x.get("kroki") or ():
+                if k.get("ref"):
+                    k["ref"] = f"p:{ident}~{k['ref']}"
+        return {"rodzaj": "sesja", "pozycje": pozycje}
+
+    @trasa("GET", "/rozmowy/{wid}/praca/{ident}")
+    @obsluga
+    async def podglad_pracy(wid: str, ident: str, request: Request):
+        """Otwarty wiersz listy prac rozmówcy omp: kroki agenta albo zlecenie, log i odpowiedź pomocnika."""
+        tylko_ta_strona(request)
+        sil = s()
+        await watek_lub_404(sil, wid)
+
+        def zbierz() -> dict | None:
+            zrodlo = zrodlo_pracy(sil, wid, ident)
+            if not zrodlo:
+                return None
+            return podglad_sesji(ident, zrodlo["sesja"]) if "sesja" in zrodlo \
+                else m.podagenci_omp.podglad_programu(zrodlo, ochrona.utajnij_krok)
+
+        d = await asyncio.to_thread(zbierz)
+        if d is None:
+            raise BladTrasy(404, "brak", "Tej pracy nie ma już na liście.", "This job is no longer on the list.")
+        return d
+
+    @trasa("POST", "/rozmowy/{wid}/obudz")
+    @obsluga
+    async def obudz_sesje(wid: str, request: Request):
+        """Właściciel otworzył rozmowę z sesją omp albo zaczął w niej pisać: jej proces ma czekać, zanim naciśnie
+        „Wyślij”. Brak sesji to nie błąd, bo wiadomość i tak pójdzie, najwyżej wolniej."""
+        sil = s()
+        await watek_lub_404(sil, wid)
+
+        def obudz() -> bool:
+            r = sil.db.rozmowca_watku(wid)
+            w = sil.rozmowcy.wpisy_omp().get(r["cel"]) if r and r["zaplecze"] == "omp" else None
+            if w is None or w.blad:
+                return False
+            m.omp_sesje.przygotuj(w)
+            return True
+
+        return {"sesja": await asyncio.to_thread(obudz)}
 
     async def delegacje_watku(sil, wid: str) -> list[dict]:
         """Przebiegi wątku z ostatnich 24 h, których kroki niosą `deleg_…` (nowsze niż okno budzenia obserwatora)."""

@@ -15,7 +15,7 @@ i `[[czeka-na-tak]]`. `compact` daje `tokensBefore` 5000 i kontekst 1200 (plik `
 
 Tryby: ok | blad (prompt_result z błędem modelu) | spi (tura czeka na abort do 60 s, plik `spi`) | czekaj (tura
 czeka na steer do 30 s, plik `czeka`, potem go dostarcza) | nie_dostarczaj (jak czekaj, ale steer zostaje
-w kolejce) | padnij (proces kończy się w trakcie tury kodem 3) | limit (prompt_result z 429 i retry-after-ms=1500) |
+w kolejce) | wyjdz (proces kończy się w trakcie tury bez błędu) | padnij (proces kończy się w trakcie tury kodem 3) | limit (prompt_result z 429 i retry-after-ms=1500) |
 oddaj (przed narzędziem wiadomość asystenta „[[oddaj]] Pierwsza sprawa gotowa.” z wywołaniem narzędzia) |
 kompresja (zdarzenie `auto_compaction_end` z wynikiem po narzędziu, potem jak czekaj).
 Tryby poza ok i blad działają na jedną turę (plik
@@ -130,6 +130,8 @@ def tura(id_, prompt):
         return koniec(id_, "error", error={"message": '429 {"type":"error","error":{"type":"rate_limit_error","message":'
                                                       '"This request would exceed your account\'s rate limit."}} '
                                                       "retry-after-ms=1500", "retryable": False})
+    if t == "wyjdz":                              # stop usługi: omp dostał sygnał razem ze skrzynką i wyszedł z kodem 0
+        os._exit(0)
     if t == "padnij":
         print("omp padł", file=sys.stderr, flush=True)
         os._exit(3)
@@ -206,7 +208,8 @@ for linia in sys.stdin:
     if typ == "get_state":
         odpowiedz(c, data={"model": {"provider": "atrapa", "id": "model-x", "contextWindow": 200000},
                            "isStreaming": stan["tura"] is not None, "thinkingLevel": stan.get("myslenie", "medium"),
-                           "fastModeEnabled": stan.get("fast", False)})
+                           "fastModeEnabled": stan.get("fast", False),
+                           **({} if (k / "bez_kontekstu").exists() else {"contextUsage": statystyki()["contextUsage"]})})
     elif typ == "set_thinking_level":
         stan["myslenie"] = c.get("level")
         odpowiedz(c)

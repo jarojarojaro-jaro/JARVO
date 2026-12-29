@@ -1,11 +1,12 @@
-"""Podagenci sesji omp rozmówców (Operator, Kernel) na żywo w panelu (docs/HQ.md „Podagenci omp”).
+"""Podagenci sesji omp rozmówców (Operator, Kernel) i ich prace w tle na żywo w panelu (docs/HQ.md „Podagenci omp”).
 
 Ślad omp na dysku (sprawdzony 28.11 na omp 19.2.1): sesja to `<sesje>/<znacznik>_<id>.jsonl`, jej podagenci (narzędzie
 `task`, także w tle po końcu wywołania) leżą w katalogu o tej samej nazwie bez `.jsonl`: `<Nazwa>.jsonl` (transkrypt,
 omp dopisuje linię przy każdym kroku i trzyma plik otwarty, dopóki podagent żyje), `<Nazwa>.md` (wynik) i pusty
-`.<Nazwa>.jsonl.lock.os` (nikt go nie trzyma, zostaje po końcu: to nie jest stan). Stan podagenta wynika z ostatnich
-wpisów transkryptu, czytanych od ostatniego przeczytanego bajtu:
+`.<Nazwa>.jsonl.lock.os` (nikt go nie trzyma, zostaje po końcu: to nie jest stan). Stan podagenta wynika z wpisów
+transkryptu, czytanych od ostatniego przeczytanego bajtu:
 
+- `session_init` (`task`, `context`, `resolvedModel`) = zlecenie: jedno zdanie o robocie (opis_prac.py);
 - `custom` `tool_execution_start` (`data.toolName`) = pracuje, narzędzie w toku (`faza: narzedzie`);
 - `message` z rolą `toolResult`, `user`, `developer`, asystent ze `stopReason: toolUse` i `custom_message` (dopisek
   od rodzica) = pracuje, model myśli (`faza: model`);
@@ -14,42 +15,57 @@ wpisów transkryptu, czytanych od ostatniego przeczytanego bajtu:
 - `custom` `session_exit` (`kind`: normal | signal | process_exit) w trakcie pracy = przerwany (restart omp);
   wznowiony podagent (dopisek, omp po restarcie) dopisuje dalej, więc kolejny wpis pracy = znów pracuje.
 
-Proces omp zabity bez `session_exit` (kill -9, brak prądu) zostawiłby „pracuje” na zawsze: podagent, który pracuje,
-a transkrypt stoi CISZA_S, jest sprawdzany (najwyżej raz na SPRAWDZ_S na katalog), czy jakiś proces trzyma jego plik
-otwarty (`/proc/<pid>/fd`, najpierw ostatni znany proces omp, pełny przegląd tylko gdy go nie ma); nikt = przerwany.
-Bez `/proc` (macOS) przerwany po BEZ_PROC_S ciszy.
+Czas, kroki, zużycie i zdanie liczą się od bieżącego zlecenia: nowym jest wiadomość, która budzi podagenta po końcu,
+a w trakcie pracy tylko nowa robota od rodzica. Całość od powstania podagenta niesie `razem`.
+
+Proces omp zabity bez `session_exit` (kill -9, brak prądu) zostawiłby „pracuje” na zawsze. Czujnik zna proces, który
+trzyma transkrypty otwarte (`/proc/<pid>/fd`): jego koniec widać od razu, a gdy nie jest znany, podagent milczący od
+CISZA_S jest sprawdzany najwyżej raz na SPRAWDZ_S na katalog. Bez `/proc` (macOS) przerwany po BEZ_PROC_S ciszy.
 
 Koszt (zmierzony, docs/HQ.md): tik bez zmian to `stat` katalogu podagentów i transkryptów „gorących” (pracuje albo
 ruch w ostatnich GORACE_S) plus kawałek pozostałych (cały katalog obchodzony w ZIMNE_OBIEG_S: wznowiony stary
 podagent też jest widoczny); nazwy z `scandir` tylko po zmianie mtime katalogu (nowy podagent) i w kolejnych tikach,
 dopóki przegląd nie jest o ZIARNO_S późniejszy niż ta zmiana (mtime ma ziarno zegara systemu plików). Zmieniony
-transkrypt = odczyt od ostatniego bajtu (pierwszy raz: ostatnie OKNO_START bajtów), z linii tylko początek i koniec
-(typ, rola, narzędzie). Z odpowiedzi asystenta odczytujemy także zużycie i końcowy tekst, nigdy myślenie.
+transkrypt = odczyt od ostatniego bajtu (pierwszy raz: ostatnie OKNO_START bajtów, a pracujący raz w całości, do
+CALY_MAKS, żeby policzyć kroki i koszt). W całości parsowane są tylko odpowiedzi asystenta (zużycie i tekst, nigdy
+myślenie), zlecenie i wiadomości od rodzica.
+
+Prace w tle: wpisy `<skrzynka>/w-tle/<pid>.json` (`omp_sesje.pomocnicy`), czyli osobny `omp -p`, pomocnik innym
+narzędziem (Gemini przez agy), kolejka, budowa, tunel. Resztę czujnik czyta z drzewa procesów: transkrypt i model
+agenta, zlecenie, plik odpowiedzi, log, a przez pidfd koniec i kod wyjścia. Pomocnik uruchomiony przez kolejkę z tej
+samej listy jest jej krokiem, a nie osobną pracą.
+
+Końce agentów (nie programów) idą do rozmowy jako wpis systemowy `dane.typ` = `koniec_pracy`, raz: klucz wpisu niesie
+sesję, nazwę i czas końca albo identyfikator pracy. `meta` bazy (`konce:<rozmówca>`) pamięta, od kiedy szukać, katalog
+sesji i trwających agentów, więc końce z czasu, gdy panel nie działał, dopisze następny start.
 
 Kontrakt dla panelu:
 
     Katalog(katalog).tik(teraz) -> bool       jeden katalog podagentów; True = widoczna lista się zmieniła
     Katalog.lista() -> list[dict]             [{nazwa, stan: pracuje|gotowe|przerwany|blad, faza: narzedzie|model|"",
-                                               narzedzie, od, koniec, model?, poziom?}] pracujący i skończeni w ostatnich PO_KONCU_S,
-                                               po czasie startu
+                                               narzedzie, od, koniec, model?, poziom?, opis?, kroki?, zuzycie?, razem?,
+                                               krok_at?, powtarza?}] pracujący i skończeni w ostatnich PO_KONCU_S
     Czujnik(hub, wpisy, plik_sesji).tik()     wszyscy rozmówcy omp (`s:<wpis>`, agenci.rozmowcy): zmiana listy =
-                                               zdarzenie `rozmowca.podagenci` {klucz, podagenci, at}; woła go czujnik
+                                               zdarzenie `rozmowca.podagenci` {klucz, podagenci, at}, koniec agenta =
+                                               `rozmowca.koniec` {klucz, nazwa, stan, skrot, at}; woła go czujnik
                                                silnika co 0,15 s (silnik._czujnik_omp)
-    Czujnik.stan(klucz) -> dict               {podagenci, podagenci_at} do GET /app i GET /rozmowcy (rozmowcy.lista)
-
-Pomocnicy z innych narzędzi (model uruchomiony poleceniem spoza omp, np. Gemini przez agy) stoją na tej samej liście:
-`Czujnik(pomocnicy=omp_sesje.pomocnicy)` dokleja wpisy `<skrzynka>/w-tle/<pid>.json`; zwykły program nie jest agentem.
+    Czujnik.stan(klucz) -> dict               {podagenci, podagenci_at} do GET /app i GET /rozmowcy (rozmowcy.lista);
+                                               praca w tle ma też id, rodzaj: agent|program, teraz?, podglad
+    Czujnik.zrodlo(klucz, id) -> dict | None  skąd czytać podgląd wiersza: {sesja} albo {log, jednostka, odpowiedz, …}
 """
 from __future__ import annotations
 
 import ctypes
 import datetime
+import importlib.util
 import json
 import math
 import os
 import re
+import select
 import stat
 import struct
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -58,16 +74,32 @@ from typing import Callable
 GORACE_S = 600.0            # pracuje albo transkrypt ruszony w tylu sekundach: `stat` w każdym tiku
 ZIMNE_OBIEG_S = 1.0         # pozostałe transkrypty: kawałek na tik, cały katalog w tym czasie (wznowiony stary podagent)
 PO_KONCU_S = 20.0           # skończony podagent zostaje na liście („gotowe”) tyle sekund
-POMOCNICY_S = 2.0           # pomocnicy z innych narzędzi (wpisy w-tle skrzynki): odczyt co tyle sekund
+POMOCNICY_S = 2.0           # prace w tle (wpisy w-tle skrzynki): odczyt co tyle sekund
 STARY_S = 6 * 3600.0        # przy pierwszym spojrzeniu ogon czytany tylko w transkryptach ruszonych w tym czasie
 CISZA_S = 120.0             # pracuje, a transkrypt stoi tyle: czy proces omp jeszcze trzyma plik
-SPRAWDZ_S = 60.0            # sprawdzenie procesów najwyżej raz na tyle (na katalog)
+SPRAWDZ_S = 60.0            # pełny przegląd procesów najwyżej raz na tyle (na katalog)
 BEZ_PROC_S = 3 * 3600.0     # bez /proc: tyle ciszy w pracy = przerwany
 ZIARNO_S = 2.0              # najgrubsze ziarno mtime katalogu (zegar Windows ok. 16 ms, HFS+ 1 s, FAT 2 s)
 OKNO_START = 64 * 1024      # pierwszy odczyt (i po podmianie pliku): koniec transkryptu
-OKNO_MAKS = 4 * 1024 * 1024  # najdłuższy odczyt naraz (przyrost większy = sam koniec)
+OKNO_MAKS = 4 * 1024 * 1024  # najdłuższy odczyt naraz (przyrost większy = od nowa)
+CALY_MAKS = 64 << 20        # większego transkryptu nie liczymy od początku: wiersz bez kroków i kosztu
 GLOWA = 4096                # nagłówek `session` (czas startu) w pierwszych bajtach
-PRZOD, TYL = 1024, 4096     # z linii tylko początek (typ, rola, narzędzie) i koniec (stopReason)
+PRZOD, TYL = 1024, 4096     # z linii tylko początek (typ, rola, narzędzie) i koniec (model, poziom)
+POWTORZEN = 8               # tyle razy pod rząd to samo polecenie: podagent kręci się w kółko
+ZWLOKA_S = 3.0              # przerwana tura, która w tym czasie rusza dalej, nie jest końcem pracy
+ZAPAS_S = 600.0             # tyle wstecz od ostatniego zapisanego końca czujnik sprawdza po starcie
+PONOW_S = 5.0               # po nieudanym zapisie końca następna próba
+WYNIK_MAKS = 200_000        # znaków wyniku we wpisie rozmowy; dłuższy kończy się „…”
+MLODA_S = 30.0              # świeża praca dopiero uruchamia swoje programy: drzewo procesów w każdym obiegu
+SZUKAJ_CO_S = 10.0          # potem co tyle, dopóki nie znaleziono agenta
+NA_KOD_S = 1.5              # kod wyjścia jest znany dopiero, gdy rodzic odbierze proces
+NA_TRANSKRYPT_S = 30.0      # trwały błąd odczytu transkryptu nie trzyma skończonej pracy
+WYREJESTROWANA_S = 10.0     # wpis zniknął, a proces żyje: tyle czekamy na jego koniec
+DRZEWO_MAKS = 64
+OGON_LOGU, PODGLAD_LOGU, PODGLAD_LINII = 4096, 256 * 1024, 400
+ZLECENIE_MAKS = 20_000
+PO_STARCIE_S = (20.0, 70.0)  # druga prośba jest dla skrzynki ze starym kodem, która przy pierwszej dopiero kończy
+AGENCI = frozenset({"omp", "claude", "codex", "agy", "agyr", "grok", "jarvo-model"})
 NAZWA_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
 POMIN = frozenset({"changes"})  # `changes.jsonl` w katalogu sesji to dziennik zmian plików, nie podagent
 KONIEC = frozenset({"gotowe", "przerwany", "blad"})
@@ -78,6 +110,21 @@ _NARZ = re.compile(rb'"toolName": ?"([A-Za-z0-9_.:-]{1,64})"')
 _MODEL = re.compile(rb'"model": ?"([A-Za-z0-9_./:@-]{1,80})"')
 _POZIOM = re.compile(rb'"thinkingLevel": ?"([a-z]{1,12})"')
 _CZAS = re.compile(rb'"(?:timestamp|recordedAt)": ?"(\d{4}-\d\d-\d\dT[0-9:.]+Z?)"')
+_OD_RODZICA = (b"Incoming IRC message from agent `Main`:", b'<irc from=\\"parent\\"')
+
+
+def _obok(nazwa: str):
+    """Moduł wtyczki `<nazwa>.py` (załadowany przez plugin_api jako jarvo_hq_<nazwa> albo z pliku obok)."""
+    mod = sys.modules.get(f"jarvo_hq_{nazwa}")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location(f"jarvo_hq_{nazwa}", Path(__file__).with_name(f"{nazwa}.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[f"jarvo_hq_{nazwa}"] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
+opis_prac = _obok("opis_prac")
 
 
 def _epoka(surowy: bytes | None) -> float | None:
@@ -90,31 +137,65 @@ def _epoka(surowy: bytes | None) -> float | None:
     return (t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)).timestamp()
 
 
+def _kiedy(kawalek: bytes, ruch: float) -> float:
+    c = _CZAS.search(kawalek)
+    return (_epoka(c.group(1)) if c else None) or ruch
+
+
+def _tekst(tresc, odstep: str = "\n") -> str:
+    if isinstance(tresc, list):
+        tresc = odstep.join(x["text"] for x in tresc if isinstance(x, dict) and x.get("type") == "text"
+                            and isinstance(x.get("text"), str))
+    return tresc.strip() if isinstance(tresc, str) else ""
+
+
+def _tekst_bledu(blad: str) -> str:
+    """Dostawca opakowuje powód w JSON („429 {"error":{"message":…}}”); właściciel ma zobaczyć samo zdanie."""
+    i = blad.find("{")
+    if i < 0:
+        return blad
+    try:
+        d, _ = json.JSONDecoder().raw_decode(blad[i:])
+    except ValueError:
+        return blad
+    w = d.get("error") if isinstance(d.get("error"), dict) else d
+    return f"{blad[:i].strip()} {w['message']}".strip() if isinstance(w.get("message"), str) else blad
+
+
 class Podagent:
     __slots__ = ("nazwa", "sciezka", "syg", "bajt", "stan", "faza", "narzedzie", "od", "koniec", "ruch", "glowa",
-                 "zauwazony", "model", "poziom", "kroki", "koszt", "wynik", "pelny")
+                 "zauwazony", "model", "poziom", "opis", "kroki", "zuzycie", "wynik", "pelny", "dalsze", "krok_at",
+                 "polecenie", "konce_od", "konce", "bieg_od", "bieg_ruszyl")
 
-    def __init__(self, nazwa: str, sciezka: str):
+    def __init__(self, nazwa: str, sciezka: str, konce_od: float = math.inf):
         self.nazwa, self.sciezka = nazwa, sciezka
-        self.syg: tuple | None = None       # (i-węzeł, rozmiar, mtime_ns) z ostatniego `stat`
+        self.syg: tuple | None = None       # (i-węzeł, rozmiar, mtime_ns) z ostatniego odczytu
         self.bajt = 0                       # pozycja po ostatniej pełnej przeczytanej linii
         self.stan: str | None = None        # None = nie wiadomo (stary transkrypt, jeszcze nie czytany)
         self.faza = ""
         self.narzedzie = ""
-        self.od: float | None = None
+        self.od: float | None = None        # powstanie podagenta
         self.koniec: float | None = None
         self.ruch = 0.0                     # mtime transkryptu (ostatni zapis omp)
         self.glowa = False                  # nagłówek `session` już przeczytany
         self.zauwazony = 0.0                # martwy proces wykryty po czasie: lista liczy PO_KONCU_S od wykrycia
         self.model = ""                     # ostatni wpis `model_change` (dostawca/model), "" = nieznany
         self.poziom = ""                    # ostatni wpis `thinking_level_change` (poziom myślenia)
+        self.opis = ""                      # zdanie z bieżącego zlecenia
         self.kroki = 0
-        self.koszt = None
-        self.wynik = ""
-        self.pelny = True                  # bez początku historii nie podajemy częściowej sumy
+        self.zuzycie: tuple = (0, 0, 0, None)   # tokeny: nowe, odpowiedzi, z pamięci; koszt w cenach API
+        self.wynik = ""                     # ostatnia odpowiedź kończąca turę
+        self.pelny = True                   # liczniki obejmują transkrypt od początku
+        self.dalsze: tuple | None = None    # (od, kroki, zuzycie) z chwili, gdy przyszło bieżące zlecenie
+        self.krok_at: float | None = None   # ostatni krok; samo czekanie (`wait`) nim nie jest
+        self.polecenie = (0, 0)             # skrót ostatniego polecenia i ile razy przyszło pod rząd
+        self.konce_od = konce_od            # zbierane są końce biegów po tej chwili; nieskończoność wyłącza zbieranie
+        self.konce: list[dict] = []
+        self.bieg_od: float | None = None
+        self.bieg_ruszyl = False            # sama wiadomość dopisana do uśpionego podagenta to jeszcze nie praca
 
     def linia(self, ln: bytes, ruch: float) -> None:
-        """Jeden wpis transkryptu (pełna linia, bez \\n) do stanu: tylko początek i koniec linii."""
+        """Jeden wpis transkryptu (pełna linia, bez \\n) do stanu i końców biegów."""
         przod = ln[:PRZOD]
         m = _TYP.match(przod)
         if not m:
@@ -122,28 +203,37 @@ class Podagent:
         typ, rodzaj = m.group(1), m.group(2)
         if typ == b"custom":
             if rodzaj == b"tool_execution_start":
+                self._ciag_dalszy(_kiedy(przod, ruch))
                 self.kroki += 1
                 n = _NARZ.search(przod)
                 self._pracuje("narzedzie", n.group(1).decode("ascii") if n else self.narzedzie)
+                self.bieg_ruszyl = True
+                self._krok(przod, ruch)
+                self._powtorka(ln)
             elif rodzaj == b"session_exit" and self.stan == "pracuje":
-                c = _CZAS.search(ln if len(ln) <= TYL else przod)
-                self._koniec("przerwany", _epoka(c.group(1)) if c else ruch)
+                self._koniec("przerwany", _kiedy(ln if len(ln) <= TYL else przod, ruch))
+                if self.bieg_ruszyl:
+                    self._zapisz_koniec(self.stan, self.koniec, "")
             return
         if typ == b"custom_message":
             if b'"eval-state-context"' not in przod:
-                self._wiadomosc(przod, ruch)
+                self._wiadomosc(ln, przod, ruch)
             return
         if typ == b"model_change":
-            self.ustaw_model(ln)
+            m = _MODEL.search(ln[-TYL:])
+            self.model = m.group(1).decode("ascii") if m else self.model
             return
         if typ == b"thinking_level_change":
             m = _POZIOM.search(ln[-TYL:])
             self.poziom = m.group(1).decode("ascii") if m else self.poziom
             return
+        if typ == b"session_init":
+            self._zlecenie(ln)
+            return
         if typ == b"session":
             if self.od is None:
                 c = _CZAS.search(przod)
-                self.od = _epoka(c.group(1)) if c else None
+                self.od = self.bieg_od = _epoka(c.group(1)) if c else None
             self.glowa = True
             if self.stan is None:
                 self._pracuje("model")
@@ -152,50 +242,125 @@ class Podagent:
             return
         r = _ROLA.search(przod)
         rola = r.group(1) if r else b""
-        if rola != b"assistant":
-            if rola == b"user":
-                self._wiadomosc(przod, ruch)
-            elif rola in (b"toolResult", b"developer", b"bashExecution"):
-                self._pracuje("model")
-            return
+        if rola == b"assistant":
+            self._odpowiedz(ln, przod, ruch)
+        elif rola == b"user":
+            self._wiadomosc(ln, przod, ruch, pierwsza=True)
+        elif rola in (b"toolResult", b"developer", b"bashExecution"):
+            if rola == b"toolResult":
+                self._krok(przod, ruch)
+            self._ciag_dalszy(_kiedy(przod, ruch))
+            self._pracuje("model")
+
+    def _odpowiedz(self, ln: bytes, przod: bytes, ruch: float) -> None:
         try:
             msg = json.loads(ln)["message"]
         except (ValueError, KeyError, TypeError):
             return
-        if not isinstance(msg, dict) or msg.get("role") != "assistant":
+        if not isinstance(msg, dict):
             return
-        usage = msg.get("usage")
-        cost = usage.get("cost") if isinstance(usage, dict) else None
-        total = cost.get("total") if isinstance(cost, dict) else None
-        if type(total) in (float, int) and 0 <= total < 1e9:
-            self.koszt = (self.koszt or 0) + total
-        if msg.get("model"):
-            self.model = str(msg["model"])[:80]
+        self._dolicz(msg.get("usage"))
+        model = str(msg.get("model") or "")[:80]
+        if model and not self.model.endswith(model):
+            self.model = model
+        kiedy = _kiedy(przod, ruch)
+        self._ciag_dalszy(kiedy)
+        self.bieg_ruszyl = True
         stop = msg.get("stopReason")
         if stop not in ("stop", "aborted", "error", "length"):
             self._pracuje("model")
             return
-        c = _CZAS.search(przod)
-        stan = {"stop": "gotowe", "error": "blad"}.get(stop, "przerwany")
-        self._koniec(stan, (_epoka(c.group(1)) if c else None) or ruch)
-        tresc = msg.get("content")
-        if isinstance(tresc, list):
-            tresc = "\n".join(x["text"] for x in tresc if isinstance(x, dict) and x.get("type") == "text"
-                              and isinstance(x.get("text"), str))
-        self.wynik = (tresc.strip() if isinstance(tresc, str) else "")[:20_000]
-        if stan == "blad" and not self.wynik:
-            self.wynik = str(msg.get("errorMessage") or "")[:1000]
+        self._koniec({"stop": "gotowe", "error": "blad"}.get(stop, "przerwany"), kiedy)
+        self.wynik = _tekst(msg.get("content"))
+        if self.stan == "blad" and not self.wynik:
+            self.wynik = _tekst_bledu(str(msg.get("errorMessage") or ""))[:1000]
+        self._zapisz_koniec(self.stan, kiedy, self.wynik)
 
-    def _wiadomosc(self, przod: bytes, ruch: float):
-        if self.stan in KONIEC:
-            c = _CZAS.search(przod)
-            self.od = (_epoka(c.group(1)) if c else None) or ruch
-            self.narzedzie, self.kroki, self.koszt, self.pelny = "", 0, None, True
+    def _dolicz(self, u) -> None:
+        if not isinstance(u, dict):
+            return
+        def ile(k: str) -> int:
+            v = u.get(k)
+            return int(v) if type(v) in (int, float) and 0 <= v < 1e15 else 0
+        we, wy, pam, koszt = self.zuzycie
+        total = u["cost"].get("total") if isinstance(u.get("cost"), dict) else None
+        if type(total) in (float, int) and 0 <= total < 1e9:
+            koszt = (koszt or 0) + total
+        self.zuzycie = (we + ile("input") + ile("cacheWrite"), wy + ile("output"), pam + ile("cacheRead"), koszt)
+
+    def _krok(self, przod: bytes, ruch: float) -> None:
+        n = _NARZ.search(przod)
+        if not n or n.group(1) != b"wait":
+            self.krok_at = _kiedy(przod, ruch)
+
+    def _powtorka(self, ln: bytes) -> None:
+        """Długie argumenty transkrypt ucina („…”), więc ich nie da się porównać."""
+        if self.narzedzie == "wait":
+            return
+        i, j = ln.find(b'"args":'), ln.rfind(b'},"id":')
+        if i < 0 or j < i or "…".encode() in ln[i:j]:
+            self.polecenie = (0, 0)
+            return
+        skrot = hash((self.narzedzie, ln[i:j]))
+        self.polecenie = (skrot, self.polecenie[1] + 1 if self.polecenie[0] == skrot else 1)
+
+    def _zlecenie(self, ln: bytes) -> None:
+        """Opis i model ze zlecenia; model tylko, gdy transkrypt nie podał go wcześniej."""
+        try:
+            v = json.loads(ln)
+        except ValueError:
+            return
+        self.opis = opis_prac.opis_zlecenia(str(v.get("task") or ""), str(v.get("context") or ""))
+        if not self.model:
+            self.model, _, self.poziom = str(v.get("resolvedModel") or "").partition(":")
+
+    def _wiadomosc(self, ln: bytes, przod: bytes, ruch: float, pierwsza: bool = False) -> None:
+        """Wiadomość do podagenta. Od nowa liczy się po końcu pracy, a w jej trakcie tylko przy nowej robocie od
+        rodzica: krótka odpowiedź, pytanie o postęp i ogłoszenie do wszystkich zostawiają zlecenie bez zmiany."""
+        kiedy = _kiedy(przod, ruch)
+        self._ciag_dalszy(kiedy)
+        po_koncu = self.stan in KONIEC
+        opis = ""
+        if any(z in przod for z in _OD_RODZICA):
+            tekst = self._od_rodzica(ln)
+            opis = (po_koncu and opis_prac.opis_dalszy(tekst)) or opis_prac.opis_w_trakcie(tekst)
+        elif pierwsza and not self.opis and not self.kroki and self.pelny:      # osobny `omp -p` bez `session_init`
+            try:
+                self.opis = opis_prac.opis_zlecenia(_tekst(json.loads(ln)["message"]["content"]))
+            except (ValueError, KeyError, TypeError):
+                pass
+        if po_koncu or opis:
+            self.opis = opis or self.opis
+            self.dalsze = (kiedy, self.kroki, self.zuzycie)
+            self.krok_at = self.bieg_od = kiedy
+            self.polecenie = (0, 0)
+        if po_koncu:
+            self.narzedzie, self.bieg_ruszyl = "", False
         self._pracuje("model")
 
-    def ustaw_model(self, ln: bytes) -> None:
-        m = _MODEL.search(ln[-TYL:])
-        self.model = m.group(1).decode("ascii") if m else self.model
+    @staticmethod
+    def _od_rodzica(ln: bytes) -> str:
+        try:
+            v = json.loads(ln)
+        except ValueError:
+            return ""
+        if isinstance(v.get("details"), dict) and v["details"].get("broadcast") is True:
+            return ""
+        t = _tekst(v["message"].get("content") if isinstance(v.get("message"), dict) else v.get("content"))
+        for znak in ("Incoming IRC message from agent `Main`:", '<irc from="parent"'):
+            if znak in t:
+                t = t.split(znak, 1)[1].partition("\n")[2]
+                break
+        for stopka in ("If response expected", "Sent while waiting", "</irc>"):
+            t = t.split(stopka, 1)[0]
+        return t.strip()
+
+    def _ciag_dalszy(self, kiedy: float) -> None:
+        """Tura przerwana albo z błędem, która od razu rusza dalej (omp po restarcie, ponowienie), to ten sam bieg."""
+        if self.stan in ("przerwany", "blad") and kiedy - (self.koniec or 0) < ZWLOKA_S:
+            if self.konce and self.konce[-1]["koniec"] == self.koniec:
+                self.konce.pop()
+            self._pracuje("model")
 
     def _pracuje(self, faza: str, narzedzie: str | None = None) -> None:
         self.stan, self.faza, self.koniec, self.zauwazony = "pracuje", faza, None, 0.0
@@ -206,19 +371,63 @@ class Podagent:
     def _koniec(self, stan: str, kiedy: float | None) -> None:
         self.stan, self.faza, self.koniec = stan, "", kiedy
 
+    def _zapisz_koniec(self, stan: str, kiedy: float, wynik: str) -> None:
+        if kiedy > self.konce_od:
+            w = self.widok()
+            self.konce.append({"stan": stan, "od": self.bieg_od, "koniec": kiedy, "wynik": wynik,
+                               **{k: w[k] for k in ("opis", "model", "poziom", "kroki", "zuzycie") if k in w}})
+
+    def padl(self, teraz: float) -> None:
+        """Procesu, który prowadził podagenta, już nie ma."""
+        self._koniec("przerwany", self.ruch)
+        self.zauwazony = teraz
+        if self.bieg_ruszyl:
+            self._zapisz_koniec("blad", self.ruch, "")
+
+    def wez_konce(self, teraz: float) -> list[dict]:
+        """Końce, których nic już nie cofnie: odpowiedź od razu, przerwanie i błąd po chwili bez dalszej pracy."""
+        ile = 0
+        while ile < len(self.konce) and (self.konce[ile]["stan"] == "gotowe"
+                                         or teraz - self.konce[ile]["koniec"] >= ZWLOKA_S):
+            ile += 1
+        gotowe, self.konce = self.konce[:ile], self.konce[ile:]
+        return gotowe
+
+    def przejmij(self, nowy: Podagent) -> None:
+        for pole in self.__slots__:
+            setattr(self, pole, getattr(nowy, pole))
+
+    @staticmethod
+    def _liczniki(kroki: int, zuzycie: tuple) -> dict:
+        we, wy, pam, koszt = zuzycie
+        w: dict = {"kroki": kroki} if kroki else {}
+        if we or wy or pam or koszt is not None:
+            w["zuzycie"] = {"wejscie": we, "wyjscie": wy, "pamiec": pam, "koszt": round(koszt or 0, 6)}
+        return w
+
     def widok(self) -> dict:
+        od, kroki, zuzycie = self.od, self.kroki, self.zuzycie
+        if self.dalsze:
+            od, k0, z0 = self.dalsze
+            kroki -= k0
+            zuzycie = tuple(a - b for a, b in zip(zuzycie[:3], z0[:3])) + (
+                None if zuzycie[3] is None or zuzycie[3] == z0[3] else zuzycie[3] - (z0[3] or 0),)
         w = {"nazwa": self.nazwa, "stan": self.stan, "faza": self.faza, "narzedzie": self.narzedzie,
-             "od": round(self.od, 3) if self.od else None, "koniec": round(self.koniec, 3) if self.koniec else None}
-        if self.pelny and self.kroki:
-            w["kroki"] = self.kroki
-        if self.pelny and self.koszt is not None:
-            w["koszt"] = round(self.koszt, 8)
-        if self.wynik:
-            w["wynik"] = self.wynik
+             "od": round(od, 3) if od else None, "koniec": round(self.koniec, 3) if self.koniec else None}
+        if self.pelny:
+            w.update(self._liczniki(kroki, zuzycie))
+            if self.dalsze:
+                w["razem"] = {"od": round(self.od, 3) if self.od else None, **self._liczniki(self.kroki, self.zuzycie)}
+        if self.opis:
+            w["opis"] = self.opis
         if self.model:                      # model i poziom myślenia tylko, gdy transkrypt je podał
             w["model"] = self.model
             if self.poziom:
                 w["poziom"] = self.poziom
+        if self.krok_at and self.stan == "pracuje":
+            w["krok_at"] = round(self.krok_at, 3)
+        if self.polecenie[1] >= POWTORZEN:
+            w["powtarza"] = True
         return w
 
 
@@ -233,6 +442,88 @@ def _linie(dane: bytes, z_przodu: bool) -> tuple[list[bytes], int]:
         if poczatek > koniec:
             return [], koniec + 1
     return [x for x in dane[poczatek:koniec].split(b"\n") if x], koniec + 1
+
+
+def _sygnatura(s: os.stat_result) -> tuple:
+    return s.st_ino, s.st_size, s.st_mtime_ns
+
+
+def odswiez(p: Podagent) -> bool:
+    """Nowe linie transkryptu, gdy plik się zmienił. True = widok podagenta się zmienił; OSError = nic nie przeczytano
+    i `p` zostaje bez zmian, więc następne wołanie spróbuje od nowa."""
+    s = os.stat(p.sciezka, follow_symlinks=False)
+    if not stat.S_ISREG(s.st_mode):
+        raise FileNotFoundError(p.sciezka)
+    if _sygnatura(s) == p.syg:
+        return False
+    przed = p.widok()
+    with open(p.sciezka, "rb") as f:
+        s = os.fstat(f.fileno())
+        rozmiar = s.st_size
+        dopisany = p.syg is not None and s.st_ino == p.syg[0] and rozmiar > p.syg[1]
+        if dopisany and p.pelny and rozmiar - p.bajt <= OKNO_MAKS:
+            f.seek(p.bajt)
+            linie, ile = _linie(f.read(rozmiar - p.bajt), False)
+            p.ruch = s.st_mtime
+            for ln in linie:
+                p.linia(ln, p.ruch)
+            p.bajt += ile
+        else:
+            nowy = _od_konca(p, f, rozmiar, s.st_mtime)
+            if not nowy.pelny and rozmiar <= CALY_MAKS and (nowy.stan in (None, "pracuje") or nowy.ruch > nowy.konce_od):
+                nowy = _od_poczatku(p, f, rozmiar, s.st_mtime)
+            if not nowy.glowa and nowy.stan is not None:
+                _naglowek(nowy, f)
+            nowy.zauwazony = p.zauwazony if nowy.stan == p.stan else 0.0
+            p.przejmij(nowy)
+    p.syg = _sygnatura(s)
+    return p.widok() != przed
+
+
+def _od_konca(p: Podagent, f, rozmiar: int, ruch: float) -> Podagent:
+    nowy = Podagent(p.nazwa, p.sciezka, p.konce_od)
+    nowy.ruch = ruch
+    linie, ile, start = [], 0, 0
+    for okno in (OKNO_START, OKNO_MAKS):
+        start = max(0, rozmiar - okno)
+        f.seek(start)
+        linie, ile = _linie(f.read(rozmiar - start), start > 0)
+        # Za długą odpowiedzią może już stać session_exit; sam wycinek z końcem sesji nie rozstrzyga, czy podagent
+        # oddał wynik.
+        if start == 0 or any(_ROLA.search(ln[:PRZOD]) or b"tool_execution_start" in ln[:PRZOD] for ln in linie):
+            break
+    nowy.pelny = start == 0
+    for ln in linie:
+        nowy.linia(ln, ruch)
+    nowy.bajt = start + ile
+    return nowy
+
+
+def _od_poczatku(p: Podagent, f, rozmiar: int, ruch: float) -> Podagent:
+    nowy = Podagent(p.nazwa, p.sciezka, p.konce_od)
+    nowy.ruch = ruch
+    f.seek(0)
+    for ln in f:
+        if not ln.endswith(b"\n") or nowy.bajt + len(ln) > rozmiar:
+            break
+        nowy.linia(ln[:-1], ruch)
+        nowy.bajt += len(ln)
+    return nowy
+
+
+def _naglowek(p: Podagent, f) -> None:
+    """Czas startu z nagłówka `session` i model startowy z `model_change` (pierwsze bajty), gdy przeczytano sam koniec."""
+    p.glowa = True
+    f.seek(0)
+    for ln in _linie(f.read(GLOWA), False)[0]:
+        m = _TYP.match(ln[:PRZOD])
+        typ = m.group(1) if m else b""
+        if typ == b"session":
+            c = _CZAS.search(ln[:PRZOD])
+            p.od = _epoka(c.group(1)) if c else p.od
+        elif typ == b"model_change" and not p.model:
+            m = _MODEL.search(ln[-TYL:])
+            p.model = m.group(1).decode("ascii") if m else ""
 
 
 class _Inotify:
@@ -298,8 +589,10 @@ class Katalog:
     """Podagenci jednej sesji omp: katalog `<plik sesji bez .jsonl>/`. Linux: inotify na katalogu (zapis transkryptu,
     nowy i usunięty plik), inaczej `stat` (gorące w każdym tiku, reszta po kawałku)."""
 
-    def __init__(self, katalog: Path | str, *, proc: Path | str | None = "/proc", inotify: bool = True):
+    def __init__(self, katalog: Path | str, *, proc: Path | str | None = "/proc", inotify: bool = True,
+                 konce_od: float = math.inf):
         self.katalog = str(katalog)
+        self.konce_od = konce_od              # końce biegów po tej chwili idą do rozmowy
         self.proc = Path(proc) if proc is not None and Path(proc).is_dir() else None
         self._inotify = inotify and sys.platform.startswith("linux")
         self._in: _Inotify | None = None
@@ -339,7 +632,24 @@ class Katalog:
             self._in.zamknij()
             self._in = None
 
+    def wez_konce(self, teraz: float) -> list[dict]:
+        """Nowe końce biegów bezpośrednich podagentów, gotowe do wpisu w rozmowie."""
+        sesja, out = os.path.basename(self.katalog), []
+        for p in self._gorace.values():
+            for k in p.wez_konce(teraz) if p.konce else ():
+                if not k["wynik"] and k["stan"] == "gotowe":
+                    k["wynik"] = _poczatek_pliku(Path(p.sciezka).with_suffix(".md"), WYNIK_MAKS * 4).strip()
+                out.append({"klucz": f"koniec:{sesja}:{p.nazwa}:{int(k['koniec'] * 1000)}", "nazwa": p.nazwa, **k})
+        return out
+
+    def najstarszy_ruch(self) -> float:
+        """Ostatni zapis najdłużej milczącego podagenta, który jeszcze pracuje."""
+        return min((p.ruch for p in self._gorace.values() if p.stan == "pracuje"), default=math.inf)
+
     # ------------------------------------------------------------------------------------------------ wnętrze
+    def _nowy(self, nazwa: str) -> Podagent:
+        return Podagent(nazwa, os.path.join(self.katalog, nazwa + ".jsonl"), self.konce_od)
+
     def _zdarzenia(self, teraz: float) -> bool:
         zm, nowe, usun, tryb = self._in.czytaj()
         zm.update(self._ponow)
@@ -355,8 +665,10 @@ class Katalog:
                 zmiana |= self._gorace.pop(n, None) is not None
                 self._zimne = [x for x in self._zimne if x != n]
         for n in nowe:
-            if n not in self._podagenci and NAZWA_RE.fullmatch(n) and n not in POMIN:
-                self._podagenci[n] = self._gorace[n] = Podagent(n, os.path.join(self.katalog, n + ".jsonl"))
+            if n in self._podagenci:
+                self._podagenci[n].syg = None       # nowy plik może dostać ten sam numer i-węzła po usuniętym
+            elif NAZWA_RE.fullmatch(n) and n not in POMIN:
+                self._podagenci[n] = self._gorace[n] = self._nowy(n)
         for n in zm:
             p = self._podagenci.get(n)
             if p is not None:
@@ -427,14 +739,14 @@ class Katalog:
             del self._podagenci[n]
             zmiana |= self._gorace.pop(n, None) is not None
         for n in nazwy - self._podagenci.keys():
-            p = self._podagenci[n] = Podagent(n, os.path.join(self.katalog, n + ".jsonl"))
+            p = self._podagenci[n] = self._nowy(n)
             try:
                 s = os.stat(p.sciezka)
             except OSError:
                 continue
-            if teraz - s.st_mtime > STARY_S:
-                # stary transkrypt: tylko zapamiętany koniec; dopisek po wznowieniu przeczyta się od tego miejsca
-                p.syg, p.bajt, p.ruch = (s.st_ino, s.st_size, s.st_mtime_ns), s.st_size, s.st_mtime
+            if teraz - s.st_mtime > STARY_S and s.st_mtime <= self.konce_od:
+                # stary transkrypt: tylko zapamiętany koniec; przeczyta go dopiero dopisek po wznowieniu
+                p.syg, p.bajt, p.ruch, p.pelny = _sygnatura(s), s.st_size, s.st_mtime, False
             else:
                 self._gorace[n] = p
         self._zimne = sorted(n for n in self._podagenci if n not in self._gorace)
@@ -442,156 +754,44 @@ class Katalog:
 
     def _sprawdz(self, p: Podagent, teraz: float) -> bool:
         """`stat` transkryptu; zmieniony = odczyt od ostatniego bajtu. True = widok podagenta się zmienił."""
+        syg = p.syg
         try:
-            s = os.stat(p.sciezka, follow_symlinks=False)
+            zmiana = odswiez(p)
+        except FileNotFoundError:
+            return False
         except OSError:
-            return False
-        if not stat.S_ISREG(s.st_mode):
-            p.stan = None
-            return True
-        syg = (s.st_ino, s.st_size, s.st_mtime_ns)
-        if syg == p.syg:
-            return False
-        przed = p.widok()
-        if p.syg is not None and (syg[0] != p.syg[0] or s.st_size <= p.syg[1]):
-            p = self._podagenci[p.nazwa] = self._gorace[p.nazwa] = Podagent(p.nazwa, p.sciezka)
-        if p.syg is None or p.stan is None and not p.glowa:
-            p.bajt = -1
-        sprzed = p.syg
-        p.syg, p.ruch = syg, s.st_mtime
-        if p.nazwa not in self._gorace:
-            self._gorace[p.nazwa] = p
-            self._zimne = [n for n in self._zimne if n != p.nazwa]
-        if not self._czytaj(p, s.st_size, teraz):
-            p.syg = sprzed
-            if self._in:
+            if self._in is not None:            # po błędzie odczytu kolejnego zdarzenia może już nie być
                 self._ponow.add(p.nazwa)
             return False
-        if not p.glowa and p.stan is not None:
-            self._glowa(p)
-        return p.widok() != przed
-
-    @staticmethod
-    def _czytaj(p: Podagent, rozmiar: int, teraz: float) -> bool:
-        try:
-            with open(p.sciezka, "rb") as f:
-                if 0 <= p.bajt and rozmiar - p.bajt <= OKNO_MAKS:
-                    f.seek(p.bajt)
-                    linie, ile = _linie(f.read(rozmiar - p.bajt), False)
-                    start = p.bajt
-                else:
-                    linie, ile, start = [], 0, 0
-                    for okno in (OKNO_START, OKNO_MAKS):
-                        start = max(0, rozmiar - okno)
-                        f.seek(start)
-                        linie, ile = _linie(f.read(rozmiar - start), start > 0)
-                        # Za długą odpowiedzią może już stać session_exit; sam wycinek
-                        # z końcem sesji nie rozstrzyga, czy podagent oddał wynik.
-                        if start == 0 or any(_ROLA.search(ln[:PRZOD]) or b"tool_execution_start" in ln[:PRZOD]
-                                             for ln in linie):
-                            break
-        except OSError:
-            return False
-        od_poczatku = start == p.bajt or not start
-        for ln in linie:
-            p.linia(ln, p.ruch)
-        p.bajt = start + ile
-        if od_poczatku:
-            return True
-        p.pelny = False
-        # Tylko przy wejściu w widoczną, długą pracę. Nie zliczaj drugi raz ogona.
-        if p.stan != "pracuje" and teraz - (p.koniec or p.ruch) > PO_KONCU_S:
-            return True
-        if p.bajt > 64 << 20:
-            return True
-        try:
-            with open(p.sciezka, "rb") as f:
-                caly = Podagent(p.nazwa, p.sciezka)
-                for ln in f:
-                    caly.bajt += len(ln)
-                    if caly.bajt > p.bajt:
-                        break
-                    caly.linia(ln, p.ruch)
-        except OSError:
-            return True
-        p.kroki, p.koszt, p.pelny = caly.kroki, caly.koszt, True
-        p.od, p.model, p.poziom, p.glowa = caly.od, caly.model, caly.poziom, caly.glowa
-        return True
-
-    def _glowa(self, p: Podagent) -> None:
-        """Czas startu z nagłówka `session` i model startowy z `model_change` (pierwsze bajty), raz na podagenta;
-        późniejsze zmiany modelu przychodzą z końca transkryptu (`linia`)."""
-        p.glowa = True
-        try:
-            with open(p.sciezka, "rb") as f:
-                dane = f.read(GLOWA)
-        except OSError:
-            return
-        for ln in dane.split(b"\n")[:-1] if len(dane) == GLOWA else dane.split(b"\n"):
-            m = _TYP.match(ln[:PRZOD])
-            typ = m.group(1) if m else b""
-            if typ == b"session":
-                c = _CZAS.search(ln[:PRZOD])
-                p.od = _epoka(c.group(1)) if c else p.od
-            elif typ == b"model_change" and not p.model:
-                p.ustaw_model(ln)
-        if p.stan == "pracuje":
-            self._model_ze_srodka(p)
-
-    @staticmethod
-    def _model_ze_srodka(p: Podagent) -> None:
-        """Model i poziom myślenia zmienione w trakcie pracy, zanim panel zaczął patrzeć: ostatnie wpisy
-        `model_change` i `thinking_level_change` szukane od końca pliku kawałkami po 1 MB, raz na pracującego
-        podagenta (koniec transkryptu, który `linia` już przeczytała, ma pierwszeństwo)."""
-        brak = {b'\n{"type":"model_change"': "model"}       # ostatni w pliku wygrywa także z modelem z nagłówka
-        if not p.poziom:
-            brak[b'\n{"type":"thinking_level_change"'] = "poziom"
-        kawalek, zakladka = 1 << 20, 4096
-        try:
-            with open(p.sciezka, "rb") as f:
-                koniec = os.fstat(f.fileno()).st_size
-                dno = max(0, koniec - (64 << 20))
-                while brak and koniec > dno:
-                    start = max(dno, koniec - kawalek)
-                    f.seek(start)
-                    dane = f.read(koniec - start + zakladka)
-                    for z, pole in list(brak.items()):
-                        i = dane.rfind(z)
-                        if i < 0:
-                            continue
-                        ln = dane[i + 1:dane.find(b"\n", i + 1) if dane.find(b"\n", i + 1) > 0 else len(dane)]
-                        m = (_MODEL if pole == "model" else _POZIOM).search(ln[-TYL:])
-                        if m:
-                            setattr(p, pole, m.group(1).decode("ascii"))
-                        del brak[z]
-                    koniec = start
-        except OSError:
-            return
+        if p.syg != syg and p.nazwa not in self._gorace:
+            self._gorace[p.nazwa] = p
+            self._zimne = [n for n in self._zimne if n != p.nazwa]
+        return zmiana
 
     def _ochlodz(self, teraz: float) -> None:
-        for p in [p for p in self._gorace.values() if p.stan != "pracuje" and teraz - p.ruch > GORACE_S]:
+        for p in [p for p in self._gorace.values() if p.stan != "pracuje" and not p.konce and teraz - p.ruch > GORACE_S]:
             del self._gorace[p.nazwa]
             self._zimne.append(p.nazwa)
 
     def _martwi(self, teraz: float) -> bool:
-        """Pracuje, a transkrypt stoi CISZA_S: proces omp, który go trzymał, mógł paść bez `session_exit`."""
-        cisi = [p for p in self._gorace.values() if p.stan == "pracuje" and teraz - p.ruch > CISZA_S]
-        if not cisi or teraz - self._sprawdzone < SPRAWDZ_S:
+        """Podagent bez procesu nie dopisze już nic do transkryptu. Koniec procesu sesji, który trzyma transkrypty,
+        widać od razu; gdy go nie znamy, po ciszy."""
+        padl = self.proc is not None and self._pid is not None and not (self.proc / str(self._pid)).exists()
+        pracuja = [p for p in self._gorace.values() if p.stan == "pracuje"]
+        if padl:
+            self._pid = None
+        elif not pracuja or teraz - self._sprawdzone < SPRAWDZ_S:
             return False
-        self._sprawdzone = teraz
-        zmiana = False
+        cisi = pracuja if padl else [p for p in pracuja if teraz - p.ruch > CISZA_S]
         if self.proc is None:
-            for p in cisi:
-                if teraz - p.ruch > BEZ_PROC_S:
-                    p._koniec("przerwany", p.ruch)
-                    p.zauwazony, zmiana = teraz, True
-            return zmiana
-        trzymane = self._trzymane({p.sciezka for p in cisi})
+            cisi = [p for p in cisi if teraz - p.ruch > BEZ_PROC_S]
+        elif cisi or self._pid is None:
+            self._sprawdzone = teraz
+            trzymane = self._trzymane({p.sciezka for p in (pracuja if self._pid is None else cisi)})
+            cisi = [p for p in cisi if p.sciezka not in trzymane]
         for p in cisi:
-            if p.sciezka not in trzymane:
-                p._koniec("przerwany", p.ruch)
-                p.zauwazony, zmiana = teraz, True
-        return zmiana
+            p.padl(teraz)
+        return bool(cisi)
 
     def _fd(self, pid: str, sciezki: set[str]) -> set[str]:
         out = set()
@@ -610,24 +810,25 @@ class Katalog:
         return out
 
     def _trzymane(self, sciezki: set[str]) -> set[str]:
-        """Które z plików trzyma otwarte jakiś proces: najpierw ostatni znany omp, pełny przegląd /proc gdy brakuje."""
-        if self._pid is not None:
-            out = self._fd(str(self._pid), sciezki)
-            if out == sciezki:
-                return out
-        out = set()
+        """Które z plików trzyma otwarte jakiś proces: najpierw ostatni znany omp, pełny przegląd /proc gdy brakuje.
+        Jądro podaje prawdziwą ścieżkę, a katalog sesji może być dowiązaniem."""
+        prawdziwe = {os.path.realpath(s): s for s in sciezki}
+        szukane = set(prawdziwe)
+        out: set[str] = set()
         try:
             pidy = [x for x in os.listdir(self.proc) if x.isdigit()]
         except OSError:
             return sciezki
+        if self._pid is not None:
+            pidy.insert(0, str(self._pid))
         for pid in pidy:
-            jest = self._fd(pid, sciezki)
+            jest = self._fd(pid, szukane)
             if jest:
                 self._pid = int(pid)
                 out |= jest
-                if out == sciezki:
+                if out == szukane:
                     break
-        return out
+        return {prawdziwe[s] for s in out}
 
     def _ustaw_liste(self, teraz: float) -> bool:
         lista, wygasa = [], None
@@ -648,68 +849,139 @@ class Katalog:
         return True
 
 
-_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+def konce_dawnej_sesji(katalog: str, od: float, teraz: float) -> list[dict]:
+    """Końce z sesji, której proces już nie prowadzi: kto w niej pracował, został zatrzymany."""
+    k = Katalog(katalog, proc=None, inotify=False, konce_od=od)
+    k.tik(teraz)
+    for p in k._gorace.values():
+        if p.stan == "pracuje" and p.bieg_ruszyl:
+            p._koniec("przerwany", p.ruch)
+            p._zapisz_koniec("przerwany", p.ruch, "")
+    return k.wez_konce(math.inf)
 
 
+# ------------------------------------------------------------------------------------------------ prace w tle
 def _bezpieczny(plik: Path, poufny) -> bool:
     return (poufny is not None and plik.is_absolute() and not poufny(str(plik)) and not plik.is_symlink()
             and not poufny(str(plik.resolve())) and plik.is_file())
 
 
-def _wyjscia(proc: Path, pid: int, poufny):
-    """Tylko wyjście i transkrypt procesów zarejestrowanej pracy, nie ostatnia sesja z całego dysku."""
-    kolejka = [pid]
-    widziane = set()
-    log = None
-    while kolejka and len(widziane) < 32:
-        nr = kolejka.pop()
-        if nr in widziane:
-            continue
-        widziane.add(nr)
-        kat = proc / str(nr)
-        if log is None:
-            for fd in ("1", "2"):
+def _poczatek_pliku(plik: Path, bajtow: int) -> str:
+    try:
+        if plik.is_symlink():
+            return ""
+        with plik.open("rb") as f:
+            return f.read(bajtow).decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def ogon_logu(plik: Path, bajtow: int) -> list[str]:
+    """Ostatnie pełne wiersze pliku bez kodów terminala."""
+    try:
+        with plik.open("rb") as f:
+            od = max(0, os.fstat(f.fileno()).st_size - bajtow)
+            f.seek(od)
+            wiersze = opis_prac.wiersze_logu(f.read(bajtow).decode("utf-8", "replace"))
+    except OSError:
+        return []
+    return wiersze[1:] if od and len(wiersze) > 1 else wiersze
+
+
+def _comm(proc: Path, pid: int) -> str:
+    try:
+        return (proc / str(pid) / "comm").read_text(errors="replace").strip()
+    except OSError:
+        return ""
+
+
+def _polecenie(proc: Path, pid: int) -> list[str]:
+    try:
+        return [a.decode("utf-8", "replace") for a in (proc / str(pid) / "cmdline").read_bytes().split(b"\0")]
+    except OSError:
+        return []
+
+
+def _drzewo(proc: Path, pid: int) -> list[int]:
+    """Praca z potomkami, od góry; pod agentem omp nie ma już nic, co mówiłoby o samej pracy."""
+    out, i = [pid], 0
+    while i < len(out) and len(out) < DRZEWO_MAKS:
+        if _comm(proc, out[i]) != "omp":
+            for plik in (proc / str(out[i]) / "task").glob("*/children"):
                 try:
-                    p = (kat / "fd" / fd).readlink()
-                    if p.suffix == ".log" and _bezpieczny(p, poufny):
-                        log = p
-                        break
-                except OSError:
+                    out.extend(d for x in plik.read_text().split() if (d := int(x)) not in out)
+                except (OSError, ValueError):
                     continue
+        i += 1
+    return out[:DRZEWO_MAKS]
+
+
+def _sesja_omp(proc: Path, pid: int, poufny) -> Path | None:
+    """Otwarty plik sesji procesu omp; najkrótsza ścieżka, bo transkrypty jego podagentów leżą w katalogu tej sesji."""
+    pliki = []
+    try:
+        for fd in (proc / str(pid) / "fd").iterdir():
+            try:
+                p = fd.readlink()
+            except OSError:
+                continue
+            if p.suffix == ".jsonl" and _bezpieczny(p, poufny) \
+                    and re.search(r'^\{"type": ?"session"', _poczatek_pliku(p, GLOWA), re.M):
+                pliki.append(p)
+    except OSError:
+        return None
+    return min(pliki, key=lambda p: len(str(p)), default=None)
+
+
+def _plik_wyjscia(proc: Path, pid: int, numery: tuple, poufny, poza: Path | None = None) -> Path | None:
+    for nr in numery:
         try:
-            if (kat / "comm").read_text().strip() == "omp":
-                for fd in (kat / "fd").iterdir():
-                    p = fd.readlink()
-                    if p.suffix == ".jsonl" and _bezpieczny(p, poufny):
-                        with p.open("rb") as f:
-                            if re.search(rb'^\{"type": ?"session"', f.read(GLOWA), re.M):
-                                return log, p
-            dzieci = (kat / "task" / str(nr) / "children").read_text()
-            kolejka.extend(int(x) for x in dzieci.split()[:32] if x.isdigit())
+            p = (proc / str(pid) / "fd" / nr).readlink()
         except OSError:
             continue
-    return log, None
+        if p != poza and _bezpieczny(p, poufny):
+            return p
+    return None
 
 
-class _Proces:
-    """Uchwyt dotyczy jednej instancji procesu, także po ponownym użyciu numeru."""
+def _agent_z_polecenia(argi: list[str]) -> tuple[str, str, str] | None:
+    """(model, poziom, narzędzie) z polecenia agenta bez transkryptu; None = to nie agent."""
+    narzedzie = next((n for a in argi[:2] if (n := os.path.basename(a)) in AGENCI), None)
+    if narzedzie is None:
+        return None
 
-    def __init__(self, pid: int | None):
-        self.pid, self.fd = pid, None
-        self.log = self.syg = self.agent = None
-        self.tekst = ""
-        if pid is not None and hasattr(os, "pidfd_open"):
+    def po(*flagi: str) -> str:
+        return next((b[:80] for a, b in zip(argi, argi[1:]) if a in flagi), "")
+    return po("--model", "-m"), po("--thinking", "--effort"), narzedzie
+
+
+def _zlecenie_z_polecenia(argi: list[str]) -> str:
+    """Wartość `-p`, a bez niej ostatni argument, gdy jest zdaniem (`codex exec … "…"`)."""
+    po = next((b for a, b in zip(argi, argi[1:]) if a in ("-p", "--print", "--prompt")), "")
+    ostatni = next((a for a in reversed(argi) if a), "")
+    return (po or (ostatni if " " in ostatni else "")).strip()[:ZLECENIE_MAKS]
+
+
+class _Uchwyt:
+    """Jedna instancja procesu, także po ponownym użyciu jej numeru: koniec i kod wyjścia bez bycia rodzicem."""
+
+    def __init__(self, pid: int):
+        self.fd = None
+        if hasattr(os, "pidfd_open"):
             try:
                 self.fd = os.pidfd_open(pid)
             except OSError:
                 pass
 
-    def zamknij(self):
-        if self.fd is not None:
-            os.close(self.fd)
-            self.fd = None
+    def zyje(self) -> bool | None:
+        """None = nie wiadomo (system bez pidfd): o końcu mówi wtedy zniknięcie wpisu."""
+        if self.fd is None:
+            return None
+        p = select.poll()
+        p.register(self.fd, select.POLLIN)
+        return not p.poll(0)
 
-    def kod(self):
+    def kod(self) -> int | None:
         if self.fd is None:
             return None
         # Linux >= 6.15: PIDFD_GET_INFO, maska PIDFD_INFO_EXIT, status jak z waitpid.
@@ -722,251 +994,525 @@ class _Proces:
             return os.waitstatus_to_exitcode(struct.unpack_from("=i", info, 60)[0])
         return None
 
-    def odswiez(self, widok: dict, teraz: float, proc, poufny, utajnij, *, koniec=False):
-        if not koniec:
-            podany = widok.pop("_log", "")
-            log, sesja = _wyjscia(Path(proc), self.pid, poufny) if proc and poufny else (None, None)
-            self.log = Path(podany) if podany else log
-            if sesja and (not self.agent or self.agent.sciezka != str(sesja)):
-                self.agent = Podagent(widok["nazwa"], str(sesja))
-        if self.agent:
-            p = self.agent
-            plik = Path(p.sciezka)
-            if _bezpieczny(plik, poufny):
-                st = plik.stat()
-                syg = (st.st_ino, st.st_size, st.st_mtime_ns)
-                if syg != p.syg:
-                    if not p.syg or p.syg[0] != syg[0] or st.st_size <= p.syg[1]:
-                        p = self.agent = Podagent(p.nazwa, p.sciezka)
-                        p.bajt = -1
-                    p.syg, p.ruch = syg, st.st_mtime
-                    if not Katalog._czytaj(p, st.st_size, teraz):
-                        p.syg = None
-            dane = p.widok()
-            for pole in ("model", "poziom", "narzedzie", "kroki", "koszt"):
-                if pole in dane:
-                    widok[pole] = dane[pole]
-            widok.update(rodzaj="agent", faza="czeka" if p.stan in KONIEC else p.faza)
-            if koniec and p.stan in KONIEC:
-                widok.update(stan=p.stan, wynik=utajnij(p.wynik))
-        if self.log and self.log.suffix == ".log" and _bezpieczny(self.log, poufny):
-            st = self.log.stat()
-            syg = (self.log, st.st_ino, st.st_size, st.st_mtime_ns)
-            if self.syg != syg:
-                with self.log.open("rb") as f:
-                    f.seek(max(0, st.st_size - 8192))
-                    tekst = _ANSI.sub("", f.read(8192).decode("utf-8", "replace"))
-                self.tekst = utajnij(tekst.strip())[-2000:]
-                self.syg = syg
-            if self.tekst:
-                if not koniec:
-                    widok["teraz"] = self.tekst.splitlines()[-1][:240]
-                    widok["dziennik"] = self.tekst
-                elif not widok.get("wynik"):
-                    widok["wynik"] = self.tekst
-        if koniec:
-            kod = self.kod()
-            if kod is not None:
-                widok["kod"] = kod
-                if kod:
-                    widok["stan"] = "blad" if kod > 0 else "przerwany"
-                elif not self.agent:
-                    widok["stan"] = "gotowe"
+    def zamknij(self) -> None:
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+
+
+class Praca:
+    """Jedna praca z rejestru `w-tle`: zgłoszenie (`omp_sesje.pomocnicy`) i to, co widać w jej procesach."""
+
+    def __init__(self, z: dict, teraz: float):
+        self.z, self.id, self.od_t = z, z["id"], teraz
+        self.glowny = _Uchwyt(z["pid"])
+        self.wykonawca: _Uchwyt | None = None    # sam agent, gdy zgłosiła go powłoka nad nim
+        self.agent: Podagent | None = None
+        self.agent_pid: int | None = None
+        self.log: Path | None = None
+        self.log_syg = None
+        self.teraz = ""
+        self.zlecenie = self.polecenie = ""
+        self.odpowiedz: tuple[str, Path] | None = None   # (czyja, gdy praca jest kolejką; plik)
+        self.biezacy = ""                        # pomocnik, który pracuje teraz w tej kolejce
+        self.kolejka: Praca | None = None        # kolejka, z której ruszył ten pomocnik
+        self.powtorka = False                    # ta sama praca zgłosiła się sama: jej wpis jest dokładniejszy
+        self.szukaj_t = 0.0
+        self.zniknal: float | None = None        # od kiedy nie ma wpisu
+        self.koniec: float | None = None
+
+    def zamknij(self) -> None:
+        self.glowny.zamknij()
+        if self.wykonawca is not None:
+            self.wykonawca.zamknij()
+
+    def zgloszenie(self, z: dict) -> None:
+        """Zgłoszenie zapisane ponownie; to, co odczytano z procesu, zostaje, gdy zgłoszenie tego nie podaje."""
+        self.z = {**z, **{k: z[k] or self.z[k] for k in ("model", "poziom", "narzedzie")}}
+
+    @property
+    def jest_agentem(self) -> bool:
+        return self.agent is not None or self.z["pomocnik"] or bool(self.z["narzedzie"])
+
+    @property
+    def widoczna(self) -> bool:
+        return self.zniknal is None and self.koniec is None and not self.powtorka and self.kolejka is None
+
+    def krok(self, teraz: float, proc: Path | None, poufny) -> bool:
+        """Jeden obieg; True = praca się skończyła i nic już się o niej nie dowiemy."""
+        if self.z["zegar"]:
+            return self.zniknal is not None
+        zyje = self.glowny.zyje()
+        if zyje is None:
+            zyje = self.zniknal is None
+        if zyje:
+            if proc is not None:
+                self._sledz(teraz, proc, poufny)
+            try:
+                self._odswiez(poufny)
+            except OSError:
+                pass                             # rotacja logu albo chwilowy błąd: następny obieg
+            return self.zniknal is not None and teraz - self.zniknal > WYREJESTROWANA_S
+        self.koniec = self.koniec or teraz
+        if self.glowny.fd is not None and self.glowny.kod() is None and teraz - self.koniec < NA_KOD_S:
+            return False
+        try:
+            self._odswiez(poufny)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return teraz - self.koniec >= NA_TRANSKRYPT_S
+        return True
+
+    def _odswiez(self, poufny) -> None:
+        if self.agent is not None:
+            odswiez(self.agent)
+            return
+        if self.z["log"] and _bezpieczny(Path(self.z["log"]), poufny):
+            self.log = Path(self.z["log"])
+        if self.log is not None:
+            syg = self.log, _sygnatura(self.log.stat())
+            if syg != self.log_syg:
+                self.teraz = opis_prac.postep(ogon_logu(self.log, OGON_LOGU))
+                self.log_syg = syg
+
+    def _sledz(self, teraz: float, proc: Path, poufny) -> None:
+        if teraz < self.szukaj_t or (self.agent_pid is not None and (proc / str(self.agent_pid)).exists()):
+            return
+        self.szukaj_t = teraz if teraz - self.od_t < MLODA_S else teraz + SZUKAJ_CO_S
+        pidy = _drzewo(proc, self.z["pid"])
+        for pid in pidy:
+            sesja = _sesja_omp(proc, pid, poufny) if _comm(proc, pid) == "omp" else None
+            if sesja is not None:
+                self.agent_pid = pid
+                if self.agent is None or self.agent.sciezka != str(sesja):
+                    self.agent = Podagent("", str(sesja))
+                self._wykonuje(pid)
+                return
+        argi = {pid: _polecenie(proc, pid) for pid in pidy}
+        pid = next((p for p, a in argi.items() if _agent_z_polecenia(a)), None)
+        if pid is not None:
+            for pole, wartosc in zip(("model", "poziom", "narzedzie"), _agent_z_polecenia(argi[pid])):
+                self.z[pole] = self.z[pole] or wartosc
+            if self.z["pomocnik"] and not self.zlecenie:
+                self.zlecenie = _zlecenie_z_polecenia(argi[pid])
+                plik = _plik_wyjscia(proc, pid, ("1",), poufny)
+                self.odpowiedz = ("", plik) if plik else None
+                self._wykonuje(pid)
+        if not self.z["pomocnik"] and not self.polecenie:
+            # `w-tle` tylko pilnuje polecenia, które dostał
+            self.polecenie = next((" ".join(a).strip()[:ZLECENIE_MAKS] for a in argi.values()
+                                   if a and not any(os.path.basename(x).startswith("w-tle") for x in a[:2])), "")
+        if not self.z["log"]:
+            # pomocnik oddaje odpowiedź do pliku swojego agenta, a to nie jest log
+            odp = self.odpowiedz[1] if self.odpowiedz else None
+            self.log = next((p for pid in (pidy[:1] if self.z["pomocnik"] else pidy)
+                             if (p := _plik_wyjscia(proc, pid, ("1", "2"), poufny, odp))), None)
+
+    def _wykonuje(self, pid: int) -> None:
+        if self.wykonawca is not None:
+            self.wykonawca.zamknij()
+        self.wykonawca = _Uchwyt(pid) if pid != self.z["pid"] else None
+
+    def podpis(self) -> tuple[str, str]:
+        """„Astra: przegląd panelu” to nazwa i opis; bez dwukropka opisem agenta jest zdanie z jego zlecenia."""
+        calosc = self.z["opis"].rsplit("; ", 1)[0] if self.z["zegar"] else self.z["opis"]
+        nazwa, dwukropek, opis = calosc.partition(": ")
+        if not dwukropek or len(nazwa) > 40 or not opis.strip():
+            nazwa, opis = calosc, ""
+        if " " not in opis.strip():
+            opis = (self.agent.opis if self.agent else opis_prac.opis_zlecenia(self.zlecenie)) or opis
+        return nazwa, opis.strip()
+
+    def widok(self) -> dict:
+        nazwa, opis = self.podpis()
+        w = {"nazwa": nazwa, "id": self.id, "rodzaj": "agent" if self.jest_agentem else "program",
+             "stan": "czeka" if self.z["zegar"] else "pracuje", "faza": "narzedzie" if self.z["pomocnik"] else "",
+             "narzedzie": self.z["narzedzie"], "od": None if self.z["zegar"] else self.z["od"], "koniec": None}
+        w.update({k: self.z[k] for k in ("model", "poziom") if self.z["model"] and self.z[k]})
+        if self.agent is not None and self.agent.stan is not None:
+            dane = self.agent.widok()
+            w.update({k: v for k, v in dane.items() if k not in ("nazwa", "stan", "od", "koniec", "opis")})
+            if dane["stan"] != "pracuje":        # po odpowiedzi omp czeka jeszcze na własne prace w tle
+                w["faza"] = "czeka"
+        elif self.z["zegar"]:
+            w["teraz"] = self.z["opis"].partition("; ")[2]
+        else:
+            w["teraz"] = self.biezacy or self.teraz
+        w["opis"] = opis
+        w["podglad"] = self.zrodlo() is not None
+        return {k: v for k, v in w.items() if v != "" or k in ("nazwa", "faza", "narzedzie")}
+
+    def zrodlo(self) -> dict | None:
+        if self.agent is not None:
+            return {"sesja": self.agent.sciezka}
+        if self.z["zegar"] or not (self.log or self.z["jednostka"] or self.odpowiedz):
+            return None
+        return {"zlecenie": self.zlecenie, "polecenie": self.polecenie, "od": self.z["od"], "log": self.log,
+                "jednostka": self.z["jednostka"], "odpowiedz": self.odpowiedz, "pomocnik": self.z["pomocnik"]}
+
+    def koniec_do_rozmowy(self) -> dict | None:
+        """Koniec agenta. Program (budowa, tunel, podgląd), krok kolejki i praca bez nazwy go nie mają."""
+        if not self._do_rozmowy() or self.koniec is None:
+            return None
+        kod = self.wykonawca.kod() if self.wykonawca is not None else None
+        kod = self.glowny.kod() if kod is None else kod
+        return _koniec_pracy(self.pamiec(), self.agent, kod, self.koniec)
+
+    def _do_rozmowy(self) -> bool:
+        return self.jest_agentem and bool(self.z["opis"]) and not self.powtorka and self.kolejka is None
+
+    def pamiec(self) -> dict | None:
+        """To, z czego po restarcie panelu da się odtworzyć koniec tej pracy."""
+        if not self._do_rozmowy() or self.z["zegar"]:
+            return None
+        nazwa, opis = self.podpis()
+        p = {"id": self.id, "nazwa": nazwa, "opis": opis, "od": self.z["od"], "model": self.z["model"],
+             "poziom": self.z["poziom"]}
+        if self.agent is not None and self.agent.syg:
+            p["sesja"] = [self.agent.sciezka, self.agent.syg[0]]
+        if self.odpowiedz:
+            p["odpowiedz"] = str(self.odpowiedz[1])
+        return p
+
+
+def _koniec_pracy(p: dict, agent: Podagent | None, kod: int | None, kiedy: float) -> dict:
+    """Stan z transkryptu, gdy agent oddał w nim wynik; inaczej z kodu wyjścia. Sam brak procesu nie jest dowodem
+    sukcesu: bez kodu praca jest zatrzymana, a z zapisaną odpowiedzią tylko zakończona (`koniec`)."""
+    wynik = agent.wynik if agent else _poczatek_pliku(Path(p["odpowiedz"]), WYNIK_MAKS * 4).strip() if p.get("odpowiedz") else ""
+    if agent and agent.stan in KONIEC:
+        stan = agent.stan
+    elif kod == 0 and not agent:
+        stan = "gotowe"
+    elif kod is None and wynik and not agent:
+        stan = "koniec"
+    elif not kod or kod < 0 or kod in (130, 137, 143):
+        stan = "przerwany"
+    else:
+        stan = "blad"
+    # krótki opis mówi, która to z podobnych prac, więc stoi przy nazwie („Astra: przegląd panelu”)
+    nazwa, opis = (f"{p['nazwa']}: {p['opis']}", "") if 0 < len(p["opis"]) <= 40 else (p["nazwa"], p["opis"])
+    dane = agent.widok() if agent else {}
+    return {"klucz": f"koniec:{p['id']}", "nazwa": nazwa, "opis": opis, "stan": stan, "od": p["od"], "koniec": kiedy,
+            "wynik": wynik, **({"kod": kod} if kod and kod > 0 and stan == "blad" else {}),
+            **{k: v for k in ("model", "poziom", "kroki", "zuzycie") if (v := dane.get(k) or p.get(k))}}
+
+
+class Prace:
+    """Prace w tle jednego rozmówcy."""
+
+    def __init__(self, znane: list[dict]):
+        self.prace: dict[str, Praca] = {}
+        self.znane = znane                       # agenci z poprzedniego startu, dopóki nie wiadomo, czy pracują
+        self.lista: list[dict] = []
+        self.kiedy = -math.inf
+
+    def tik(self, wpisy: list[dict], teraz: float, proc: Path | None, poufny) -> list[dict]:
+        """Jeden obieg; zwraca nowe końce agentów, a widok zostawia w `lista`."""
+        obecne = {z["id"] for z in wpisy}
+        for z in wpisy:
+            if z["id"] in self.prace:
+                self.prace[z["id"]].zgloszenie(z)
+            else:
+                self.prace[z["id"]] = Praca(z, teraz)
+        for p in self.prace.values():
+            p.zniknal = None if p.id in obecne else p.zniknal or teraz
+        konce = self._poza_panelem(obecne, poufny, teraz)
+        if proc is not None:
+            self._powiaz(proc)
+        # pomocnicy przed kolejkami: kolejka, która kończy się w tym samym obiegu, ma już odpowiedź ostatniego z nich
+        for p in sorted(self.prace.values(), key=lambda p: p.kolejka is None):
+            if p.krok(teraz, proc, poufny):
+                if p.kolejka is not None and p.odpowiedz and p.koniec is not None:
+                    p.kolejka.odpowiedz = (p.z["opis"], p.odpowiedz[1])
+                k = p.koniec_do_rozmowy()
+                if k:
+                    konce.append(k)
+                p.zamknij()
+                del self.prace[p.id]
+        for k in self.prace.values():
+            k.biezacy = next((p.z["opis"] for p in self.prace.values() if p.kolejka is k and p.koniec is None), "")
+        self.lista = [p.widok() for p in sorted(self.prace.values(), key=lambda p: (p.z["od"] or 0, p.z["opis"]))
+                      if p.widoczna]
+        return konce
+
+    def _poza_panelem(self, obecne: set, poufny, teraz: float) -> list[dict]:
+        """Agenci, którzy skończyli, gdy panel nie działał. Kodu wyjścia już nie ma, więc stan mówi transkrypt."""
+        znane, self.znane, konce = self.znane, [], []
+        for z in znane:
+            if z["id"] in obecne:
+                continue
+            agent, kiedy = None, teraz
+            sciezka, ino = z.get("sesja") or (None, None)
+            try:
+                if sciezka and _bezpieczny(Path(sciezka), poufny) and os.stat(sciezka).st_ino == ino:
+                    agent = Podagent("", sciezka)
+                    odswiez(agent)
+                    kiedy = min(teraz, agent.ruch)
+                elif z.get("odpowiedz") and _bezpieczny(Path(z["odpowiedz"]), poufny):
+                    kiedy = min(teraz, os.stat(z["odpowiedz"]).st_mtime)
+                else:
+                    z = {k: v for k, v in z.items() if k != "odpowiedz"}
+            except FileNotFoundError:
+                agent = None
+            except OSError:
+                self.znane.append(z)             # chwilowy błąd odczytu: następny obieg
+                continue
+            konce.append(_koniec_pracy(z, agent, None, kiedy))
+        return konce
+
+    def _powiaz(self, proc: Path) -> None:
+        """Czujka jednostki i praca, która w tej jednostce zgłosiła się sama, to jedna praca; pomocnik uruchomiony
+        przez kolejkę z tej samej listy jest jej krokiem (27.12: dwa Neony w kolejkach stały jako czterech
+        pracujących)."""
+        zywe = [p for p in self.prace.values() if p.koniec is None and not p.z["zegar"] and not p.powtorka]
+        nowe = {p.z["pid"]: p for p in zywe if p.kolejka is None and not p.z["czujka"]}
+        for k in zywe:
+            if k.z["pomocnik"] or len(nowe) == (k.z["pid"] in nowe):
+                continue
+            pod_nia = [nowe[pid] for pid in _drzewo(proc, k.z["pid"]) if pid in nowe and nowe[pid] is not k]
+            if k.z["czujka"] and pod_nia:
+                k.powtorka = True
+                continue
+            for p in pod_nia:
+                if p.z["pomocnik"]:
+                    p.kolejka = k
+
+    def pamiec(self) -> list[dict]:
+        return self.znane + [z for p in self.prace.values() if p.koniec is None and (z := p.pamiec())]
+
+    def zamknij(self) -> None:
+        for p in self.prace.values():
+            p.zamknij()
+        self.prace.clear()
+
+
+def podglad_programu(z: dict, utajnij: Callable[[str], str]) -> dict:
+    """Zlecenie, log i odpowiedź pomocnika, kolejki albo programu (`Czujnik.zrodlo`); kroki z logu układa widok."""
+    if z["log"]:
+        wiersze = ogon_logu(z["log"], PODGLAD_LOGU)
+    elif z["jednostka"]:
+        try:
+            r = subprocess.run(["journalctl", "--user", "--no-pager", "--output=cat", f"--lines={PODGLAD_LINII}",
+                                f"--unit={z['jednostka']}"], capture_output=True, stdin=subprocess.DEVNULL, timeout=5)
+            wiersze = opis_prac.wiersze_logu(r.stdout.decode("utf-8", "replace"))
+        except (OSError, subprocess.TimeoutExpired):
+            wiersze = []
+    else:
+        wiersze = []
+    odp = None
+    if z["odpowiedz"]:
+        odp = {"nazwa": utajnij(z["odpowiedz"][0]), "tekst": utajnij(_poczatek_pliku(z["odpowiedz"][1], WYNIK_MAKS * 4))}
+    elif z["pomocnik"]:
+        odp = {"nazwa": "", "tekst": ""}
+    return {"rodzaj": "log", "tekst": utajnij("\n".join(wiersze[-PODGLAD_LINII:])), "od": z["od"], "odpowiedz": odp,
+            "zlecenie": utajnij(z["zlecenie"]), "polecenie": utajnij(z["polecenie"])}
+
+
+# ------------------------------------------------------------------------------------------------ czujnik
+class _Rozmowca:
+    """Stan jednego rozmówcy między tikami."""
+
+    def __init__(self, zapis: dict | None, teraz: float):
+        z = zapis or {}
+        self.skrzynka = ""
+        self.katalog: Katalog | None = None
+        self.pliki: tuple | None = None          # (sygnatura katalogu sesji, katalog podagentów)
+        self.prace = Prace(z.get("prace") or [])
+        self.od = float(z.get("od") or teraz)    # końce sprzed tej chwili są załatwione; bez zapisu liczą się od teraz
+        self.dawny: str | None = z.get("katalog")
+        self.kolejka: list[dict] = []            # końce, które czekają na wpis w rozmowie
+        self.ponow = 0.0
+        self.zapisane: dict | None = zapis
+        self.widok: list[dict] | None = None
+
+    def zapis(self) -> dict:
+        return {"od": self.od, "katalog": self.dawny, "prace": self.prace.pamiec()}
+
+    def zamknij(self) -> None:
+        if self.katalog is not None:
+            self.katalog.zamknij()
+        self.prace.zamknij()
 
 
 class Czujnik:
-    """Podagenci sesji wszystkich rozmówców omp; `tik` woła czujnik silnika (wątek tła, co 0,15 s)."""
+    """Podagenci i prace sesji wszystkich rozmówców omp; `tik` woła czujnik silnika (wątek tła, co 0,15 s).
+
+    `pomocnicy(wpis)` daje zgłoszone prace (omp_sesje.pomocnicy), `db` rozmowy.db na końce agentów (bez niej nie idą do
+    rozmowy), a `budz(wpis)` prosi skrzynkę o proces na zapas po starcie panelu (omp_sesje.obudz_uzywana)."""
 
     def __init__(self, hub, wpisy: Callable[[], dict], plik_sesji: Callable, *, zegar: Callable[[], float] = time.time,
                  proc: Path | str | None = "/proc", log: Callable[[str], None] | None = None,
                  pomocnicy: Callable | None = None, db=None, utajnij: Callable[[str], str] = str,
-                 poufny: Callable[[str], bool] | None = None):
-        self.db, self.utajnij, self.poufny = db, utajnij, poufny
-        self.hub, self.wpisy, self.plik_sesji, self.zegar, self.proc = hub, wpisy, plik_sesji, zegar, proc
+                 poufny: Callable[[str], bool] | None = None, budz: Callable | None = None):
+        self.hub, self.wpisy, self.plik_sesji, self.zegar = hub, wpisy, plik_sesji, zegar
+        self.proc = Path(proc) if proc is not None and Path(proc).is_dir() else None
         self.log = log or (lambda _m: None)
-        self.pomocnicy = pomocnicy               # omp_sesje.pomocnicy: modele z innych narzędzi na tej samej liście
-        self._pomocnicy: dict[str, tuple[float, list[dict]]] = {}   # klucz → (kiedy czytane, lista)
-        self._procesy: dict[tuple[str, str], _Proces] = {}
-        self._sesje: dict[str, tuple] = {}
-        self._oczekujace: dict[tuple[str, str], tuple[float, dict]] = {}
-        self._zapamietane: dict[str, dict] = {}
-        self._katalogi: dict[str, Katalog] = {}
-        self._pliki: dict[str, tuple] = {}       # klucz → (sygnatura katalogu sesji, katalog podagentów)
+        self.pomocnicy, self.db, self.utajnij, self.poufny, self.budz = pomocnicy, db, utajnij, poufny, budz
+        self._rozmowcy: dict[str, _Rozmowca] = {}
         self._stan: dict[str, dict] = {}         # klucz → {podagenci, podagenci_at} (odczyt z innych wątków)
+        self._budzenia: list[float] | None = None
 
-    def _katalog(self, klucz: str, w) -> str | None:
+    def tik(self) -> list[dict]:
+        teraz = self.zegar()
+        wpisy = {f"s:{w.klucz}": w for w in list((self.wpisy() or {}).values())      # klucz rozmówcy (agenci.rozmowcy)
+                 if not getattr(w, "blad", "") and getattr(w, "sesje", None) is not None and getattr(w, "sesja", "")}
+        self._obudz(wpisy, teraz)
+        zdarzenia = []
+        for klucz, w in wpisy.items():
+            try:
+                r = self._rozmowca(klucz, w, teraz)
+                if self._krok(r, w, teraz) or r.widok is None:
+                    r.widok = [self._bez_sekretow(p) for p in (r.katalog.lista() if r.katalog else []) + r.prace.lista]
+                    zdarzenia.append(self._nadaj(klucz, r.widok, teraz))
+                self._oddaj_konce(klucz, r, teraz)
+            except Exception as exc:                # podagenci to dodatek: nigdy nie psują czujnika rozmówców
+                self.log(f"jarvo-hq: podagenci omp: {type(exc).__name__}")
+        for klucz in self._rozmowcy.keys() - wpisy.keys():
+            self._rozmowcy.pop(klucz).zamknij()
+            zdarzenia.append(self._nadaj(klucz, [], teraz))
+        return [z for z in zdarzenia if z is not None]
+
+    def stan(self, klucz: str) -> dict:
+        return self._stan.get(klucz) or {"podagenci": [], "podagenci_at": 0.0}
+
+    def zrodlo(self, klucz: str, ident: str) -> dict | None:
+        """Skąd czytać podgląd wiersza listy: `p.<nazwa>` to podagent, reszta to praca w tle. Ścieżkę zna tylko serwer."""
+        r = self._rozmowcy.get(klucz)
+        if r is None:
+            return None
+        if ident.startswith("p."):
+            p = r.katalog._podagenci.get(ident[2:]) if r.katalog else None
+            z = {"sesja": p.sciezka} if p else None
+        else:
+            p = r.prace.prace.get(ident)
+            z = p.zrodlo() if p else None
+        return z if z and ("sesja" not in z or _bezpieczny(Path(z["sesja"]), self.poufny)) else None
+
+    def zamknij(self) -> None:
+        for klucz in list(self._rozmowcy):
+            self._rozmowcy.pop(klucz).zamknij()
+
+    # ------------------------------------------------------------------------------------------------ wnętrze
+    def _obudz(self, wpisy: dict, teraz: float) -> None:
+        """Start panelu to zwykle aktualizacja albo restart, po których procesy omp śpią."""
+        if self._budzenia is None:
+            self._budzenia = [teraz + s for s in PO_STARCIE_S] if self.budz is not None else []
+        if not self._budzenia or teraz < self._budzenia[0]:
+            return
+        self._budzenia.pop(0)
+        for klucz, w in wpisy.items():
+            try:
+                self.budz(w)
+            except OSError as exc:
+                self.log(f"jarvo-hq: sesja {klucz} na zapas: {type(exc).__name__}")
+
+    def _rozmowca(self, klucz: str, w, teraz: float) -> _Rozmowca:
+        r = self._rozmowcy.get(klucz)
+        skrzynka = str(getattr(w, "skrzynka", None))
+        if r is not None and r.skrzynka != skrzynka:
+            self._rozmowcy.pop(klucz).zamknij()
+            r = None
+        if r is None:
+            zapis = None
+            if self.db is not None:
+                try:
+                    zapis = json.loads(self.db.meta(f"konce:{klucz}", "null"))
+                except ValueError:
+                    pass
+            r = self._rozmowcy[klucz] = _Rozmowca(zapis if isinstance(zapis, dict) else None, teraz)
+            r.skrzynka = skrzynka
+        return r
+
+    def _krok(self, r: _Rozmowca, w, teraz: float) -> bool:
+        """Podagenci i prace jednego rozmówcy; True = lista mogła się zmienić."""
+        zmiana = False
+        if self.pomocnicy is not None and teraz - r.prace.kiedy >= POMOCNICY_S:
+            r.prace.kiedy, przed = teraz, r.prace.lista
+            r.kolejka += r.prace.tik(self.pomocnicy(w), teraz, self.proc, self.poufny)
+            zmiana = r.prace.lista != przed
+        katalog = self._katalog(r, w)
+        if (r.katalog.katalog if r.katalog else None) != katalog:
+            if r.katalog is not None:
+                r.katalog.zamknij()
+                r.katalog = None
+            if katalog:
+                if r.dawny and r.dawny != katalog and self.db is not None:
+                    r.kolejka += konce_dawnej_sesji(r.dawny, r.od, teraz)
+                r.dawny = katalog
+                r.katalog = Katalog(katalog, proc=self.proc, konce_od=r.od if self.db is not None else math.inf)
+            zmiana = True
+        return (r.katalog.tik(teraz) if r.katalog is not None else False) or zmiana
+
+    def _katalog(self, r: _Rozmowca, w) -> str | None:
         """Katalog podagentów sesji wpisu; plik sesji szukany ponownie tylko po zmianie katalogu sesji."""
         try:
             s = os.stat(w.sesje)
             syg = (str(w.sesje), w.sesja, s.st_ino, s.st_mtime_ns)
         except (OSError, TypeError):
             syg = None
-        stary = self._pliki.get(klucz)
-        if stary is not None and syg is not None and stary[0] == syg:
-            return stary[1]
+        if r.pliki is not None and syg is not None and r.pliki[0] == syg:
+            return r.pliki[1]
         plik = self.plik_sesji(w)
         katalog = str(plik)[:-6] if plik is not None and str(plik).endswith(".jsonl") else None
         if katalog and os.path.islink(katalog):
             katalog = None
-        self._pliki[klucz] = (syg, katalog)
+        r.pliki = (syg, katalog)
         return katalog
 
-    def tik(self) -> list[dict]:
-        teraz = self.zegar()
-        zdarzenia, widziane = [], set()
-        for w in list((self.wpisy() or {}).values()):
-            if getattr(w, "blad", "") or getattr(w, "sesje", None) is None or not getattr(w, "sesja", ""):
-                continue
-            klucz = f"s:{w.klucz}"                 # klucz rozmówcy omp (agenci.rozmowcy: `s:<wpis>`)
-            widziane.add(klucz)
-            sesja = (w.sesja, w.sesje, getattr(w, "skrzynka", None))
-            if self._sesje.get(klucz) != sesja:
-                self._usun(klucz)
-                self._sesje[klucz] = sesja
-            katalog = self._katalog(klucz, w)
-            k = self._katalogi.get(klucz)
-            try:
-                inni, zmiana = self._inni(klucz, w, teraz)
-                if (k.katalog if k else None) != katalog:
-                    if k is not None:
-                        self._katalogi.pop(klucz).zamknij()
-                    k = None
-                    if katalog:
-                        k = self._katalogi[klucz] = Katalog(katalog, proc=self.proc)
-                    zmiana = True
-                if k is not None:
-                    zmiana |= k.tik(teraz)
-                zapis = any(c[0] == klucz and od <= teraz for c, (od, _) in self._oczekujace.items())
-                if zmiana or zapis or klucz not in self._zapamietane:
-                    lista = (k.lista() if k else []) + inni
-                    self._konce(klucz, w.sesja, lista, teraz, k)
-                    zdarzenia.append(self._nadaj(klucz, lista, teraz))
-            except Exception as exc:                # podagenci to dodatek: nigdy nie psują czujnika rozmówców
-                self._zapamietane.pop(klucz, None)
-                self.log(f"jarvo-hq: podagenci omp: {type(exc).__name__}")
-        for klucz in self._sesje.keys() - widziane:
-            self._usun(klucz)
-            zdarzenia.append(self._nadaj(klucz, [], teraz))
-        return [z for z in zdarzenia if z is not None]
+    def _bez_sekretow(self, p: dict) -> dict:
+        return {k: self.utajnij(v) if k in ("nazwa", "opis", "teraz") and v else v for k, v in p.items()}
 
-    def _inni(self, klucz: str, w, teraz: float) -> tuple[list[dict], bool]:
-        """(pomocnicy z innych narzędzi, czy lista się zmieniła); skrzynka czytana najwyżej co POMOCNICY_S."""
-        if self.pomocnicy is None:
-            return [], False
-        kiedy, lista = self._pomocnicy.get(klucz, (-POMOCNICY_S, []))
-        if teraz - kiedy < POMOCNICY_S:
-            return lista, False
-        nowa = self.pomocnicy(w)
-        for p in nowa:
-            pid = p.pop("_pid")
-            p["nazwa"] = self.utajnij(p["nazwa"])
-            cel = klucz, p["id"]
-            if cel not in self._procesy:
-                self._procesy[cel] = _Proces(pid)
-            try:
-                self._procesy[cel].odswiez(p, teraz, self.proc, self.poufny, self.utajnij)
-            except OSError:
-                pass  # rotacja logu nie usuwa pracy
-        self._pomocnicy[klucz] = (teraz, nowa)
-        return nowa, nowa != lista
+    def _oddaj_konce(self, klucz: str, r: _Rozmowca, teraz: float) -> None:
+        """Nowe końce do rozmowy i zapis stanu. Koniec, którego nie udało się zapisać, czeka na następną próbę."""
+        if self.db is None:
+            r.kolejka.clear()
+            return
+        if r.katalog is not None:
+            r.kolejka += r.katalog.wez_konce(teraz)
+        if teraz < r.ponow:
+            return
+        r.kolejka.sort(key=lambda k: k["koniec"])
+        r.ponow = teraz + PONOW_S                  # zostaje po błędzie bazy i braku rozmowy
+        while r.kolejka:
+            if not self._dodaj_koniec(klucz, r.kolejka[0], teraz):
+                return
+            k = r.kolejka.pop(0)
+            # wstecz sięgamy tylko do pracy, która jeszcze trwa albo czeka na wpis; powtórkę odrzuca klucz wpisu
+            najstarszy = min([k["koniec"], *(x["koniec"] for x in r.kolejka),
+                              r.katalog.najstarszy_ruch() if r.katalog else math.inf])
+            r.od = max(r.od, najstarszy - ZAPAS_S)
+        zapis = r.zapis()
+        if zapis != r.zapisane:
+            self.db.ustaw_meta(f"konce:{klucz}", json.dumps(zapis, ensure_ascii=False))
+            r.zapisane = zapis
+        r.ponow = 0.0
 
-    def _usun(self, klucz: str):
-        if klucz in self._katalogi:
-            self._katalogi.pop(klucz).zamknij()
-        for cel in [c for c in self._procesy if c[0] == klucz]:
-            self._procesy.pop(cel).zamknij()
-        for cel in [c for c in self._oczekujace if c[0] == klucz]:
-            del self._oczekujace[cel]
-        self._pliki.pop(klucz, None)
-        self._sesje.pop(klucz, None)
-        self._pomocnicy.pop(klucz, None)
-        self._zapamietane.pop(klucz, None)
-
-    def zamknij(self) -> None:
-        for klucz in list(self._sesje):
-            self._usun(klucz)
-
-    def _konce(self, klucz, sesja, lista, teraz, katalog):
-        """Zapamiętujemy tylko prace trwające. Zniknięcie wpisu nie jest dowodem sukcesu."""
-        meta = f"prace:{klucz}"
-        stare = self._zapamietane.get(klucz)
-        if stare is None:
-            stare = json.loads(self.db.meta(meta, "{}")) if self.db else {}
-            for ident, stan in stare.items():
-                if "koniec" in stan:
-                    self._oczekujace.setdefault((klucz, ident), (teraz, stan))
-        aktywne = {}
-        obecne = set()
-        for i, p in enumerate(lista):
-            if p.get("wynik"):
-                p = lista[i] = dict(p, wynik=self.utajnij(p["wynik"]))
-            ident = p.get("id") or f"omp:{sesja}:{p['nazwa']}"
-            obecne.add(ident)
-            cel = klucz, ident
-            if p["stan"] in KONIEC:
-                if p not in self._stan.get(klucz, {}).get("podagenci", ()):
-                    self._oczekujace[cel] = teraz + (3 if p["stan"] in ("przerwany", "blad") else 0), p
-            else:
-                self._oczekujace.pop(cel, None)
-                aktywne[ident] = {k: p[k] for k in ("nazwa", "od", "rodzaj", "model", "poziom") if k in p}
-                proces = self._procesy.get(cel)
-                if proces and proces.agent and proces.agent.syg:
-                    aktywne[ident]["_transkrypt"] = [proces.agent.sciezka, proces.agent.syg[0]]
-        for ident in stare.keys() - obecne:
-            cel = klucz, ident
-            if "koniec" in stare[ident] or cel in self._oczekujace:
-                continue
-            p = dict(stare[ident], stan="przerwany", koniec=teraz)
-            transkrypt, ino = p.pop("_transkrypt", (None, None))
-            proces = self._procesy.pop(cel, None)
-            if (not proces and transkrypt and transkrypt.endswith(".jsonl") and _bezpieczny(Path(transkrypt), self.poufny)
-                    and os.stat(transkrypt).st_ino == ino):
-                # Sam brak procesu po restarcie nie oznacza powodzenia. Rozstrzyga
-                # ostatnia odpowiedź w transkrypcie tej właśnie pracy, jeśli dotarła.
-                proces = _Proces(None)
-                proces.agent = Podagent(p["nazwa"], transkrypt)
-            if proces:
-                try:
-                    proces.odswiez(p, teraz, self.proc, self.poufny, self.utajnij, koniec=True)
-                except OSError:
-                    pass
-                finally:
-                    proces.zamknij()
-            elif katalog and ident.startswith(f"omp:{sesja}:"):
-                # Koniec w czasie wyłączenia panelu bywa starszy od widocznego ogona.
-                pod = katalog._podagenci.get(p["nazwa"])
-                if pod and pod.stan in KONIEC and pod.widok()["od"] == p["od"]:
-                    p = pod.widok()
-                    if p.get("wynik"):
-                        p["wynik"] = self.utajnij(p["wynik"])
-            self._oczekujace[cel] = teraz, p
-        self._zapisz_konce(klucz, teraz)
-        for (k, ident), (_, p) in self._oczekujace.items():
-            if k == klucz:
-                aktywne[ident] = p
-        if self.db and aktywne != stare:
-            self.db.ustaw_meta(meta, json.dumps(aktywne))
-        self._zapamietane[klucz] = aktywne
-
-    def _zapisz_konce(self, klucz, teraz):
-        for cel, (od, p) in list(self._oczekujace.items()):
-            if cel[0] != klucz or teraz < od:
-                continue
-            if self.db:
-                r = self.db.rozmowca(klucz)
-                if not r or r["zaplecze"] != "omp" or r["cel"] != klucz[2:] or r.get("usuniety_at"):
-                    self._oczekujace[cel] = teraz + POMOCNICY_S, p
-                    continue
-                wid = r["watek_id"]
-                # Koniec podagenta po wznowieniu to nowy wpis. Proces ma już niepowtarzalny znacznik startu.
-                ident = f"koniec:{cel[1]}"
-                if cel[1].startswith("omp:"):
-                    ident += f":{p['od']}:{p['koniec']}"
-                wpis = self.db.dodaj_wpis(wid, rodzaj="system", klucz=ident, at=p["koniec"] or teraz,
-                                          tekst=p["nazwa"], dane={**p, "typ": "koniec_pracy"})
-                if not wpis["powtorzony"]:
-                    self.hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": wpis}, watek_id=wid)
-            del self._oczekujace[cel]
+    def _dodaj_koniec(self, klucz: str, k: dict, teraz: float) -> bool:
+        """Wpis systemowy w rozmowie; False = rozmówca nie ma jeszcze rozmowy. Ten sam klucz niczego nie dodaje."""
+        r = self.db.rozmowca(klucz)
+        if not r or r["zaplecze"] != "omp" or r["cel"] != klucz[2:] or r.get("usuniety_at") or not r.get("watek_id"):
+            return False
+        wid = r["watek_id"]
+        wynik = self.utajnij(k["wynik"])
+        if len(wynik) > WYNIK_MAKS:
+            wynik = wynik[:WYNIK_MAKS] + "…"
+        skrot = opis_prac.skrot_wyniku(wynik)
+        dane = {**{x: v for x, v in k.items() if x != "klucz"}, "typ": "koniec_pracy", "nazwa": self.utajnij(k["nazwa"]),
+                "opis": self.utajnij(k.get("opis") or ""), "wynik": wynik, "skrot": skrot, "linki": opis_prac.linki(wynik)}
+        co = {"blad": "padł", "przerwany": "zatrzymany", "koniec": "zakończył pracę"}.get(k["stan"], "skończył")
+        ostatni = self.db.wpisy(wid, limit=1)      # czas rośnie z `seq`: oś scala wpisy po czasie
+        at = max([min(k["koniec"], teraz)] + [float(w["utworzony_at"]) for w in ostatni])
+        otwarty = wid in self.hub.subskrybowane_watki()
+        watek = self.db.dodaj_raport(wid, klucz=k["klucz"], tekst=f"{dane['nazwa']}: {co}. {skrot}".rstrip(), dane=dane,
+                                     at=at, podglad=f"{dane['nazwa']}: {co}. {skrot}"[:160], otwarty=otwarty)
+        if watek:
+            self.hub.nadaj("watek.os", {"watek_id": wid, "agent": klucz}, watek_id=wid)
+            self.hub.nadaj("watek.zmiana", {"watek": {x: watek.get(x) for x in ("id", "aktywnosc_at", "nieprzeczytane",
+                                                                                 "status", "podglad")}})
+            self.hub.nadaj("rozmowca.koniec", {"klucz": klucz, "nazwa": dane["nazwa"], "stan": k["stan"],
+                                               "skrot": skrot or dane["opis"], "at": k["koniec"]})
+        return True
 
     def _nadaj(self, klucz: str, lista: list[dict], teraz: float) -> dict | None:
         stary = self._stan.get(klucz)
@@ -978,6 +1524,3 @@ class Czujnik:
         z = {"klucz": klucz, "podagenci": lista, "at": teraz}
         self.hub.nadaj("rozmowca.podagenci", z)
         return z
-
-    def stan(self, klucz: str) -> dict:
-        return self._stan.get(klucz) or {"podagenci": [], "podagenci_at": 0.0}

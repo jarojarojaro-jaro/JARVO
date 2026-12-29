@@ -709,6 +709,14 @@ const Os = (() => {
     return out;
   }
   const pierwszyTekst = (kroki) => czesciTury(kroki).find((c) => c.tekst != null) || null;
+  // „[Automat Operatora, nie JARO] …”, „[Strażnik CPU serwera, nie właściciel] …”: meldunek programu → { zdanie, tekst }
+  // albo null; ten sam wzór ma omp_sesje.automat
+  function automat(tekst) {
+    const m = /^\s*\[[^\]\n]{1,80}?,?\s+nie (?:JARO|właściciel)\]\s*/i.exec(tekst || "");
+    if (!m) return null;
+    const t = tekst.slice(m[0].length).trim();
+    return { zdanie: (/^.*?[.!?](?=\s|$)|^.*/.exec(t) || [""])[0], tekst: t };
+  }
   const ZNACZNIK_ODDAJ = "[[oddaj]]";
   // prośba agenta o zgodę na płatność (komputer/zgoda_karty.py PROSBA_PLATNOSCI): [[zgoda-platnosc: kwota | domena]]
   const PROSBA_PLATNOSCI = /\[\[zgoda-platnosc:\s*([^|\]\n]{1,120}?)\s*\|\s*([^|\]\s]{4,253})\s*\]\]/;
@@ -995,7 +1003,7 @@ const Os = (() => {
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
     noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,
-    podzialDymka, czesciTury, pierwszyTekst, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
+    podzialDymka, czesciTury, pierwszyTekst, automat, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
     prosbaPlatnosci, PROSBA_PLATNOSCI_G };
 })();
 

@@ -573,7 +573,8 @@ def pozycje_omp(r: Mapping, os_: Mapping, utajnij: Callable[[str], str] | None =
                                 **({"oddane": True} if e.get("oddane") else {}), **wsp))
         elif typ == "kroki":
             out.append(_pozycja(rodzaj="kroki", kroki=[
-                {"ts": wsp["ts"], "narzedzie": str(k.get("nazwa") or "?"), "verb": (e_ := slowo(str(k.get("nazwa") or "?")))["verb"],
+                {"ts": _czas(k.get("czas")) or wsp["ts"], "narzedzie": str(k.get("nazwa") or "?"),
+                 "verb": (e_ := slowo(str(k.get("nazwa") or "?")))["verb"],
                  "verb_en": e_["verb_en"], "detail": _intencja(str(k.get("intencja") or ""), utajnij),
                  "czas_ms": None,
                  "blad": False, "podglad": "", "ref": ref_kroku("o", k.get("wpis"), k.get("id")),

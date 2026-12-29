@@ -2053,55 +2053,6 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
   }
 });
 
-// ------------------------------------------------------------------------------------------------ podagenci omp
-// 37-podagenci.js (rdzeń: sklep, licznik) i 37-podagenci-pasek.js (pakiet: podsumowanie, czynność, czas) w osobnym
-// kontekście: zdarzenie strumienia `rozmowca.podagenci` przez atrapę Strumien, sklep z 02-sklep.js
-{
-  const POD = ["02-sklep.js", "04-i18n.js", "14-czas.js", "37-podagenci.js", "37-podagenci-pasek.js"];
-  const kodPod = PRZED + "const L = (pl, en) => (isPL() ? pl : en); const haki = {}; const Strumien = { naZdarzenie(t, f) { haki[t] = f; } };\n"
-    + POD.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n")
-    + "\n;({ T, sklep, haki, podagenciRozmowcy, pracujacychPodagentow, podsumowaniePodagentow, czynnoscPodagenta, czasPodagenta, modelPodagenta });";
-  const P = vm.runInContext(kodPod, vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console,
-    Set, Map, encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp }), { filename: "hq-podagenci.js" });
-  const pa = (nazwa, stan, x = {}) => ({ nazwa, stan, faza: "narzedzie", narzedzie: "bash", od: 1000, koniec: null, ...x });
-
-  test("podagenci omp: zdarzenie strumienia i GET /app, wygrywa nowsze", () => {
-    const s0 = { rozmowcy: [{ klucz: "s:op", podagenci: [pa("A", "pracuje")], podagenci_at: 10 }], podagenci: {} };
-    P.sklep.ustaw(s0);
-    eq(P.podagenciRozmowcy(P.sklep.stan(), "s:op").map((p) => p.nazwa), ["A"]);
-    P.haki["rozmowca.podagenci"]({ klucz: "s:op", podagenci: [pa("A", "gotowe"), pa("B", "pracuje")], at: 12 });
-    const s = P.sklep.stan();
-    eq(P.podagenciRozmowcy(s, "s:op").map((p) => `${p.nazwa}:${p.stan}`), ["A:gotowe", "B:pracuje"]);
-    assert.strictEqual(P.pracujacychPodagentow(P.podagenciRozmowcy(s, "s:op")), 1);
-    // starsze zdarzenie niż świeża lista z /app (po ponownym wczytaniu) przegrywa; pusta lista = ta sama stała
-    const s2 = { ...s, rozmowcy: [{ klucz: "s:op", podagenci: [], podagenci_at: 20 }] };
-    assert.strictEqual(P.podagenciRozmowcy(s2, "s:op"), P.podagenciRozmowcy(s2, "s:gpu"));
-    eq(P.podagenciRozmowcy(s2, "s:op"), []);
-  });
-
-  test("podagenci omp: podsumowanie, czynność jednym słowem, czas pracy", () => {
-    T.wymus = "pl";
-    const l = [pa("A", "pracuje"), pa("B", "pracuje", { faza: "model" }), pa("C", "gotowe", { koniec: 1300 }), pa("D", "przerwany")];
-    eq(P.podsumowaniePodagentow(l), { pracuje: 2, gotowe: 1, przerwane: 1, razem: 4 });
-    assert.strictEqual(P.czynnoscPodagenta(l[0]), "terminal");
-    assert.strictEqual(P.czynnoscPodagenta(l[1]), "myśli");
-    assert.strictEqual(P.czynnoscPodagenta(pa("E", "pracuje", { narzedzie: "mcp__phone_act" })), "phone act");
-    assert.strictEqual(P.czasPodagenta(l[0], 1250), 250);
-    assert.strictEqual(P.modelPodagenta(pa("M", "pracuje", { model: "anthropic/claude-opus-5-5", poziom: "medium" })), "opus-5-5 · medium");
-    assert.strictEqual(P.modelPodagenta(pa("M", "pracuje", { model: "openai/gpt-6" })), "gpt-6");
-    assert.strictEqual(P.modelPodagenta(l[0]), "");
-    assert.strictEqual(P.czasPodagenta(l[2], 9999), 300);
-    assert.strictEqual(P.czasPodagenta(pa("F", "pracuje", { od: null }), 5), null);
-    P.T.wymus = "pl";
-    assert.strictEqual(P.T("pod.pracuje", { n: 1 }), "1 podagent pracuje");
-    assert.strictEqual(P.T("pod.pracuje", { n: 3 }), "3 podagentów pracuje");
-    assert.strictEqual(P.T("pod.pracuje", { n: 5 }), "5 podagentów pracuje");
-    P.T.wymus = "en";
-    assert.strictEqual(P.T("pod.pracuje", { n: 3 }), "3 subagents working");
-    P.T.wymus = "pl";
-  });
-}
-
 // ------------------------------------------------------------------------------------------------ Ustawienia: Użycie i Eksport
 {
   const ctx = vm.createContext({ React: {}, Zasoby: { daj() {} }, html: () => null, T, SLOWNIK, Czas, Date, Math, JSON, Set, Object, Array, String });
@@ -2906,13 +2857,13 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
   assert.strictEqual(ctxW.WT.BanerTrybu({ watek: "w1" }), null, "pełny tryb na modelu lokalnym bez ostrzeżenia");
 
   // 2. ModelStartu renderuje pigułkę gdy wybrano model lokalny, nawet bez domyślnego o.model
-  const stopkaSrc = fs.readFileSync(path.join(SRC, "33-stopka.js"), "utf8");
+  const stopkaSrc = ["33-stopka.js", "37-podagenci.js"].map((f) => fs.readFileSync(path.join(SRC, f), "utf8")).join("\n");
   const stany = [null, { model: "", modele: [], zaplecze: "hermes" }, null];
   let i = 0;
   const ctxS = vm.createContext({
     React: {}, Zasoby: { daj() {} },
     html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
-    isPL: () => true, L: (pl) => pl, T, Intl,
+    isPL: () => true, L: (pl) => pl, T, SLOWNIK, Intl,
     useState: (v) => [stany[i++], () => {}], useRef: (v) => ({ current: v }), useEffect: () => {},
     useSklep: (sel) => sel({ model_startu: { model: "qwen3-4b", provider: "local-ai" } }),
     useTelefon: () => false, useWarstwa: () => {}, Ikona: () => null, Leniwy: () => null,

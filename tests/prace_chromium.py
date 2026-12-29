@@ -1,0 +1,266 @@
+"""Podagenci i prace sesji omp w prawdziwym panelu: zbudowana wtyczka, prawdziwe transkrypty i proces, Chromium. Uruchamiany
+osobno: pytest tests/prace_chromium.py z Playwright, uvicorn, `CHROME` i react oraz react-dom 18 w `NODE_MODULES`.
+`JARVO_ZRZUT`: katalog na zrzuty."""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import expect, sync_playwright
+
+import atrapa_omp
+from proba_chromium import panel  # noqa: F401
+from test_prace_w_centrum import dopisz, iso, wiadomosc
+
+SESJE = {"op-pl": "0a0b0c0d-pl", "op-en": "0a0b0c0d-en"}
+TEKSTY = {
+    "pl": dict(pasek="3 subagentów pracuje", dwa="2 subagentów pracuje", procesy="1 proces w tle", zwin="Zwiń", koniec="skończył",
+               odp="Podzespół sprawdzony."),
+    "en": dict(pasek="3 subagents working", dwa="2 subagents working", procesy="1 background process", zwin="Collapse",
+               koniec="finished", odp="Assembly checked.")}
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+AUTOMAT = "[Automat Operatora, nie JARO] Bot nie ma połączenia od 10 minut. Sprawdź usługę i dziennik."
+DLUGIE = "\n\n".join(f"Akapit {i + 1}: treść odpowiedzi pomocnika, która jest dłuższa niż lista." for i in range(80))
+
+
+def _sesja(dom: Path, klucz: str, sid: str, t: float, podagenci=("PrzegladRaportu", "SilnikiPamieci", "UkladListy")) -> Path:
+    plik = dom / klucz / "sesje" / f"2026_{sid}.jsonl"
+    plik.parent.mkdir(parents=True)
+    dopisz(plik, {"type": "session", "version": 3, "id": sid, "timestamp": iso(t - 900), "cwd": "/tmp"},
+           wiadomosc("u1", None, t - 800, "user", [{"type": "text", "text": "[Telegram · op · 2026-12-26 10:00:00 · wiadomość 1/1]\nsprawdź serwer"}]),
+           wiadomosc("a1", "u1", t - 700, "assistant", [{"type": "text", "text": "Serwer działa."}], stopReason="stop"),
+           wiadomosc("u2", "a1", t - 600, "user", [{"type": "text", "text": f"[Telegram · op · 2026-12-26 10:05:00 · wiadomość 1/1]\n{AUTOMAT}"}]),
+           wiadomosc("a2", "u2", t - 500, "assistant", [{"type": "text", "text": "Usługa wstała sama."}], stopReason="stop"))
+    for n, nazwa in enumerate(podagenci):
+        p = plik.with_suffix("") / f"{nazwa}.jsonl"
+        p.parent.mkdir(exist_ok=True)
+        dopisz(p, {"type": "session", "version": 3, "id": nazwa, "timestamp": iso(t - 400 + n), "cwd": "/tmp"},
+               {"type": "session_init", "id": "i", "timestamp": iso(t - 400 + n), "resolvedModel": "anthropic/claude-opus-5-5:high",
+                "task": "# Cel\nPorównaj trzy silniki pamięci na tym samym teście i podaj, który jest najlepszy dla właściciela."})
+        rodzic = "i"
+        for k in range(12):
+            czas = t - 380 + 20 * k + n
+            dopisz(p, wiadomosc(f"a{k}", rodzic, czas, "assistant", [{"type": "text", "text": f"Krok {k + 1}: mierzę następny przypadek."}, {
+                       "type": "toolCall", "id": f"c{k}", "name": "bash", "intent": "Mierzę", "arguments": {"command": f"pomiar {k}"}}],
+                       stopReason="toolUse", usage={"input": 900, "output": 100, "cacheRead": 5000, "cost": {"total": 0.05}}),
+                   {"type": "custom", "customType": "tool_execution_start", "id": f"n{k}", "parentId": f"a{k}", "timestamp": iso(czas),
+                    "data": {"toolCallId": f"c{k}", "toolName": "bash", "args": {"command": f"pomiar {k}"}}})
+            rodzic = f"n{k}"
+            if k < 11:
+                dopisz(p, wiadomosc(f"r{k}", rodzic, czas + 5, "toolResult", [{"type": "text", "text": f"wynik {k}"}],
+                                    toolCallId=f"c{k}", toolName="bash", isError=False))
+                rodzic = f"r{k}"
+    return plik
+
+
+@pytest.fixture(scope="module")
+def prace(panel, tmp_path_factory):  # noqa: F811
+    tmp = tmp_path_factory.mktemp("prace")
+    t, dom = time.time(), Path.home()
+    os.environ.update(JARVO_OMP=str(atrapa_omp.zrob(tmp / "atrapa")), ATRAPA_OMP=str(tmp / "atrapa"))
+    log = tmp / "budowa.log"
+    log.write_text("".join(f"{i}% gotowe\n" for i in range(1, 60)))
+    proces = subprocess.Popen(["sleep", "600"])
+    pliki, wpisy = {}, {}
+    for kol, (klucz, sid) in enumerate(SESJE.items()):
+        pliki[klucz] = _sesja(dom, klucz, sid, t)
+        (dom / klucz / "skrzynka" / "w-tle").mkdir(parents=True)
+        (dom / klucz / "skrzynka" / "w-tle" / "1.json").write_text(json.dumps(
+            {"pid": proces.pid, "opis": "Budowa paczki", "od": t - 90, "log": str(log)}))
+        wpisy[klucz] = {"nazwa": f"Operator {klucz[-2:]}", "skrzynka": f"~/{klucz}/skrzynka", "czat": "-1", "watek": str(kol + 5),
+                        "panel": {"zaplecze": "omp", "sesje": f"~/{klucz}/sesje", "sesja": sid, "cwd": str(tmp), "kolejnosc": kol}}
+    # pomocnik innym narzędziem w kolejce, każde z własnym zgłoszeniem: prawdziwe procesy, odpowiedź na stdout do pliku
+    k = tmp / "pomoc"
+    (k / "bin").mkdir(parents=True)
+    (k / "bin" / "agy").write_text("#!/bin/sh\necho 'Pierwsze zdanie odpowiedzi.'\nread x\ncat dlugie.txt\n")
+    (k / "bin" / "agy").chmod(0o700)
+    (k / "dlugie.txt").write_text(DLUGIE)
+    (k / "kolejka.log").write_text(time.strftime("%H:%M start kolejki\n%H:%M pomocnik sprawdza raport\n"))
+    kolejka = subprocess.Popen(["bash", "-c", "bin/agy --model gemini-4-neon --effort high -p 'Sprawdź raport o pamięci w kodzie panelu.' > odp.txt; true"],
+                               stdin=subprocess.PIPE, cwd=k)
+    klucz = "op-pom"
+    pliki[klucz] = _sesja(dom, klucz, "0a0b0c0d-pom", t, podagenci=())
+    zgloszenia = dom / klucz / "skrzynka" / "w-tle"
+    zgloszenia.mkdir(parents=True)
+    while not (dzieci := Path(f"/proc/{kolejka.pid}/task/{kolejka.pid}/children").read_text().split()):
+        time.sleep(0.05)
+    (zgloszenia / "1.json").write_text(json.dumps({"pid": kolejka.pid, "opis": "Kolejka przeglądu", "od": t - 60, "log": str(k / "kolejka.log")}))
+    (zgloszenia / "2.json").write_text(json.dumps({"pid": int(dzieci[0]), "opis": "Neon", "od": t - 50, "pomocnik": {
+        "nazwa": "Neon: raport", "model": "gemini-4-neon", "poziom": "high", "narzedzie": "agy"}}))
+    wpisy[klucz] = {"nazwa": "Operator pom", "skrzynka": f"~/{klucz}/skrzynka", "czat": "-1", "watek": "9",
+                    "panel": {"zaplecze": "omp", "sesje": f"~/{klucz}/sesje", "sesja": "0a0b0c0d-pom", "cwd": str(tmp), "kolejnosc": 9}}
+    konfig = panel.home / "jarvo" / "konfig"
+    konfig.mkdir(exist_ok=True)
+    (konfig / "sesje.json").write_text(json.dumps(wpisy), encoding="utf-8")
+    panel.api._silnik().rozmowcy.synchronizuj()
+    yield type("Prace", (), dict(panel=panel, pliki=pliki, dom=dom, kolejka=kolejka))
+    for x in (proces, kolejka):
+        x.terminate()
+        x.wait()
+
+
+def _pole(loc):
+    b = loc.bounding_box()
+    return b["y"], b["y"] + b["height"], b["x"] + b["width"] / 2
+
+
+@pytest.mark.parametrize("jezyk,szer,wys", [("pl", 390, 844), ("en", 1280, 850)])
+def test_podagenci_w_rozmowie(prace, jezyk, szer, wys):
+    t, klucz = TEKSTY[jezyk], f"op-{jezyk}"
+    telefon, plik = szer < 600, prace.pliki[klucz]
+    katalog = Path(os.environ["JARVO_ZRZUT"]) if os.environ.get("JARVO_ZRZUT") else None
+    with sync_playwright() as pw:
+        k = pw.chromium.launch(executable_path=os.environ.get("CHROME") or None).new_context(
+            viewport={"width": szer, "height": wys}, has_touch=telefon, is_mobile=telefon, locale=jezyk)
+        k.add_init_script(f"localStorage.setItem('hermes-locale', '{jezyk}');"
+                          "localStorage.setItem('jarvo.poznanie.pominiete.v1', 'true');")
+        s = k.new_page()
+        s.set_default_timeout(15000)
+        bledy, budzenia = [], []
+        s.on("pageerror", lambda e: bledy.append(str(e)))
+        s.on("request", lambda r: budzenia.append(r.url) if r.url.endswith("/obudz") else None)
+        s.goto(f"{prace.panel.adres}/jarvo#/o/s:{klucz}")
+        belka, lista = s.locator(".j-dok .j-po-g"), s.locator(".j-dok .j-po-l")
+        expect(belka).to_contain_text(t["pasek"])
+
+        def zrzut(nazwa):
+            if katalog:
+                s.wait_for_timeout(200)
+                s.screenshot(path=katalog / f"{jezyk}-{nazwa}.png")
+
+        def w_ekranie(gdzie, wysokosc=wys):
+            b, w, l, q = _pole(belka), _pole(s.locator(".j-wyslij")), _pole(lista), _pole(s.locator(".j-komp"))
+            assert b[0] >= 40 and w[1] <= wysokosc, f"{gdzie}: belka {b}, „Wyślij” {w} z {wysokosc}"
+            assert l[0] >= 40 and abs(l[1] - b[0]) < 2 and b[1] <= q[0], f"{gdzie}: lista {l} nad belką {b}, a ta nad polem {q}"
+
+        # otwarcie rozmowy budzi sesję: raz, choć strona rysuje się wiele razy
+        assert len(budzenia) == 1 and (prace.dom / klucz / "skrzynka" / "przygotuj").exists()
+
+        # meldunek programu to jedna szara linia, a nie dymek właściciela; całość po stuknięciu
+        meldunek = s.locator(".j-msg-auto")
+        expect(meldunek).to_contain_text("Bot nie ma połączenia od 10 minut.")
+        assert "Sprawdź usługę" not in meldunek.inner_text() and "nie JARO" not in s.locator(".j-os").inner_text()
+        assert meldunek.bounding_box()["height"] < 40 and "Automat" not in s.locator(".j-os").inner_text()
+        meldunek.locator("button").click()
+        expect(meldunek).to_contain_text("Sprawdź usługę i dziennik.")
+        meldunek.locator("button").click()
+        zrzut("1-rozmowa")
+
+        # lista wyrasta w górę: pasek zostaje na miejscu, pod nim pole i „Wyślij”
+        przed = _pole(belka)
+        belka.click()
+        expect(belka).to_contain_text(t["zwin"])
+        wiersze = lista.locator("li:not(.j-po-procesy) > .j-po-w")
+        expect(wiersze).to_have_count(3)                      # proces w tle stoi osobno, w zwiniętej linii
+        assert abs(_pole(belka)[0] - przed[0]) < 2
+        w_ekranie("lista")
+        pierwszy = wiersze.nth(0).inner_text()
+        for napis in ("PrzegladRaportu", "Opus 5.5", "high", "Porównaj trzy silniki pamięci na tym samym teście", "12", "$0.60"):
+            assert napis in pierwszy, (napis, pierwszy)
+        expect(lista.locator(".j-po-procesy")).to_contain_text(t["procesy"])
+        lista.locator(".j-po-procesy > button").click()
+        expect(lista).to_contain_text("Budowa paczki")
+        expect(lista).to_contain_text("59% gotowe")
+        lista.locator(".j-po-procesy > button").click()
+        zrzut("2-lista")
+
+        # otwarty wiersz: nagłówek stoi pod górną krawędzią listy i daje się stuknąć, także po przewinięciu treści
+        for n in (0, 2):
+            wiersz = wiersze.nth(n)
+            wiersz.scroll_into_view_if_needed()
+            wiersz.click()
+            expect(s.locator(".j-po-p")).to_contain_text("Krok 12")
+            s.wait_for_timeout(250)
+            w_ekranie(f"wiersz {n}")
+            if n:
+                zrzut("3-podglad")
+            s.locator(".j-po-p").evaluate("(el) => { el.scrollTop = 200; }")
+            lista.evaluate("(el) => { el.scrollTop += 40; }")
+            w, l = _pole(wiersz), _pole(lista)
+            assert l[0] - 1 <= w[0] <= l[0] + 8, f"wiersz {n}: nagłówek {w}, lista {l}"
+            s.mouse.click(w[2], (w[0] + w[1]) / 2)
+            assert wiersz.get_attribute("aria-expanded") == "false"
+
+        # klawiatura telefonu: lista niższa, pasek, pole i „Wyślij” dalej na ekranie
+        if telefon:
+            s.locator(".j-komp textarea").focus()
+            s.set_viewport_size({"width": szer, "height": 470})
+            s.wait_for_function("document.documentElement.hasAttribute('data-klawiatura')")
+            s.wait_for_timeout(200)
+            w_ekranie("klawiatura", 470)
+            zrzut("4-klawiatura")
+            # ze zdjęciem w polu, dalej przy klawiaturze i bez niej
+            s.locator("input[type=file]").first.set_input_files({"name": "zdjecie.png", "mimeType": "image/png", "buffer": PNG})
+            expect(s.locator(".j-komp img")).to_have_count(1)
+            s.wait_for_timeout(200)
+            w_ekranie("klawiatura i zdjęcie", 470)
+            zrzut("4-klawiatura-zdjecie")
+            s.set_viewport_size({"width": szer, "height": wys})
+            s.wait_for_function("!document.documentElement.hasAttribute('data-klawiatura')")
+            w_ekranie("zdjęcie")
+            # wyjście z aplikacji zabiera klawiaturę, więc pole oddaje fokus i następne stuknięcie znowu ją wysuwa
+            assert s.evaluate("document.activeElement.tagName") == "TEXTAREA"
+            s.evaluate("""() => { Object.defineProperty(document, "hidden", { configurable: true, value: true });
+              document.dispatchEvent(new Event("visibilitychange")); delete document.hidden; }""")
+            assert s.evaluate("document.activeElement.tagName") != "TEXTAREA"
+        assert len(budzenia) == 1
+
+        # koniec podagenta: wpis na osi i mniejsza liczba na pasku bez odświeżania
+        dopisz(plik.with_suffix("") / "UkladListy.jsonl",
+               wiadomosc("r11", "n11", time.time(), "toolResult", [{"type": "text", "text": "wynik 11"}], toolCallId="c11", toolName="bash"),
+               wiadomosc("k", "r11", time.time(), "assistant", [{"type": "text", "text": f"{t['odp']} Raport: https://example.com/a/b/118\n\n{DLUGIE}"}],
+                         stopReason="stop", usage={"input": 10, "output": 5, "cost": {"total": 0.01}}))
+        expect(belka).to_contain_text(t["dwa"])
+        koniec = s.locator(".j-kp")
+        expect(koniec).to_contain_text(t["odp"])
+        assert "UkladListy" in koniec.inner_text() and t["koniec"] in koniec.inner_text() and "Akapit 80" not in koniec.inner_text()
+        link = koniec.locator(".j-kp-l a")
+        assert (link.inner_text(), link.get_attribute("href")) == ("example.com/…/118", "https://example.com/a/b/118")
+        belka.click()
+        zrzut("5-koniec")
+        koniec.locator(".j-kp-g").click()
+        expect(koniec).to_contain_text("Akapit 80")
+        assert s.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        s.reload()
+        expect(s.locator(".j-kp")).to_have_count(1)           # koniec jest zapisany w rozmowie
+        expect(belka).to_contain_text(t["dwa"])
+        assert not bledy, bledy
+        k.browser.close()
+
+
+def test_kolejka_z_pomocnikiem_wyglada_jak_podagent(prace):
+    with sync_playwright() as pw:
+        k = pw.chromium.launch(executable_path=os.environ.get("CHROME") or None).new_context(viewport={"width": 390, "height": 844},
+                                                                                             has_touch=True, is_mobile=True, locale="pl")
+        k.add_init_script("localStorage.setItem('hermes-locale', 'pl'); localStorage.setItem('jarvo.poznanie.pominiete.v1', 'true');")
+        s = k.new_page()
+        s.set_default_timeout(15000)
+        s.goto(f"{prace.panel.adres}/jarvo#/o/s:op-pom")
+        belka, podglad = s.locator(".j-dok .j-po-g"), s.locator(".j-po-p")
+        expect(belka).to_contain_text("1 subagent pracuje")       # kolejka i jej pomocnik to jedna praca
+        belka.click()
+        wiersz = s.locator(".j-dok .j-po-l li > .j-po-w")
+        expect(wiersz).to_have_count(1)
+        for napis in ("Kolejka przeglądu", "Gemini 4 Neon", "Neon: raport"):
+            assert napis in wiersz.inner_text(), wiersz.inner_text()
+        wiersz.click()
+        for napis in ("Zlecenie", "pomocnik sprawdza raport"):
+            expect(podglad).to_contain_text(napis)
+        assert podglad.locator(".j-po-log").count() == 0          # wiersze z godziną to kroki, a nie koniec pliku
+        if os.environ.get("JARVO_ZRZUT"):
+            s.screenshot(path=Path(os.environ["JARVO_ZRZUT"], "pomocnik.png"))
+        prace.kolejka.communicate(b"\n", timeout=5)
+        koniec = s.locator(".j-kp")
+        expect(koniec).to_contain_text("Kolejka przeglądu")
+        expect(koniec).to_contain_text("Pierwsze zdanie odpowiedzi.")
+        expect(belka).to_have_count(0)                            # skończona znika z paska od razu
+        koniec.locator(".j-kp-g").click()
+        expect(koniec).to_contain_text("Akapit 80")
+        if os.environ.get("JARVO_ZRZUT"):
+            s.screenshot(path=Path(os.environ["JARVO_ZRZUT"], "pomocnik-koniec.png"))
+        k.browser.close()
