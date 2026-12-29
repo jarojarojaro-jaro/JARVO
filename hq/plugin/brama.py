@@ -323,11 +323,18 @@ class KlientBramy:
     async def zgoda(self, agent: str, run_id: str, wybor: str, request_id: str) -> dict:
         """Odpowiedź na prośbę o zgodę: numer prośby i pokolenie wykonania przebiegu ze stanu bramy (Hermes 1.0
         odrzuca odpowiedź bez pokolenia albo z pokoleniem, które już minęło)."""
-        pokolenie = (await self.stan(agent, run_id)).get("execution_generation")
+        try:
+            pokolenie = (await self.stan(agent, run_id)).get("execution_generation")
+        except BladBramy as e:
+            e.dotarlo = False                       # zawiodło pytanie o stan: decyzja jeszcze nie wyszła
+            raise
         cialo = {"choice": wybor, "request_id": request_id}
         if isinstance(pokolenie, int):
             cialo["execution_generation"] = pokolenie
-        return self._json(await self._zadanie("POST", agent, f"/v1/runs/{_przebieg(run_id)}/approval", json_=cialo))
+        odp = self._json(await self._zadanie("POST", agent, f"/v1/runs/{_przebieg(run_id)}/approval", json_=cialo))
+        if odp.get("status") == "already_resolved":
+            raise BladBramy("konflikt", "prośba już rozstrzygnięta", status=409, typ="approval_not_pending")
+        return odp
 
     async def dopisz(self, agent: str, run_id: str, tekst: str) -> dict:
         return self._json(await self._zadanie("POST", agent, f"/v1/runs/{_przebieg(run_id)}/steer", json_={"input": tekst}))

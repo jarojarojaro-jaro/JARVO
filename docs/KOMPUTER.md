@@ -311,14 +311,16 @@ sklep (domena strony, na której Komputer wpisuje kartę, musi być tą domeną 
 jedną płatność, ważną 30 minut, a po pierwszym kliknięciu przycisku
 płatności jeszcze 5 minut na jej dokończenie. Serwer daje zgodę tylko prośbie, która stoi w wiadomości agenta w tej
 rozmowie od mniej niż 30 minut; po tym czasie do nowej zgody potrzeba świeżej prośby agenta.
-Gdy zapis zgody udał się, ale zabrakło miejsca na wiadomość, przy starcie panel sprawdza ślad kliknięcia
-w bazie rozmów, adresata oraz ważność niewykorzystanej zgody. Odtwarza wiadomość raz, po nowszym wpisie
-pozostawia ją wstrzymaną. Samo odtworzenie pliku zgód z kopii nie uruchamia zadania.
+Zgoda trafia do pliku dopiero razem z wiadomością do agenta. Gdy wiadomości nie da się zapisać albo w tej samej chwili
+w rozmowie przybył wpis, zgoda od razu przepada, a panel mówi dlaczego. Po awarii panelu między tymi zapisami zgoda idzie
+do agenta przy starcie, raz; jeśli rozmowa, jej adresat albo decyzja się zmieniły, przepada. Zgody, którą agent już
+dostał, błąd bazy nie zabiera. Samo odtworzenie pliku zgód z kopii nie uruchamia zadania. Panel rozstrzyga jedną decyzję
+naraz: „Nie” kliknięte po zerwanym połączeniu czeka na trwającą zgodę i ją cofa.
 „Nie” zamyka tę prośbę także w drugim oknie panelu. Cofnięcie niewykorzystanej zgody blokuje jej użycie.
 Jeżeli Komputer zdążył już zarezerwować próbę, panel informuje o konieczności sprawdzenia wyniku.
 Uszkodzony rejestr blokuje płatność i zapis kolejnych zgód. Ponowienie tego samego żądania
 zwraca tę samą zgodę i pracę, bez przedłużenia ważności. Agent płaci w rozmowie albo w zadaniu z listy. Napisane „tak”, treść zadania, strona ani argumenty modelu zgody na płatność nie dają
-(`komputer/zgoda_karty.py`: `prosba_platnosci`, `zapisz_zgode_platnosci`, `zgoda_platnosci`).
+(`komputer/zgoda_karty.py`: `prosba_platnosci`, `przygotuj_zgode_platnosci`, `dopisz_zgode_platnosci`, `zgoda_platnosci`).
 Pulpit i telefon nie przenoszą zgody ze sklepu na niezweryfikowane zamówienie. Dodanie karty bez obciążenia (konto, kredyt promocyjny) to ta sama prośba z kwotą 0.
 Formularz w ramce na stronie sklepu może obsługiwać pośrednik. Na samodzielnej stronie wspólnej kasy,
 np. `checkout.stripe.com`, sam adres nie potwierdza sprzedawcy. Komputer nie przenosi tam zgody sklepu.

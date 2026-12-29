@@ -9,7 +9,7 @@ argumenty modelu:
    `wszystko` = te cztery. Linia z nieznaną kategorią, bez cytatu albo ze złą datą nie daje żadnej zgody; kilka
    poprawnych linii się sumuje. Baza kanbana tylko do odczytu.
 2. Płatność (`platnosc`): tylko kliknięcie właściciela w panelu, zapisane w `<dane>/jarvo/state/zgody-platnosci.json`
-   (zapisz_zgode_platnosci woła trasa panelu): kwota, jeden odbiorca (domena sklepu), jedna płatność, ważna
+   (trasa panelu, razem z wiadomością do agenta): kwota, jeden odbiorca (domena sklepu), jedna płatność, ważna
    WAZNOSC_PLATNOSCI_S, a po pierwszym kliknięciu płatności jeszcze DOKONCZENIE_PLATNOSCI_S.
    Domena wspólnej kasy nie identyfikuje sklepu. Linia w zadaniu nie daje zgody na płatność.
 """
@@ -259,11 +259,53 @@ class NieaktualnaProsba(ValueError):
     """Przekroczony czas na pierwsze zatwierdzenie prośby."""
 
 
+def _sklep_obejmuje(sklep: str, odbiorca: str) -> bool:
+    return odbiorca == sklep or odbiorca.endswith("." + sklep)
+
+
 def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodlo: str,
                            teraz: float | None = None, prosba_at: float | None = None, adresat: str = "",
                            odmowa: bool = False) -> dict:
-    """Zgoda właściciela na jedną płatność (woła tylko trasa panelu po jego kliknięciu; `zrodlo`: rozmowa i wiadomość
-    z prośbą). ValueError, gdy odbiorca nie jest domeną."""
+    """Zgoda albo odmowa właściciela od razu w rejestrze (`zrodlo`: rozmowa i wiadomość z prośbą). ValueError, gdy
+    odbiorca nie jest domeną."""
+    return _decyzja(dane, kwota, odbiorca, zrodlo=zrodlo, teraz=teraz, prosba_at=prosba_at, adresat=adresat,
+                    odmowa=odmowa)[0]
+
+
+def przygotuj_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodlo: str,
+                              teraz: float | None = None, prosba_at: float | None = None,
+                              adresat: str = "") -> tuple[dict, bool]:
+    """(zgoda, nowa) z kliknięcia w panelu. Nowej jeszcze nie ma w rejestrze: Komputer czyta go sam, więc trafia tam
+    przez `dopisz_zgode_platnosci` dopiero razem z wiadomością do agenta."""
+    return _decyzja(dane, kwota, odbiorca, zrodlo=zrodlo, teraz=teraz, prosba_at=prosba_at, adresat=adresat, odloz=True)
+
+
+def dopisz_zgode_platnosci(dane: str | Path, zgoda: dict) -> None:
+    """Przygotowana zgoda trafia do rejestru, chyba że od przygotowania zapisano odmowę tej prośby albo tego sklepu."""
+    with _blokada(dane):
+        zgody = _zgody_platnosci(dane)
+        for z in zgody:
+            if z["zrodlo"] == zgoda["zrodlo"]:
+                raise RozstrzygnietaProsba if "odmowa_at" in z else ValueError("Ta prośba ma już zgodę")
+            if z.get("odmowa_at", -1) >= zgoda["utworzona"] and _sklep_obejmuje(z["odbiorca"], zgoda["odbiorca"]):
+                raise NieaktualnaProsba("Sklep ma już nowszą odmowę właściciela")
+        _zapisz_platnosci(dane, [*zgody, zgoda])
+
+
+def wycofaj_zgode_platnosci(dane: str | Path, ident: str) -> None:
+    """Zgoda, której panel nie przekazał agentowi, znika od razu: Komputer zapłaciłby na jej podstawie bez zlecenia.
+    Użyta i odmówiona zostają w historii."""
+    with _blokada(dane):
+        zgody = _zgody_platnosci(dane)
+        zostaja = [z for z in zgody if z["id"] != ident or z["uzyta_at"] is not None or "odmowa_at" in z]
+        if len(zostaja) != len(zgody):
+            _zapisz_platnosci(dane, zostaja)
+
+
+def _decyzja(dane: str | Path, kwota: str, odbiorca: str, *, zrodlo: str, teraz: float | None = None,
+             prosba_at: float | None = None, adresat: str = "", odmowa: bool = False,
+             odloz: bool = False) -> tuple[dict, bool]:
+    """(decyzja, nowa). `odloz`: nowej decyzji nie zapisuje w rejestrze."""
     odbiorca = str(odbiorca or "").strip().lower().removeprefix("www.")
     if not ODBIORCA.match(odbiorca):
         raise ValueError("zgoda na płatność: odbiorca nie jest domeną")
@@ -282,14 +324,14 @@ def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodl
                 if (z["kwota"], z["odbiorca"]) != (kwota, odbiorca):
                     raise ValueError("Zmieniła się kwota lub odbiorca prośby")
                 if odmowa == ("odmowa_at" in z):
-                    return z
+                    return z, False
                 if not odmowa or z["uzyta_at"] is not None:
                     raise RozstrzygnietaProsba
                 # Korekta zegara nie może uniemożliwić cofnięcia zgody.
                 z.update(odmowa_at=max(z["utworzona"], teraz), wazna_do=z["utworzona"], zlecenie=False)
                 _zapisz_platnosci(dane, zgody)
-                return z
-            if z["odbiorca"] == odbiorca or odbiorca.endswith("." + z["odbiorca"]):
+                return z, False
+            if _sklep_obejmuje(z["odbiorca"], odbiorca):
                 nowsza_decyzja = True
                 if "odmowa_at" in z:
                     ostatnia_odmowa = max(ostatnia_odmowa or 0, z["odmowa_at"])
@@ -307,9 +349,10 @@ def zapisz_zgode_platnosci(dane: str | Path, kwota: str, odbiorca: str, *, zrodl
             zgoda.update(odmowa_at=teraz, wazna_do=teraz, zlecenie=False)
         if not _poprawna_zgoda(zgoda):
             raise ValueError("Niepoprawne dane zgody na płatność")
-        zgody.append(zgoda)
-        _zapisz_platnosci(dane, zgody)
-        return zgoda
+        if not odloz:
+            zgody.append(zgoda)
+            _zapisz_platnosci(dane, zgody)
+        return zgoda, True
 
 
 def zgody_do_przekazania(dane: str | Path) -> list[dict]:

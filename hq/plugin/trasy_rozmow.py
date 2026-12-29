@@ -69,6 +69,7 @@ import re
 import sqlite3
 import tempfile
 import unicodedata
+import weakref
 import zipfile
 from collections import deque
 from pathlib import Path
@@ -121,7 +122,8 @@ def _slad_klikniecia(zrodlo: str, adresat: str, kwota: str, odbiorca: str) -> st
 
 
 def odzyskaj_zgody(sil) -> None:
-    """Po awarii pomiędzy zapisem zgody i transakcją wiadomości odzyskaj tylko brakującą wiadomość."""
+    """Panel padł między zapisem zgody i zatwierdzeniem wiadomości. Zgoda idzie do agenta albo od razu przepada:
+    ważna, o której agent nie wie, czekałaby w rejestrze na Komputer."""
     db = sil.db
     try:
         zk = zgoda_karty()
@@ -130,44 +132,52 @@ def odzyskaj_zgody(sil) -> None:
         sil.log(f"jarvo-hq: nie można odczytać zgód płatności: {type(exc).__name__}")
         return
     for z in zgody:
-        wid, _, poz = z["zrodlo"].partition(":")
-        w = db.watek(wid)
-        if not poz or not w or w.get("usuniety_at") or w.get("archiwum"):
-            continue
+        wid = z["zrodlo"].partition(":")[0]
         slad = _slad_klikniecia(z["zrodlo"], z["adresat"], z["kwota"], z["odbiorca"])
         koniec = db.meta(slad)
         if not koniec or db.wpis_po_kluczu(wid, z["id"]):
             continue
-        agent = w.get("koordynator") or "jarvo"
-        if w.get("rozmowca"):
-            r = db.rozmowca(w["rozmowca"])
-            if not r or r.get("usuniety_at"):
-                continue
-            agent = r["cel"] if r["zaplecze"] == "hermes" else r["klucz"]
-        if agent != z["adresat"]:
+        q = _odtworz_przekazanie(sil, zk, z, wid, slad, koniec)
+        if q is not None:
+            sil.log(f"jarvo-hq: odzyskano przekazanie zgody {q['id']}")
             continue
-        tekst = _tekst_zgody(z)
-        nowe = []
-        with db.zapis_wysylki():
-            # Decyzja mogła zostać cofnięta lub użyta od czasu odczytu listy przy starcie.
-            if zk.zgoda_platnosci(sil.home, z["odbiorca"]) != z:
-                continue
-            pozniejsze = not db.ten_sam_koniec_watku(wid, koniec)
-            wpis = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=tekst, tresc=tekst, adresaci=[agent],
-                                  klucz=z["id"], at=z["utworzona"])
-            if wpis.get("powtorzony"):
-                continue
-            db.usun_meta(slad)
-            if w.get("zaplecze") != "omp":
-                db.zapewnij_czlonka(wid, agent)
-            q = sil.rejestr.zlec(watek_id=wid, wpis_id=wpis["id"], agent=agent, prosba=tekst,
-                                  lancuch_id=wpis["id"], czat=bool(w.get("czat")), po_zapisie=nowe)
-            # Późniejsze zdarzenie mogło zmienić decyzję. Odtwórz wpis, ale nie uruchamiaj go w ciemno.
-            if pozniejsze:
-                db.zmien_przebieg(q["id"], powod="wstrzymane")
-            else:
-                db.aktywnosc(wid, at=wpis["utworzony_at"], podglad=f"Ty: {tekst}")
-        sil.log(f"jarvo-hq: odzyskano przekazanie zgody {q['id']}, wstrzymane={bool(pozniejsze)}")
+        try:
+            zk.wycofaj_zgode_platnosci(sil.home, z["id"])
+        except (OSError, ValueError) as exc:
+            sil.log(f"jarvo-hq: nie wycofano zgody, której agent nie dostał: {type(exc).__name__}")
+            continue
+        db.usun_meta(slad)
+        sil.log("jarvo-hq: wycofano zgodę na płatność, której agent nie dostał: rozmowa się zmieniła")
+
+
+def _odtworz_przekazanie(sil, zk, z: dict, wid: str, slad: str, koniec: str) -> dict | None:
+    """Przebieg z brakującą wiadomością; None, gdy rozmowa, jej adresat albo decyzja zmieniły się od kliknięcia."""
+    db = sil.db
+    w = db.watek(wid)
+    if not w or w.get("usuniety_at") or w.get("archiwum"):
+        return None
+    agent = w.get("koordynator") or "jarvo"
+    if w.get("rozmowca"):
+        r = db.rozmowca(w["rozmowca"])
+        if not r or r.get("usuniety_at"):
+            return None
+        agent = r["cel"] if r["zaplecze"] == "hermes" else r["klucz"]
+    if agent != z["adresat"]:
+        return None
+    tekst = _tekst_zgody(z)
+    with db.zapis_wysylki():
+        # Decyzja mogła zostać cofnięta lub użyta od czasu odczytu listy przy starcie.
+        if zk.zgoda_platnosci(sil.home, z["odbiorca"]) != z or db.koniec_watku(wid) != koniec:
+            return None
+        wpis = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=tekst, tresc=tekst, adresaci=[agent],
+                             klucz=z["id"], at=z["utworzona"])
+        db.usun_meta(slad)
+        if w.get("zaplecze") != "omp":
+            db.zapewnij_czlonka(wid, agent)
+        q = sil.rejestr.zlec(watek_id=wid, wpis_id=wpis["id"], agent=agent, prosba=tekst,
+                             lancuch_id=wpis["id"], czat=bool(w.get("czat")), po_zapisie=[])
+        db.aktywnosc(wid, at=wpis["utworzony_at"], podglad=f"Ty: {tekst}")
+    return q
 
 
 class _Model(BaseModel):
@@ -822,7 +832,10 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             if prz.get("czat"):                     # zwykła rozmowa: do modelu, bez roli koordynatora
                 dane["czat"] = True
             nowe, do_ogloszenia, dolaczyli = [], [], []
+            zgoda = prz.get("zgoda")                # przekazanie zgody na płatność (przekaz_zgode)
             with db.zapis_wysylki():
+                if zgoda and db.koniec_watku(wid) != zgoda["koniec"]:
+                    raise zmiana_rozmowy()
                 w = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=body.tekst, tresc=tresc, adresaci=adresaci, tryb=tryb,
                                   zalaczniki=prz["zalaczniki"], obrazy=obrazy, dane=dane, klucz=body.klucz)
                 if blokada_floty and not w.get("powtorzony"):
@@ -851,10 +864,16 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                             db.zmien(wid, tytul=tytul, tytul_zrodlo="auto")
                     db.aktywnosc(wid, at=w["utworzony_at"], podglad=f"Ty: {tresc or (obrazy and 'obraz') or 'plik'}")
                     db.przeczytane(wid, w["utworzony_at"])
+                    if zgoda and zgoda["nowa"]:     # na samym końcu: po odrzuconym kliknięciu nie ma jej w rejestrze
+                        try:
+                            zgoda_karty().dopisz_zgode_platnosci(sil.home, zgoda["nowa"])
+                        except (OSError, ValueError) as e:
+                            raise blad_zgody(e, False) from e
+            if zgoda and nowe:
+                zgoda["zapisana"] = True
         except sqlite3.Error as e:
             usun_obrazy(obrazy)
-            raise BladTrasy(503, "zapis_wysylki", "Nie potwierdzono zapisu wiadomości. Sprawdź rozmowę.",
-                            "Message storage was not confirmed. Check the conversation.") from e
+            raise niepotwierdzony_zapis() from e
         except BaseException:
             usun_obrazy(obrazy)
             raise
@@ -1183,104 +1202,152 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         płatność (komputer/zgoda_karty.py). Zgodę dostaje tylko prośba, która naprawdę stoi w wiadomości agenta
         w tej rozmowie; jedna prośba to najwyżej jedna zgoda."""
         sil = s()
-        w = await watek_lub_404(sil, wid, kosz=False)
+        await watek_lub_404(sil, wid, kosz=False)
         body = await czytaj_cialo(request, ZgodaPlatnosciBody)
+        try:
+            return await sil.wykonaj(rozstrzygnij_platnosc(sil, wid, body, odmowa))
+        except sqlite3.Error as e:
+            raise niepotwierdzony_zapis() from e
+
+    def niepotwierdzony_zapis() -> BladTrasy:
+        return BladTrasy(503, "zapis_wysylki", "Nie potwierdzono zapisu wiadomości. Sprawdź rozmowę.",
+                         "Message storage was not confirmed. Check the conversation.")
+
+    def blad_zgody(e: Exception, odmowa: bool) -> BladTrasy:
         zk = zgoda_karty()
-        chce = {"kwota": " ".join(body.kwota.split()), "odbiorca": body.odbiorca.strip().lower()}
-        odbiorca_pracy = adresat_rozmowcy(sil, w) or w.get("koordynator") or "jarvo"
-        zrodlo = f"{wid}:{body.pozycja}"
-        slad = _slad_klikniecia(zrodlo, odbiorca_pracy, **chce)
+        if isinstance(e, zk.RozstrzygnietaProsba):
+            return BladTrasy(409, "rozstrzygnieta_prosba",
+                             "Zgoda została już użyta. Sprawdź wynik płatności." if odmowa else "Ta prośba została odrzucona.",
+                             "Approval already used. Check payment status." if odmowa else "This request was declined.")
+        if isinstance(e, zk.NieaktualnaProsba):
+            return BladTrasy(409, "stara_prosba", "Prośba wygasła. Poproś agenta o aktualną kwotę i sklep.",
+                             "Request expired. Ask the agent to confirm the current amount and merchant.")
+        return BladTrasy(409, "zapis_zgody", "Nie można potwierdzić zapisu zgody. Nie ponawiaj płatności.",
+                         "Cannot confirm approval storage. Do not retry the payment.")
 
-        def zapisz() -> dict | None:
-            os_ = m.scalanie.os_watku(sil.db, sil.czytnik, wid, limit=m.scalanie.LIMIT_MAKS, budzenia=m.budzenia,
-                                      etykieta=core.tool_label, utajnij=ochrona.utajnij, plik=plik,
-                                      omp_os=lambda r: omp_os(sil, r))
-            nowsza_wiadomosc = False
-            for poz in reversed(os_["pozycje"]):
-                if poz.get("rodzaj") == "agent" and poz.get("id") == body.pozycja:
-                    break
-                if poz.get("rodzaj") == "wlasciciel":
-                    nowsza_wiadomosc = True
-            else:
-                return None
-            if zk.prosba_platnosci(poz.get("tekst")) != chce:
-                return None
-            if not odmowa and zk.posrednik(chce["odbiorca"]):
-                raise BladTrasy(409, "brak_sprzedawcy",
-                                "To domena pośrednika płatności. Agent musi podać domenę sklepu. Nie udzielono zgody.",
-                                "This is a payment processor. Request a new approval with the merchant domain. No approval granted.")
+    def zmiana_rozmowy() -> BladTrasy:
+        return BladTrasy(409, "zmiana_rozmowy", "Po kliknięciu zmieniła się rozmowa. Nie przekazano zakupu.",
+                         "The conversation changed after approval. Purchase not forwarded.")
+
+    zamki_platnosci: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()     # pętla silnika → zamek decyzji
+
+    async def rozstrzygnij_platnosc(sil, wid: str, body: ZgodaPlatnosciBody, odmowa: bool) -> dict:
+        """Na pętli silnika, jedna decyzja naraz i do końca także po zerwanym połączeniu: odmowa kliknięta w trakcie
+        zgody czeka na jej wynik i ją cofa."""
+        async with zamki_platnosci.setdefault(asyncio.get_running_loop(), asyncio.Lock()):
+            zk = zgoda_karty()
+            w = sprawdz_watek(sil.db.watek(wid), kosz=False)
+            adresat = adresat_rozmowcy(sil, w) or w.get("koordynator") or "jarvo"
+            chce = {"kwota": " ".join(body.kwota.split()), "odbiorca": body.odbiorca.strip().lower()}
+            slad = _slad_klikniecia(f"{wid}:{body.pozycja}", adresat, **chce)
+            decyzja = await asyncio.to_thread(zapisz_decyzje, sil, wid, body.pozycja, chce, adresat, slad, odmowa)
+            if decyzja is None:
+                raise BladTrasy(404, "brak_prosby", "W tej rozmowie nie ma takiej prośby agenta o zgodę na płatność.",
+                                "There is no such payment request from the agent in this conversation.")
+            zgoda, nowa = decyzja
+            if odmowa:
+                sil.db.usun_meta(slad)
+                msg = WyslijBody(klucz="nie_" + zgoda["id"],
+                                 tekst=f"Nie zgadzam się na płatność: {zgoda['kwota']}, {zgoda['odbiorca']}.")
+                prz = przygotuj_wysylke(msg, w.get("koordynator") or "jarvo", adresat)
+                wynik = await wyslij_na_silniku(sil, wid, msg, prz)
+                return {"odmowa": True, "wpis": wynik["wpis"]["id"]}
+            przekazanie = {"koniec": "", "nowa": zgoda if nowa else None, "zapisana": False}
             try:
-                # Sam plik zgód nie może po odtworzeniu kopii utworzyć polecenia w obcej bazie.
-                if not odmowa:
-                    # Stare okno może nadal pokazywać przycisk po nowszej wiadomości właściciela.
-                    # Ponowienie zapisanego kliknięcia musi jednak zwrócić dotychczasowy wynik.
-                    if nowsza_wiadomosc and zk.zgoda_ze_zrodla(sil.home, zrodlo) is None:
-                        raise zk.NieaktualnaProsba("Po prośbie wpłynęła wiadomość właściciela")
-                    sil.db.zapamietaj_koniec_watku(wid, slad)
-                return zk.zapisz_zgode_platnosci(sil.home, **chce, zrodlo=zrodlo, odmowa=odmowa,
-                                                  prosba_at=poz.get("ts") or 0, adresat=odbiorca_pracy)
-            except zk.RozstrzygnietaProsba as e:
-                sil.db.usun_meta(slad)
-                raise BladTrasy(409, "rozstrzygnieta_prosba",
-                                "Zgoda została już użyta. Sprawdź wynik płatności." if odmowa else "Ta prośba została odrzucona.",
-                                "Approval already used. Check payment status." if odmowa else "This request was declined.") from e
-            except zk.NieaktualnaProsba as e:
-                sil.db.usun_meta(slad)
-                raise BladTrasy(409, "stara_prosba", "Prośba wygasła. Poproś agenta o aktualną kwotę i sklep.",
-                                "Request expired. Ask the agent to confirm the current amount and merchant.") from e
-            except (OSError, ValueError, sqlite3.Error) as e:
-                raise BladTrasy(409, "zapis_zgody", "Nie można potwierdzić zapisu zgody. Nie ponawiaj płatności.",
-                                "Cannot confirm approval storage. Do not retry the payment.") from e
-
-        zgoda = await asyncio.to_thread(zapisz)
-        if zgoda is None:
-            raise BladTrasy(404, "brak_prosby", "W tej rozmowie nie ma takiej prośby agenta o zgodę na płatność.",
-                            "There is no such payment request from the agent in this conversation.")
-        if odmowa:
+                przekazanie["koniec"] = sil.db.meta(slad) or ""
+                wynik = await przekaz_zgode(sil, wid, w, zgoda, adresat, przekazanie)
+            except Exception:
+                # Wpis w rozmowie znaczy, że agent dostał zgodę. Gdy bazy nie da się o to zapytać, przepada tylko
+                # zgoda z tego kliknięcia: wcześniejszą agent zwykle już ma.
+                try:
+                    agent_dostal = przekazanie["zapisana"] or sil.db.wpis_po_kluczu(wid, zgoda["id"]) is not None
+                except sqlite3.Error:
+                    agent_dostal = not nowa
+                if not agent_dostal:
+                    try:
+                        await asyncio.to_thread(zk.wycofaj_zgode_platnosci, sil.home, zgoda["id"])
+                    except (OSError, ValueError) as e:
+                        raise blad_zgody(e, odmowa) from e
+                    try:
+                        sil.db.usun_meta(slad)
+                    except sqlite3.Error as e:      # bez zgody w rejestrze ślad niczego nie odtworzy
+                        log(f"jarvo-hq: ślad kliknięcia płatności został w bazie: {type(e).__name__}")
+                raise
             sil.db.usun_meta(slad)
-            msg = WyslijBody(klucz="nie_" + zgoda["id"],
-                             tekst=f"Nie zgadzam się na płatność: {zgoda['kwota']}, {zgoda['odbiorca']}.")
-            prz = przygotuj_wysylke(msg, w.get("koordynator") or "jarvo", odbiorca_pracy)
-            wynik = await sil.wykonaj(wyslij_na_silniku(sil, wid, msg, prz))
-            return {"odmowa": True, "wpis": wynik["wpis"]["id"]}
-        # Zerwanie połączenia po zapisie zgody: ponowienie trafia do tego samego wpisu i przebiegu.
-        async def przekaz():
-            aktualna = await asyncio.to_thread(zk.zgoda_platnosci, sil.home, zgoda["odbiorca"])
-            sprawdz_watek(sil.db.watek(wid), kosz=False)
-            wynik = powtorka(sil, wid, zgoda["id"])
-            if wynik and wynik["przebiegi"]:
-                return wynik
-            if (aktualna != zgoda or not zgoda.get("zlecenie") or zgoda["uzyta_at"] is not None
-                    or zgoda["wazna_do"] <= time.time()):
-                raise BladTrasy(409, "zgoda_nieaktywna", "Nie potwierdzono aktywnej zgody. Sprawdź wynik zakupu.",
-                                "No active approval confirmed. Check the purchase status.")
-            msg = WyslijBody(klucz=zgoda["id"], tekst=_tekst_zgody(zgoda))
-            aktualny = sil.db.watek(wid)
-            adresat = adresat_rozmowcy(sil, aktualny) or aktualny.get("koordynator") or "jarvo"
-            if adresat != zgoda.get("adresat", odbiorca_pracy):
-                raise BladTrasy(409, "inny_adresat", "Zmienił się adresat zadania.", "The recipient has changed.")
-            prz = przygotuj_wysylke(msg, aktualny.get("koordynator") or "jarvo", adresat)
-            prz["czat"] = bool(aktualny.get("czat") and not aktualny.get("rozmowca"))
-            if wynik is None:
-                if not sil.db.ten_sam_koniec_watku(wid, sil.db.meta(slad) or ""):
-                    raise BladTrasy(409, "zmiana_rozmowy", "Po kliknięciu zmieniła się rozmowa. Nie przekazano zakupu.",
-                                    "The conversation changed after approval. Purchase not forwarded.")
-                return await _wyslij_na_silniku(sil, wid, msg, prz)
-            # Awaria po INSERT wpisu i przed INSERT przebiegu. Odtwarzamy tylko brakujące zlecenie.
-            wpis = wynik["wpis"]
-            if wpis["tekst"] == msg.tekst and wpis["adresaci"] == prz["adresaci"] and len(prz["adresaci"]) == 1:
-                p = sil.rejestr.zlec(watek_id=wid, wpis_id=wpis["id"], agent=prz["adresaci"][0],
-                                      prosba=msg.tekst, czat=bool(prz["czat"]))
-                wynik["przebiegi"] = [p]
-            return wynik
+            if not wynik["przebiegi"]:
+                raise BladTrasy(409, "brak_pracy", "Agent nie dostał zadania. Sprawdź rozmowę przed zakupem.",
+                                "The agent did not get the task. Check the conversation before purchasing.")
+            return {"zgoda": {k: zgoda.get(k) for k in ("id", "kwota", "odbiorca", "wazna_do", "uzyta_at")},
+                    "wpis": wynik["wpis"]["id"], "przebiegi": [p["id"] for p in wynik["przebiegi"]]}
 
-        wynik = await sil.wykonaj(jednorazowo(("wpis", wid, zgoda["id"]), przekaz))
-        if not wynik["przebiegi"]:
-            raise BladTrasy(409, "brak_pracy", "Zgoda zapisana, ale nie ma zadania. Sprawdź rozmowę przed zakupem.",
-                            "Approval saved but no run was created. Check the conversation before purchasing.")
-        sil.db.usun_meta(slad)
-        return {"zgoda": {k: zgoda.get(k) for k in ("id", "kwota", "odbiorca", "wazna_do", "uzyta_at")},
-                "wpis": wynik["wpis"]["id"], "przebiegi": [p["id"] for p in wynik["przebiegi"]]}
+    def zapisz_decyzje(sil, wid: str, pozycja: str, chce: dict, adresat: str, slad: str,
+                       odmowa: bool) -> tuple[dict, bool] | None:
+        """(decyzja, nowa) albo None, gdy takiej prośby nie ma. Odmowa jest od razu w rejestrze, nowa zgoda jeszcze nie."""
+        zk = zgoda_karty()
+        # Przed odczytem osi: wiadomość, której ten odczyt nie zobaczy, zmieni koniec i zatrzyma zgodę w zapisie wysyłki.
+        koniec = sil.db.koniec_watku(wid)
+        os_ = m.scalanie.os_watku(sil.db, sil.czytnik, wid, limit=m.scalanie.LIMIT_MAKS, budzenia=m.budzenia,
+                                  etykieta=core.tool_label, utajnij=ochrona.utajnij, plik=plik,
+                                  omp_os=lambda r: omp_os(sil, r))
+        nowsza_wiadomosc = False
+        for poz in reversed(os_["pozycje"]):
+            if poz.get("rodzaj") == "agent" and poz.get("id") == pozycja:
+                break
+            if poz.get("rodzaj") == "wlasciciel":
+                nowsza_wiadomosc = True
+        else:
+            return None
+        if zk.prosba_platnosci(poz.get("tekst")) != chce:
+            return None
+        zrodlo = f"{wid}:{pozycja}"
+        pola = {**chce, "zrodlo": zrodlo, "prosba_at": poz.get("ts") or 0, "adresat": adresat}
+        if odmowa:
+            try:
+                return zk.zapisz_zgode_platnosci(sil.home, **pola, odmowa=True), False
+            except (OSError, ValueError) as e:
+                raise blad_zgody(e, odmowa) from e
+        if zk.posrednik(chce["odbiorca"]):
+            raise BladTrasy(409, "brak_sprzedawcy",
+                            "To domena pośrednika płatności. Agent musi podać domenę sklepu. Nie udzielono zgody.",
+                            "This is a payment processor. Request a new approval with the merchant domain. No approval granted.")
+        try:
+            if zk.zgoda_ze_zrodla(sil.home, zrodlo) is None:
+                # Stare okno może nadal pokazywać przycisk po nowszej wiadomości właściciela. Ponowienie zapisanego
+                # kliknięcia zwraca dotychczasowy wynik i liczy zmiany od pierwszego.
+                if nowsza_wiadomosc:
+                    raise zk.NieaktualnaProsba("Po prośbie wpłynęła wiadomość właściciela")
+                sil.db.ustaw_meta(slad, koniec)
+            return zk.przygotuj_zgode_platnosci(sil.home, **pola)
+        except (zk.RozstrzygnietaProsba, zk.NieaktualnaProsba) as e:
+            sil.db.usun_meta(slad)
+            raise blad_zgody(e, odmowa) from e
+        except (OSError, ValueError, sqlite3.Error) as e:
+            raise blad_zgody(e, odmowa) from e
+
+    async def przekaz_zgode(sil, wid: str, w: dict, zgoda: dict, adresat: str, przekazanie: dict) -> dict:
+        """Wiadomość ze zgodą i jej przebieg. Ponowienie trafia do tego samego wpisu i przebiegu."""
+        wynik = powtorka(sil, wid, zgoda["id"])
+        if wynik and wynik["przebiegi"]:
+            return wynik
+        aktywna = przekazanie["nowa"] is not None or \
+            await asyncio.to_thread(zgoda_karty().zgoda_platnosci, sil.home, zgoda["odbiorca"]) == zgoda
+        if not aktywna or not zgoda.get("zlecenie") or zgoda["uzyta_at"] is not None or zgoda["wazna_do"] <= time.time():
+            raise BladTrasy(409, "zgoda_nieaktywna", "Nie potwierdzono aktywnej zgody. Sprawdź wynik zakupu.",
+                            "No active approval confirmed. Check the purchase status.")
+        if adresat != zgoda.get("adresat", adresat):
+            raise BladTrasy(409, "inny_adresat", "Zmienił się adresat zadania.", "The recipient has changed.")
+        msg = WyslijBody(klucz=zgoda["id"], tekst=_tekst_zgody(zgoda))
+        prz = przygotuj_wysylke(msg, w.get("koordynator") or "jarvo", adresat)
+        prz["czat"] = bool(w.get("czat") and not w.get("rozmowca"))
+        if wynik is None:
+            return await _wyslij_na_silniku(sil, wid, msg, {**prz, "zgoda": przekazanie})
+        # Awaria po INSERT wpisu i przed INSERT przebiegu. Odtwarzamy tylko brakujące zlecenie.
+        wpis = wynik["wpis"]
+        if wpis["tekst"] == msg.tekst and wpis["adresaci"] == prz["adresaci"] and len(prz["adresaci"]) == 1:
+            p = sil.rejestr.zlec(watek_id=wid, wpis_id=wpis["id"], agent=prz["adresaci"][0],
+                                 prosba=msg.tekst, czat=prz["czat"])
+            wynik["przebiegi"] = [p]
+        return wynik
 
     @trasa("GET", "/rozmowy/{wid}/krok")
     @obsluga

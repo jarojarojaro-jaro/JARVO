@@ -810,7 +810,9 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   - **Nasza tura** = nasz wiersz użytkownika w rodowodzie sesji (skrót `payload_sha`, czas ≥ wysyłka − 2 s):
     `pracuje` i `user_msg_id`. Bez wiersza, bez zdarzeń przez 5 s i z cudzą dzierżawą tury → `czeka_na_ture`
     (strażnik sprawdza też ten stan: brama, która zgubiła przebieg, nie zostawi go w nim na zawsze).
-  - **Zgoda**: `approval.request` → `czeka_na_zgode` z czasem z `approvals.timeout` profilu (domyślnie 300 s).
+  - **Zgoda**: `approval.request` → `czeka_na_zgode` z czasem z `approvals.timeout` profilu (domyślnie 300 s). Numer
+    prośby to `prompt_id` (Hermes 1.0.8) albo `request_id`, a po restarcie panelu `pending_controls` ze stanu przebiegu.
+    Prośba o płatność z wtyczki zgód ma na karcie kwotę i odbiorcę oraz tylko „Zezwól raz” i „Odmów”.
     Po czasie zgoda zostaje z `wygasla: true`, przebieg wraca do `pracuje` (brama dalej mówi
     `waiting_for_approval`), a spóźniona odpowiedź dostaje 409 `zgoda_wygasla`. Brama liczy ten sam czas i zwykle
     odmawia pierwsza, bez `approval.responded`; zdarzenie pracy w `czeka_na_zgode` najwyżej 1 s przed końcem czasu

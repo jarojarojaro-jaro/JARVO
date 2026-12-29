@@ -1,0 +1,340 @@
+"""Zgody w panelu: przyciski pod prośbą agenta z Hermesem 1.0.8 i zgoda na płatność, która trafia do rejestru dopiero
+razem z wiadomością do agenta. Bez prawdziwych płatności: sklepy są zmyślone, a Komputera tu nie ma."""
+from __future__ import annotations
+
+import asyncio
+import shutil
+import sqlite3
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("fastapi")
+httpx = pytest.importorskip("httpx")
+
+import atrapa_bramy  # noqa: E402
+import test_silnik_rozmow as T  # noqa: E402
+
+M, P = T.M, T.P
+POKOLENIE = 7
+SKLEP = "sklep.test"
+ZAPLATA = ("jarvo-zgody (tryb auto): zapłata: 120 zł, odbiorca: Młyn Kaszuby (narzędzie kasa, zaplac). "
+           "Zgoda = Twoje „tak” dla tej jednej płatności.")
+
+
+class Brama108(atrapa_bramy.AtrapaBramy):
+    """Prośby o zgodę w kształcie Hermesa 1.0.8 (gateway/session_pending_controls.py, api_server_authority_runs.py):
+    `prompt_id` bez `pattern_key`, stan z `pending_controls`, odpowiedź z dokładnie trzema polami."""
+    opis = "recursive delete"
+    polecenie = "rm -rf /tmp/jarvo-e2e-zgoda"
+    gubi_odpowiedz = False
+
+    def _prosba(self, z: dict) -> dict:
+        return {"kind": "approval", "prompt_id": z["request_id"], "execution_generation": POKOLENIE,
+                "command": self.polecenie, "description": self.opis, "choices": ["once", "deny", "session", "always"]}
+
+    async def _strumien(self, p):
+        async for kawalek in super()._strumien(p):
+            ev = atrapa_bramy.json.loads(kawalek.decode().removeprefix("data: "))
+            if ev["event"] == "approval.request":
+                ev = {"event": ev["event"], "timestamp": ev["timestamp"], **self._prosba(ev)}
+            elif ev["event"] == "approval.responded":
+                ev = {"event": "approval.settled", "timestamp": ev["timestamp"], "prompt_id": p.zgoda["request_id"],
+                      "execution_generation": POKOLENIE}
+            yield f"data: {atrapa_bramy.json.dumps(ev)}\n\n".encode()
+
+    async def _zadanie(self, metoda, sciezka, agent, dane, *reszta):
+        if sciezka.endswith("/approval") and (set(dane) != {"choice", "request_id", "execution_generation"}
+                                              or dane["execution_generation"] != POKOLENIE):
+            return atrapa_bramy._blad(409, "stale_generation")
+        status, odp, naglowki = await super()._zadanie(metoda, sciezka, agent, dane, *reszta)
+        if sciezka.endswith("/approval") and status == 200 and self.gubi_odpowiedz:
+            self.gubi_odpowiedz = False
+            raise httpx.ReadTimeout("brama przyjęła, odpowiedź nie wróciła")
+        if "approval" in odp:
+            odp["pending_controls"] = [self._prosba(odp.pop("approval"))]
+        if metoda == "GET" and "status" in odp:
+            odp["execution_generation"] = POKOLENIE
+        return status, odp, naglowki
+
+
+@pytest.fixture
+def swiat(tmp_path, monkeypatch):
+    monkeypatch.setattr(atrapa_bramy, "AtrapaBramy", Brama108)
+    s = T.Swiat(tmp_path)
+    config = s.home / "profiles" / "test-e2e-a" / "config.yaml"
+    config.write_text("model: x\napprovals:\n  timeout: 60\n", encoding="utf-8")
+    yield s
+    s.zamknij()
+
+
+# ------------------------------------------------------------------------------------- przyciski pod prośbą agenta
+
+def prosba(swiat) -> tuple[str, dict]:
+    pid = swiat.nowy("@teste2ea [zgoda] zrób to")["przebiegi"][0]["id"]
+    return pid, swiat.do_stanu(pid, "czeka_na_zgode")["zgoda"]
+
+
+def odpowiedz(swiat, pid, z, wybor):
+    return swiat.k.post(f"{P}/przebiegi/{pid}/zgoda", json={"wybor": wybor, "request_id": z["request_id"]})
+
+
+@pytest.mark.parametrize("wybor", ["once", "deny"])
+@pytest.mark.parametrize("restart", [False, True])
+def test_przyciski_zgody_z_hermesem_1_0_8(swiat, wybor, restart):
+    pid, z = prosba(swiat)
+    assert z["polecenie"] == "rm -rf /tmp/jarvo-e2e-zgoda" and z["wybory"] == ["once", "deny", "session", "always"]
+    if restart:                         # po restarcie panelu prośbę zna już tylko `pending_controls` ze stanu bramy
+        swiat.sil.db.zmien_przebieg(pid, zgoda=None, stan="pracuje")
+        swiat.restart()
+        assert swiat.do_stanu(pid, "czeka_na_zgode")["zgoda"]["request_id"] == z["request_id"]
+    r = odpowiedz(swiat, pid, z, wybor)
+    assert r.status_code == 200, r.text
+    swiat.do_stanu(pid, "gotowe")
+    assert swiat.brama.przebiegi[swiat.p(pid)["run_id"]].odpowiedz.startswith(f"zgoda:{wybor} ")
+    assert not (swiat.p(pid).get("zgoda") or {}).get("wygasla")
+
+
+@pytest.mark.parametrize("opis,polecenie,pokaz,ryzyko", [
+    (ZAPLATA, "<mcp__kasa__zaplac> (plugin approval rule)", "", "Agent chce zapłacić albo coś kupić"),
+    ("jarvo-zgody (tryb auto): usunięcie konta (skrypt przeglądarki): `klik(\"Usuń\")`. Zgoda = Twoje „tak” dla tego "
+     "jednego wywołania.", "<browser_exec> (plugin approval rule)", 'klik("Usuń")', "Agent chce usunąć konto"),
+    ("jarvo-zgody (tryb auto): płatność albo zakup (skrypt): `python3 kup.py`. Zgoda = Twoje „tak” dla tego jednego "
+     "wywołania.", "<terminal> (plugin approval rule)", "python3 kup.py", "Agent chce zapłacić albo coś kupić")])
+def test_kazda_platnosc_i_usuniecie_konta_pyta_osobno(swiat, opis, polecenie, pokaz, ryzyko):
+    swiat.brama.opis, swiat.brama.polecenie = opis, polecenie
+    pid, z = prosba(swiat)
+    assert z["wybory"] == ["once", "deny"] and z["ryzyko"] == ryzyko
+    assert z["opis"] == opis and z["polecenie"] == pokaz
+    for wybor in ("session", "always"):
+        assert odpowiedz(swiat, pid, z, wybor).json()["blad"]["kod"] == "zly_wybor"
+    assert not [d for d in swiat.brama.dziennik if d["sciezka"].endswith("/approval")]
+    assert odpowiedz(swiat, pid, z, "deny").status_code == 200
+    swiat.do_stanu(pid, "gotowe")
+
+
+def test_zwykla_prosba_o_platnosci_w_poleceniu_zachowuje_wybory(swiat):
+    swiat.brama.opis = "recursive delete: zapłata: 120 zł, odbiorca: X"
+    _, z = prosba(swiat)
+    assert z["wybory"] == ["once", "deny", "session", "always"] and z["polecenie"] == swiat.brama.polecenie
+
+
+def test_ponowienie_po_zgubionej_odpowiedzi_nie_udaje_ze_czas_minal(swiat):
+    """Brama przyjęła decyzję, ale odpowiedź do panelu nie wróciła. Drugi klik nie zatwierdza niczego drugi raz."""
+    swiat.brama.gubi_odpowiedz = True
+    pid, z = prosba(swiat)
+    assert odpowiedz(swiat, pid, z, "once").status_code == 503
+    r = odpowiedz(swiat, pid, z, "once")
+    assert r.status_code == 200, r.text
+    r = odpowiedz(swiat, pid, z, "deny")
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "decyzja_przyjeta"
+    swiat.do_stanu(pid, "gotowe")
+    assert swiat.brama.przebiegi[swiat.p(pid)["run_id"]].odpowiedz.count("zgoda:once") == 1
+
+
+# ------------------------------------------------------------------------------------- zgoda na płatność
+
+class Prosba:
+    """Rozmowa, w której agent prosi o zgodę na 5 PLN dla `SKLEP`."""
+
+    def __init__(self, swiat):
+        self.s = swiat
+        out = swiat.nowy(f"@teste2ea [[zgoda-platnosc: 5 PLN | {SKLEP}]]")
+        self.wid = out["watek"]["id"]
+        swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
+        self.adres = f"{P}/rozmowy/{self.wid}"
+        os_ = swiat.k.get(self.adres + "/os").json()["pozycje"]
+        self.body = {"pozycja": next(x["id"] for x in os_ if x["rodzaj"] == "agent"), "kwota": "5 PLN", "odbiorca": SKLEP}
+
+    def klik(self, co="zgoda"):
+        return self.s.k.post(f"{self.adres}/{co}-platnosci", json=self.body)
+
+    def rejestr(self) -> list[dict]:
+        return zk()._zgody_platnosci(self.s.home)
+
+    def wlasciciel(self) -> list[str]:
+        return [w["tekst"] for w in self.s.sil.db.wpisy(self.wid) if w["rodzaj"] == "wlasciciel"][1:]
+
+    def slady(self) -> int:
+        return self.s.sil.db._conn.execute("SELECT count(*) FROM meta WHERE klucz LIKE 'klik_platnosci:%'").fetchone()[0]
+
+    def napisz(self, tekst="Jednak nie kupuj"):
+        self.s.sil.db.dodaj_wpis(self.wid, rodzaj="wlasciciel", tekst=tekst)
+
+
+zk = T.trasy.zgoda_karty
+ZGODA = f"Zgoda na płatność kliknięta w panelu: 5 PLN, {SKLEP}."
+
+
+@pytest.fixture
+def klikniecie(swiat):
+    return Prosba(swiat)
+
+
+def kod(r) -> tuple[int, str]:
+    return r.status_code, r.json()["blad"]["kod"]
+
+
+def test_zgoda_po_nieudanym_zapisie_przepada_a_drugi_klik_dziala(swiat, klikniecie, monkeypatch):
+    def awaria(**_):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    with monkeypatch.context() as m:
+        m.setattr(swiat.sil.db, "dodaj_przebieg", awaria)
+        assert kod(klikniecie.klik()) == (503, "zapis_wysylki")
+    assert klikniecie.rejestr() == [] and klikniecie.wlasciciel() == [] and klikniecie.slady() == 0
+    a, b = klikniecie.klik(), klikniecie.klik()
+    assert a.status_code == 200 and a.json() == b.json()
+    assert klikniecie.wlasciciel() == [ZGODA] and len(klikniecie.rejestr()) == 1
+
+
+def test_zgoda_przepada_gdy_baza_nie_zatwierdzi_wiadomosci(swiat, klikniecie):
+    """Zgoda jest już w rejestrze, a baza odrzuca całą wiadomość dopiero przy COMMIT."""
+    swiat.sil.db._conn.executescript(
+        "CREATE TABLE proba (id TEXT REFERENCES watki(id) DEFERRABLE INITIALLY DEFERRED);"
+        "CREATE TRIGGER psuje_koniec AFTER INSERT ON przebiegi BEGIN INSERT INTO proba VALUES ('nie ma'); END;")
+    assert kod(klikniecie.klik()) == (503, "zapis_wysylki")
+    assert klikniecie.rejestr() == [] and klikniecie.wlasciciel() == [] and klikniecie.slady() == 0
+
+
+@pytest.mark.parametrize("chwila", ["odczyt rozmowy", "przed przekazaniem"])
+def test_nowa_wiadomosc_w_trakcie_klikniecia_zatrzymuje_zgode(swiat, klikniecie, monkeypatch, chwila):
+    cel, nazwa = (M.scalanie, "os_watku") if chwila == "odczyt rozmowy" else (zk(), "przygotuj_zgode_platnosci")
+    oryginal = getattr(cel, nazwa)
+
+    def z_wiadomoscia(*a, **kw):
+        wynik = oryginal(*a, **kw)
+        klikniecie.napisz()
+        return wynik
+
+    with monkeypatch.context() as m:
+        m.setattr(cel, nazwa, z_wiadomoscia)
+        r = klikniecie.klik()
+    assert kod(r) == (409, "zmiana_rozmowy") and "zmieniła się rozmowa" in r.json()["blad"]["komunikat"]
+    assert "conversation changed" in r.json()["blad"]["komunikat_en"]
+    assert klikniecie.rejestr() == [] and klikniecie.wlasciciel() == ["Jednak nie kupuj"] and klikniecie.slady() == 0
+    assert kod(klikniecie.klik()) == (409, "stara_prosba")
+    swiat.restart()
+    assert klikniecie.wlasciciel() == ["Jednak nie kupuj"] and not swiat.brama.runs("jarvo")
+
+
+def test_odmowa_po_zerwanym_polaczeniu_wygrywa_ze_zgoda(swiat, klikniecie, monkeypatch):
+    """Telefon zmienił sieć w połowie zgody, a właściciel kliknął „Nie”: odmowa czeka na zgodę i ją cofa."""
+    oryginal, w_polowie, puszczaj = zk().przygotuj_zgode_platnosci, threading.Event(), threading.Event()
+
+    def powoli(*a, **kw):
+        w_polowie.set()
+        assert puszczaj.wait(10)
+        return oryginal(*a, **kw)
+
+    monkeypatch.setattr(zk(), "przygotuj_zgode_platnosci", powoli)
+
+    async def przebieg():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=swiat.k.app), base_url="http://test",
+                                     headers={"X-Jarvo-Request": "1"}) as k:
+            zgoda = asyncio.create_task(k.post(klikniecie.adres + "/zgoda-platnosci", json=klikniecie.body))
+            assert await asyncio.to_thread(w_polowie.wait, 10)
+            zgoda.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await zgoda
+            odmowa = asyncio.create_task(k.post(klikniecie.adres + "/odmowa-platnosci", json=klikniecie.body))
+            await asyncio.sleep(0.3)
+            assert not odmowa.done()
+            puszczaj.set()
+            return await odmowa
+
+    r = asyncio.run(przebieg())
+    assert r.status_code == 200 and r.json()["odmowa"] is True
+    z, = klikniecie.rejestr()
+    assert "odmowa_at" in z and zk().zgoda_platnosci(swiat.home, SKLEP) is None
+    assert klikniecie.wlasciciel() == [ZGODA, f"Nie zgadzam się na płatność: 5 PLN, {SKLEP}."]
+    assert kod(klikniecie.klik()) == (409, "rozstrzygnieta_prosba")
+
+
+def test_blad_bazy_nie_zabiera_zgody_ktora_agent_dostal(swiat, klikniecie, monkeypatch):
+    nadaj = swiat.hub.nadaj
+
+    def awaria(typ, *a, **kw):
+        if typ == "watek.wpis":                                     # pierwsza czynność po zatwierdzeniu wiadomości
+            raise sqlite3.OperationalError("disk I/O error")
+        return nadaj(typ, *a, **kw)
+
+    with monkeypatch.context() as m:
+        m.setattr(swiat.hub, "nadaj", awaria)
+        assert kod(klikniecie.klik()) == (503, "zapis_wysylki")
+    z, = klikniecie.rejestr()
+    assert zk().zgoda_platnosci(swiat.home, SKLEP) == z
+
+    def bez_odczytu(*_):
+        raise sqlite3.OperationalError("database is locked")
+
+    with monkeypatch.context() as m:                                # ponowienie, a bazy nie da się zapytać o wpis
+        m.setattr(swiat.sil.db, "wpis_po_kluczu", bez_odczytu)
+        assert kod(klikniecie.klik()) == (503, "zapis_wysylki")
+    assert klikniecie.rejestr() == [z]
+    r = klikniecie.klik()
+    assert r.status_code == 200 and r.json()["zgoda"]["id"] == z["id"] and len(r.json()["przebiegi"]) == 1
+    assert klikniecie.wlasciciel() == [ZGODA]
+
+
+@pytest.mark.parametrize("zmiana", ["", "nowsza wiadomość", "kosz", "archiwum", "inny adresat"])
+def test_zgoda_po_awarii_panelu_idzie_do_agenta_albo_przepada(swiat, klikniecie, zmiana):
+    """Panel padł, gdy zgoda była już w rejestrze, a wiadomość jeszcze niezatwierdzona."""
+    adresat = "test-e2e-b" if zmiana == "inny adresat" else "jarvo"
+    db, zrodlo = swiat.sil.db, f"{klikniecie.wid}:{klikniecie.body['pozycja']}"
+    slad = T.trasy._slad_klikniecia(zrodlo, adresat, "5 PLN", SKLEP)
+    db.ustaw_meta(slad, db.koniec_watku(klikniecie.wid))
+    z = zk().zapisz_zgode_platnosci(swiat.home, "5 PLN", SKLEP, zrodlo=zrodlo, adresat=adresat)
+    if zmiana == "nowsza wiadomość":
+        klikniecie.napisz()
+    elif zmiana == "kosz":
+        db.usun(klikniecie.wid)
+    elif zmiana == "archiwum":
+        db.zmien(klikniecie.wid, archiwum=True)
+    swiat.restart()
+    assert klikniecie.rejestr() == ([] if zmiana else [z]) and klikniecie.slady() == 0
+    assert klikniecie.wlasciciel().count(ZGODA) == (0 if zmiana else 1)
+
+    def prace():                    # restart w trakcie wysyłki powtarza żądanie z tym samym kluczem: to wciąż jedna praca
+        return [p for p in swiat.brama.przebiegi.values() if p.agent == "jarvo"]
+
+    if not zmiana:
+        T.czekaj(prace, 10, "agent dostał zgodę")
+        swiat.restart()
+        time.sleep(0.3)
+    assert len(prace()) == (0 if zmiana else 1)
+
+
+def test_wycofanie_zostawia_uzyta_i_cudza_zgode(tmp_path):
+    a, b = (zk().zapisz_zgode_platnosci(tmp_path, "5 PLN", f"{n}.test", zrodlo=f"w:{n}") for n in "ab")
+    assert zk().zuzyj_zgode_platnosci(tmp_path, a["id"])
+    zk().wycofaj_zgode_platnosci(tmp_path, a["id"])
+    zk().wycofaj_zgode_platnosci(tmp_path, "zp_nieznana")
+    assert [z["id"] for z in zk()._zgody_platnosci(tmp_path)] == [a["id"], b["id"]]
+    zk().wycofaj_zgode_platnosci(tmp_path, b["id"])
+    assert [z["id"] for z in zk()._zgody_platnosci(tmp_path)] == [a["id"]]
+
+
+@pytest.mark.parametrize("sklep,odrzucona", [("sklep.test", True), ("test.sklep.test", False), ("inny.test", False)])
+def test_przygotowana_zgoda_nie_wchodzi_po_nowszej_odmowie_sklepu(tmp_path, sklep, odrzucona):
+    z, nowa = zk().przygotuj_zgode_platnosci(tmp_path, "5 PLN", "sklep.test", zrodlo="w:1", teraz=1000)
+    assert nowa and zk()._zgody_platnosci(tmp_path) == []
+    zk().zapisz_zgode_platnosci(tmp_path, "5 PLN", sklep, zrodlo="w:2", teraz=1001, odmowa=True)
+    if odrzucona:
+        with pytest.raises(zk().NieaktualnaProsba):
+            zk().dopisz_zgode_platnosci(tmp_path, z)
+    else:
+        zk().dopisz_zgode_platnosci(tmp_path, z)
+    assert (zk().zgoda_ze_zrodla(tmp_path, "w:1") is None) is odrzucona
+
+
+# ------------------------------------------------------------------------------------- karta w przeglądarce
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node")
+def test_karta_platnosci_czyta_kwote_i_odbiorce():
+    r = subprocess.run(["node", str(Path(__file__).with_name("js") / "zgody.test.cjs")], capture_output=True, text=True,
+                       timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr

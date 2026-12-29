@@ -1119,16 +1119,16 @@ def test_odmowa_po_zapisie_przed_przekazaniem_nie_uruchamia_zakupu(swiat, monkey
     adres = f"{P}/rozmowy/{wid}"
     poz = next(x["id"] for x in swiat.k.get(adres + "/os").json()["pozycje"] if x["rodzaj"] == "agent")
     zk = T.trasy.zgoda_karty()
-    zapisz = zk.zapisz_zgode_platnosci
+    przygotuj = zk.przygotuj_zgode_platnosci
 
     def cofnij(*args, **kwargs):
-        z = zapisz(*args, **kwargs)
-        zapisz(*args, **{**kwargs, "odmowa": True})
+        z = przygotuj(*args, **kwargs)
+        zk.zapisz_zgode_platnosci(*args, **kwargs, odmowa=True)
         return z
 
-    monkeypatch.setattr(zk, "zapisz_zgode_platnosci", cofnij)
+    monkeypatch.setattr(zk, "przygotuj_zgode_platnosci", cofnij)
     r = swiat.k.post(adres + "/zgoda-platnosci", json={"pozycja": poz, "kwota": "5 PLN", "odbiorca": "sklep.test"})
-    assert r.status_code == 409 and r.json()["blad"]["kod"] == "zgoda_nieaktywna"
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "rozstrzygnieta_prosba"
     swiat.restart()
     assert len(swiat.sil.db.przebiegi_watku(wid)) == 1
     assert not swiat.brama.runs("jarvo")
@@ -1200,41 +1200,6 @@ def test_panel_odrzuca_stara_prosbe_przed_zapisem(swiat, monkeypatch):
     assert len(swiat.sil.db.przebiegi_watku(wid)) == 1
 
 
-@pytest.mark.parametrize("pozniejszy_wpis", [None, 0, -60, 1])
-def test_zgoda_po_awarii_przed_wpisem_bez_drugiego_klikniecia(swiat, monkeypatch, pozniejszy_wpis):
-    out = swiat.nowy("@teste2ea [[zgoda-platnosc: 5 PLN | sklep.test]]")
-    wid = out["watek"]["id"]
-    swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
-    os_ = swiat.k.get(f"{P}/rozmowy/{wid}/os").json()["pozycje"]
-    poz = next(x["id"] for x in os_ if x["rodzaj"] == "agent")
-
-    def awaria(**pola):
-        raise sqlite3.OperationalError("database or disk is full")
-
-    with monkeypatch.context() as m:
-        m.setattr(swiat.sil.db, "dodaj_przebieg", awaria)
-        r = swiat.k.post(f"{P}/rozmowy/{wid}/zgoda-platnosci",
-                         json={"pozycja": poz, "kwota": "5 PLN", "odbiorca": "sklep.test"})
-        assert r.status_code == 503
-    z = T.trasy.zgoda_karty().zgoda_ze_zrodla(swiat.home, f"{wid}:{poz}")
-    assert not swiat.sil.db.wpis_po_kluczu(wid, z["id"])
-    if pozniejszy_wpis is not None:
-        swiat.sil.db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="Wstrzymaj zakup", at=z["utworzona"] + pozniejszy_wpis)
-        r = swiat.k.post(f"{P}/rozmowy/{wid}/zgoda-platnosci",
-                         json={"pozycja": poz, "kwota": "5 PLN", "odbiorca": "sklep.test"})
-        assert r.status_code == 409 and r.json()["blad"]["kod"] == "zmiana_rozmowy"
-        assert not swiat.brama.runs("jarvo")
-    swiat.restart()
-    wpis = swiat.sil.db.wpis_po_kluczu(wid, z["id"])
-    q, = [p for p in swiat.sil.db.przebiegi_watku(wid) if p["wpis_id"] == wpis["id"]]
-    if pozniejszy_wpis is not None:
-        assert (q["stan"], q["powod"]) == ("kolejka", "wstrzymane")
-    else:
-        swiat.do_stanu(q["id"], "gotowe")
-    swiat.restart()
-    assert len(swiat.brama.runs("jarvo")) == (0 if pozniejszy_wpis is not None else 1)
-
-
 def test_powtorzenie_po_awarii_i_nowszej_odmowie_nie_zleca_zakupu(swiat, monkeypatch):
     out = swiat.nowy("@teste2ea [[zgoda-platnosc: 5 PLN | sklep.test]]")
     wid = out["watek"]["id"]
@@ -1251,12 +1216,12 @@ def test_powtorzenie_po_awarii_i_nowszej_odmowie_nie_zleca_zakupu(swiat, monkeyp
         m.setattr(swiat.sil.db, "dodaj_przebieg", awaria)
         assert swiat.k.post(adres, json=body).status_code == 503
     zk = T.trasy.zgoda_karty()
-    zgoda = zk.zgoda_ze_zrodla(swiat.home, f"{wid}:{poz}")
+    assert zk.zgoda_ze_zrodla(swiat.home, f"{wid}:{poz}") is None
     zk.zapisz_zgode_platnosci(swiat.home, "5 PLN", "sklep.test", zrodlo=f"{wid}:druga", odmowa=True)
     swiat.restart()
     r = swiat.k.post(adres, json=body)
     assert r.status_code == 409 and r.json()["blad"]["kod"] == "stara_prosba"
-    assert not swiat.sil.db.wpis_po_kluczu(wid, zgoda["id"])
+    assert len(swiat.sil.db.przebiegi_watku(wid)) == 1
     assert not swiat.brama.runs("jarvo")
 
 
@@ -1266,7 +1231,7 @@ def test_odzyskanie_nie_zleca_zakupu_po_zmianie_decyzji_w_trakcie_startu(swiat, 
     zk = T.trasy.zgoda_karty()
     zrodlo = f"{wid}:m1"
     slad = T.trasy._slad_klikniecia(zrodlo, "jarvo", "5 PLN", "sklep.test")
-    swiat.sil.db.zapamietaj_koniec_watku(wid, slad)
+    swiat.sil.db.ustaw_meta(slad, swiat.sil.db.koniec_watku(wid))
     z = zk.zapisz_zgode_platnosci(swiat.home, "5 PLN", "sklep.test", zrodlo=zrodlo, adresat="jarvo")
     pobierz = zk.zgody_do_przekazania
 

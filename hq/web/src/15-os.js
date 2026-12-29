@@ -779,7 +779,22 @@ const Os = (() => {
     [/git.?push|force.?push|publish|deploy/i, "wysyla"], [/curl|wget|network|http|ssh|scp|invoke-webrequest|\biwr\b/i, "siec"],
     [/kill|shutdown|reboot|systemctl|stop-process|restart-computer|launchctl/i, "restart"],
     [/:write_file:|:patch:|write_file|\bpatch\b/i, "zapis"]];
+  // „platnosc” i „konto” poznajemy po opisie wtyczki zgód (przebiegi.py PLATNOSC_RE, USUNIECIE_KONTA_RE): w turze rozmowy
+  // klucz reguły nie dochodzi. Inne prośby: null.
+  function rodzajZgody(zgoda) {
+    const m = /^jarvo-zgody \([^)]*\): (?:zapłata: |płatność albo zakup \(|(usunięcie konta \())/.exec((zgoda && zgoda.opis) || "");
+    return m && (m[1] ? "konto" : "platnosc");
+  }
+  const OPIS_PLATNOSCI = /^jarvo-zgody \([^)]*\): zapłata: (.*?)(?:, ilość: (.*?))?, odbiorca: (.*?)(?:, za: (.*?))?(?: \(narzędzie ([^()]*)\)(?:\. Zgoda = .*)?)?$/s;
+  // {kwota, ilosc, odbiorca, za, narzedzie} z prośby o płatność; null, gdy wtyczka nie zna kwoty i odbiorcy. Wtyczka ucina
+  // długi opis, więc końcówki może nie być.
+  function opisPlatnosci(zgoda) {
+    const m = OPIS_PLATNOSCI.exec((zgoda && zgoda.opis) || "");
+    return m && { kwota: m[1], ilosc: m[2] || "", odbiorca: m[3], za: m[4] || "", narzedzie: m[5] || "" };
+  }
   function ryzyko(zgoda) {
+    const rodzaj = rodzajZgody(zgoda);
+    if (rodzaj) return rodzaj;
     const t = `${(zgoda && zgoda.klucz_wzorca) || ""} ${(zgoda && zgoda.opis) || ""}`;
     const r = RYZYKA.find(([w]) => w.test(t));
     return r ? r[1] : "inne";
@@ -1001,7 +1016,7 @@ const Os = (() => {
   return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, jestDalej, dalszyCiag, osWpis,
     ponowioneTury, stanPonowien, urwanaTura, poczatekOkna, trwaMysl, pyta,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
-    noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
+    noweOdTad, ryzyko, rodzajZgody, opisPlatnosci, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,
     podzialDymka, czesciTury, pierwszyTekst, automat, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
     prosbaPlatnosci, PROSBA_PLATNOSCI_G };

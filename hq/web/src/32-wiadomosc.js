@@ -430,6 +430,14 @@ function CzasKrokow({ s }) {
 }
 
 // ------------------------------------------------------------------------------------------------- zgoda
+// kwota i odbiorca prośby o płatność; „nie podano” i dopiski o centach wstawia wtyczka zgód, reszta to treść narzędzia
+function DanePlatnosci({ d }) {
+  const t = (s) => (/^(?:kwoty )?nie podano$/.test(s) ? T("zgoda.p_brak") : s.replaceAll("(też: ", `(${T("zgoda.p_tez")}: `)
+    .replaceAll("(w centach)", `(${T("zgoda.p_centy")})`).replaceAll("(w groszach)", `(${T("zgoda.p_grosze")})`));
+  const wiersze = [["plat.kwota", t(d.kwota)], ["zgoda.p_odbiorca", t(d.odbiorca)], ["zgoda.p_ilosc", d.ilosc], ["zgoda.p_za", d.za], ["zgoda.p_narzedzie", d.narzedzie]];
+  return html`<dl class="j-tak-dl">${wiersze.filter(([, w]) => w).map(([k, w]) => html`<${React.Fragment} key=${k}><dt>${T(k)}</dt><dd>${w}</dd></${React.Fragment}>`)}</dl>`;
+}
+
 function Zgoda({ p }) {
   const z = p.zgoda;
   const teraz = useTeraz(1000);
@@ -446,7 +454,9 @@ function Zgoda({ p }) {
   // 29.11 właściciel: „krótkie streszczenie, co to robi, zdanie plus kod i tyle”: zdanie agenta przed krokiem (`co`),
   // bez niego zdanie o ryzyku; polecenie widać od razu, powód zgody (opis Hermesa, techniczny) tylko pod „Dlaczego pyta”
   const ryzyko = isPL() && z.ryzyko ? z.ryzyko : T(`zgoda.r_${Os.ryzyko(z)}`);
-  const zdanie = z.co || ryzyko;
+  // przy płatności i usunięciu konta zdanie agenta nie zastępuje tego, o co chodzi: stoi pod spodem
+  const wazna = Os.rodzajZgody(z), dane = Os.opisPlatnosci(z);
+  const zdanie = wazna ? ryzyko : z.co || ryzyko;
   const szczegoly = !!z.opis;
   return html`<div class="j-zgoda" role="group" aria-labelledby=${`${id}-q`}>
     <p class="j-zgoda-h"><${Ikona} n="hand" r=${14}/><span>${T("zgoda.naglowek", { agent: nazwaAgenta(p.agent) })}</span>
@@ -454,6 +464,8 @@ function Zgoda({ p }) {
       <span class=${cx("j-zgoda-czas", odliczanie.zostalo <= 10 && "is-malo")} role="timer" aria-live="off"
         title=${T("zgoda.czas_opis")}>${odliczanie.minelo ? T("zgoda.mija") : odliczanie.tekst}</span></p>
     <p class="j-zgoda-q" id=${`${id}-q`}>${zdanie}</p>
+    ${dane && html`<${DanePlatnosci} d=${dane}/>`}
+    ${wazna && z.co && html`<p class="j-zgoda-p">${z.co}</p>`}
     ${z.polecenie && html`<pre class="j-zgoda-pol"><code>${z.polecenie}</code></pre>`}
     <div class="j-zgoda-b">
       ${widoczne.map((w, i) => html`<${Przycisk} key=${w} maly rodzaj=${w === "deny" ? "cichy" : i === 0 ? "mocny" : "zwykly"}
@@ -465,7 +477,7 @@ function Zgoda({ p }) {
         onClick=${() => setSzczegoly(!szczegolyOtwarte)}>${T("zgoda.dlaczego")}<${Ikona} n="down" r=${14}/></button>`}
     </div>
     ${szczegoly && html`<div class="j-zgoda-szcz" id=${`${id}-p`} hidden=${!szczegolyOtwarte}>
-      ${z.co && html`<p class="j-zgoda-p">${ryzyko}</p>`}<p class="j-zgoda-p">${z.opis}</p></div>`}
+      ${z.co && !wazna && html`<p class="j-zgoda-p">${ryzyko}</p>`}<p class="j-zgoda-p">${z.opis}</p></div>`}
     ${wiecej && html`<${Menu} kotwica=${wiecej} etykieta=${T("zgoda.wiecej")} onZamknij=${() => setWiecej(null)}
       pozycje=${ukryte.map((w) => ({ id: w, tekst: T(`zgoda.w_${w}`), ikona: "check", akcja: () => odpowiedz(w) }))}/>`}
   </div>`;

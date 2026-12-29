@@ -90,12 +90,14 @@ class Aplikacja:
         await send({"type": "http.response.body", "body": tresc})
 
 
-def wolaj(bramka, sciezka="/", *, metoda="GET", host=f"{ADRES}:{PORT}", naglowki=(), ws=False, zapytanie=b""):
+def wolaj(bramka, sciezka="/", *, metoda="GET", host=f"{ADRES}:{PORT}", naglowki=(), ws=False, zapytanie=b"", surowa=None):
     """(status, nagłówki [(k, v)], treść) albo dla WebSocket lista wysłanych wiadomości."""
     h = [(b"host", host.encode())] if host is not None else []
     h += [(k.encode(), v.encode()) for k, v in naglowki]
     scope = {"type": "websocket" if ws else "http", "method": metoda, "path": sciezka, "query_string": zapytanie,
              "headers": h, "client": ("100.82.234.54", 51000), "server": (ADRES, PORT), "scheme": "http"}
+    if surowa is not None:
+        scope["raw_path"] = surowa
     wyslane: list[dict] = []
 
     async def receive():
@@ -251,6 +253,25 @@ def test_z_https_strona_po_http_idzie_na_https_a_api_i_serve_nie(sc):
     assert wolaj(b, "/assets/app.js", naglowki=[("cookie", ciastka), ("sec-fetch-dest", "script")])[0] == 200
 
 
+@pytest.mark.parametrize("sciezka,surowa,zapytanie,cel", [
+    ("/zażółć", b"/za%C5%BC%C3%B3%C5%82%C4%87", b"q=%C5%82", "/za%C5%BC%C3%B3%C5%82%C4%87?q=%C5%82"),
+    ("/zażółć", None, "q=ł".encode(), "/za%C5%BC%C3%B3%C5%82%C4%87?q=%C5%82"),       # serwer ASGI bez raw_path
+    ("/a?b#c", b"/a%3Fb%23c", b"", "/a%3Fb%23c")])
+def test_przejscie_na_https_z_polskim_adresem(sc, sciezka, surowa, zapytanie, cel):
+    """Adres z polskimi literami kończył się błędem 500, a zakodowane `?` i `#` zmieniały stronę."""
+    b = s.Bramka(Aplikacja(), s.Sesje(sc), {ADRES, NAZWA}, f"127.0.0.1:{PORT}", https=NAZWA)
+    status, h, _ = wolaj(b, sciezka, surowa=surowa, zapytanie=zapytanie, naglowki=[("accept", "text/html")])
+    assert status == 302 and naglowek(h, b"location") == [f"https://{NAZWA}{cel}".encode()]
+
+
+def test_polski_adres_wraca_po_zalogowaniu(sc):
+    b = bramka(sc)
+    status, h, _ = wolaj(b, "/jarvo/zażółć")
+    assert status == 302 and naglowek(h, b"location") == [b"/login?next=%2Fjarvo%2Fza%C5%BC%C3%B3%C5%82%C4%87"]
+    kod, _ = s.wydaj_klucz(sc)
+    assert wyslij_klucz(b, kod, "/jarvo/zażółć")[2]["next"] == "/jarvo/zażółć"
+
+
 def test_odswiezenie_samym_rt_ustawia_nowe_ciasteczka(sc):
     app = Aplikacja()
     sesja, _ = zalogowany(sc)
@@ -334,9 +355,11 @@ def test_logowanie_kluczem_w_bramce(sc):
     assert all(b"HttpOnly" in v for v in naglowek(h, b"set-cookie"))
     assert wolaj(b, "/api/x", naglowki=[("cookie", ciastka)])[0] == 200
     assert wyslij_klucz(b, kod)[0] == 401                                       # klucz działa raz
-    for cel in ("https://zly.example/", "//zly.example", "/api/x", "/login", ""):
+    for cel in ("https://zly.example/", "//zly.example", "/api/x", "/login", "", "/\\zly.example", "/\\/zly.example",
+                "/\t/zly.example", "/\x0b/zly.example", "/\x85/zly.example", "\\\\zly.example"):
         kod, _ = s.wydaj_klucz(sc)
         assert wyslij_klucz(b, kod, cel)[2]["next"] == "/", cel
+    assert naglowek(wolaj(b, "/\\zly.example")[1], b"location") == [b"/login"]
     assert wolaj(b, "/auth/password-login")[0] == 405
     assert app.wolania and all(w["path"] == "/api/x" for w in app.wolania)      # Hermes nie widzi logowania
     for _ in range(s.PROBY_LOGOWANIA - 1):

@@ -110,6 +110,8 @@ GZIP_MIN, GZIP_MAKS = 1024, 8 * 2 ** 20
 _GZIP_PAMIEC: dict = {}
 NAGLOWKI_POSREDNIKA = frozenset({b"x-forwarded-for", b"x-forwarded-host", b"x-forwarded-proto",
                                  b"x-forwarded-prefix", b"x-forwarded-port", b"forwarded", b"x-real-ip"})
+_MYLACY_ZNAK = re.compile(r"[\\\x00-\x1f\x7f-\x9f]")
+_DRUKOWALNE = "".join(map(chr, range(0x21, 0x7f)))
 ODMOWA_HOSTA = {"detail": "Invalid Host header. Dashboard requests must use the bound hostname or the configured "
                           "public hostname."}
 
@@ -542,8 +544,11 @@ def podepnij_klucz_lokalnie(log: Callable[[str], None]) -> bool:
 
 
 def bezpieczny_next(sciezka: str, zapytanie: str) -> str:
-    """Cel po zalogowaniu (jak is_safe_next_path Hermesa): ścieżka strony, nie /api i nie trasy logowania."""
+    """Cel po zalogowaniu (jak is_safe_next_path Hermesa): ścieżka strony, nie /api i nie trasy logowania. `\\`
+    przeglądarka czyta jak `/`, a znaki sterujące pomija, więc `/\\zly.example` to obca strona."""
     if not sciezka.startswith("/") or sciezka.startswith("//") or sciezka == "/api" or sciezka.startswith("/api/"):
+        return ""
+    if _MYLACY_ZNAK.search(sciezka):
         return ""
     if sciezka.startswith(("/login", "/auth/")):
         return ""
@@ -704,9 +709,11 @@ class Bramka:
             await self.app(self._jak_lokalne(scope, klient_lokalny=True), receive, send)
             return
         if self.https and self._na_https(scope, sciezka):
-            zapytanie = (scope.get("query_string") or b"").decode("latin-1")
-            cel = f"https://{self.https}{sciezka}" + (f"?{zapytanie}" if zapytanie else "")
-            await self._odpowiedz(send, 302, b"", b"text/plain; charset=utf-8", [(b"location", cel.encode("latin-1"))])
+            # adres tak, jak przyszedł (rozkodowany gubił %3F i %23), litery spoza ASCII procentowo: nagłówek ich nie niesie
+            surowa, zapytanie = scope.get("raw_path") or b"", scope.get("query_string") or b""
+            adres = surowa if surowa.startswith(b"/") else quote(sciezka).encode()
+            cel = f"https://{self.https}{quote(adres + (b'?' + zapytanie if zapytanie else b''), safe=_DRUKOWALNE)}"
+            await self._odpowiedz(send, 302, b"", b"text/plain; charset=utf-8", [(b"location", cel.encode("ascii"))])
             return
         wyslij = self._gzip(scope, send)
         if scope.get("method") in ("GET", "HEAD") and (sciezka in IKONY or sciezka == MANIFEST_SCIEZKA):

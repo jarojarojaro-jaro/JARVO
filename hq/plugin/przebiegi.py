@@ -595,7 +595,26 @@ def przyczyna(powod: str | None) -> str:
     return PRZYCZYNY.get(str(powod or ""), "Nieznana przyczyna")
 
 
+def numer_prosby(ev: Mapping) -> str:
+    """Numer prośby o zgodę: Hermes 1.0.8 podaje go jako `prompt_id`, wcześniejszy jako `request_id`."""
+    return str(ev.get("request_id") or ev.get("prompt_id") or "")
+
+
+# Prośby wtyczki zgód poznajemy po opisie: w turze rozmowy Hermes 1.0.8 nie podaje `pattern_key`.
+PLATNOSC_RE = re.compile(r"jarvo-zgody \([^)]*\): (?:zapłata: |płatność albo zakup \()")
+USUNIECIE_KONTA_RE = re.compile(r"jarvo-zgody \([^)]*\): usunięcie konta \(")
+JEDNORAZOWA_RE = re.compile(rf"{PLATNOSC_RE.pattern}|{USUNIECIE_KONTA_RE.pattern}|jarvo-zgody \([^)]*\): telefon: ryzykowna akcja ")
+WYBORY_JEDNORAZOWE = ["once", "deny"]
+# polecenie albo czynność z opisu wtyczki: samo `command` niesie wtedy tylko nazwę narzędzia
+TRESC_PROSBY_RE = re.compile(r"(?:bramka needs_confirm telefonu\): |: (?:płatność albo zakup|usunięcie konta) \(.*?\): `)(.+?)(?:`?\. Zgoda = |$)", re.S)
+
+
 def ryzyko(zgoda: Mapping) -> str:
+    opis = str(zgoda.get("description") or "")
+    if PLATNOSC_RE.match(opis):
+        return "Agent chce zapłacić albo coś kupić"
+    if USUNIECIE_KONTA_RE.match(opis):
+        return "Agent chce usunąć konto"
     tekst = " ".join(str(zgoda.get(k) or "") for k in ("pattern_key", "description"))
     tekst += " " + " ".join(str(k) for k in zgoda.get("pattern_keys") or [])
     return next((zdanie for wzor, zdanie in RYZYKA if wzor.search(tekst)), RYZYKO_DOMYSLNE)
@@ -817,6 +836,7 @@ class Rejestr:
         self._odpytywane: dict[str, asyncio.Task] = {}
         self._wygasle: dict[str, float] = {}          # request_id → kiedy wygasła
         self._odpowiadane: set[str] = set()            # request_id, na które odpowiedź właśnie idzie do bramy
+        self._niepewne: dict[str, str] = {}            # request_id → decyzja wysłana bez potwierdzenia bramy
         self._w_locie: set[str] = set()                # przebiegi `dopisany`, których steer właśnie idzie do bramy
         self._proby_odbioru: dict[str, int] = {}
         self._sprawdzona_kolejka: set[str] = set()
@@ -2152,10 +2172,13 @@ class Rejestr:
             self._nadaj(p, "przebieg.podagent", {"faza": typ.split(".", 1)[1], "opis": opis})
         elif typ == "approval.request":
             self._prosba_o_zgode(p, ev, dz.komentarz)
-        elif typ == "approval.responded":
-            rid = str(ev.get("request_id") or "")
+        elif typ in ("approval.responded", "approval.settled"):
+            rid = numer_prosby(ev)
             if p["stan"] == "czeka_na_zgode" and (not rid or rid == (p.get("zgoda") or {}).get("request_id")):
-                self._przejdz(p, "pracuje", zgoda=None)
+                if typ == "approval.settled":        # także po czasie bramy: wtedy to wygaśnięcie, nie odpowiedź
+                    self._po_zgodzie(p)
+                else:
+                    self._przejdz(p, "pracuje", zgoda=None)
         elif typ == "run.petla":                      # strażnik pętli jarvo-sesje przerwał turę: widoczny krok z próbką
             p = self._do_pracy(p)
             self._zamknij_mysl(p, dz)
@@ -2335,14 +2358,21 @@ class Rejestr:
 
     # =========================================================================================== zgoda
     def _prosba_o_zgode(self, p: dict, ev: Mapping, komentarz: str = "") -> dict:
-        rid = str(ev.get("request_id") or "")
+        rid = numer_prosby(ev)
         if rid and rid in self._wygasle:
             return p
-        od = float(ev.get("timestamp") or self.zegar())
-        wybory = [str(c) for c in (ev.get("choices") or ["once", "deny"])]
+        od = float(ev.get("created_at") or ev.get("timestamp") or self.zegar())
+        opis = str(ev.get("description") or "")
+        # każda płatność i usunięcie konta pyta osobno: „do końca odpowiedzi” i „zawsze” nie mają tu sensu
+        jednorazowa = JEDNORAZOWA_RE.match(opis)
+        wybory = WYBORY_JEDNORAZOWE if jednorazowa else [str(c) for c in (ev.get("choices") or WYBORY_JEDNORAZOWE)]
+        polecenie = str(ev.get("command") or "")
+        if jednorazowa and "(plugin approval rule)" in polecenie:
+            tresc = TRESC_PROSBY_RE.search(opis)
+            polecenie = tresc[1] if tresc else ""
         zgoda = {"request_id": rid, "od": od, "wygasa_at": od + float(self.czas_zgody(p["agent"])), "wygasla": False,
-                 "ryzyko": ryzyko(ev), "opis": self.utajnij(str(ev.get("description") or ""))[:500],
-                 "polecenie": self.utajnij(str(ev.get("command") or ""))[:2000], "wybory": wybory,
+                 "ryzyko": ryzyko(ev), "opis": self.utajnij(opis)[:500],
+                 "polecenie": self.utajnij(polecenie)[:2000], "wybory": wybory,
                  "co": self.utajnij(zdanie_zgody(komentarz)),
                  "klucz_wzorca": str(ev.get("pattern_key") or "")}
         if p["stan"] in ("przyjety", "czeka_na_ture", "pracuje", "czeka_na_zgode"):
@@ -2373,7 +2403,10 @@ class Rejestr:
         if p["stan"] == "zatrzymywanie" or p.get("stop_lokalny"):
             raise Blad(409, "nieaktywny", "Pracę zatrzymano lub trwa jej zatrzymywanie. Nie przekazano decyzji.",
                        "The run has stopped or is stopping. The decision was not forwarded.")
+        wyslana = self._niepewne.get(request_id)      # poprzednia decyzja mogła dojść mimo zerwanego połączenia z bramą
         if p["stan"] != "czeka_na_zgode" or z.get("request_id") != request_id:
+            if wyslana and not z.get("wygasla"):
+                return self._decyzja_doszla(p, wyslana, wybor)
             raise wygasla
         if z.get("wygasla") or self.zegar() >= float(z.get("wygasa_at") or 0):
             if not z.get("wygasla"):
@@ -2389,8 +2422,14 @@ class Rejestr:
             await self.brama.zgoda(self._profil_bramy(p), p["run_id"], wybor, request_id)
         except self.BladBramy as e:
             self._odpowiadane.discard(request_id)
+            if e.dotarlo:
+                self._niepewne[request_id] = wybor
             if e.status == 409 or e.typ in ("approval_not_pending", "approval_not_active"):
                 q = self.db.przebieg(pid)
+                if wyslana and q:
+                    if q["stan"] == "czeka_na_zgode" and (q.get("zgoda") or {}).get("request_id") == request_id:
+                        q = self._przejdz(q, "pracuje", zgoda=None)
+                    return self._decyzja_doszla(q, wyslana, wybor)
                 if q and (q.get("zgoda") or {}).get("request_id") == request_id:
                     self._wygas(q)
                 raise wygasla from None
@@ -2400,12 +2439,21 @@ class Rejestr:
             self._odpowiadane.discard(request_id)
             raise
         self._odpowiadane.discard(request_id)
+        self._niepewne.pop(request_id, None)
         # w czasie odpowiedzi mogła przyjść następna prośba (inny request_id): tej nie czyścimy
         p = self._wez(pid)                          # wątek mógł zostać usunięty na stałe w trakcie: 404
         if p["stan"] == "czeka_na_zgode" and (p.get("zgoda") or {}).get("request_id") == request_id:
             p = self._przejdz(p, "pracuje", zgoda=None)
         self.log(f"jarvo-hq: przebieg {pid}: zgoda {wybor}")
         return p
+
+    @staticmethod
+    def _decyzja_doszla(p: dict, wyslana: str, wybor: str) -> dict:
+        """Ponowienie decyzji, którą brama już przyjęła: ta sama to sukces, inna nie udaje, że coś zmieniła."""
+        if wybor == wyslana:
+            return p
+        raise Blad(409, "decyzja_przyjeta", "Agent dostał już Twoją poprzednią odpowiedź. Tej nie przekazano.",
+                   "The agent already got your previous answer. This one was not sent.")
 
     # =========================================================================================== stop, dopisz
     async def stop(self, pid: str) -> dict:
@@ -3388,8 +3436,8 @@ class Rejestr:
     def _ze_statusu(self, p: dict, st: Mapping) -> None:
         s = str(st.get("status") or "")
         if s == "waiting_for_approval":
-            a = st.get("approval") or {}
-            rid = str(a.get("request_id") or "")
+            a = st.get("approval") or next((x for x in st.get("pending_controls") or () if x.get("kind") == "approval"), {})
+            rid = numer_prosby(a)
             if rid and rid not in self._wygasle and (p.get("zgoda") or {}).get("request_id") != rid:
                 self._prosba_o_zgode(p, a, self.dziennik(p["id"]).komentarz)
         elif s == "running":
