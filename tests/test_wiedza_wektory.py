@@ -7,14 +7,16 @@ import os
 import stat
 import subprocess
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "wiedza"))
 import wiedza as w  # noqa: E402
-from atrapa_wektorow import MODEL, AtrapaWektorow, modul_wektorow, usluga_atrapy, wektor, wolny_koder  # noqa: E402
+from atrapa_wektorow import MODEL, AtrapaWektorow, koder, modul_wektorow, usluga_atrapy, wektor, wolny_koder  # noqa: E402
 
 
 def notatka(sk, rel, tytul, streszczenie, tresc="", typ="fakt", **fm):
@@ -244,6 +246,38 @@ def test_dlugie_pytanie_idzie_zdaniami(sk):
         assert wyn[0]["sciezka"] == "pojecia/szybkość strony"                              # najlepsze zdanie wygrywa
     finally:
         ix.zamknij()
+
+
+@pytest.mark.parametrize("poczatek", ["Kiedy wyjeżdża przesyłka do", "When will the shipment leave for"])
+def test_wycofanie_szkicu_w_trakcie_liczenia_nie_cofa_ostatniego_slowa(sk, poczatek):
+    stare, nowe = poczatek + " Torunia?", poczatek + " Warszawy?"
+    zaczeto, zwolnij = threading.Event(), threading.Event()
+    wywolania = []
+
+    def koduj(teksty):
+        wywolania.extend(teksty)
+        if not zaczeto.is_set():
+            zaczeto.set()
+            assert zwolnij.wait(5)
+        return koder(teksty)
+
+    with usluga_atrapy(sk.stan, koduj), ThreadPoolExecutor(max_workers=1) as pula:
+        klient = w.KlientWektorow(sk.stan, 10)
+        w_tle = pula.submit(klient.przygotuj_pytanie, "pole", 1, stare)
+        try:
+            assert zaczeto.wait(5)
+            assert klient.przygotuj_pytanie("pole", 3, "")
+            assert not klient.przygotuj_pytanie("pole", 2, stare)
+            assert klient.osadz(["query: " + nowe]) == AtrapaWektorow().osadz(["query: " + nowe])
+        finally:
+            zwolnij.set()
+        assert not w_tle.result()
+        assert klient.przygotuj_pytanie("pole", 4, nowe)
+        assert not klient.przygotuj_pytanie("pole", 3, "")
+        for tekst in (nowe, stare):
+            pytanie = ["query: " + tekst]
+            assert klient.osadz(pytanie) == AtrapaWektorow().osadz(pytanie)
+        assert wywolania == ["query: " + t for t in (stare, nowe, nowe, stare)]
 
 
 def test_usluga_http_token_czas_i_plik_stanu(tmp_path):
