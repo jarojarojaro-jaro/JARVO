@@ -39,8 +39,9 @@ HOME=<dane>/home (karta t_15a3d38c 14.11: „No such file or directory: <dane>/h
 `trust: full`, bo narzędzia PHONEUSE nie mają readOnlyHint: przy `untrusted` każde wywołanie czekałoby na zgodę,
 a na karcie kanbana (bez człowieka) zawsze by odpadło.
 Wykonawca kroków (`task`) pyta najpierw szybkich dostawców z `<dane>/jarvo/konfig/telefon-wykonawcy.json`
-(PHONEUSE_TASK_PROVIDERS=@<plik>), a na końcu dostawcę głównego modelu profilu. PHONEUSE czyta plik przy każdym
-zadaniu, więc zmiana listy działa od razu, a nowy plik po `jarvo telefon on` albo `jarvo update`.
+(PHONEUSE_TASK_PROVIDERS), a na końcu dostawcę głównego modelu profilu. We wpisie stoi treść sprawdzonej listy, nie
+ścieżka: PHONEUSE z zepsutą listą nie pyta nikogo, więc późniejszy błąd w pliku nie może zabrać zapasu. Zmiana pliku
+działa po `jarvo telefon on` albo `jarvo update`.
 Zgoda: `confirm=true` w act albo batch (bramka needs_confirm telefonu) przechodzi tylko przez prośbę o zgodę
 wtyczki jarvo-zgody albo z linią `ZGODA WŁAŚCICIELA` w karcie (płatność: po zgodzie klikniętej przez właściciela
 w panelu), a bez człowieka jest zablokowane. Pod YOLO wtyczka
@@ -89,6 +90,7 @@ SDK = "mcp>=2.3,<3"
 NAZWA_TELEFONU = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")         # jak NAME w phone_mcp.py
 CZAS_SDK = 60.0
 CZAS_HERMESA = 300.0
+PRACA_SWIEZA_S = 120.0                                 # panel odświeża praca.json co minutę
 APP = Path(__file__).resolve().parent.parent
 # import SDK jak phone_mcp.load_sdk (MCPServer jest od 2.0) i jego wersja
 KOD_SDK = "import importlib.metadata as m, mcp.server.mcpserver; print(m.version('mcp'))"
@@ -183,12 +185,25 @@ WYKONAWCA = {"commandcode": ("https://api.commandcode.ai/provider/v1", "COMMANDC
 # lista szybkich dostawców pod <dane>: [{"name", "url", "model", "key_env", "key_file", "extra"}] (PHONEUSE
 # tools/README.md); klucz wskazują key_env i key_file, więc wpis profilu go nie zawiera
 DOSTAWCY_WYKONAWCY = ("jarvo", "konfig", "telefon-wykonawcy.json")
+LISTA_DOSTAWCOW = "PHONEUSE_TASK_PROVIDERS"
+HOST_DOSTAWCY = re.compile(r"https?://(?:[^/@\s]*@)?([^/\s:@]+)")
 
 
-def szybcy_dostawcy(u: Uklad) -> tuple[list[str], str]:
-    """(nazwy dostawców z listy, błąd listy); brak pliku i pusta lista = ([], ""). Warunki jak w PHONEUSE: jedna zła
-    pozycja unieważnia całą listę i `task` nie pyta wtedy nawet dostawcy głównego modelu. Błąd nie cytuje pliku, bo
-    ktoś mógł wpisać do niego klucz."""
+def _dostawca_dobry(d) -> bool:
+    def napis(k: str) -> bool:
+        return isinstance(d.get(k), str) and bool(d[k].strip())
+
+    if not isinstance(d, dict) or not all(map(napis, ("url", "model", "key_env"))):
+        return False
+    first_s, extra = d.get("first_s", 1), d.get("extra")
+    return bool(HOST_DOSTAWCY.match(d["url"]) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", d["key_env"])
+                and all(k not in d or napis(k) for k in ("name", "key_file")) and (extra is None or isinstance(extra, dict))
+                and type(first_s) in (int, float) and 0 < first_s < 3600)
+
+
+def szybcy_dostawcy(u: Uklad) -> tuple[list[dict], str]:
+    """(dostawcy z listy, błąd listy); brak pliku i pusta lista = ([], ""). Jedna zła pozycja unieważnia całą listę, jak
+    w PHONEUSE. Błąd nie cytuje pliku, bo ktoś mógł wpisać do niego klucz."""
     try:
         lista = json.loads(przenosne.czytaj_tekst(u.dane.joinpath(*DOSTAWCY_WYKONAWCY)))
     except FileNotFoundError:
@@ -199,30 +214,39 @@ def szybcy_dostawcy(u: Uklad) -> tuple[list[str], str]:
         return [], _w_jezyku("to nie jest poprawny JSON", "it is not valid JSON")
     if not isinstance(lista, list):
         return [], _w_jezyku("to nie jest lista dostawców", "it is not a list of providers")
-    nazwy = []
     for nr, d in enumerate(lista, 1):
-        try:
-            host = re.match(r"https?://(?:[^/@\s]*@)?([^/\s:]+)", d["url"])
-            dobry = host and re.fullmatch(r"[A-Za-z_]\w*", d["key_env"]) and d["model"]
-            dict(d.get("extra") or {}), float(d.get("first_s", 1))
-        except (AttributeError, KeyError, TypeError, ValueError):
-            dobry = None
-        if not dobry:
+        if not _dostawca_dobry(d):
             return [], _w_jezyku(f"dostawca nr {nr} potrzebuje `url` (http albo https), `model` i `key_env` (nazwa "
-                                 "zmiennej z kluczem), a gdy ma `extra` i `first_s`: obiektu i liczby",
-                                 f"provider no. {nr} needs `url` (http or https), `model` and `key_env` (the name of "
-                                 "the variable with the key); `extra`, if present, is an object and `first_s` a number")
-        nazwy.append(str(d.get("name") or host[1]))
-    return nazwy, ""
+                                 "zmiennej z kluczem); `name` i `key_file` to napisy, `extra` obiekt, a `first_s` liczba "
+                                 "sekund", f"provider no. {nr} needs `url` (http or https), `model` and `key_env` (the "
+                                 "name of the variable with the key); `name` and `key_file` are strings, `extra` is an "
+                                 "object and `first_s` a number of seconds")
+    return lista, ""
+
+
+def _nazwy(dostawcy: list[dict]) -> list[str]:
+    return [d.get("name") or HOST_DOSTAWCY.match(d["url"])[1] for d in dostawcy]
+
+
+def _tekst_listy(dostawcy: list[dict]) -> str:
+    return json.dumps(dostawcy, ensure_ascii=False)
+
+
+def sterownik_zna_liste(serwer: Path | str | None) -> bool:
+    """Czy ta wersja PHONEUSE czyta listę dostawców; starsza pomija ją bez słowa i pyta samego dostawcę głównego."""
+    try:
+        return bool(serwer) and LISTA_DOSTAWCOW in Path(serwer).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
 
 
 def wykonawca_env(u: Uklad, agent: str) -> dict:
-    """Modele dla `task`: PHONEUSE_TASK_PROVIDERS z listy DOSTAWCY_WYKONAWCY, pytane po kolei, a za nimi dostawca
+    """Modele dla `task`: LISTA_DOSTAWCOW z pliku DOSTAWCY_WYKONAWCY, pytane po kolei, a za nimi dostawca
     głównego modelu profilu (PHONEUSE_TASK_URL, _MODEL, _KEY z `model.provider` i `model.default`). Uszkodzonej listy
     nie podajemy, żeby zapas działał; dostawcy głównego spoza WYKONAWCA albo bez modelu nie ma w zmiennych."""
     env = {}
-    if szybcy_dostawcy(u)[0]:
-        env["PHONEUSE_TASK_PROVIDERS"] = f"@{u.dane.joinpath(*DOSTAWCY_WYKONAWCY)}"
+    if dostawcy := szybcy_dostawcy(u)[0]:
+        env[LISTA_DOSTAWCOW] = _tekst_listy(dostawcy)
     cfg = u.dane / "profiles" / agent / "config.yaml"
     dostawca, model = z_yaml(cfg, "model", "provider"), z_yaml(cfg, "model", "default")
     if dostawca in WYKONAWCA and model:
@@ -330,7 +354,7 @@ def _konfig_hermesem(u: Uklad, tryb: str, agenci: list[str]) -> str:
         w = subprocess.run(argv, cwd=str(u.dane), env=flota._env(u, os.environ, python), stdin=subprocess.DEVNULL,
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=CZAS_HERMESA)
     except (OSError, subprocess.TimeoutExpired) as e:
-        raise BladTelefonu(f"Python Hermesa ({python}): {e}") from None
+        raise BladTelefonu(_w_jezyku(f"Python Hermesa ({python}): {e}", f"Hermes's Python ({python}): {e}")) from None
     if w.returncode:
         ogon = " / ".join(x for x in (w.stdout + w.stderr).splitlines()[-3:] if x.strip())
         raise BladTelefonu(_w_jezyku(f"config profili: kod {w.returncode}: {ogon}",
@@ -403,15 +427,20 @@ def _tury_w_toku(u: Uklad) -> list[str]:
     """Rozmowy i tury agentów z `praca.json` panelu (świeżego); plik nieczytelny = OSError albo ValueError."""
     try:
         praca = json.loads(przenosne.czytaj_tekst(u.dane / "jarvo" / "state" / "praca.json"))
-        opis, at = praca["opis"], float(praca["at"])
-        if not isinstance(opis, list) or not math.isfinite(at):
+        opis, at = praca["opis"], praca["at"]
+        if not (isinstance(opis, list) and all(isinstance(x, str) for x in opis) and type(at) in (int, float)
+                and math.isfinite(at)):
             raise ValueError
     except FileNotFoundError:
         return []
     except (KeyError, TypeError, ValueError) as e:
         raise ValueError(f"praca.json ({type(e).__name__})") from None
     # sesje omp (Operator, Kernel: „s:<klucz>”) nie chodzą przez bramę, więc restart ich nie dotyczy
-    return [str(x) for x in opis if not str(x).startswith("s:")] if time.time() - at < 120 else []
+    trwa = [x for x in opis if not x.startswith("s:")]
+    if trwa and time.time() - at >= PRACA_SWIEZA_S:              # panel stoi, a brama mogła dalej pracować
+        raise ValueError(_w_jezyku("panel od ponad 2 minut nie odświeża listy pracy: praca.json",
+                                   "the panel has not refreshed the list of work for over 2 minutes: praca.json"))
+    return trwa
 
 
 def _kilka(opisy: list[str]) -> str:
@@ -514,13 +543,22 @@ def _zla_nazwa(telefon: str, przed: str = "") -> int:
     return 2
 
 
-def _uwaga_o_liscie(blad: str) -> str:
-    """Zdanie o liście szybkich dostawców, której PHONEUSE nie przyjmie."""
+def uwaga_o_liscie(u: Uklad, serwer: Path | str | None) -> str:
+    """Dlaczego lista szybkich dostawców nie zadziała: błąd w pliku albo PHONEUSE bez jej obsługi; "" = działa lub jej
+    nie ma."""
+    dostawcy, blad = szybcy_dostawcy(u)
     plik = "konfig/" + DOSTAWCY_WYKONAWCY[-1]
-    return _w_jezyku(f"lista szybkich dostawców {plik}: {blad}. Popraw ją albo usuń i ponów jarvo telefon on, inaczej "
-                     "narzędzie `task` może nie działać",
-                     f"the list of fast providers {plik}: {blad}. Fix or delete it and run jarvo telefon on again, "
-                     "otherwise the `task` tool may not work")
+    if blad:
+        return _w_jezyku(f"lista szybkich dostawców {plik}: {blad}. Popraw ją i ponów jarvo telefon on; ta wersja listy "
+                         "nie trafi do narzędzia `task`",
+                         f"the list of fast providers {plik}: {blad}. Fix it and run jarvo telefon on again; this "
+                         "version of the list will not reach the `task` tool")
+    if dostawcy and not sterownik_zna_liste(serwer):
+        return _w_jezyku(f"ta wersja PHONEUSE nie obsługuje listy szybkich dostawców ({plik}), więc `task` ich nie pyta. "
+                         "Zaktualizuj PHONEUSE i ponów jarvo telefon on",
+                         f"this version of PHONEUSE does not support the list of fast providers ({plik}), so `task` does "
+                         "not ask them. Update PHONEUSE and run jarvo telefon on again")
+    return ""
 
 
 def polecenie_on(u: Uklad, a, _reszta=(), _ot=None) -> int:
@@ -536,15 +574,14 @@ def polecenie_on(u: Uklad, a, _reszta=(), _ot=None) -> int:
     if (blad := sprawdz_pliki(python, serwer, phoneuse)) is not None:
         print(_w_jezyku("BŁĄD: ", "ERROR: ") + blad, file=sys.stderr)
         return 1
-    st = {"wlaczony": True, "python": str(python), "serwer": str(serwer), "telefon": a.telefon,
+    # przydziały, adresy i numery telefonów przeżywają off i on
+    st = {**stan_telefonu(u), "wlaczony": True, "python": str(python), "serwer": str(serwer), "telefon": a.telefon,
           "dom": dom_wlasciciela(u, {}), "kiedy": time.strftime("%Y-%m-%dT%H:%M:%S")}
-    if przydzialy(poprzedni := stan_telefonu(u)):
-        st["profile"] = poprzedni["profile"]            # przydziały agentów biznesowych przeżywają off/on
     zapisz_stan(u, st)
     print(_w_jezyku(f"Telefon dla floty włączony: serwer MCP {serwer} ({python}).",
                     f"Phones for the team are on: MCP server {serwer} ({python})."))
-    if blad := szybcy_dostawcy(u)[1]:
-        print(_w_jezyku("Uwaga: ", "Note: ") + _uwaga_o_liscie(blad) + ".", file=sys.stderr)
+    if uwaga := uwaga_o_liscie(u, serwer):
+        print(_w_jezyku("Uwaga: ", "Note: ") + uwaga + ".", file=sys.stderr)
     try:
         zmienione = ustaw_w_profilach(u, klucze_profili(u))
     except BladTelefonu as e:
@@ -685,15 +722,19 @@ def opis_stanu(u: Uklad) -> dict:
     st = stan_telefonu(u)
     python = Path(st["python"]) if st.get("python") else python_domyslny()
     serwer = Path(st["serwer"]) if st.get("serwer") else None
-    wersja, blad_sdk = wersja_sdk(python) if python.is_file() else (None, "brak pliku")
+    wersja, blad_sdk = wersja_sdk(python) if python.is_file() else (None, _w_jezyku("brak pliku", "file missing"))
     adb = adb_floty(u)
     try:
         profile, blad_profili = wpisy_w_profilach(u), None
     except (BladTelefonu, ValueError, IndexError) as e:
         profile, blad_profili = None, str(e)
-    szybcy, blad_listy = szybcy_dostawcy(u)
+    szybcy = szybcy_dostawcy(u)[0]
+    # wpisy profili, w których stoi inna lista niż w pliku
+    stare = [ag for ag, w in (profile or {}).items() if isinstance(w, dict) and w.get("enabled") is not False
+             and ((w.get("env") or {}).get(LISTA_DOSTAWCOW) or "") != (_tekst_listy(szybcy) if szybcy else "")]
     return {"wlaczony": bool(st.get("wlaczony")), "wlaczano": bool(st), "kiedy": st.get("kiedy"),
-            "szybcy_dostawcy": szybcy, "blad_dostawcow": blad_listy or None,
+            "szybcy_dostawcy": _nazwy(szybcy), "uwaga_dostawcow": uwaga_o_liscie(u, serwer) or None,
+            "stara_lista": stare,
             "python": str(python), "python_jest": python.is_file(), "sdk": wersja, "blad_sdk": blad_sdk or None,
             "serwer": str(serwer) if serwer else None, "serwer_jest": bool(serwer and serwer.is_file()),
             "telefon": st.get("telefon"), "adb": str(adb) if adb else None, "przydzialy": przydzialy(st),
@@ -710,13 +751,15 @@ def _opis_wpisu(w) -> str:
     include = (w.get("tools") or {}).get("include") if isinstance(w.get("tools"), dict) else None
     env = w.get("env") if isinstance(w.get("env"), dict) else {}
     tylko = env.get("PHONEUSE_ONLY")
-    modele = [_w_jezyku("szybcy dostawcy", "fast providers")] if env.get("PHONEUSE_TASK_PROVIDERS") else []
-    modele += [str(env["PHONEUSE_TASK_MODEL"])] if env.get("PHONEUSE_TASK_MODEL") else []
+    modele = [_w_jezyku("szybcy dostawcy", "fast providers")] if env.get(LISTA_DOSTAWCOW) else []
+    modele += [str(env.get("PHONEUSE_TASK_MODEL") or _w_jezyku("bez zapasu (dostawca głównego modelu nie ma API dla "
+                                                               "`task`)", "no fallback (the main model's provider has "
+                                                               "no API for `task`)"))]
     return (_w_jezyku("serwer phone ", "phone server ") + f"{stan}, "
             + (_w_jezyku("narzędzia: ", "tools: ") + ", ".join(include) if include
                else _w_jezyku("wszystkie narzędzia", "all tools"))
             + (_w_jezyku(f", tylko telefon {tylko}", f", phone {tylko} only") if tylko else "")
-            + (f", task: {' → '.join(modele)}" if modele else ""))
+            + f", task: {' → '.join(modele)}")
 
 
 def polecenie_status(u: Uklad, a, _reszta=(), _ot=None) -> int:
@@ -741,10 +784,14 @@ def polecenie_status(u: Uklad, a, _reszta=(), _ot=None) -> int:
                                       "no platform-tools from Jarvo (jarvo android on): PHONEUSE uses its own adb")))
     if s["telefon"]:
         print(_w_jezyku("  telefon domyślny: ", "  default phone: ") + str(s["telefon"]))
-    if s["blad_dostawcow"]:
-        print(_w_jezyku("  UWAGA: ", "  NOTE: ") + _uwaga_o_liscie(s["blad_dostawcow"]))
-    elif s["szybcy_dostawcy"]:
+    if s["szybcy_dostawcy"]:
         print(_w_jezyku("  szybcy dostawcy dla task: ", "  fast providers for task: ") + ", ".join(s["szybcy_dostawcy"]))
+    if s["uwaga_dostawcow"]:
+        print(_w_jezyku("  UWAGA: ", "  NOTE: ") + s["uwaga_dostawcow"])
+    elif s["stara_lista"]:
+        print(_w_jezyku("  UWAGA: lista szybkich dostawców zmieniła się po ostatnim jarvo telefon on; ponów je, żeby "
+                        "działała w: ", "  NOTE: the list of fast providers changed after the last jarvo telefon on; run "
+                        "it again to use it in: ") + ", ".join(s["stara_lista"]))
     for agent, tel in s["przydzialy"].items():
         print(_w_jezyku("  przydział: ", "  assignment: ") + f"{agent} → {tel} (jarvo telefon zabierz {agent})")
     if s["profile"] is None:
@@ -848,6 +895,17 @@ def zmierz_telefon(adb: str, nazwa: str, adres: str, numer: str | None) -> dict:
     return wynik
 
 
+def _sekcja_en(t: dict) -> str:
+    """`_sekcja` dla terminala po angielsku; notatka w skarbcu zostaje po polsku, bo po niej poznaje się stare sekcje."""
+    apl = "; ".join(f"{a['usluga']}: {a['login']}" for a in t["aplikacje"]) or "none"
+    sim = (t["sim"] or "no SIM").replace("SIM niewidoczna dla telefonu (sprawdź SIM w gnieździe)",
+                                         "the phone does not see the SIM (check the SIM slot)")
+    return "\n".join([f"### {t['nazwa']}", f"- adb address: {t['adres']}", f"- model: {t['model'] or 'unknown'}",
+                      f"- {sim.replace('SIM bez nazwy', 'SIM without a name')}", f"- number: {t['numer'] or 'unknown'}",
+                      f"- Google accounts: {', '.join(t['google']) or 'none'}", f"- app accounts: {apl}",
+                      f"- measured: {t['kiedy']}"])
+
+
 def _sekcja(t: dict) -> str:
     apl = "; ".join(f"{a['usluga']}: {a['login']}" for a in t["aplikacje"]) or "brak"
     return "\n".join([f"### {t['nazwa']}", f"- adres adb: {t['adres']}", f"- model: {t['model'] or 'nieznany'}",
@@ -929,7 +987,8 @@ def polecenie_spis(u: Uklad, a, _reszta=(), _ot=None) -> int:
         print(json.dumps(pomiar, ensure_ascii=False, indent=2))
     else:
         for t in pomiar:
-            print(_sekcja(t) if t["odpowiada"] else f"### {t['nazwa']}\n{NIE_ODPOWIADA[2:]}")
+            print(_w_jezyku(_sekcja(t), _sekcja_en(t)) if t["odpowiada"] else f"### {t['nazwa']}\n" + _w_jezyku(
+                NIE_ODPOWIADA[2:], "not answering, data from the previous list"))
         if not getattr(a, "bez_zapisu", False):
             print(_w_jezyku(f"\nZapisane w {sciezka}", f"\nSaved in {sciezka}"))
     return 0
@@ -943,20 +1002,24 @@ def sprawdzenia(u: Uklad, ot=None) -> list[dict]:
         return []
     st = stan_telefonu(u)
     if not st.get("wlaczony"):
-        return [_wynik("telefon (PHONEUSE)", "ok", "nie włączony (opcjonalny): jarvo telefon on --phoneuse "
-                       "<katalog PHONEUSE>")]
+        return [_wynik("telefon (PHONEUSE)", "ok", _w_jezyku(
+            "nie włączony (opcjonalny): jarvo telefon on --phoneuse <katalog PHONEUSE>",
+            "not turned on (optional): jarvo telefon on --phoneuse <PHONEUSE folder>"))]
     python, serwer = Path(str(st.get("python") or "")), Path(str(st.get("serwer") or ""))
     blad = sprawdz_pliki(python, serwer)
     if blad:
-        return [_wynik("telefon (PHONEUSE)", "uwaga", blad, "Potem jarvo telefon on --phoneuse <katalog PHONEUSE> "
-                       "albo jarvo telefon off.")]
-    szybcy, blad = szybcy_dostawcy(u)
-    if blad:
-        return [_wynik("telefon (PHONEUSE)", "uwaga", _uwaga_o_liscie(blad))]
+        return [_wynik("telefon (PHONEUSE)", "uwaga", blad, _w_jezyku(
+            "Potem jarvo telefon on --phoneuse <katalog PHONEUSE> albo jarvo telefon off.",
+            "Then jarvo telefon on --phoneuse <PHONEUSE folder> or jarvo telefon off."))]
+    if uwaga := uwaga_o_liscie(u, serwer):
+        return [_wynik("telefon (PHONEUSE)", "uwaga", uwaga)]
     przydzialy_ = ", ".join(f"{ag} → {tel}" for ag, tel in przydzialy(st).items())
-    return [_wynik("telefon (PHONEUSE)", "ok", f"serwer MCP {SERWER} włączony: jarvo, wszystkie narzędzia"
-                   + (f"; przydziały: {przydzialy_}" if przydzialy_ else "")
-                   + (f"; szybcy dostawcy: {', '.join(szybcy)}" if szybcy else ""))]
+    szybcy = ", ".join(_nazwy(szybcy_dostawcy(u)[0]))
+    return [_wynik("telefon (PHONEUSE)", "ok",
+                   _w_jezyku(f"serwer MCP {SERWER} włączony: jarvo, wszystkie narzędzia",
+                             f"MCP server {SERWER} is on: jarvo, all tools")
+                   + (_w_jezyku("; przydziały: ", "; assignments: ") + przydzialy_ if przydzialy_ else "")
+                   + (_w_jezyku("; szybcy dostawcy: ", "; fast providers: ") + szybcy if szybcy else ""))]
 
 
 # ---------------------------------------------------------------- parser

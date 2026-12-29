@@ -20,7 +20,7 @@ ZMIENNA = "JARVO_JEZYK"
 W_DZIENNIKU = "see the log"
 
 # (wzór polski, tekst angielski): `{}` = dowolny tekst, `{0}`, `{1}`… = kolejne dopasowania, przetłumaczone tą samą
-# tabelą. `:\n{}` na końcu wzoru pasuje też bez drugiej części (aktualizacja dostaje wiersze instalatora osobno).
+# tabelą, a `{=0}` bez tłumaczenia (nazwy plików, wyjście programów). `:\n{}` na końcu wzoru pasuje też bez drugiej części (aktualizacja dostaje wiersze instalatora osobno).
 # Pierwszy pasujący wzór wygrywa, więc szczegółowe stoją przed ogólnymi.
 TEKSTY: tuple[tuple[str, str], ...] = (
     # --- słowa wchodzące w zdania
@@ -51,8 +51,14 @@ TEKSTY: tuple[tuple[str, str], ...] = (
      "The installation was interrupted and every program it started has stopped. Run it again: finished steps are "
      "skipped."),
     ("Gotowe. Zmiany w tym przebiegu: {}.", "Done. Changed in this run: {0}."),
-    ("Polecenia: jarvo panel, jarvo status, jarvo doctor, jarvo chat{}", "Commands: jarvo panel, jarvo status, "
-     "jarvo doctor, jarvo chat"),
+    ("Polecenia: {} (pełną ścieżką {}).", "Commands: {0} (with the full path {1})."),
+    ("Polecenia: {} (pełną ścieżką).", "Commands: {0} (with the full path)."),
+    ("Polecenia: {} (działają już w tym terminalu).", "Commands: {0} (they work in this terminal)."),
+    ("Polecenia: {} (po ponownym zalogowaniu (terminal w GNOME i KDE nie czyta ~/.profile); od razu: {}).",
+     "Commands: {0} (after you log in again; right now: {1})."),
+    ("Polecenia: {} (w nowym oknie Terminala; od razu: {}).", "Commands: {0} (in a new Terminal window; right now: {1})."),
+    ("Polecenia: {} (w nowym oknie terminala ({}); w otwartym oknie: {}).",
+     "Commands: {0} (in a new terminal window, after closing all Windows Terminal windows; in an open window: {=2})."),
     ("Lekka instalacja (JARVO_LEKKA=1): rdzeń, dodatki: {}. Pozostałe doinstaluje {}",
      "Light installation (JARVO_LEKKA=1): core, extras: {0}. Add more with `jarvo dodatki <name>`."),
     ("JARVO_LEKKA=1, a manifest tej wersji nie ma profilu lekkiego: instalacja w całości",
@@ -127,7 +133,15 @@ TEKSTY: tuple[tuple[str, str], ...] = (
     ("autostart nie uruchomił serwisu ({}): uruchamiam go w tle",
      "autostart did not start the service: starting it in the background"),
     ("autostart nie włączony: {}", "autostart is not on ({0})"),
-    ("autostart nie działa ({}). {}", "Jarvo won't start by itself after sign-in ({0}). Start it with `jarvo up`."),
+    # powód bywa kilkoma zdaniami z nawiasem, więc wzór kończy się początkiem rady (instalator.rada_autostartu)
+    ("autostart nie działa ({}). Serwis uruchamiam bezpośrednio. {}",
+     "Jarvo won't start by itself after sign-in ({0}). Start it with `jarvo up`."),
+    ("autostart nie działa ({}). Harmonogram zadań odmówił. Po{}",
+     "Jarvo won't start by itself after sign-in ({0}). Start it with `jarvo up`."),
+    ("autostart nie działa ({}). Bez sesji graficznej{}",
+     "Jarvo won't start by itself after sign-in ({0}). Start it with `jarvo up`."),
+    ("autostart nie działa ({}). Bez usług systemd{}",
+     "Jarvo won't start by itself after sign-in ({0}). Start it with `jarvo up`."),
     ("po restarcie {} nie zgłosiły gotowości w {} s: sprawdź `jarvo status` i `jarvo logs`",
      "after the restart {0} did not report ready in {1} s: check `jarvo status` and `jarvo logs`"),
     ("w PATH wcześniej jest inne polecenie jarvo ({}); to uruchomisz pełną ścieżką {}",
@@ -205,7 +219,7 @@ TEKSTY: tuple[tuple[str, str], ...] = (
      "(e.g. {2}) and run the installation again."),
     ("{} to katalog główny dysku", "{0} is the root folder of a disk"),
     ("{} to katalog domowy albo katalog nad nim", "{0} is your home folder or a folder above it"),
-    ("w {} są pliki spoza Jarva: {}", "{0} has files that are not Jarvo's: {1}"),
+    ("w {} są pliki spoza Jarva: {}", "{0} has files that are not Jarvo's: {=1}"),
     ("{}={}: potrzebny numer portu od 1 do 65535.", "{0}={1}: a port number from 1 to 65535 is needed."),
     ("panel i API bramy nie mogą mieć tego samego portu ({}): {}",
      "the panel and the gateway API can't share one port ({0}): change JARVO_PANEL_PORT or JARVO_API_PORT."),
@@ -236,7 +250,7 @@ TEKSTY: tuple[tuple[str, str], ...] = (
     ("budowa floty: brak końca po {}. Ostatnie linie:\n{}", "building the team didn't finish within {0}. Last lines:\n{1}"),
     ("instalacja floty: brak końca po {}. Ostatnie linie:\n{}",
      "installing the team didn't finish within {0}. Last lines:\n{1}"),
-    ("{}: brak końca po {}. Ostatnie linie:\n{}", "{0} didn't finish within {1}. Last lines:\n{2}"),
+    ("{}: brak końca po {}. Ostatnie linie:\n{}", "{0} didn't finish within {1}. Last lines:\n{=2}"),
     ("{}: brak końca po {}", "{0} didn't finish within {1}"),
     ("{}: nie uruchomię {}: {}", "{0}: can't start {1}: {2}"), ("Nie uruchomię {}: {}", "Can't start {0}: {1}"),
     ("Nie znalazłem programu {}", "Program not found: {0}"),
@@ -256,11 +270,11 @@ TEKSTY: tuple[tuple[str, str], ...] = (
     ("w locku nie ma gotowej paczki (koła) dla tego systemu", "the lock has no ready package (wheel) for this system"),
     ("uv zakończył się błędem", "uv failed"),
     ("`{} …` nie przeszedł (kod {}): {}. Nie instaluję niczego bez sum z locka. Ostatnie linie:\n{}",
-     "`{0} …` failed (code {1}): {2}. Last lines:\n{3}"),
+     "`{0} …` failed (code {1}): {2}. Last lines:\n{=3}"),
     ("nie usunę {} ({}): zamknij programy, {}",
      "can't remove {0}: close the programs that use it (e.g. jarvo down) and run the installation again"),
     ("pixi install --locked nie przeszedł (kod {}); {}. Ostatnie linie:\n{}",
-     "pixi install --locked failed (code {0}). Last lines:\n{2}"),
+     "pixi install --locked failed (code {0}). Last lines:\n{=2}"),
     ("Nie mogę zmienić nazwy {} na {}: {}. Zamknij programy, {}",
      "Can't rename {0} to {1}. Close the programs that may use files in that folder and run the installation again."),
     ("Nie mogę usunąć {} (resztki przerwanej instalacji): {}",
@@ -273,7 +287,7 @@ TEKSTY: tuple[tuple[str, str], ...] = (
     ("Commitu {} nie ma w {} (git fetch: kod {}):\n{}", "Commit {0} is not in {1} (git fetch: code {2}):\n{3}"),
     ("Po checkoucie HEAD to {}, a przypięty jest {}: {}",
      "After checkout HEAD is {0}, and this version needs {1}: nothing was installed."),
-    ("Hermes: `{}` nie przeszedł (kod {}). {}Ostatnie linie:\n{}", "Hermes: `{0}` failed (code {1}). Last lines:\n{3}"),
+    ("Hermes: `{}` nie przeszedł (kod {}). {}Ostatnie linie:\n{}", "Hermes: `{0}` failed (code {1}). Last lines:\n{=3}"),
     ("build floty nie przeszedł (kod {}):\n{}", "building the team failed (code {0}):\n{1}"),
     ("instalacja floty nie przeszła (kod {}):\n{}", "installing the team failed (code {0}):\n{1}"),
     ("{} nie przeszedł (kod {}):\n{}", "{0} failed (code {1}):\n{2}"),
@@ -594,8 +608,12 @@ def przetlumacz(tekst: str) -> str | None:
         m = wzor.fullmatch(tekst)
         if m is None:
             continue
-        czesci = [przetlumacz(c) if c else "" for c in m.groups()]
-        return re.sub(r"\{(\d)\}", lambda x: W_DZIENNIKU if czesci[int(x[1])] is None else czesci[int(x[1])], en).rstrip("\n")
+
+        def czesc(x: re.Match) -> str:
+            tresc = m.group(int(x[2]) + 1) or ""
+            wynik = tresc if x[1] or not tresc else przetlumacz(tresc)
+            return W_DZIENNIKU if wynik is None else wynik
+        return re.sub(r"\{(=?)(\d)\}", czesc, en).rstrip("\n")
     if _sciezka(tekst):
         return tekst
     if ", " in tekst:                         # wyliczenie („katalogi, uv, flota”): każda część osobno

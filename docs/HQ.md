@@ -111,9 +111,10 @@ Bez bibliotek i bez nowych usług: edytor to plik `hq/web/src/45-edytor.js` (~14
 pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
 
 - **Oś magnetyczna (jak w CapCut):** każda zmiana klipów (usunięcie, wstawienie, przycięcie krawędzi, tempo, długość
-  obrazu, przestawienie) przelicza resztę osi: napisy, uwagi i bloki typografii (z czasami słów) idą za materiałem,
+  obrazu, przestawienie) przelicza resztę osi: napisy (z karaoke), uwagi i bloki typografii (z czasami słów) idą za materiałem,
   z którego pochodzą (czas źródła klipu),
   a muzyka i lektor przesuwają się o wycięty albo wstawiony czas; przy przestawieniu napis jedzie z klipem, a audio stoi.
+  Chwila z wyciętego fragmentu trafia na koniec kawałka tuż przed cięciem, także gdy cięć w klipie jest kilka („Wytnij pauzy”).
   Ta sama reguła działa u Wideografa (`edytor.remap_times` w `projekt.py usun` i `dodaj-klip --pozycja`), więc edycje
   człowieka i agenta nie rozjeżdżają napisów. Testy: `tests/test_edytor_os.py` (te same przypadki w przeglądarce i w Pythonie).
 - **Strefy platform (tylko podgląd):** w kadrze pionowym podgląd zaznacza na czerwono miejsca, które zasłania
@@ -144,7 +145,8 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   (projekt `*.edycja.json` powstaje dopiero na końcu toru) oraz ostatni krok agenta. Stan daje `GET /edit/nazywo?zadanie=<id>`
   (`edytor.NaZywo`: same scandir i stat, edl.json czytany po zmianie, wiersz zadania z `kanban.db` po mtime bazy; ten
   sam `znak` = `bez_zmian`), co 3 s, dopóki agent pracuje. Zapis edytora w katalogu pracującego zadania serwer odrzuca
-  (423); po końcu pasek mówi „Gotowe”, a **Edytuj** otwiera zwykły edytor filmu z projektem albo najnowszego filmu.
+  (423), a gdy nie może odczytać tablicy zadań, też nic nie zapisuje (503, edytor ponawia co 5 s);
+  po końcu pasek mówi „Gotowe”, a **Edytuj** otwiera zwykły edytor filmu z projektem albo najnowszego filmu.
   Katalogi zadań kanbana są w korzeniach podglądu plików; pliki z poświadczeniami (`ochrona.poufny_krok`) nie wychodzą
   z żadnego korzenia. Testy: `tests/test_edytor_nazywo.py`.
 - **Podgląd** gra w przeglądarce z plików pobranych raz (blob), bez serwera w pętli. Dwa elementy `<video>` na zmianę:
@@ -343,7 +345,9 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   najmocniejszej krótkiej frazie pierścień, następnej przejście (po jednym na 20 bloków).
 - **Projekt** zapisuje się sam (co ~1 s) jako `<film>.edycja.json` obok filmu: klipy (`src`, `in`, `out`, `speed`,
   `volume`, `muted`, `fit`, `transition`, `fadeIn`, `fadeOut`, `color`, `voice`), napisy, audio (także `label`
-  i `linked`) i typografia (`typo`). Po ponownym otwarciu edycja jest tam, gdzie była.
+  i `linked`) i typografia (`typo`). Po ponownym otwarciu edycja jest tam, gdzie była. Schowana karta i zamknięcie
+  edytora zapisują od razu; zamykana karta z niezapisaną zmianą najpierw pyta. Zapis zamykanej karty dochodzi do 64 KB
+  (limit przeglądarki dla `keepalive`). Gdy zapis się nie uda, edytor zostaje otwarty, a drugie kliknięcie zamyka go bez niego.
 - **Eksport** (`POST /edit/export`): serwer sprawdza projekt (ścieżki tylko z katalogów floty, limity długości
   i liczby elementów), składa jeden przebieg ffmpeg (klipy → concat albo xfade przy przejściach → nakładki → miks
   z limiterem: szczyt −2 dBFS bez podnoszenia całości, liczony na 4× próbkowaniu, `edytor.LIMITER_EKSPORTU`, więc
@@ -465,7 +469,7 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   granicach tempo do 17 znaków/s, co najmniej 0,83 s, przerwa od 2 klatek (karaoke i inne napisy w jednej linii jeden za drugim bez przerwy), klip na osi to osobne ujęcie (napis nie
   przechodzi przez cięcie), bez wtrąceń.
 - **Karaoke:** napisy ze słów (automatyczne, nie z pliku `.srt`) pamiętają czas każdego słowa (`words`, liczony od
-  początku napisu, więc przesunięty napis zabiera go ze sobą). Pole **Karaoke** w zakładce „Napisy” podświetla słowo
+  początku napisu, więc przesunięty, przycięty i podzielony napis zabiera go ze sobą). Pole **Karaoke** w zakładce „Napisy” podświetla słowo
   wypowiadane w danej chwili wybranym kolorem (`hl`, domyślnie żółty). Poprawka literówki (ta sama liczba słów) zostawia
   karaoke, inna liczba słów wyłącza je tylko w tej linii. Eksport: obraz PNG na każde słowo, a wszystkie napisy karaoke
   idą do ffmpeg jako **jedna** warstwa (demuxer `concat`), więc pamięć nie rośnie z długością filmu.
@@ -610,8 +614,8 @@ Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatka
   `hqbuild.start_js`): React z pakietu Hermesa, wyzerowanie stylów (`start.css`, osobna warstwa), rdzeń, pakiet widoku
   z adresu i od razu pytania o dane: `/app`, lista rozmów, wątek i oś z adresu. Odpowiedzi bierze pierwsze takie samo
   pytanie aplikacji (`zadanie` w `10-api.js`), a po połączeniu strumienia aplikacja pyta raz od nowa
-  (`useDaneStartu`), bo o zmianie z przerwy nie przyszłaby żadna ramka. Każda inna strona dashboardu, ramka i adres
-  z `?pelny=1` dostają te same znaczniki co dawniej. Nieudany plik, wyjątek przy rysowaniu albo 7 s bez gotowego widoku
+  (`useDaneStartu`), bo o zmianie z przerwy nie przyszłaby żadna ramka. Każda inna strona dashboardu, ramka, adres
+  z `?pelny=1` i strona bez logowania, której serwer nie dał tokenu sesji (wtedy wpuszcza sam Hermes), dostają te same znaczniki co dawniej. Nieudany plik, wyjątek przy rysowaniu albo 7 s bez gotowego widoku
   prowadzą jeden raz na `/jarvo?pelny=1` z tą samą kotwicą; stamtąd strona już nie przechodzi. Sam brak danych nie
   zmienia strony: aplikacja mówi o nim u siebie. `index.html` o nieznanym kształcie (bez osobnego pakietu
   `react-vendor`) zostaje z pełnym dashboardem, a build mówi o tym w wyniku.
@@ -1537,12 +1541,29 @@ innych kanałów etap 6.
 - **Pliki** (`34-pliki.js`): karta pliku z miniaturą, nazwą i główną akcją (**Pobierz**, dla HTML **Odpal**), w menu
   Podgląd, Kopiuj ścieżkę, Otwórz w nowej karcie, Kopiuj obraz, Pokaż w folderze. Podgląd w oknie
   (`sklep.podglad`): obraz, wideo, dźwięk, PDF (w `<iframe sandbox>` z `/file`, z linkiem zapasowym), tekst i kod
-  (HTML jako tekst, bez wykonywania). Blob tylko jako źródło obrazu, wideo i dźwięku albo `<a download>`; SVG nigdy
+  (HTML jako tekst, bez wykonywania). Blob tylko jako źródło obrazu albo `<a download>`; SVG nigdy
   jako blob (zawsze adres `/file` z CSP sandbox), „Otwórz w nowej karcie” zawsze na `/file`. Ścieżka floty w tekście
   otwiera podgląd: `/opt/data/jarvo/…` (stare rozmowy) i ścieżka pod korzeniem instalacji natywnej (`katalog_danych`
   z `GET /app`: litera dysku dowolnej wielkości, „/” albo „\”, zapis Git Bash `/c/…`, spacje tylko w korzeniu;
   `07-sciezki.js`). Serwer przyjmuje alias `/opt/data/…` i zapis Git Bash także w `/file` i trasach edytora
   (`hq_core.safe_path` → `sciezki.na_dysk`), a ścieżki w odpowiedziach API zawsze z „/”.
+- **Film, dźwięk i „Pobierz”** (`Odtwarzacz` w `34-plik-podglad.js`, `downloadFile` w `10-api.js`): przeglądarka sama
+  pyta o kawałki (Range) i gra przed końcem wczytywania, a pobranie jest zwykłym pobraniem z jej postępem. Żądania
+  `<video>` i `<a download>` nie niosą nagłówka z kluczem sesji, dlatego adres ma bilet z `POST /file/bilet`
+  (`bilety.py`): losowy, na jeden plik po rozwiązaniu dowiązań, tylko GET i HEAD `/file`, w pamięci panelu, gaśnie
+  10 minut po ostatnim użyciu. Każdy odczyt sprawdza plik od nowa. Dashboard i Bramka panelu w sieci wpuszczają z nim
+  bez sesji. Po 10 s ciszy na łączu, po zerwaniu, przy nieznanym formacie i braku pliku okno mówi, co się stało;
+  „Spróbuj ponownie” wraca do tego samego miejsca. W panelu z ikony na iPhonie (`navigator.standalone`) pobranie
+  i „Otwórz w nowej karcie” idą do Safari adresem `x-safari-http(s)://` (iOS 17+); gdy Safari się nie otworzy, panel to
+  mówi. Link podglądu (:9120) też oddaje pliki kawałkami, bez wczytywania ich do pamięci.
+- **Lżejsza wersja filmu** (`lekka.py`): każdy film oddany właścicielowi (`MEDIA:` albo ścieżka w odpowiedzi, wynik
+  i załącznik skończonej karty) dostaje w tle drugą wersję w `jarvo/state/filmy/`: libx264 medium, CRF 20, yuv420p,
+  faststart, dźwięk AAC bez zmian, inny do AAC 192 kbit/s. Starszy film dostaje ją przy pierwszym otwarciu. Jeden film
+  naraz, `nice 15`, 2 wątki. Wersji nie ma, gdy nie jest mniejsza o co najmniej 25%, film ma mniej niż 1 MB, już mało
+  bitów na piksel albo HDR. Gra ją podgląd i daje „Pobierz”; zanim jest gotowa, idzie oryginał. Oryginał zostaje
+  nietknięty pod swoją ścieżką i jest w menu jako „Pobierz oryginał” z rozmiarem z `GET /file/wersje`; „Pobierz” po
+  eksporcie w edytorze też daje oryginał. Zmiana filmu unieważnia wersję, a po 30 dniach plik odchodzi i wraca przy
+  otwarciu. Testy: `tests/test_film_od_razu.py`, w Chromium `tests/edytor_chromium.py`.
 - **Markdown** (`13-markdown.js`): czysty tokenizer `Md.parsuj` (akapity, nagłówki 1–4, listy do 3 poziomów
   z zadaniami, cytaty, bloki kodu, tabele GFM, linie, pliki `MEDIA:`/📎) i `Md.inline` (pogrubienie, kursywa,
   przekreślenie, kod, linki, gołe adresy, ścieżki floty, obrazy `data:image`). Render tylko przez React, surowy HTML ze
@@ -1742,8 +1763,8 @@ innych kanałów etap 6.
   plików, podgląd pracy Wideografa) i na żądanie `app-edytor` (edytor filmów i animacja ujęcia wraz z klientem API),
   `app-poznajmy` (pierwsze spotkanie z lektorem), `app-ustawienia`, `app-stopka` (stopka bloczka
   wpisywania), `app-kluczomp` (formularz klucza API sesji omp z „Dodaj model”), `app-en` (angielski słownik, tylko przy
-  angielskim dashboardzie) i `mozg-<h>.js`. CSS dzielą znaczniki `/* @@pakiet <nazwa> */` w `style.css`; Google
-  Fonts i biblioteka krojów edytora (`@import`) idą z pakietem Bazy i edytora, nie z pierwszym wejściem. Rdzeń zna
+  angielskim dashboardzie) i `mozg-<h>.js`. CSS dzielą znaczniki `/* @@pakiet <nazwa> */` w `style.css`;
+  biblioteka krojów edytora (`@import`) idzie z pakietem edytora, nie z pierwszym wejściem, a style nie biorą niczego z sieci. Rdzeń zna
   pakiety z mapy, którą build wstawia w miejsce `"@@PAKIETY@@"` (`00-base.js` `Zasoby.wczytaj`, `usePakiet`,
   `Leniwy`); pakiet to IIFE, które bierze nazwy rdzenia z `window.__JARVO_W__` i rejestruje swoje (`W.__pakiet`),
   a nazwy drugiego pakietu (Baza ↔ edytor) dostaje, gdy ten dojdzie. Wejście pakietu wystawia `Zasoby.daj({…})`, więc
@@ -1788,7 +1809,8 @@ Reset przed terminem: każdy odczyt kont omp, z panelu i z sesji omp, jest poró
 o co najmniej 5 punktów przed jego odnową = wykorzystany reset, zapisany w `<dane>/jarvo/state/limity-resety.json`
 (30 dni, konto jako skrót), także gdy dostawca dla nieużytego okna nie podaje godziny odnowy. Pierwszy odczyt nadrabia
 7 dni z godzinowej historii `omp usage --history`; wtedy godzinę wyznacza początek nowego okna 5 h i stoi przy niej
-„ok.”. Do końca rozpoczętego okna reset widać w wysuwce limitu i w Użyciu (`konta[].reset_uzyty`), w linii modelu sesji
+„ok.” (nieudany odczyt historii jest ponawiany co godzinę). Konto rozpoznaje adres e-mail albo numer konta; bez nich
+resetu nie ma, bo niższe zużycie może być innym kontem. Do końca rozpoczętego okna i tylko dla zalogowanego konta reset widać w wysuwce limitu i w Użyciu (`konta[].reset_uzyty`), w linii modelu sesji
 omp i w `jarvo stan flota`. Odpowiedź: `{dostawcy, konta,
 czas}`; konto = `{id, nazwa, plan, okna: [{id: 5h|7d, procent, reset}], konto?, model?}` (`konto`: nazwa konta albo
 adres skrócony do dwóch znaków przed @, `model`: gdy dostawca nie podaje liczb). Pasek bierze `dostawcy` (konta floty

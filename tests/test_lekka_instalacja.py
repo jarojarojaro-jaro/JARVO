@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -418,7 +419,8 @@ def test_dociaganie_plikow_skilli_po_przerwie_w_dostepie_do_repo(tmp_path, monke
         return git(args, cwd=cwd)
 
     monkeypatch.setattr(build, "_git", wykonaj)
-    monkeypatch.setattr(build.time, "sleep", lambda _: przerwa.rename(repo))
+    # Podmiana time.sleep całego procesu sięgała też do oczekiwania na git w subprocess.
+    monkeypatch.setattr(build, "time", SimpleNamespace(sleep=lambda _: przerwa.rename(repo)))
     katalog = build.SourceResolver(lock, None, cache, {}).resolve("src")
     assert len(proby) == 2 and _git("rev-parse", "HEAD", cwd=katalog) == rev
     for wpis in lock["agents"]["x"]:
@@ -428,7 +430,7 @@ def test_dociaganie_plikow_skilli_po_przerwie_w_dostepie_do_repo(tmp_path, monke
 
 def test_checkout_blad_lokalny_pokazuje_przyczyne_bez_ponawiania(tmp_path, monkeypatch):
     repo, _ = _repo_zrodla(tmp_path)
-    monkeypatch.setattr(build.time, "sleep", lambda _: pytest.fail("nie ponawiaj lokalnego błędu"))
+    monkeypatch.setattr(build, "time", SimpleNamespace(sleep=lambda _: pytest.fail("nie ponawiaj lokalnego błędu")))
     with pytest.raises(SystemExit, match=r"git checkout, kod \d+.*src @ 123 w 1 próbie: .+"):
         build._git_z_sieci(["checkout", "--detach", "nieistniejacy"], repo, "src @ 123")
 

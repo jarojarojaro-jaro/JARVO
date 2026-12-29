@@ -327,6 +327,35 @@ def test_predkosc_i_czas_wracaja_przy_mniejszym_modelu_i_po_wznowieniu(u, monkey
     assert (s["etap"], s["procent"], s["eta_s"], s["opis_en"]) == ("gotowe", 100, None, "Ready: Qwen is running.")
 
 
+def test_stojace_pobieranie_nie_pokazuje_dawnej_predkosci(u, monkeypatch):
+    """313/25: łącze stoi, instalator milczy: pasek zostaje, prędkość 0 i bez czasu do końca, aż bajty znów przyjdą."""
+    zegar = [100.0]
+    monkeypatch.setattr(LOK, "time", SimpleNamespace(monotonic=lambda: zegar[0]))
+    widziane = []
+
+    def praca(lok, postep):
+        def stan(sekund=0.0, **pola):
+            zegar[0] += sekund
+            if pola:
+                postep({"etap": "model", "razem": 10_000_000, "procent": 20, **pola})
+            s = lok.stan_instalacji()
+            widziane.append((s["trwa"], s["pobrano"], s["predkosc_bps"], s["eta_s"]))
+
+        stan(pobrano=0)
+        stan(1, pobrano=1_000_000)
+        stan(5)
+        stan(30)
+        stan(1, pobrano=1_000_000, start=True)                    # ponowione połączenie, jeszcze bez bajtów
+        stan(1, pobrano=2_000_000)
+        stan(1, pobrano=3_000_000, predkosc_bps=0, eta_s=0)       # wartości wprost od instalatora, także zero
+        return {"model": "Qwen"}
+
+    zainstaluj(u, praca)
+    assert widziane == [(True, 0, 0, None), (True, 1_000_000, 1_000_000, 9), (True, 1_000_000, 1_000_000, 9),
+                        (True, 1_000_000, 0, None), (True, 1_000_000, 0, None), (True, 2_000_000, 1_000_000, 8),
+                        (True, 3_000_000, 0, 0)]
+
+
 @pytest.mark.parametrize("blad, pl, en", [
     (LI.BladInstalacjiLokalnej("za_slaby_sprzet", "Za mało pamięci.", "Not enough memory."), "Za mało pamięci.",
      "Not enough memory."),

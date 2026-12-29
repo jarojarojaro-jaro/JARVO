@@ -12,9 +12,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import atrapy
@@ -65,7 +67,7 @@ def inst(tmp_path, monkeypatch):
         p.write_text(CONFIG, encoding="utf-8")
     phoneuse = tmp_path / "PHONEUSE"
     (phoneuse / "tools").mkdir(parents=True)
-    (phoneuse / "tools" / "phone_mcp.py").write_text("# atrapa\n", encoding="utf-8")
+    (phoneuse / "tools" / "phone_mcp.py").write_text("# atrapa z PHONEUSE_TASK_PROVIDERS\n", encoding="utf-8")
     python = atrapy.program(tmp_path / "venv", "python", 'print("2.3.0")\n')
     adb = tmp_path / "pt" / "adb"
     for z in (*srodowisko.ZNACZNIKI_FLOTY, "HERMES_HOME"):
@@ -153,15 +155,16 @@ def lista_dostawcow(inst, tresc) -> Path:
 
 
 def test_wykonawca_pyta_najpierw_szybkich_dostawcow(inst, capsys):
-    """Lista z konfig/telefon-wykonawcy.json idzie do serwera jako ścieżka (klucze zostają w swoich plikach), a dostawca
-    głównego modelu stoi za nią jako zapas; zmiana modelu profilu zmienia zapas przy następnym zapisie."""
+    """Lista z konfig/telefon-wykonawcy.json idzie do serwera (klucze zostają w swoich plikach), a dostawca głównego
+    modelu stoi za nią jako zapas; zmiana modelu profilu zmienia zapas przy następnym zapisie."""
     cfg = telefon.config_profilu(inst.u, "jarvo")
     cfg.write_text("model:\n  provider: commandcode\n  default: deepseek/deepseek-v4.1-flash\n", encoding="utf-8")
-    plik = lista_dostawcow(inst, [SZYBKI, {"url": "https://drugi.example:8443/v1", "model": "m", "key_env": "K2"}])
+    lista = [SZYBKI, {"url": "https://drugi.example:8443/v1", "model": "m", "key_env": "K2", "extra": {"top_p": 0.5}}]
+    plik = lista_dostawcow(inst, lista)
     assert wlacz(inst) == 0
     env = wpis(inst, "jarvo")["env"]
-    assert env["PHONEUSE_TASK_PROVIDERS"] == f"@{plik}" and env["PHONEUSE_TASK_MODEL"] == "deepseek/deepseek-v4.1-flash"
-    assert "SZYBKI_KLUCZ" not in cfg.read_text(encoding="utf-8")
+    assert json.loads(env["PHONEUSE_TASK_PROVIDERS"]) == lista
+    assert env["PHONEUSE_TASK_MODEL"] == "deepseek/deepseek-v4.1-flash"
     capsys.readouterr()
     assert jarvo(inst, "status") == 0
     out = capsys.readouterr().out
@@ -172,7 +175,9 @@ def test_wykonawca_pyta_najpierw_szybkich_dostawcow(inst, capsys):
     cfg.write_text(cfg.read_text(encoding="utf-8").replace("commandcode", "openai-codex", 1), encoding="utf-8")
     assert wlacz(inst) == 0
     env = wpis(inst, "jarvo")["env"]
-    assert env["PHONEUSE_TASK_PROVIDERS"] == f"@{plik}" and "PHONEUSE_TASK_MODEL" not in env
+    assert json.loads(env["PHONEUSE_TASK_PROVIDERS"]) == lista and "PHONEUSE_TASK_MODEL" not in env
+    capsys.readouterr()
+    assert jarvo(inst, "status") == 0 and "szybcy dostawcy → bez zapasu" in capsys.readouterr().out
     plik.unlink()                                                        # bez listy wpis jest jak dawniej
     assert wlacz(inst) == 0 and "PHONEUSE_TASK_PROVIDERS" not in wpis(inst, "jarvo")["env"]
 
@@ -181,7 +186,11 @@ def test_wykonawca_pyta_najpierw_szybkich_dostawcow(inst, capsys):
     ("[{\"name\": ", "JSON"), ("{\"name\": \"neon\"}", "lista"), ([SZYBKI, "neon"], "nr 2"),
     ([{**SZYBKI, "url": "ftp://x"}], "nr 1"), ([{**SZYBKI, "key_env": "sk-tajny-klucz"}], "nr 1"),
     ([{k: v for k, v in SZYBKI.items() if k != "model"}], "nr 1"), ([{**SZYBKI, "extra": [1]}], "nr 1"),
-    ([{**SZYBKI, "first_s": "chwila"}], "nr 1"),
+    ([{**SZYBKI, "first_s": "chwila"}], "nr 1"), ([{**SZYBKI, "first_s": True}], "nr 1"),
+    ([{**SZYBKI, "first_s": -1}], "nr 1"), ([{**SZYBKI, "first_s": float("nan")}], "nr 1"),
+    ([{**SZYBKI, "first_s": float("inf")}], "nr 1"), ([{**SZYBKI, "extra": [["a", 1]]}], "nr 1"),
+    ([{**SZYBKI, "model": {"nazwa": "x"}}], "nr 1"), ([{**SZYBKI, "model": "  "}], "nr 1"),
+    ([{**SZYBKI, "key_file": 5}], "nr 1"), ([{**SZYBKI, "name": ["neon"]}], "nr 1"), ([{**SZYBKI, "url": 5}], "nr 1"),
 ])
 def test_uszkodzona_lista_nie_zabiera_zapasu(inst, capsys, tresc, powod):
     """PHONEUSE odrzuca całą listę z jednym złym wpisem i nie pyta wtedy nikogo, więc takiej nie dostaje: `task` działa
@@ -196,8 +205,63 @@ def test_uszkodzona_lista_nie_zabiera_zapasu(inst, capsys, tresc, powod):
     w = telefon.sprawdzenia(inst.u)[0]
     assert w["stan"] == "uwaga" and powod in w["opis"]
     lista_dostawcow(inst, [SZYBKI])                                      # poprawiona wraca
-    assert wlacz(inst) == 0 and wpis(inst, "jarvo")["env"]["PHONEUSE_TASK_PROVIDERS"] == f"@{plik}"
+    assert wlacz(inst) == 0 and json.loads(wpis(inst, "jarvo")["env"]["PHONEUSE_TASK_PROVIDERS"]) == [SZYBKI]
     assert telefon.sprawdzenia(inst.u)[0]["stan"] == "ok"
+
+
+def test_plik_zepsuty_po_wlaczeniu_nie_psuje_dzialajacej_listy(inst, capsys):
+    """PHONEUSE z zepsutym plikiem nie pyta nikogo, więc nie może czytać pliku, który ktoś właśnie poprawia."""
+    plik = lista_dostawcow(inst, [SZYBKI])
+    assert wlacz(inst) == 0
+    env = wpis(inst, "jarvo")["env"]
+    plik.write_text("[{", encoding="utf-8")
+    assert str(plik) not in json.dumps(env) and json.loads(env["PHONEUSE_TASK_PROVIDERS"]) == [SZYBKI]
+    capsys.readouterr()
+    assert jarvo(inst, "status") == 0 and "poprawny JSON" in capsys.readouterr().out
+    lista_dostawcow(inst, [{**SZYBKI, "model": "nowy"}])                   # poprawna, ale jeszcze nie działa
+    assert telefon.opis_stanu(inst.u)["stara_lista"] == ["jarvo"]
+    assert jarvo(inst, "status") == 0 and "zmieniła się po ostatnim jarvo telefon on" in capsys.readouterr().out
+    assert wlacz(inst) == 0 and telefon.opis_stanu(inst.u)["stara_lista"] == []
+
+
+def test_status_mowi_ze_sterownik_nie_zna_listy(inst, monkeypatch, capsys):
+    serwer = inst.phoneuse / "tools" / "phone_mcp.py"
+    nowy = serwer.read_text(encoding="utf-8")
+    serwer.write_text("PROVIDER = {'url': os.environ.get('PHONEUSE_TASK_URL')}\n", encoding="utf-8")   # starsze wydanie
+    assert wlacz(inst) == 0 and "nie obsługuje" not in "".join(capsys.readouterr())     # bez listy nie ma o czym mówić
+    lista_dostawcow(inst, [SZYBKI])
+    assert wlacz(inst) == 0 and "nie obsługuje listy szybkich dostawców" in capsys.readouterr().err
+    assert jarvo(inst, "status") == 0 and "nie obsługuje listy szybkich dostawców" in capsys.readouterr().out
+    assert telefon.sprawdzenia(inst.u)[0]["stan"] == "uwaga"
+    monkeypatch.setenv("JARVO_JEZYK", "en")
+    assert jarvo(inst, "status", "--json") == 0
+    assert "does not support the list" in json.loads(capsys.readouterr().out)["uwaga_dostawcow"]
+    serwer.write_text(nowy, encoding="utf-8")
+    assert telefon.opis_stanu(inst.u)["uwaga_dostawcow"] is None and telefon.sprawdzenia(inst.u)[0]["stan"] == "ok"
+
+
+def test_ponowne_on_zostawia_adresy_i_numery(inst):
+    """Bez `adresy` strażnik nie rozpoznaje telefonów w poleceniach adb, a `spis` nie ma czego mierzyć."""
+    stare = {"adresy": {"first": "100.99.0.1:5555"}, "numery": {"first": "600100200"}, "profile": {BIZNES: "first"}}
+    telefon.zapisz_stan(inst.u, stare)
+    assert wlacz(inst, "--telefon", "first") == 0 and jarvo(inst, "off") == 0 and wlacz(inst) == 0
+    st = telefon.stan_telefonu(inst.u)
+    assert {k: st[k] for k in stare} == stare and st["wlaczony"] is True
+
+
+@pytest.mark.parametrize("praca,wynik", [
+    ({"opis": ["Jarvo: rozmowa"], "at": -3600}, "nie_sprawdze"),            # panel stanął w trakcie pracy
+    ({"opis": ["s:op: rozmowa"], "at": -3600}, "zrestartowana"), ({"opis": [], "at": -3600}, "zrestartowana"),
+    ({"opis": ["Jarvo: rozmowa"], "at": -5}, "praca"),
+    ({"opis": [{"agent": "jarvo"}], "at": -5}, "nie_sprawdze"), ({"opis": [], "at": True}, "nie_sprawdze")])
+def test_restart_bramy_a_stary_albo_dziwny_zapis_pracy(inst, praca, wynik):
+    """Panel, który nie odświeża praca.json, nie dowodzi, że brama skończyła pracę."""
+    plik = inst.u.dane / "jarvo" / "state" / "praca.json"
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    at = praca["at"]
+    plik.write_text(json.dumps({**praca, "at": at if at is True else time.time() + at}), encoding="utf-8")
+    assert telefon.restart_bramy_gdy_wolno(inst.u)[0] == wynik
+    assert inst.restarty == ([1] if wynik == "zrestartowana" else [])
 
 
 def test_odmowa_zostawia_poprzednie_ustawienie(inst, monkeypatch):
@@ -227,6 +291,12 @@ def test_serwer_nie_usypia_a_stary_wpis_sie_poprawia(inst):
     assert all("idle_timeout_seconds" not in s for s in web["mcp_servers"].values())
 
 
+# także słowa bez polskich liter; nazwy poleceń (`jarvo telefon spis`) i pliku listy zostają
+POLSKIE = re.compile(r"[ąćęłńóśźż„”]|\b(?:brak|pliku|plik|serwer|narzędzia|tylko|telefon(?! (?:on|off|spis|status|przydziel"
+                     r"|zabierz)\b| \(PHONEUSE\)|-wykonawcy|\.json)|przydziały|szybcy|dostawcy|nie|jest|potem|albo|katalog|adres|numer"
+                     r"|konta|pomiar|nieznany|aplikacji|uwaga(?!'))\b", re.I)
+
+
 def test_polecenia_po_angielsku(inst, monkeypatch, capsys):
     monkeypatch.setenv("JARVO_JEZYK", "en")
     profil_biznesowy(inst)
@@ -237,13 +307,19 @@ def test_polecenia_po_angielsku(inst, monkeypatch, capsys):
     assert jarvo(inst, "przydziel", "jarvo", "fb") == 2 and jarvo(inst, "przydziel", BIZNES, "zła nazwa") == 2
     assert jarvo(inst, "on", "--phoneuse", str(inst.tmp / "nie-ma")) == 1 and jarvo(inst, "off") == 0
     assert jarvo(inst, "spis") == 1 and jarvo(inst, "status") == 0
+    print(telefon.sprawdzenia(inst.u))                                   # wyłączony
+    assert wlacz(inst) == 0 and jarvo(inst, "przydziel", BIZNES, "fb") == 0
+    print(telefon.sprawdzenia(inst.u))                                   # włączony, z przydziałem i dostawcami
+    inst.python.unlink()
+    assert jarvo(inst, "status") == 0
+    print(telefon.sprawdzenia(inst.u))                                   # bez Pythona PHONEUSE
     monkeypatch.setenv("HERMES_KANBAN_TASK", "t_1")
     assert jarvo(inst, "off") == 1
     tekst = "".join(capsys.readouterr())
-    tekst = tekst.replace(str(inst.tmp), "").replace("'zła nazwa'", "")
+    tekst = tekst.replace(str(inst.tmp / "nie-ma"), "").replace(str(inst.tmp), "").replace("'zła nazwa'", "")
     assert "Phones for the team are on" in tekst and "it is not valid JSON" in tekst and "fast providers for task: neon" in tekst
     assert "Jarvo's gateway was restarted" in tekst and "Refused: only the owner" in tekst
-    assert not [x for x in tekst.splitlines() if set(x) & set("ąćęłńóśźż")]
+    assert not POLSKIE.findall(tekst)
 
 
 def test_serwer_na_karcie_widzi_phoneuse_wlasciciela(inst, monkeypatch):
@@ -458,3 +534,11 @@ def test_spis_telefonow_notatka_z_pomiaru(inst, monkeypatch, capsys):
     assert blok_second.count("nie odpowiada, dane z poprzedniego spisu") == 1
     assert jarvo(inst, "spis") == 0                                     # druga próba: nadal jedna linia
     assert notatka.read_text(encoding="utf-8").count("nie odpowiada") == 1
+
+    monkeypatch.setenv("JARVO_JEZYK", "en")                             # na ekranie po angielsku, notatka po polsku
+    capsys.readouterr()
+    assert jarvo(inst, "spis") == 0
+    wydruk = capsys.readouterr().out
+    assert "- Google accounts: zygmacias@gmail.com" in wydruk and "not answering, data from the previous list" in wydruk
+    assert not POLSKIE.findall(wydruk.replace(str(inst.tmp), ""))
+    assert notatka.read_text(encoding="utf-8").split("### second")[1] == nowy.split("### second")[1]

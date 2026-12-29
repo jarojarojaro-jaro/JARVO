@@ -799,6 +799,20 @@ const Os = (() => {
     const r = RYZYKA.find(([w]) => w.test(t));
     return r ? r[1] : "inne";
   }
+  // Wywołania naraz pytają naraz: najstarsza prośba to `zgoda`, reszta `zgoda.nastepne` (przebiegi.prosby)
+  const prosby = (zgoda) => (zgoda && !zgoda.wygasla ? [zgoda, ...(zgoda.nastepne || [])] : []);
+  function bezProsby(zgoda, rid) {
+    const [z, ...nastepne] = prosby(zgoda).filter((x) => x.request_id !== rid);
+    return z ? { ...z, nastepne } : null;
+  }
+  // odpowiedzi właściciela na prośby jednego kroku; odpowiedź na późniejszą, osobną prośbę zastępuje wcześniejsze
+  function dodajOdpowiedz(odpowiedzi, zgoda, z, wybor) {
+    const dotad = odpowiedzi || [], inne = prosby(zgoda).some((x) => x.request_id !== z.request_id);
+    const grupa = dotad.length > 0 && dotad[dotad.length - 1].inne;
+    const d = opisPlatnosci(z);
+    return [...(grupa ? dotad : []), { wybor, request_id: z.request_id, inne,
+      czego: grupa || inne ? (d ? `${d.kwota}, ${d.odbiorca}` : z.polecenie || z.co || "") : "" }];
+  }
   // przyciski zgody: dokładnie wybory zdarzenia w ich kolejności; „always” tylko pod „Więcej”
   function wyboryZgody(wybory) {
     const w = (wybory && wybory.length) ? wybory : ["once", "deny"];
@@ -1016,7 +1030,7 @@ const Os = (() => {
   return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, jestDalej, dalszyCiag, osWpis,
     ponowioneTury, stanPonowien, urwanaTura, poczatekOkna, trwaMysl, pyta,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
-    noweOdTad, ryzyko, rodzajZgody, opisPlatnosci, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
+    noweOdTad, ryzyko, rodzajZgody, opisPlatnosci, prosby, bezProsby, dodajOdpowiedz, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,
     podzialDymka, czesciTury, pierwszyTekst, automat, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
     prosbaPlatnosci, PROSBA_PLATNOSCI_G };

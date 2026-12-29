@@ -64,7 +64,7 @@ ODCZYT_ZRODLA = ("same-origin", "none")
 DZIEN_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 AGENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
 ID_RE = re.compile(r"^[pkrtoabw]:[A-Za-z0-9_.:@+/-]{1,300}$")
-KARTA_RE = re.compile(r"k:(t_[0-9a-f]{4,32})")      # wpis karty; numer zadania jak KARTA w jarvo/sprzatanie_kart.py
+KARTA_RE = re.compile(r"k:(t_[0-9a-f]{2,32})")      # wpis karty; numer zadania jak KARTA w jarvo/sprzatanie_kart.py
 POWOD_PANELU = "odwołane przyciskiem w panelu"
 ODWOLAJ_S = 180.0               # `jarvo flota stop`: dwa wywołania Hermesa po ≤ 60 s i zatrzymanie procesów zadania
 # launcher polecenia `jarvo`: w instalacji wtyczka leży w <dane>/plugins/, a kod Jarva w JARVO_REPO (ustawia nadzorca);
@@ -480,6 +480,7 @@ class Zbieracz:
         # podpina panel (plugin_api.py): lista prac sesji omp po jej kluczu i obraz „teraz” (flota_obraz.Teraz)
         self.zrodlo_prac: Callable[[str], list[dict] | None] | None = None
         self.obraz = None
+        self.oddane: Callable[[dict], None] | None = None       # świeżo skończony wpis (lżejsze wersje filmów, plugin_api.py)
         self.prace: dict[str, list[dict]] | None = None     # listy tej rundy; None = lista nieznana, nic nie zamykamy
 
     # ---- baza
@@ -611,6 +612,9 @@ class Zbieracz:
         self._baza().execute(f"INSERT OR REPLACE INTO zadania ({', '.join(w)}) VALUES ({', '.join('?' * len(w))})",
                              list(w.values()))
         self._zmienione[w["id"]] = w
+        if (self.oddane is not None and w["stan"] == "gotowe" and (stary is None or stary["stan"] != "gotowe")
+                and self.zegar() - float(w["koniec_at"] or 0) < 3600):
+            self.oddane(w)
         return True
 
     def _zamknij_wpis(self, stary: dict, stan: str, koniec: float, wynik: str = "") -> None:
@@ -773,10 +777,15 @@ class Zbieracz:
         self._tematy = tematy
         self._do_zatwierdzenia.append(("przebiegi", wersja))
 
+    def _angielski(self) -> bool:
+        """Język właściciela: w nim są zdania, które oś zapisuje sama."""
+        return _obok("flota_miejsce").po_angielsku(self.dane / "jarvo" / "knowledge" / "user" / "USER.md")
+
     def _wynik_przebiegu(self, r, agent: str, omp: bool, wpisy_omp: dict, teraz: float) -> str:
         blad = _json(r["blad"], None)
         if isinstance(blad, dict) and (blad.get("komunikat") or blad.get("szczegoly")):
-            return " ".join(str(blad.get(k) or "") for k in ("komunikat", "szczegoly")).strip()
+            tekst = self._angielski() and blad.get("komunikat_en") or blad.get("komunikat")
+            return " ".join(str(x or "") for x in (tekst, blad.get("szczegoly"))).strip()
         if omp:
             w = wpisy_omp.get(agent)
             for gdzie in ("zrobione", "bledy"):
@@ -1142,8 +1151,7 @@ class Zbieracz:
             if stary["rodzaj"] == "podagent" or any(z.startswith("model:") for z in _json(stary["zasoby"], [])):
                 self._zamknij_wpis(stary, "przerwane", teraz)
             else:
-                en = _obok("flota_miejsce").po_angielsku(self.dane / "jarvo" / "knowledge" / "user" / "USER.md")
-                self._zamknij_wpis(stary, "nieznany", teraz, "The program ended; its result is unknown." if en
+                self._zamknij_wpis(stary, "nieznany", teraz, "The program ended; its result is unknown." if self._angielski()
                                    else "Program się skończył; jego wyniku nie znam.")
 
     # ---- dane do obrazu „teraz” (flota_obraz.py)

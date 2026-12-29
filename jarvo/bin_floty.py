@@ -8,6 +8,8 @@ tts.providers.matcha.command z jarvo-tts; na Windows z .exe). Zawartość:
   jarvo-tts, jarvo-stt,   skrypty `<app>/infra/bin` aktywnej wersji, uruchamiane Pythonem venvu narzędzi
   jarvo-klucz, jarvo-model, jarvo-ekran
   tesseract               Tesseract z pixi (bez całego katalogu Library/bin conda w PATH: openssl, kinit, zstd…)
+  jarvo                   polecenie Jarva tej instalacji (tylko POSIX: launchd i systemd nie znają ~/.local/bin,
+                          a skille i komunikaty podają `jarvo skrypt …`; na Windows katalog polecenia jest w PATH)
 
 Windows: CreateProcess nie uruchomi skryptu z shebangiem, a .cmd idzie przez cmd.exe (cytowanie argumentów), więc
 programy to trampoliny uv: koło `jarvo_programy_floty` (jarvo/programy_floty.py z punktami wejścia) instalujemy
@@ -141,6 +143,13 @@ def zainstaluj_kolo(u: Uklad, venv_python: Path, uv: Path, log: Callable[[str], 
     return True
 
 
+def python_polecenia(u: Uklad, venv_python: Path) -> Path:
+    """Python polecenia `jarvo`: ten sam co w `~/.local/bin/jarvo` (python313 z narzedzia.json), bez wpisu venvu."""
+    katalog = (srodowisko.narzedzia(u).get("python313") or {}).get("katalog")
+    p = Path(katalog) / "bin" / "python3" if katalog else None
+    return p if p is not None and p.is_file() else venv_python
+
+
 def przygotuj(u: Uklad, *, venv_python: Path, uv: Path | None = None, tesseract: Path | None = None,
               log: Callable[[str], None] = print) -> list[str]:
     """Programy floty w `u.bin_floty` dla venvu narzędzi `venv_python` (i Tesseracta, gdy jest). Zwraca nazwy
@@ -176,6 +185,9 @@ def przygotuj(u: Uklad, *, venv_python: Path, uv: Path | None = None, tesseract:
                 tresc = _sh(str(venv_python), str(dyspozytor), nazwa)
             if _zapisz_jesli_inne(bin_dir / nazwa, tresc, wykonywalny=True):
                 zmiany.append(nazwa)
+        if _zapisz_jesli_inne(bin_dir / "jarvo", _sh(str(python_polecenia(u, venv_python)), "-I", "-X", "utf8",
+                                                     str(dyspozytor), "jarvo"), wykonywalny=True):
+            zmiany.append("jarvo")
     for nazwa in WSZYSTKIE:                              # program, którego ta instalacja już nie ma
         p = bin_dir / nazwa_pliku(nazwa)
         if nazwa not in chce and p.is_file():

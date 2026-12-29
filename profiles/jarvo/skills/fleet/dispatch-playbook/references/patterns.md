@@ -92,7 +92,7 @@ jak klient albo przepisać dane z ekranu, a nie ma API ani zwykłego pobrania st
    linia `ZGODA WŁAŚCICIELA` w karcie, płatność i zakup: kliknięta zgoda właściciela na płatność, albo `komputer`
    `oddaj` z dokładną prośbą (na karcie
    także `kanban_block`, `needs_input`); okienko „jestem człowiekiem” po jednej próbie w Komputerze → ten sam krok
-   na telefonie floty (MCP `phone`) → dopiero potem `kanban_block` `needs_input` z prośbą o klik przez telefon/VNC.
+   na telefonie floty (MCP `phone`) → dopiero potem `kanban_block` `needs_input` z prośbą o klik na telefonie albo w oknie Komputera.
 Jedna karta na ekranie naraz (jeden ekran); kolejne ustaw jako `parents`. Haseł i kodów nie wpisuj do treści kart.
 
 ## 12. Szybkie zadanie (pojedyncze)

@@ -29,6 +29,7 @@ STANY = {"w_toku": "w toku", "pytanie": "pytanie", "czeka": "czeka", "gotowe": "
 STANY_EN = {"w_toku": "running", "pytanie": "question", "czeka": "queued", "gotowe": "done", "przerwane": "stopped", "blad": "error",
             "nieznany": "unknown"}
 # wartości zapisane w bazie po polsku; panel tłumaczy je tak samo (65-os-floty.js)
+SLOWA_PL = {"JARO": "właściciel"}
 SLOWA_EN = {"JARO": "owner", "rutyna": "routine", "lista": "task list", "karta": "card", "podagent": "subagent",
             "praca": "background job", "wynik": "result"}
 
@@ -57,7 +58,7 @@ def _angielski(u: Uklad) -> bool:
 
 
 def _slowo(x: str, en: bool) -> str:
-    return SLOWA_EN.get(x, x) if en else x
+    return (SLOWA_EN if en else SLOWA_PL).get(x, x)
 
 
 def _godz(ts) -> str:
@@ -257,7 +258,10 @@ def polecenie_flota(u: Uklad, a, _reszta, _ot) -> int:
     if getattr(a, "flota_polecenie", None) == "miejsce":
         return polecenie_miejsce(u, a, _ot)
     if getattr(a, "flota_polecenie", None) != "os":
-        print("Użycie: jarvo flota os [--dzien RRRR-MM-DD] [--agent a] [--szukaj tekst] [--pelne <id>] [--json]\n"
+        print("Usage: jarvo flota os [--dzien YYYY-MM-DD] [--agent a] [--szukaj text] [--pelne <id>] [--json]\n"
+              "       jarvo flota miejsce [--rdzenie N] [--minut N] [--opis text] [--czekaj MINUTES] [-- command]\n"
+              "       jarvo flota stop <task number> <reason>" if _angielski(u) else
+              "Użycie: jarvo flota os [--dzien RRRR-MM-DD] [--agent a] [--szukaj tekst] [--pelne <id>] [--json]\n"
               "        jarvo flota miejsce [--rdzenie N] [--minut N] [--opis tekst] [--czekaj MINUTY] [-- polecenie]\n"
               "        jarvo flota stop <numer zadania> <powód>")
         return 2

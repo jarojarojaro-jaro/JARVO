@@ -44,7 +44,10 @@ agentów z pulpitem to mniej odmów „pulpit zajęty”.
   pisaniu, bo program czyta mapę klawiszy później, niż dostaje klawisze. Klawisz zmienia znaczenie dopiero, gdy
   wolnych zabraknie, po sekundzie przerwy.
 - Jedna akcja trwa najwyżej 240 s, a cała paczka `kroki` 360 s. Gdy zabraknie czasu, `pisz` oddaje „wpisane N z M
-  znaków” i agent dopisuje samą resztę, a kroki, które nie ruszyły, są w paragonie paczki.
+  znaków” (koniec linii `\r\n` to dwa znaki, jak w tekście) i agent dopisuje samą resztę, a kroki, które nie ruszyły,
+  są w paragonie paczki.
+- Okno i fokus silnik sprawdza przed każdym naciśnięciem, które mogło je zmienić: po kliknięciu w cel, przed Enterem
+  i Tabem w `pisz`, przed tekstem po nich i przy każdym powtórzeniu `klawisz`.
 - Przy starcie silnik ustawia `org.a11y.Status IsEnabled` (jak czytnik ekranu), a programy uruchamia
   z `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1`, `GNOME_ACCESSIBILITY=1` i `SAL_USE_VCLPLUGIN=gtk3`, żeby Qt (Kdenlive),
   Firefox i LibreOffice dawały drzewo AT-SPI.
@@ -86,7 +89,7 @@ Silnik sprawdza je przed działaniem; odmowa nic nie robi.
   poleceń (ctrl+alt+t, super+t, alt+F2, alt+F3, super+r, ctrl+alt+l, super+l, ctrl+alt+delete,
   ctrl+alt+backspace, ctrl+alt+escape, ctrl+shift+escape, super+p, alt+super+s).
 - Zamek pulpitu (`<korzeń>/stan/pulpit/zamek.json`): działać może jedno zadanie agenta; inne dostaje „pulpit
-  zajęty” z tym, kto pracuje, i czasem do zwolnienia (cała trwająca akcja, a potem 120 s od jej końca). Patrzeć
+  zajęty” z tym, kto pracuje, i czasem do zwolnienia (start silnika i cała akcja, a potem 120 s od jej końca). Patrzeć
   (`zobacz`, `okna`, `czekaj`) wolno zawsze. Uszkodzony zamek nie oddaje pulpitu nikomu, dopóki mogłaby trwać
   najdłuższa akcja, bez zapisanego zamka nic nie rusza, a zamek procesu, który już nie działa, nie obowiązuje.
 - Pod YOLO wtyczka `jarvo-zgody` blokuje `pulpit` jak inne narzędzia ekranu, a prywatne numery właściciela
@@ -101,7 +104,8 @@ Silnik sprawdza je przed działaniem; odmowa nic nie robi.
 - Wymagania pulpitu: Linux z X11 i biblioteki systemu GTK 3, Wnck 3, AT-SPI i XTEST (`libgdk-3`, `libwnck-3`,
   `libatspi`, `libXtst`; na Ubuntu z Xfce są od razu, na Fedorze `gtk3 libwnck3 at-spi2-core`), FUSE 2 dla AppImage
   (bez niego AppImage rozpakowuje się przy starcie). Pakiety Pythona `gi` i Pillow z systemu ani `libjpeg` nie są
-  potrzebne: silnik działa Pythonem Hermesa. Bez którejś biblioteki narzędzia nie widać, a silnik mówi, której brak.
+  potrzebne: silnik działa Pythonem Hermesa. Wtyczka sprawdza tym Pythonem, czy wszystko się wczytuje (`biblioteki.py`
+  jako program); gdy czegoś brak, narzędzia nie widać, a dziennik Hermesa mówi, czego.
 - Inny ekran: `JARVO_PULPIT_DISPLAY`, inny Python silnika (z Pillow): `JARVO_PULPIT_PYTHON`.
 - Próba na prawdziwym ekranie (Xvfb, xfwm4, program GTK): `python -m pytest tests/test_pulpit_ekran.py`.
 

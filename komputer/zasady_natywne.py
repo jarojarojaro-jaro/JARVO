@@ -127,11 +127,11 @@ def _weryfikacja(el: Optional[dict], args: dict, ctx) -> Optional[zasady.Werdykt
         zasady.ODMOWA, "weryfikacja_czlowieka",
         f"okienko „jestem człowiekiem” na {nazwa}: {przyczyna}. Drugiej próby w Komputerze nie ma: nie klikaj go "
         "ponownie, nie zmieniaj przeglądarki ani user-agenta i nie obchodź sprawdzenia. Ten sam krok dokończ teraz "
-        "na telefonie floty: MCP `phone` (`third` albo `first`), Chrome na telefonie, to samo konto i ten sam adres. "
-        "Telefon też nie przejdzie → zakończ pracę karty na ekranie: `kanban_block` z `kind: needs_input` i jednym "
-        f"zdaniem dla właściciela, np. „{nazwa}: sprawdzenie „jestem człowiekiem” nie przepuszcza Komputera ani "
-        "telefonu, kliknij je raz na telefonie albo przez VNC”; w rozmowie bez karty to samo zdanie "
-        "właścicielowi", zasady.opis(el), {"strona": adres} if adres else {})
+        "na telefonie floty: MCP `phone`, Chrome na telefonie, to samo konto i ten sam adres. Bez telefonu albo gdy on "
+        "też nie przejdzie → zakończ pracę karty na ekranie: `kanban_block` z `kind: needs_input` i jednym zdaniem dla "
+        f"właściciela, np. „{nazwa}: sprawdzenie „jestem człowiekiem” nie przepuszcza Komputera, kliknij je raz w oknie "
+        "Komputera (z daleka: „Przejmij” w podglądzie Komputera w panelu) albo na telefonie”; w rozmowie bez karty to "
+        "samo zdanie właścicielowi", zasady.opis(el), {"strona": adres} if adres else {})
 
 
 def _skrot(args: dict, nazwa: str) -> tuple:
@@ -202,7 +202,8 @@ def ocen(nazwa: str, args: Optional[dict], ctx) -> Optional[zasady.Werdykt]:
                 return zasady.Werdykt(zasady.CZLOWIEK, "pole_wrazliwe", f"{powod}: kartę, CVV i BLIK, także znak po "
                                       f"znaku ({zasady._bez_zgody('platnosc')})", zasady.opis(el),
                                       {"kategoria": "platnosc"})
-            return None
+            if skrot[-1] != " ":                       # spacja na przycisku działa jak klik: dalsze zasady też jej dotyczą
+                return None
         if not skrot or skrot[-1] not in zasady.KLAWISZE_AKTYWUJACE:
             return None
         el = ctx.cel(nazwa, args) if celowane else ctx.fokus(args)

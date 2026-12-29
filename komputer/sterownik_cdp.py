@@ -28,7 +28,9 @@ potem odmawia (`element_przesloniety` z `zasloniety_przez`: baner albo okienko).
 
 Po działaniu sterownik czeka, aż strona się uspokoi (koniec ładowania, CISZA s bez zmian w DOM, najwyżej
 CZEKANIE_MAKS s), i porównuje drzewo z drzewem sprzed działania: paragon `zmiana +A -R; adres; nowe: …` daje
-`effect: confirmed`, brak zmiany `suspected_noop`.
+`effect: confirmed`, brak zmiany `suspected_noop`. Wpis i klik w pole wyboru rozstrzyga odczyt samego elementu
+(dowod.py, `proof`): zmiana gdzie indziej na stronie ich nie potwierdza, a pole z inną treścią niż wpisana to
+`suspected_noop`, po którym paczka kroków staje.
 
 Jak telefon (PHONEUSE) i cua-driver 0.38: `run_steps` to do MAKS_KROKOW działań w jednym wywołaniu, z celem numerem
 albo napisem (`name`, poza type_text też `text`; kilka pasujących albo żaden = odmowa kroku z kandydatami) i z
@@ -85,7 +87,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote, quote_plus, urlsplit
 
-from . import cdp, przegladarka
+from . import cdp, dowod, przegladarka
 
 WERSJA = "0.21.0"                  # kontrakt cua-driver, który przyjmuje Hermes (≥ 0.20), bramka podaje tę samą
 APLIKACJA = "Chromium"
@@ -135,7 +137,7 @@ RADA_3DS = ("Bank wymaga 3-D Secure. Przy kodzie e-mail użyj przygotowanego okn
             "i wpisz kod w oknie banku w ciągu 2 minut. Nie podawaj kodu w rozmowie.")
 STAN_WAZNY = 2.0                   # s: tyle drzewo okna służy za stan sprzed działania (dalej nowe przed działaniem)
 PARAGON_WIERSZE = 10               # nowych elementów w paragonie
-STANY_PARAGONU = ("checked", "expanded", "selected", "disabled")   # stany, których zmiana to efekt działania
+STANY_PARAGONU = ("checked", "pressed", "expanded", "selected", "disabled")   # stany, których zmiana to efekt działania
 # paczka kroków (run_steps, kontrakt cua-driver 0.38), czekanie na warunek (wait_for) i przejście pod adres (navigate)
 MAKS_KROKOW = 20                   # kroków w jednym run_steps (jak batch telefonu PHONEUSE; cua-driver 0.38 ma 64)
 CZAS_PACZKI = 60.0                 # s na całą paczkę z czekaniem (jak run_steps cua-driver 0.38)
@@ -159,6 +161,9 @@ ROLE_CELU = {"button": {"push button", "toggle button"}, "link": {"link"}, "text
              "menuitem": {"menu item", "check menu item", "radio menu item"}, "tab": {"page tab"},
              "heading": {"heading"}, "dialog": {"dialog", "alert"}}
 EDYTOWALNE = frozenset({"entry", "password text", "combo box", "spin button"})
+POLA_CZASU = frozenset({"date", "datetime", "inputtime"})     # role pól daty i godziny Chrome (nie pola tekstowe w zasadach)
+ZAPIS_CZASU = {"date": "RRRR-MM-DD", "time": "GG:MM", "datetime-local": "RRRR-MM-DDTGG:MM", "month": "RRRR-MM",
+               "week": "RRRR-Wnn"}
 MAKS_RAMEK = 20
 MAKS_MIGAWEK = 32
 MAKS_NAPIS = 300
@@ -245,6 +250,8 @@ KLAWISZE = {
     "space": (" ", "Space", 32, " "), "kp_space": (" ", "Space", 32, " "),
     "up": ("ArrowUp", "ArrowUp", 38, None), "down": ("ArrowDown", "ArrowDown", 40, None),
     "left": ("ArrowLeft", "ArrowLeft", 37, None), "right": ("ArrowRight", "ArrowRight", 39, None),
+    "arrowup": ("ArrowUp", "ArrowUp", 38, None), "arrowdown": ("ArrowDown", "ArrowDown", 40, None),
+    "arrowleft": ("ArrowLeft", "ArrowLeft", 37, None), "arrowright": ("ArrowRight", "ArrowRight", 39, None),
     "home": ("Home", "Home", 36, None), "end": ("End", "End", 35, None),
     "page_up": ("PageUp", "PageUp", 33, None), "pageup": ("PageUp", "PageUp", 33, None),
     "prior": ("PageUp", "PageUp", 33, None), "page_down": ("PageDown", "PageDown", 34, None),
@@ -273,9 +280,12 @@ UPRAWNIENIA_ODMOWA = ("geolocation", "notifications", "camera", "microphone", "c
                       "pointer-lock", "captured-surface-control", "speaker-selection")
 _LOS = random.Random()             # droga i odstępy kursora (droga_myszy)
 
-# JavaScript w odizolowanym świecie (strona go nie widzi ani nie podmieni). Opis elementu dla zasad.
+# JavaScript w odizolowanym świecie (strona go nie widzi ani nie podmieni). Opis elementu dla zasad. Część pola daty
+# albo godziny (dzień, minuta) leży w wewnętrznym drzewie przeglądarki pola <input>: jej nazwa, rodzaj i formularz są
+# cechami całego pola, więc zasady oceniają ją tak samo (ważność karty zostaje u właściciela).
 JS_OPIS = """function(){
-  const e = this, t = (e.tagName || '').toLowerCase(), a = n => (e.getAttribute && e.getAttribute(n)) || '';
+  const g = this.getRootNode && this.getRootNode().host, e = g && g.tagName === 'INPUT' ? g : this;
+  const t = (e.tagName || '').toLowerCase(), a = n => (e.getAttribute && e.getAttribute(n)) || '';
   const f = e.form || (e.closest && e.closest('form'));
   return {tag: t, typ: (a('type') || (t === 'input' ? 'text' : '')).toLowerCase(), nazwa: a('name'),
     autocomplete: a('autocomplete'), placeholder: a('placeholder'), edytowalny: !!e.isContentEditable,
@@ -284,7 +294,9 @@ JS_OPIS = """function(){
     tekst: t === 'label' ? String(e.innerText || '').slice(0, 300) : '',
     adres: String((e.ownerDocument && e.ownerDocument.URL) || '').split(/[?#]/)[0].slice(0, 300)};
 }"""
-JS_FORMULARZ = "function(){ return this.form || (this.closest && this.closest('form')) || null; }"
+JS_FORMULARZ = """function(){ const g = this.getRootNode && this.getRootNode().host;
+  const e = g && g.tagName === 'INPUT' ? g : this;
+  return e.form || (e.closest && e.closest('form')) || null; }"""
 JS_FOKUS = """function(){
   let e = document.activeElement;
   for (let i = 0; i < 32 && e && e.shadowRoot && e.shadowRoot.activeElement; i++) e = e.shadowRoot.activeElement;
@@ -292,35 +304,66 @@ JS_FOKUS = """function(){
   return e;
 }"""
 # Trafienie w pseudoelement (::before, ::after: kółko wyboru, ikona przycisku) to CSSPseudoElement bez parentNode;
-# kliknięcie dostaje jego element (`element`), więc od niego idziemy w górę.
-JS_ZAWIERA = """function(h){ for (let n = h && h.element && !h.nodeType ? h.element : h, i = 0; n && i < 4096; i++) {
-  if (n === this) return true; n = n.parentNode || (n.host || null); } return false; }"""
+# kliknięcie dostaje jego element (`element`), więc od niego idziemy w górę. Trafienie w część pola daty przeglądarka
+# oddaje jako całe pole <input>, więc ono też jest tą częścią.
+JS_ZAWIERA = """function(h){ const g = this.getRootNode && this.getRootNode().host;
+  for (let n = h && h.element && !h.nodeType ? h.element : h, i = 0; n && i < 4096; i++) {
+  if (n === this || (i === 0 && n === g && n.tagName === 'INPUT')) return true;
+  n = n.parentNode || (n.host || null); } return false; }"""
 # Pole wyboru (radio, checkbox) pod własnym kółkiem albo kwadratem strony: <input> ukryty, 0×0 albo przykryty swoją
 # etykietą. Klik w etykietę zaznacza pole, więc trafienie w nią to trafienie w pole, a pole bez widocznego obszaru
 # klikamy w jego widoczną etykietę.
-JS_ZAWIERA_Z_ETYKIETA = """function(h){ const cele = [this];
+JS_ZAWIERA_Z_ETYKIETA = """function(h){ const cele = [this], g = this.getRootNode && this.getRootNode().host;
   if (this.type === 'radio' || this.type === 'checkbox') cele.push(...Array.from(this.labels || []));
   for (let n = h && h.element && !h.nodeType ? h.element : h, i = 0; n && i < 4096; i++) {
-    if (cele.includes(n)) return true; n = n.parentNode || (n.host || null); } return false; }"""
+    if (cele.includes(n) || (i === 0 && n === g && n.tagName === 'INPUT')) return true;
+    n = n.parentNode || (n.host || null); } return false; }"""
 JS_ETYKIETA = """function(){ if (this.type !== 'radio' && this.type !== 'checkbox') return null;
   for (const e of Array.from(this.labels || [])) { const r = e.getBoundingClientRect();
     if (r.width >= 1 && r.height >= 1) return e; }
   return null; }"""
-JS_WARTOSC = """function(v){
-  const e = this, t = (e.tagName || '').toLowerCase();
+# Pole daty albo godziny; dla jego części (dzień, minuta) także jej wartość i zakres.
+JS_POLE_CZASU = """function(){
+  const g = this.getRootNode && this.getRootNode().host, czesc = !!g && g.tagName === 'INPUT', e = czesc ? g : this;
+  if (e.tagName !== 'INPUT' || !['date', 'time', 'datetime-local', 'month', 'week'].includes(e.type)) return null;
+  const n = k => { const v = parseInt(this.getAttribute('aria-value' + k), 10); return Number.isFinite(v) ? v : null; };
+  return {czesc, typ: e.type, min: n('min'), max: n('max'), teraz: n('now'),
+          tekst: czesc ? String(this.textContent || '').trim() : ''};
+}"""
+# Na części pola daty ustawia całe pole; data w złym zapisie nie czyści tego, co w polu było.
+JS_WARTOSC = """function(v, zapisy){
+  const g = this.getRootNode && this.getRootNode().host, e = g && g.tagName === 'INPUT' ? g : this;
+  const t = (e.tagName || '').toLowerCase();
   if (t === 'select') {
     const o = [...e.options].find(o => o.value === v || o.text.trim() === String(v).trim());
     if (!o) return {ok: false, powod: 'nie ma takiej opcji'};
     e.value = o.value;
   } else if ('value' in e && t !== 'button') {
-    const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value');
-    if (d && d.set) d.set.call(e, v); else e.value = v;
+    const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value'), byla = e.value;
+    const daj = w => { if (d && d.set) d.set.call(e, w); else e.value = w; };
+    daj(v);
+    const zapis = t === 'input' && zapisy[e.type];
+    if (zapis && v && !e.value) {
+      daj(byla);
+      return {ok: false, powod: 'pole przyjmuje tylko całą wartość w zapisie ' + zapis};
+    }
   } else return {ok: false, powod: 'element bez wartości'};
   e.dispatchEvent(new Event('input', {bubbles: true})); e.dispatchEvent(new Event('change', {bubbles: true}));
-  return {ok: true, wartosc: t === 'select' ? e.options[e.selectedIndex].text : String(e.value).slice(0, 200)};
+  return {ok: true, lista: t === 'select',
+          wartosc: t === 'select' ? e.options[e.selectedIndex].text : String(e.value).slice(0, 200)};
 }"""
-JS_WARTOSC_FOKUSU = """function(){ const e = this; return ('value' in e) ? String(e.value).slice(-400)
-  : (e.isContentEditable ? String(e.innerText).slice(-400) : null); }"""
+# Zaznacza niepustą zawartość pola hasła, żeby wpisany tekst ją zastąpił; w innych polach nic nie robi.
+JS_ZAZNACZ_HASLO = """function(){
+  if (String(this.type || '').toLowerCase() !== 'password' || !this.value) return false;
+  this.select();
+  return true;
+}"""
+# Komunikat strony, że login, hasło albo kod jest zły (PL i EN), w obu kolejnościach słów (składnia wspólna Pythona i JS)
+_DANE_LOGOWANIA = r"(?:login|has[łl][oa]|password|passcode|kod|code|e-?mail|username|credentials)"
+_ZLE = r"nieprawid[łl]ow|niepoprawn|b[łl][ęe]dn|incorrect|invalid|wrong"
+WZORZEC_ZLEGO_LOGOWANIA = (rf"{_DANE_LOGOWANIA}[^.!?]{{0,60}}(?:{_ZLE}|not match)"
+                           rf"|(?:{_ZLE}|(?:^|\W)z[łl][yea]\W)[^.!?]{{0,40}}{_DANE_LOGOWANIA}")
+ODMOWA_LOGOWANIA, DANE_LOGOWANIA = re.compile(WZORZEC_ZLEGO_LOGOWANIA, re.I), re.compile(_DANE_LOGOWANIA, re.I)
 JS_CECHY_HASLA = """function(){
   const e = this, a = n => (e.getAttribute && e.getAttribute(n)) || '';
   const ml = parseInt(a('maxlength'), 10), mnl = parseInt(a('minlength'), 10);
@@ -651,6 +694,7 @@ class Okno:
         self.laduje = 0.0                           # chwila startu ładowania głównej ramki (0: nie ładuje)
         self.stan: dict | None = None               # drzewo z ostatniej migawki albo paragonu: stan przed działaniem
         self.przed: dict = {}                       # liczniki sprzed działania (okna, pobrania)
+        self.odmowa_logowania = False               # ostatnie działanie pokazało komunikat o złym loginie, haśle albo kodzie
         self.gotowe = threading.Event()             # przygotowanie karty skończone (_przygotuj_cel): Fetch, Page, UA
         self.wlasciciel = None                      # klucz zadania agenta, które ma tę kartę (None: wolna)
         self.byly = None                            # ostatni właściciel: po zwolnieniu wraca do tej samej karty
@@ -1539,7 +1583,8 @@ class Sterownik:
             if ramka not in nazwy_pol:
                 nazwy_pol[ramka] = [_napis((n.get("name") or {}).get("value")).casefold() for n in po_id.values()
                                     if not n.get("ignored")
-                                    and rola_zasad(str((n.get("role") or {}).get("value") or "")) in INTERAKTYWNE]
+                                    and rola_zasad(str((n.get("role") or {}).get("value") or "")) in
+                                    INTERAKTYWNE | POLA_CZASU]
             szukany = tekst.casefold()
             return any(szukany in n for n in nazwy_pol[ramka])
 
@@ -1643,10 +1688,12 @@ class Sterownik:
                     el["frame"] = {"x": round(prost[0] * k), "y": round(prost[1] * k), "w": round(prost[2] * k),
                                    "h": round(prost[3] * k)}
                 wartosc = (wezel.get("value") or {}).get("value")
-                if wartosc not in (None, "") and rola not in ("password text",) and rola in INTERAKTYWNE:
+                if wartosc not in (None, "") and rola != "password text" and rola in INTERAKTYWNE | POLA_CZASU:
                     el["value"] = self._bez_karty(str(wartosc))[:200]
                 stany = [k for k in ("focused", "disabled", "required", "readonly", "expanded", "selected",
                                      "modal") if wlasnosci.get(k) is True]
+                if wlasnosci.get("pressed") in ("true", True):
+                    stany.append("pressed")
                 if wlasnosci.get("checked") in ("true", "mixed", True) or etykieta and etykieta_zaznaczona(sesja, bid):
                     stany.append("checked")
                 if wlasnosci.get("multiline") is True:
@@ -1695,6 +1742,8 @@ class Sterownik:
                      and w_widoku(s["prost"]) and (s["el"]["role"] in INTERAKTYWNE or s["el"]["role"] in TEKSTOWE
                                                     or s["el"]["role"] in ("static", "image"))]
         pominiete = self._zasloniete(okno, snapy, przes, sesja_wlasciciela, surowe, kandydaci) if zasloniete else set()
+        if zasloniete:                               # migawka dla agenta; stan do paragonu położenia nie potrzebuje
+            dowod.opisz_polozenie(surowe, sz, wy, pominiete)
         warstwy, widok, poza = [], [], []
         for i in kolejnosc:
             s = surowe[i]
@@ -1988,7 +2037,7 @@ class Sterownik:
             el["element_token"] = f"{sid}:{el['element_index']}"
         with self._lock:
             self._migawki[sid] = {"okno": okno.nr, "mapa": mapa, "czas": time.monotonic(),
-                                  "role": {el["element_index"]: (el["role"], el["label"]) for el in elementy}}
+                                  "elementy": {el["element_index"]: el for el in elementy}}
             while len(self._migawki) > MAKS_MIGAWEK:
                 self._migawki.popitem(last=False)
         return sid
@@ -2152,6 +2201,7 @@ class Sterownik:
         """Tuż przed wejściem: obserwator zmian DOM, liczniki okien i pobrań oraz stan strony do paragonu (świeży
         stan z ostatnich STAN_WAZNY s, np. migawka wejścia sprzed kliknięcia elementem, zostaje)."""
         okno.przed = {"okna": len(self.okna()), "pobrania": self._pobrania_start, "czas": time.monotonic()}
+        okno.odmowa_logowania = False
         if okno.dialog:
             return
         self._cisza(okno, zeruj=True)
@@ -2203,6 +2253,9 @@ class Sterownik:
         if nowy is None or stary is None:
             return "unverifiable", tekst
         dodane, usuniete = nowy["klucze"] - stary["klucze"], stary["klucze"] - nowy["klucze"]
+        # tylko po formularzu z hasłem, loginem albo kodem: podpowiedź na nowo otwartej stronie to nie odmowa
+        okno.odmowa_logowania = any(ODMOWA_LOGOWANIA.search(k[1]) for k in dodane) and any(
+            k[0] == "password text" or k[0] == "entry" and DANE_LOGOWANIA.search(k[1]) for k in stary["klucze"])
         czesci = []
         if nowy["url"] != stary["url"]:
             czesci.append(f"adres: {self._bez_hasla(nowy['url'].split('://', 1)[-1])}"[:160])
@@ -2642,10 +2695,10 @@ class Sterownik:
                 return -1.0, -1.0, ("pasek", None, None)
             if bid is None:
                 raise BladSterownika("cel", "ten element nie ma węzła strony")
-            if nazwa == "set_value":                     # wartość bez kliknięcia: punkt niepotrzebny
-                return -1.0, -1.0, (sesja, bid, ramka)
             if przed:
                 self._przed(okno)
+            if nazwa == "set_value":                     # wartość bez kliknięcia: punkt niepotrzebny
+                return -1.0, -1.0, (sesja, bid, ramka)
             punkt = self._srodek(okno, sesja, bid, ramka)
             if przed:
                 self._przewiniecie_stanu(okno)       # przewinięcie do elementu to nie efekt działania
@@ -2790,7 +2843,8 @@ class Sterownik:
                 nr = w_migawce.get((ts, n.get("backendDOMNodeId")))
                 if nr is not None:
                     opis["element_index"] = nr
-                    opis["rola"], opis["napis"] = m["role"].get(nr, ("", ""))
+                    el = m["elementy"].get(nr) or {}
+                    opis["rola"], opis["napis"] = el.get("role") or "", el.get("label") or ""
                     break
                 if not opis["rola"] and not n.get("ignored") and r not in POMIJANE:
                     opis["rola"] = rola_zasad(r)
@@ -2825,15 +2879,15 @@ class Sterownik:
             return False
 
     def _klawisz(self, okno: Okno, nazwa: str, mody: list) -> None:
-        maska, wcisniete = 0, []
+        """Klawisz z modyfikatorami. Nieznany klawisz odpada przed pierwszym zdarzeniem, a modyfikatory puszczamy także
+        po błędzie: strona nie zostaje z wciśniętym Ctrl."""
+        maska, modyfikatory = 0, []
         for m in mody:
             info = MODYFIKATORY.get(str(m).strip().lower())
-            if info and info[0] not in [w[0] for w in wcisniete]:
+            if info and not maska & info[0]:
                 maska |= info[0]
-                self._wejscie(okno, "Input.dispatchKeyEvent", {"type": "rawKeyDown", "key": info[1], "code": info[2],
-                                                               "windowsVirtualKeyCode": info[3], "modifiers": maska})
-                wcisniete.append(info)
-        k = str(nazwa).strip()
+                modyfikatory.append(info)
+        k = str(nazwa).strip() or ("space" if nazwa else "")          # sama spacja to klawisz `space`
         info = KLAWISZE.get(k.lower())
         if info is None and len(k) == 1:
             znak = k
@@ -2849,15 +2903,24 @@ class Sterownik:
                      "windowsVirtualKeyCode": vk, "modifiers": maska}
         if drukuje:
             zdarzenie.update(text=tekst, unmodifiedText=tekst)
-        self._wejscie(okno, "Input.dispatchKeyEvent", zdarzenie)
-        if not okno.dialog:
-            self._wejscie(okno, "Input.dispatchKeyEvent", {"type": "keyUp", "key": key, "code": code,
-                                                           "windowsVirtualKeyCode": vk, "modifiers": maska})
-        for info in reversed(wcisniete):
-            maska &= ~info[0]
+        trzymane, wcisniete = 0, []
+        try:
+            for info in modyfikatory:
+                trzymane |= info[0]
+                wcisniete.append(info)
+                self._wejscie(okno, "Input.dispatchKeyEvent", {"type": "rawKeyDown", "key": info[1], "code": info[2],
+                                                               "windowsVirtualKeyCode": info[3], "modifiers": trzymane})
+            self._wejscie(okno, "Input.dispatchKeyEvent", zdarzenie)
             if not okno.dialog:
-                self._wejscie(okno, "Input.dispatchKeyEvent", {"type": "keyUp", "key": info[1], "code": info[2],
-                                                               "windowsVirtualKeyCode": info[3], "modifiers": maska})
+                self._wejscie(okno, "Input.dispatchKeyEvent", {"type": "keyUp", "key": key, "code": code,
+                                                               "windowsVirtualKeyCode": vk, "modifiers": maska})
+        finally:
+            for info in reversed(wcisniete):
+                trzymane &= ~info[0]
+                if not okno.dialog:
+                    self._wejscie(okno, "Input.dispatchKeyEvent", {
+                        "type": "keyUp", "key": info[1], "code": info[2], "windowsVirtualKeyCode": info[3],
+                        "modifiers": trzymane})
 
     def _obsluz_dialog(self, okno: Okno, przyjmij: bool) -> dict:
         d = okno.dialog or {}
@@ -2911,8 +2974,11 @@ class Sterownik:
         okno.pasek = None                              # klik w stronę: fokus wraca do strony
         mody = self._mody(args.get("modifier") or args.get("modifiers"))
         x, y = self._dojedz(okno, el, x, y)
+        stan = (self._odczyt_pola(okno, el) or {}) if el and przycisk == "left" and ile == 1 else {}
         self._mysz(okno, x, y, przycisk, ile, mody, cel=el)
-        return self._po_dzialaniu(okno, f"{nazwa} ({przycisk}) w {round(x)},{round(y)}", delivery)
+        tekst = f"{nazwa} ({przycisk}) w {round(x)},{round(y)}"
+        wynik = self._po_dzialaniu(okno, tekst, delivery)
+        return self._z_dowodem(wynik, tekst, self._dowod_stanu(okno, el, stan)) if stan.get("co") else wynik
 
     def drag(self, args: dict) -> dict:
         okno = self._okno_z(args)
@@ -2959,14 +3025,73 @@ class Sterownik:
         return self._po_dzialaniu(okno, f"przewinięcie {kierunek} ×{ile}", str(args.get("delivery_mode")
                                                                               or "background"))
 
-    def _wartosc_fokusu(self, okno: Okno) -> str | None:
-        el = self._element_fokusu(okno)
-        if not el:
+    # ------------------------------------------------------------------ dowód skutku (dowod.py)
+
+    def _z_elementu(self, okno: Okno, cel: tuple | None, js: str) -> Any:
+        """Wynik `js` na elemencie strony `cel`; None, gdy to nie element strony albo nie da się go odczytać."""
+        if not cel or cel[0] in ("pasek", "dialog") or cel[1] is None or okno.dialog:
             return None
         try:
-            return self._js(el[0], self._obiekt(okno, *el), JS_WARTOSC_FOKUSU)
+            return self._js(cel[0], self._obiekt(okno, *cel), js)
         except (cdp.BladCDP, BladSterownika):
             return None
+
+    def _odczyt_pola(self, okno: Okno, cel: tuple | None) -> dict | None:
+        """Treść i stan elementu w jednej chwili (dowod.JS_POLE)."""
+        return self._z_elementu(okno, cel, dowod.JS_POLE)
+
+    def _dowod_wpisu(self, pole: dict | None, chciane: str, dopisek: bool = False) -> dict | None:
+        """Czy pole ma wpisaną treść. `dopisek`: tekst dopisany do tego, co już było, też się liczy; `exact` mówi, czy
+        pole ma tylko wpisany tekst. None: elementu nie da się odczytać. Hasła, karty i kodu dowód nie pokazuje."""
+        jest = (pole or {}).get("wartosc")
+        if jest is None:
+            return None
+        if pole["haslo"]:
+            zgodne = dowod.TA if jest == chciane else dowod.INNA
+        else:
+            zgodne = dowod.zgodnosc(chciane, jest)
+        widac = not pole["tajne"] and self._bez_karty(jest) == jest
+        pokazane = "jest puste" if not _napis(jest) else f"ma „{_napis(jest)[:200]}”" if widac else "ma inną treść"
+        if zgodne == dowod.TA:
+            ok, tekst = True, "pole ma wpisaną treść"
+        elif zgodne == dowod.INNY_ZAPIS:
+            ok, tekst = True, "pole ma wpisaną treść w zapisie strony" + (f": „{_napis(jest)[:200]}”" if widac else "")
+        elif zgodne == dowod.Z_RESZTA and dopisek:
+            ok, tekst = True, (f"pole {pokazane}, razem z wcześniejszą treścią" if widac
+                               else "pole ma też wcześniejszą treść")
+        else:
+            ok, tekst = False, f"pole {pokazane}, a nie to, co miało być wpisane"
+        return {"confirmed": ok, "text": tekst, "exact": zgodne in (dowod.TA, dowod.INNY_ZAPIS)}
+
+    def _dowod_stanu(self, okno: Okno, cel: tuple, przed: dict) -> dict | None:
+        """Dowód kliknięcia elementu ze stanem (pole wyboru, przełącznik, karta, sekcja). Pole wyboru, które nie zmieniło
+        stanu, to działanie bez skutku; opcja, karta i sekcja mogły stać tak od początku, więc wtedy decyduje zmiana
+        strony (None)."""
+        po = self._odczyt_pola(okno, cel) or {}
+        co, stary, nowy = przed["co"], przed["stan"], po.get("stan")
+        if po.get("co") != co:
+            return None
+        tekst = dowod.nazwa_stanu(co, nowy)
+        if nowy != stary:
+            return {"confirmed": True, "text": f"stan: {tekst}, przedtem {dowod.nazwa_stanu(co, stary)}", "state": nowy}
+        if co == "radio" and nowy:
+            return {"confirmed": True, "text": f"stan: {tekst}, tak jak przedtem", "state": nowy}
+        if co == "checked":
+            return {"confirmed": False, "text": f"stan się nie zmienił: {tekst}", "state": nowy}
+        return None
+
+    def _z_dowodem(self, wynik: dict, opis: str, dowod_elementu: dict | None) -> dict:
+        """Dokłada dowód do wyniku działania. Odczyt elementu wygrywa z porównaniem stron: zmiana gdzie indziej na
+        stronie nie potwierdza wpisu, a pole z wpisaną treścią potwierdza go bez innej zmiany."""
+        if dowod_elementu is None or wynik.get("isError"):
+            return wynik
+        sc = wynik["structuredContent"]
+        poczatek = sc["message"] if sc.get("effect") == "confirmed" else opis
+        tekst = self._bez_hasla(f"{poczatek}; {dowod_elementu['text']}")
+        sc.update(effect="confirmed" if dowod_elementu["confirmed"] else "suspected_noop", message=tekst,
+                  proof=dowod_elementu)
+        wynik["content"][0]["text"] = tekst
+        return wynik
 
     def type_text(self, args: dict) -> dict:
         okno = self._okno_z(args)
@@ -2985,6 +3110,10 @@ class Sterownik:
             if el is not None and el[0] == "pasek":
                 okno.pasek = ""                        # klik w pasek zaznacza adres, tekst go zastępuje
                 return self._pisz_w_pasek(okno, tekst, delivery)
+            pole = None if "\n" in tekst or "\r" in tekst else self._z_elementu(okno, el, JS_POLE_CZASU)
+            if pole:                                   # pole daty nie przyjmuje tekstu, tylko cyfry w częściach albo całość
+                okno.pasek = None
+                return self._ustaw_wartosc(okno, el, pole, tekst, delivery)
             okno.pasek = None
             x, y = self._dojedz(okno, el, x, y)
             self._mysz(okno, x, y, cel=el)
@@ -2999,25 +3128,26 @@ class Sterownik:
                 self._sprawdz_fokus(okno)
                 if okno.pasek is not None:
                     return self._pisz_w_pasek(okno, tekst, delivery)
-        linie = re.split(r"(\r\n|\n|\r)", tekst)
-        for czesc in linie:
+        tresc = tekst.rstrip("\r\n")
+        cel = (self._element_fokusu(okno) or None) if tresc else None
+        # pole hasła pokazuje kropki, więc dopisku do starego hasła nie widać: wpisanie zawsze zastępuje całość
+        zastapione = self._z_elementu(okno, cel, JS_ZAZNACZ_HASLO) is True
+        przed_enterem, wpisane = None, 0
+        for czesc in re.split(r"(\r\n|\n|\r)", tekst):
             if czesc in ("\r\n", "\n", "\r"):
+                if tresc and wpisane == len(tresc) and przed_enterem is None:
+                    # Enter na końcu może wysłać formularz i wyczyścić pole, więc treść czytamy tuż przed nim
+                    przed_enterem = self._odczyt_pola(okno, cel)
                 self._klawisz(okno, "Return", [])
                 if okno.dialog:
                     break
             elif czesc:
                 self._wejscie(okno, "Input.insertText", {"text": czesc})
-        ostatni = next((c for c in reversed(linie) if c not in ("\r\n", "\n", "\r") and c), "")
-        wartosc = self._wartosc_fokusu(okno) if ostatni and not okno.dialog else None
-        potwierdzone = wartosc is not None and ostatni and ostatni in wartosc
-        wynik = self._po_dzialaniu(okno, f"wpisano {len(tekst)} znaków", str(args.get("delivery_mode")
-                                                                                or "background"))
-        if potwierdzone and not wynik.get("isError"):
-            sc = wynik["structuredContent"]
-            if sc["effect"] != "confirmed":               # np. pole hasła: wartości nie ma w drzewie
-                sc["message"] = wynik["content"][0]["text"] = f"wpisano {len(tekst)} znaków; wartość pola sprawdzona"
-            sc["effect"] = "confirmed"                     # wartość pola sprawdzona wprost
-        return wynik
+            wpisane += len(czesc)
+        opis = f"wpisano {len(tekst)} znaków{' w miejsce starego hasła' if zastapione else ''}"
+        wynik = self._po_dzialaniu(okno, opis, delivery)
+        pole = self._odczyt_pola(okno, cel) if tresc == tekst else przed_enterem
+        return self._z_dowodem(wynik, opis, self._dowod_wpisu(pole, tresc, dopisek=True) if tresc else None)
 
     def press_key(self, args: dict, hotkey: bool = False) -> dict:
         okno = self._okno_z(args)
@@ -3065,21 +3195,63 @@ class Sterownik:
 
     def set_value(self, args: dict) -> dict:
         okno = self._okno_z(args)
-        _, _, el = self._punkt_celu(okno, args, "set_value")
+        _, _, el = self._punkt_celu(okno, args, "set_value", przed=True)
         if el is not None and el[0] == "pasek":
             okno.pasek = re.sub(r"[\r\n]+", " ", str(args.get("value") or ""))
             return _wynik("pasek adresu: adres wpisany (Enter przechodzi)", effect="confirmed", path="cdp")
         if el is None or el[0] == "dialog":
             return _blad("cel", "set_value wymaga elementu strony (element_token)")
-        sesja, bid, ramka = el
+        wartosc = args.get("value")
+        return self._ustaw_wartosc(okno, el, self._z_elementu(okno, el, JS_POLE_CZASU),
+                                   "" if wartosc is None else str(wartosc),
+                                   str(args.get("delivery_mode") or "background"))
+
+    def _ustaw_wartosc(self, okno: Okno, el: tuple, pole: dict | None, wartosc: str, delivery: str) -> dict:
+        """Wartość elementu `el`. `pole`: cechy pola daty albo godziny (JS_POLE_CZASU), gdy to ono: jego część przyjmuje
+        swoją liczbę albo całą wartość pola."""
+        if pole and pole["czesc"] and "-" not in wartosc and ":" not in wartosc:
+            return self._wpisz_czesc_czasu(okno, el, pole, wartosc.strip(), delivery)
         try:
-            wynik = self._js(sesja, self._obiekt(okno, sesja, bid, ramka), JS_WARTOSC,
-                             str(args.get("value") or "")) or {}
+            wynik = self._js(el[0], self._obiekt(okno, *el), JS_WARTOSC, wartosc, {"value": ZAPIS_CZASU}) or {}
         except BladSterownika as e:
             return _blad(e.kod, e.tekst)
         if not wynik.get("ok"):
             return _blad("set_value", f"set_value: {wynik.get('powod') or 'nie udało się'}")
-        return _wynik(f"wartość ustawiona: {wynik.get('wartosc')}", effect="confirmed", path="cdp")
+        po = self._po_dzialaniu(okno, "wartość ustawiona", delivery)
+        # lista wyboru przyjmuje też wartość opcji, a pokazuje jej napis; data z godziną po spacji staje się tą z „T”
+        chciane = str(wynik.get("wartosc") or "") if wynik.get("lista") else (
+            wartosc.strip().replace(" ", "T") if pole else wartosc)
+        return self._z_dowodem(po, "wartość ustawiona", self._dowod_wpisu(self._odczyt_pola(okno, el), chciane))
+
+    def _wpisz_czesc_czasu(self, okno: Okno, el: tuple, pole: dict, wartosc: str, delivery: str) -> dict:
+        """Dzień, miesiąc, godzina albo AM/PM pola daty: klik w tę część i klawisze, jak z klawiatury."""
+        cala = ZAPIS_CZASU[pole["typ"]]
+        dol, gora = pole["min"] or 0, pole["max"] or 0
+        liczba = int(wartosc) if re.fullmatch(r"[0-9]{1,6}", wartosc) else None
+        if liczba is not None and gora > 2 and dol <= liczba <= gora:
+            klawisze = f"{liczba:0{4 if gora > 999 else 2}d}"
+        elif liczba is None and wartosc.lower() in ("am", "pm") and gora <= 2:
+            klawisze = wartosc[0].lower()
+        else:
+            zakres = f"liczby od {dol} do {gora}" if gora > 2 else "AM albo PM"
+            return _blad("set_value", f"set_value: ta część pola przyjmuje {zakres}, a nie „{wartosc[:60]}”; ustaw całą "
+                                      f"wartość ({cala})")
+        x, y = self._srodek(okno, *el)
+        self._przewiniecie_stanu(okno)
+        x, y = self._dojedz(okno, el, x, y)
+        self._mysz(okno, x, y, cel=el)
+        self._fokus_po_kliknieciu(okno, el, x, y)
+        for k in klawisze:
+            self._klawisz(okno, k, [])
+        po = self._po_dzialaniu(okno, "wartość ustawiona", delivery)
+        teraz = self._z_elementu(okno, el, JS_POLE_CZASU) or {}
+        tekst = str(teraz.get("tekst") or "")
+        ok = teraz.get("teraz") == liczba if liczba is not None else tekst.lower() == wartosc.lower()
+        calosc = (self._odczyt_pola(okno, el) or {}).get("wartosc")
+        opis = (f"ta część pola ma „{tekst}”, " + (f"całe pole ma „{calosc}”" if calosc
+                                                   else "całe pole jest jeszcze niepełne") if ok else
+                f"ta część pola ma „{tekst}”, a nie „{wartosc}”; ustaw całą wartość ({cala})")
+        return self._z_dowodem(po, "wartość ustawiona", {"confirmed": ok, "text": opis, "exact": ok})
 
     def _karta_z_sejfu(self, nazwa) -> dict:
         """Wpis karty `<sejf_kart>/<nazwa>.json` ({"numer", "waznosc": "MM/RR", "cvc", "imie"?}) sprawdzony;
@@ -3518,7 +3690,7 @@ class Sterownik:
         self._wpisane_hasla.add(haslo)
         okno.pasek = None
         self._przed(okno)
-        potwierdzone = True
+        odczyty = []                                   # czy każde pole ma to hasło (None: nie da się odczytać)
         for cel, _, _ in pola:
             x, y = self._dojedz(okno, cel, *self._srodek(okno, *cel))
             self._mysz(okno, x, y, cel=cel)
@@ -3531,23 +3703,18 @@ class Sterownik:
             for znak in haslo:
                 self._wejscie(okno, "Input.insertText", {"text": znak})
                 time.sleep(_LOS.uniform(0.01, 0.03))
-            try:
-                wartosc = self._js(cel[0], self._obiekt(okno, *cel), JS_WARTOSC_FOKUSU)
-                if wartosc != haslo:
-                    potwierdzone = False
-                wartosc = None
-            except (cdp.BladCDP, BladSterownika):
-                potwierdzone = False
+            pole = self._odczyt_pola(okno, cel)
+            odczyty.append(None if pole is None else pole["wartosc"] == haslo)
         tekst = (f"hasło do {domena_sejfu} ({'nowe, wygenerowane i zapisane w sejfie' if nowe else 'z sejfu'}) wpisane "
                  f"w {len(pola)} {'pole' if len(pola) == 1 else 'pola'} hasła; właściciel odczyta je poleceniem "
                  f"`jarvo komputer hasla {domena_sejfu}`")
         wynik = self._po_dzialaniu(okno, tekst, str(args.get("delivery_mode") or "background"))
-        if potwierdzone and not wynik.get("isError"):
-            sc = wynik["structuredContent"]
-            if sc.get("effect") != "confirmed":
-                sc["message"] = wynik["content"][0]["text"] = f"{tekst}; wartość pola sprawdzona"
-            sc["effect"] = "confirmed"
-        return wynik
+        if False in odczyty:
+            stan = {"confirmed": False, "text": "pole hasła ma inną treść niż hasło z sejfu (strona je zmieniła albo "
+                                                "obcięła)", "exact": False}
+        else:
+            stan = None if None in odczyty else {"confirmed": True, "text": "wartość pola sprawdzona", "exact": True}
+        return self._z_dowodem(wynik, tekst, stan)
 
     def launch_app(self, args: dict, wl=None) -> dict:
         """Adresy w nowych kartach. Karta powstaje pusta, a adres dostaje (Page.navigate) dopiero po przygotowaniu
@@ -4071,6 +4238,7 @@ class Sterownik:
         linie = [f"{len(elementy)} elements", f'- AXWindow "{tytul}"']
         linie += [f"{'  ' * (int(el.get('depth') or 0) + 1)}- {'*' if el.get('element_index') in nowe else ''}"
                   f"[{el.get('element_index')}] {el.get('role')} \"{str(el.get('label') or '')[:80]}\""
+                  + (f" ({el['near']})" if el.get("near") else "")
                   + (" (offscreen)" if "offscreen" in (el.get("states") or ()) else "") for el in elementy[:400]]
         return linie
 
@@ -4136,8 +4304,10 @@ class Sterownik:
 
     def _czekaj(self, okno: Okno, tekst: str, znika: bool, adres: str, limit: float) -> tuple[bool, float, str]:
         """Warunek wait_for sprawdzany w sterowniku co CO_ILE_WARUNEK s, najwyżej `limit` s: (spełniony, ile s,
-        opis wyniku). Okno JavaScript kończy czekanie (strona stoi, dopóki ktoś go nie zamknie)."""
-        start = time.monotonic()
+        opis wyniku). Okno JavaScript kończy czekanie (strona stoi, dopóki ktoś go nie zamknie), tak samo nowy komunikat
+        strony o złym loginie, haśle albo kodzie. Komunikat sprzed ostatniego działania go nie kończy, dopóki nie zniknie
+        i nie wróci."""
+        start, nowa_odmowa = time.monotonic(), okno.odmowa_logowania
         while True:
             if adres:
                 self._odswiez_tytul(okno)
@@ -4160,6 +4330,12 @@ class Sterownik:
                 if okno.dialog:
                     opis += "; strona czeka na okno JavaScript (zrób get_window_state)"
                 return False, ile, opis
+            if not znika:
+                odmowa = self._jest_tekst(okno, WZORZEC_ZLEGO_LOGOWANIA, JS_JEST_WZORZEC)
+                if odmowa and nowa_odmowa and not okno.dialog:
+                    return False, ile, ("strona pokazała odmowę: zły login, hasło albo kod; sprawdź je i wpisz od nowa, "
+                                        "zamiast dalej czekać")
+                nowa_odmowa = nowa_odmowa or odmowa is False
             time.sleep(CO_ILE_WARUNEK)
 
     def wait_for(self, args: dict) -> dict:
@@ -4207,20 +4383,22 @@ class Sterownik:
             sc["message"] = wynik_dzialania["content"][0]["text"] = f"{tekst}; strona wczytana od nowa, bez zmian"
         return wynik_dzialania
 
-    def _plan_paczki(self, args: dict) -> tuple[list[dict], dict | None, bool]:
+    def _plan_paczki(self, args: dict) -> tuple[list[dict], dict | None, str]:
         """Kroki paczki sprawdzone przed pierwszym (zły krok 4 nic nie zmienia): [{"tool" (None: sam wait_for),
         "args", "czekaj" (warunek wait_for przed działaniem), "szukaj" (napis, rola, limit s: cel napisem)}],
-        obserwacja na końcu (argumenty get_window_state albo None) i czy zwykły błąd kroku zatrzymuje paczkę
-        (`stop_on`). Domyślne `pid`, `window_id` i `session` paczki dostaje każdy krok, `delivery_mode` i `snapshot_id`
-        (do `element_index`) kroki z celem. Cel napisem: `name` (cua-driver) albo `text` (poza type_text, gdzie
+        obserwacja na końcu (argumenty get_window_state albo None) i co poza odmową zasad zatrzymuje paczkę (`stop_on`:
+        `error` krok nieudany, `unconfirmed` także krok bez potwierdzonego skutku). Domyślne `pid`, `window_id`
+        i `session` paczki dostaje każdy krok, `delivery_mode` i `snapshot_id` (do `element_index`) kroki z celem. Cel
+        napisem: `name` (cua-driver) albo `text` (poza type_text, gdzie
         `text` to wpisywany tekst), opcjonalnie `role`; nie razem z numerem ani punktem."""
         kroki = args.get("steps")
         if not isinstance(kroki, list) or not 1 <= len(kroki) <= MAKS_KROKOW:
             raise BladSterownika("invalid_batch", f"`steps`: lista od 1 do {MAKS_KROKOW} kroków")
         stop = args.get("stop_on", "error")
-        if stop not in ("error", "refusal"):
-            raise BladSterownika("invalid_batch", "`stop_on`: error (domyślnie: każdy nieudany krok zatrzymuje paczkę) "
-                                                  "albo refusal (tylko odmowa twardych zasad)")
+        if stop not in ("error", "unconfirmed", "refusal"):
+            raise BladSterownika("invalid_batch", "`stop_on`: error (domyślnie: każdy nieudany krok zatrzymuje paczkę), "
+                                                  "unconfirmed (także krok bez potwierdzonego skutku) albo refusal "
+                                                  "(tylko odmowa twardych zasad)")
         obs = args.get("observe")
         if obs is None or obs is False:
             obserwacja = None
@@ -4296,7 +4474,7 @@ class Sterownik:
                 limit = CZAS_SZUKANIA if ms is None else min(float(ms) / 1000, CZAS_SZUKANIA_MAKS)
                 szukaj = (_napis(wzor)[:MAKS_NAPIS], (rola or "").strip().lower(), limit)
             plan.append({"tool": nazwa, "args": a, "czekaj": czekaj, "szukaj": szukaj})
-        return plan, obserwacja, stop == "error"
+        return plan, obserwacja, stop
 
     def _cel_napisem(self, okno: Okno, wzor: str, rola: str, limit: float,
                      wykonaj: Callable[[str, dict], dict]) -> tuple[dict | None, dict]:
@@ -4328,12 +4506,10 @@ class Sterownik:
                 e = pasujace[0]
                 token = e.get("element_token") if isinstance(e.get("element_token"), str) and e.get(
                     "element_token") else f"{sid}:{e['element_index']}"
-                return {"element_token": token}, {"element_index": e["element_index"], "role": e.get("role"),
-                                                  "label": str(e.get("label") or "")[:120], "snapshot_id": sid}
+                return {"element_token": token}, {**self._cel_raportu(e), "snapshot_id": sid}
             if pasujace:
-                kandydaci = [{"element_index": e["element_index"], "role": e.get("role"),
-                              "label": str(e.get("label") or "")[:80]} for e in pasujace[:KANDYDACI]]
-                lista = ", ".join(f"[{k['element_index']}] {k['role']} „{k['label'][:40]}”" for k in kandydaci)
+                kandydaci = [self._cel_raportu(e) for e in pasujace[:KANDYDACI]]
+                lista = ", ".join(f"[{k['element_index']}] {dowod.opis_elementu(k)}" for k in kandydaci)
                 return None, {"code": "cel_niejednoznaczny", "snapshot_id": sid, "kandydaci": kandydaci,
                               "message": f"„{wzor[:60]}” pasuje do {len(pasujace)} elementów ({lista}"
                                          f"{', …' if len(pasujace) > KANDYDACI else ''}); nic nie zrobione: wskaż "
@@ -4344,6 +4520,24 @@ class Sterownik:
                               "message": f"żaden element{' z rolą ' + rola if rola else ''} nie ma napisu "
                                          f"„{wzor[:60]}” (szukane {limit:.1f} s); nic nie zrobione"}
             time.sleep(0.3)
+
+    @staticmethod
+    def _cel_raportu(el: dict) -> dict:
+        """Element w raporcie kroku: numer, rola, napis i położenie, gdy sam napis go nie wskazuje."""
+        return {"element_index": el["element_index"], "role": el.get("role"), "label": str(el.get("label") or "")[:120],
+                **({"near": el["near"]} if el.get("near") else {})}
+
+    def _cel_numerem(self, a: dict) -> dict | None:
+        """Element wskazany numerem albo tokenem, z migawki, z której jest ten numer: co klikamy, widać też w raporcie."""
+        sid, _, nr = str(a["element_token"]).rpartition(":") if a.get("element_token") else (
+            str(a.get("snapshot_id") or ""), "", a.get("element_index"))
+        with self._lock:
+            m = self._migawki.get(sid)
+        try:
+            el = m["elementy"].get(int(nr)) if m else None
+        except (TypeError, ValueError):
+            return None
+        return {**self._cel_raportu(el), "snapshot_id": sid} if el else None
 
     def _krok_paczki(self, i: int, krok: dict, start: float,
                      wykonaj: Callable[[str, dict], dict], wl=None) -> tuple[dict, str]:
@@ -4366,6 +4560,9 @@ class Sterownik:
         if okno is None:
             return blad("find", "okno", "nie ma takiego okna przeglądarki; zrób list_windows")
         raport["window_id"] = okno.nr
+        if krok["czekaj"] and wl is not None and not self.nalezy(okno.nr, wl):
+            # działanie kroku ocenia `wykonaj`, ale samo czekanie czyta adres i treść strony już tutaj
+            return blad("find", "cudze_okno", CUDZE_OKNO, next_step="fresh_state")
         cel = ""
         try:
             if krok["czekaj"]:
@@ -4374,15 +4571,19 @@ class Sterownik:
                 if not ok:
                     return blad("wait_for", "czas_minal", f"po {ile:.1f} s {opis}")
                 if nazwa is None:
-                    raport.update(ok=True, message=f"{opis} (po {ile:.1f} s)")
-                    return raport, f"{i + 1}. wait_for: {raport['message']}"
+                    raport.update(ok=True, message=f"{opis} (po {ile:.1f} s)",
+                                  proof={"confirmed": True, "text": "warunek spełniony"})
+                    return raport, f"{i + 1}. wait_for: {dowod.z_werdyktem(raport['message'], raport['proof'])}"
             if krok["szukaj"]:
                 znaleziony, opis_celu = self._cel_napisem(okno, *krok["szukaj"], wykonaj)
                 if znaleziony is None:
                     return blad("find", opis_celu.pop("code"), opis_celu.pop("message"), **opis_celu)
                 a.update(znaleziony)
+            else:
+                opis_celu = self._cel_numerem(a)
+            if opis_celu:
                 raport["target"] = opis_celu
-                cel = f" [{opis_celu['element_index']}] {opis_celu['role']} „{self._bez_hasla(opis_celu['label'])[:60]}”"
+                cel = self._bez_hasla(f" [{opis_celu['element_index']}] {dowod.opis_elementu(opis_celu)}")
             wynik = wykonaj(nazwa, a)
         except BladSterownika as e:
             return blad("action", e.kod, e.tekst, **e.dane)
@@ -4397,7 +4598,10 @@ class Sterownik:
         for k in ("effect", "code", "rule", "decision", "next_step", "zasloniety_przez", "dialog", "bank_po_kliku"):
             if k in sc:
                 raport[k] = sc[k]
-        if not ok:
+        if ok:
+            raport["proof"] = sc.get("proof") or dowod.dowod_strony(sc.get("effect"))
+            tekst = dowod.z_werdyktem(tekst, raport["proof"])
+        else:
             raport["phase"] = "action"
         return raport, f"{i + 1}. {nazwa}{cel}: {'' if ok else 'BŁĄD ' + str(sc.get('code') or 'blad') + ': '}{tekst}"
 
@@ -4406,13 +4610,15 @@ class Sterownik:
         i CZAS_PACZKI s). Każdy krok, także migawka do celu napisem i obserwacja na końcu, idzie przez `wykonaj`:
         w usłudze to wejście, czyli ta sama droga co pojedyncze wywołanie (twarde zasady na stronie po poprzednim
         kroku, świeży element, dziennik, ukrywanie sekretów). Odmowa zasad (`decision` w wyniku kroku: czlowiek,
-        odmowa, wstrzymane) zatrzymuje paczkę zawsze, a zwykły błąd kroku przy `stop_on: error` (domyślnie); kroki
-        po zatrzymaniu nie idą. Wynik: wiersz z paragonem na krok, structuredContent {ok, total, executed,
-        failed_step, steps, observation}; przy zatrzymaniu `code`, `rule`, `decision` i `next_step` kroku na
-        wierzchu (np. wymaga_czlowieka). `observe`: migawka okna po ostatnim kroku z `*` przy elementach, których
+        odmowa, wstrzymane) zatrzymuje paczkę zawsze, tak samo pole, które po wpisie ma inną treść niż wpisana
+        (dowod.zly_wpis); zwykły błąd kroku przy `stop_on: error` (domyślnie), a krok bez potwierdzonego skutku przy
+        `unconfirmed`. Kroki po zatrzymaniu nie idą. Każdy krok ma `proof` (co potwierdził odczyt pola albo strony),
+        a `unconfirmed` w wyniku to numery kroków bez potwierdzenia. Wynik: wiersz z paragonem na krok,
+        structuredContent {ok, total, executed, failed_step, unconfirmed, steps, observation}; przy zatrzymaniu `code`,
+        `rule`, `decision` i `next_step` kroku na wierzchu (np. wymaga_czlowieka). `observe`: migawka okna po ostatnim kroku z `*` przy elementach, których
         nie było w stanie okna sprzed paczki (różnica od ostatniego odczytu albo działania)."""
         try:
-            plan, obserwacja, stop_bledu = self._plan_paczki(args)
+            plan, obserwacja, stop = self._plan_paczki(args)
         except BladSterownika as e:
             return _blad("invalid_batch", f"run_steps odrzucone przed pierwszym krokiem: {e.tekst}", executed=0,
                          failed_step=e.dane.get("krok"))
@@ -4430,24 +4636,37 @@ class Sterownik:
             raporty.append(raport)
             linie.append(linia)
             ostatnie_okno = raport.get("window_id", ostatnie_okno)
-            if not raport["ok"] and (raport.get("decision") or stop_bledu or raport.get("phase") == "time_budget"):
+            if raport["ok"]:
+                staje = dowod.zly_wpis(raport) or stop == "unconfirmed" and raport["proof"]["confirmed"] is not True
+            else:
+                staje = raport.get("decision") or stop != "refusal" or raport.get("phase") == "time_budget"
+            if staje:
                 zatrzymany = i
                 break
         n, bledy = len(plan), sum(not r["ok"] for r in raporty)
-        if zatrzymany is not None:
+        bez_dowodu = [r["index"] for r in raporty if r["ok"] and r["proof"]["confirmed"] is not True]
+        if zatrzymany in bez_dowodu:
+            naglowek = (f"run_steps: krok {zatrzymany + 1} z {n} nie ma potwierdzonego skutku, więc paczka stanęła po "
+                        f"nim; niewykonane: {n - zatrzymany - 1}")
+        elif zatrzymany is not None:
             naglowek = (f"run_steps: krok {zatrzymany + 1} z {n} zatrzymał paczkę; wykonane przed nim: {zatrzymany}, "
                         f"niewykonane: {n - zatrzymany - 1}")
         elif bledy:
             naglowek = f"run_steps: {n} kroków, {bledy} z błędem (stop_on: refusal, więc paczka szła dalej)"
         else:
-            naglowek = f"run_steps: {n}/{n} kroków ok"
-        sc: dict[str, Any] = {"ok": not bledy, "message": naglowek, "total": n, "executed": len(raporty),
-                              "failed_step": zatrzymany, "steps": raporty,
+            naglowek = f"run_steps: {n}/{n} kroków wykonanych"
+        if bez_dowodu and bez_dowodu != [zatrzymany]:
+            naglowek += f"; bez potwierdzonego skutku: {', '.join(str(k + 1) for k in bez_dowodu)}"
+        sc: dict[str, Any] = {"ok": not bledy and zatrzymany is None, "message": naglowek, "total": n,
+                              "executed": len(raporty), "failed_step": zatrzymany, "unconfirmed": bez_dowodu,
+                              "steps": raporty,
                               "elapsed_ms": round((time.monotonic() - start) * 1000)}
         if zatrzymany is not None:
             for k in ("code", "rule", "decision", "next_step"):
                 if k in raporty[zatrzymany]:
                     sc[k] = raporty[zatrzymany][k]
+            if raporty[zatrzymany]["ok"]:
+                sc.update(code="skutek_niepotwierdzony", next_step="fresh_state")
         obrazy: list[dict] = []
         if obserwacja is not None:
             nr = obserwacja.get("window_id") if obserwacja.get("window_id") is not None else ostatnie_okno
@@ -4491,12 +4710,12 @@ class Sterownik:
         nie oznaczamy: przy kilku takich samych nie wiadomo, który doszedł."""
         with self._lock:
             m = self._migawki.get(str(osc.get("snapshot_id") or ""))
-        surowe = (m or {}).get("role") or {}
+        surowe = (m or {}).get("elementy") or {}
         po_nr = {}
         for el in osc.get("elements") or []:
             if isinstance(el, dict) and el.get("element_index") is not None:
-                rola, napis = surowe.get(el["element_index"], (el.get("role"), el.get("label")))
-                po_nr[el["element_index"]] = {**el, "role": rola, "label": str(napis or "")}
+                surowy = surowe.get(el["element_index"], el)
+                po_nr[el["element_index"]] = {**el, "role": surowy.get("role"), "label": str(surowy.get("label") or "")}
         zostalo = Counter(baza)
         nowe = set()
         for nr, el in po_nr.items():
@@ -4708,11 +4927,13 @@ NARZEDZIA = [
         "(warunek przed działaniem) i timeout_ms (szukanie celu napisem, najwyżej 10000); sam {wait_for: {...}} to "
         "krok czekania. Cel: element_index (z snapshot_id paczki albo kroku), element_token albo napis: name "
         "(albo text poza type_text) i opcjonalnie role; kilka pasujących albo żaden = odmowa kroku z kandydatami. "
-        "Odmowa zasad zatrzymuje paczkę zawsze (kolejne kroki nie idą), zwykły błąd przy stop_on=error. observe: "
-        "migawka na końcu z * przy nowych elementach."), "inputSchema": {
+        "Odmowa zasad zatrzymuje paczkę zawsze (kolejne kroki nie idą), tak samo wpis, po którym pole ma inną treść niż "
+        "wpisana; zwykły błąd przy stop_on=error, krok bez potwierdzonego skutku przy stop_on=unconfirmed. Każdy krok ma "
+        "proof: co potwierdził odczyt pola albo strony. observe: migawka na końcu z * przy nowych elementach."),
+     "inputSchema": {
         "type": "object", "required": ["steps"], "additionalProperties": True, "properties": {
             "steps": {"type": "array", "minItems": 1, "maxItems": MAKS_KROKOW, "items": {"type": "object"}},
-            "stop_on": {"type": "string", "enum": ["error", "refusal"]},
+            "stop_on": {"type": "string", "enum": ["error", "unconfirmed", "refusal"]},
             "observe": {"type": ["boolean", "object"]}, "pid": _INT, "window_id": _INT, "snapshot_id": _STR,
             "delivery_mode": _TRYB, "session": _STR}}},
 ]

@@ -561,6 +561,8 @@ class Bramka:
     `https`: nazwa MagicDNS, gdy panel jest też pod https://<nazwa>/ (tailscale serve): strony otwarte po http
     dostają wtedy 302 na ten sam adres po https."""
 
+    wpusc: Callable[[dict], Any] | None = None       # żądanie, które przechodzi bez sesji (bilety.Bilety.z_zadania)
+
     def __init__(self, app, sesje: Sesje, hosty: set[str] | frozenset[str], lokalny: str, https: str = ""):
         self.app, self.sesje, self.lokalny, self.https = app, sesje, lokalny, https
         self.hosty = frozenset(h.lower() for h in hosty if h)
@@ -740,6 +742,9 @@ class Bramka:
             return
         if publiczna(sciezka):
             await self.app(self._jak_lokalne(scope, klient_lokalny=False), receive, self._bez_strony(wyslij))
+            return
+        if self.wpusc is not None and self.wpusc(scope):         # bilet jednego pliku: Safari z ikony nie ma ciasteczek
+            await self.app(self._jak_lokalne(scope, klient_lokalny=False), receive, send)
             return
         sesja, nowa = self._sesja(scope, odswiez=True)
         if sesja is None:

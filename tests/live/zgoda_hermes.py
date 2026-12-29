@@ -5,7 +5,8 @@ puste dane, bez poświadczeń i bez płatności (zakup to dopisanie linii do pli
     python tests/live/zgoda_hermes.py --hermes <katalog Hermesa> --python <python Hermesa>
 
 Kod 0 tylko, gdy „Zezwól raz” wykonuje krok dokładnie raz, a „Odmów” wcale: także po restarcie panelu, przy dwóch
-kliknięciach naraz, dla płatności obcym narzędziem i dla prośby agenta o zakup w rozmowie.
+kliknięciach naraz, dla płatności obcym narzędziem, dla dwóch próśb naraz w jednej turze i dla prośby agenta o zakup
+w rozmowie.
 """
 from __future__ import annotations
 
@@ -34,8 +35,35 @@ def register(ctx):
 '''
 
 
+# serwer MCP, który przed zapisem sam pyta właściciela (elicitation): dwa takie serwery naraz to dwie prośby naraz
+KSIEGA = '''
+import sys
+from pathlib import Path
+from mcp.server.mcpserver import Context, MCPServer
+from pydantic import BaseModel
+class Tak(BaseModel):
+    tak: bool
+s = MCPServer("ksiega", log_level="WARNING")
+async def dopisz(co: str, ctx: Context) -> str:
+    "Dopisz linię do księgi"
+    r = await ctx.elicit(message=f"Dopisać do księgi: {co}?", schema=Tak)
+    if r.action != "accept":
+        return "bez zgody"
+    with Path(sys.argv[1]).open("a", encoding="utf-8") as f:
+        f.write(co + "\\n")
+    return "dopisane"
+s.add_tool(dopisz)
+s.run()
+'''
+
+
+def narzedzia(*wywolania) -> dict:
+    return {"role": "assistant", "tool_calls": [{"index": i, "id": f"c{i}{time.time_ns()}", "type": "function", "function": {
+        "name": n, "arguments": json.dumps(a, ensure_ascii=False)}} for i, (n, a) in enumerate(wywolania)]}
+
+
 class Model(D.Model):
-    """`ZROB <polecenie>` = jedno wywołanie terminala; `KUP` = prośba o zgodę w rozmowie; reszta: krótka odpowiedź."""
+    """`ZROB <polecenie>` = jedno wywołanie terminala; `DOPISZ <co> ;; <co>` = wywołania naraz; `KUP` = prośba o zgodę w rozmowie; reszta: krótka odpowiedź."""
 
     def do_POST(self):
         d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -44,8 +72,11 @@ class Model(D.Model):
         delta, koniec = {"role": "assistant", "content": "Gotowe."}, "stop"
         if "ZROB " in ostatnia and wiad[-1]["role"] == "user" and d.get("tools"):
             polecenie = ostatnia.split("ZROB ", 1)[1].splitlines()[0]
-            delta, koniec = {"role": "assistant", "tool_calls": [{"index": 0, "id": f"c{time.time_ns()}", "type": "function", "function": {
-                "name": "terminal", "arguments": json.dumps({"command": polecenie})}}]}, "tool_calls"
+            delta, koniec = narzedzia(("terminal", {"command": polecenie})), "tool_calls"
+        elif "DOPISZ " in ostatnia and wiad[-1]["role"] == "user" and d.get("tools"):
+            ksiegi = sorted(t["function"]["name"] for t in d["tools"] if t["function"]["name"].endswith("dopisz"))
+            co = ostatnia.split("DOPISZ ", 1)[1].splitlines()[0].split(" ;; ")
+            delta, koniec = narzedzia(*((k, {"co": c}) for k, c in zip(ksiegi, co, strict=True))), "tool_calls"
         elif "KUP" in ostatnia:
             delta["content"] = "Mąka kosztuje 49 zł. [[zgoda-platnosc: 49 zł | mlyn.test]]"
         if not d.get("stream"):
@@ -67,10 +98,16 @@ class Swiat(D.Swiat):
     def _przygotuj(self):
         D.Model = Model
         super()._przygotuj()
+        (self.kat / "ksiega.py").write_text(KSIEGA, encoding="utf-8")
         for kat in (self.home, *(p.parent for p in (self.home / "profiles").glob("*/config.yaml"))):
             k = json.loads((kat / "config.yaml").read_text(encoding="utf-8"))
             k["approvals"] = {"mode": "manual", "timeout": 120}
             k["plugins"]["enabled"].append("proba-kasa")
+            # wywołania jednego serwera Hermes ustawia w kolejce, więc prośby naraz wymagają dwóch serwerów
+            k["mcp_servers"] = {n: {"command": self.o.python, "args": [str(self.kat / "ksiega.py"), str(self.kat / "ksiega.txt")],
+                                    "protocol": "legacy", "supports_parallel_tool_calls": True} for n in ("ksiega_a", "ksiega_b")}
+            k["platform_toolsets"]["api_server"] += list(k["mcp_servers"])
+            k["tools"] = {"tool_search": {"enabled": "off"}}
             # prawdziwy YAML: z niego panel czyta approvals.timeout
             (kat / "config.yaml").write_text("approvals:\n  mode: manual\n  timeout: 120\n" + "".join(
                 f"{a}: {json.dumps(b)}\n" for a, b in k.items() if a != "approvals"), encoding="utf-8")
@@ -141,16 +178,59 @@ def proby(s: Swiat) -> None:
     print("OK zakup w rozmowie", flush=True)
 
 
+def dwie_naraz(s: Swiat) -> None:
+    """Dwie prośby w jednej turze czekają jednocześnie. Każda ma swój numer i treść, a wykonują się tylko zatwierdzone."""
+    ksiega = s.kat / "ksiega.txt"
+    A, B = "120 zł, Młyn Kaszuby", "80 zł, Piekarnia Hel"
+
+    def czeka(pid, ile):
+        def jest():
+            z = (s.p(pid).get("zgoda") or {}) if s.p(pid)["stan"] == "czeka_na_zgode" else {}
+            lista = [z, *(z.get("nastepne") or [])] if z else []
+            return {n: x for n in (A, B) for x in lista if x["polecenie"] == f"Dopisać do księgi: {n}?"} if len(lista) == ile else None
+        return T.czekaj(jest, 60, f"{ile} prośby naraz: {s.p(pid).get('zgoda')}")
+
+    for nazwa, kolejnosc, restart in (("druga najpierw, pierwsza odmówiona", ((B, "once"), (A, "deny")), False),
+                                      ("odmowa, restart panelu, zgoda", ((A, "deny"), (B, "once")), True),
+                                      ("obie zgody naraz", ((A, "once"), (B, "once")), None),
+                                      ("obie odmówione", ((B, "deny"), (A, "deny")), False)):
+        ksiega.unlink(missing_ok=True)
+        pid = s.nowy(f"DOPISZ {A} ;; {B}")["przebiegi"][0]["id"]
+        z = czeka(pid, 2)
+        assert set(z) == {A, B} and z[A]["request_id"] != z[B]["request_id"], z
+        if restart is None:
+            with concurrent.futures.ThreadPoolExecutor(2) as pula:
+                kody = [r.status_code for r in pula.map(lambda x: s.odpowiedz(pid, z[x[0]], x[1]), kolejnosc)]
+            assert kody == [200, 200], kody
+        else:
+            (x, wx), (y, wy) = kolejnosc
+            assert s.odpowiedz(pid, z[x], wx).status_code == 200
+            time.sleep(1.5)                                             # wynik pierwszej wraca, druga dalej czeka
+            if restart:
+                s.restart()
+            zostala = czeka(pid, 1)
+            assert list(zostala) == [y] and zostala[y]["request_id"] == z[y]["request_id"], zostala
+            assert s.odpowiedz(pid, z[x], "once").status_code == 409
+            assert s.odpowiedz(pid, z[y], wy).status_code == 200
+        s.do_stanu(pid, "gotowe", czas=60)
+        jest = sorted(ksiega.read_text(encoding="utf-8").splitlines()) if ksiega.exists() else []
+        assert jest == sorted(x for x, w in kolejnosc if w == "once"), (nazwa, jest)
+        print("OK dwie naraz:", nazwa, jest, flush=True)
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--hermes", required=True)
     p.add_argument("--python", required=True)
+    p.add_argument("--dwie", action="store_true", help="tylko dwie prośby naraz")
     o = p.parse_args()
     with tempfile.TemporaryDirectory(prefix="zgoda-", ignore_cleanup_errors=True) as k:
         s = None
         try:
             s = Swiat(Path(k), o)
-            proby(s)
+            if not o.dwie:
+                proby(s)
+            dwie_naraz(s)
             return 0
         except BaseException:
             log = Path(k) / "brama.log"

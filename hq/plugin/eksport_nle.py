@@ -66,6 +66,11 @@ def ile(n: int, jeden: str, kilka: str, wiele: str) -> str:
     return f"{n} {kilka if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else wiele}"
 
 
+def _wielka(s: str) -> str:
+    """Pierwsza litera wielka, reszta bez zmian: w środku jest nazwa pliku."""
+    return s[:1].upper() + s[1:]
+
+
 def _blisko(x: float) -> int:
     """Najbliższa liczba całkowita, połówka w górę (round w Pythonie zaokrągla połówki do parzystej)."""
     return math.floor(x + 0.5 + 1e-9)
@@ -171,7 +176,7 @@ def os_nle(projekt: dict, resolve: Callable[[str], Path | None], info: Callable[
         z = zrodlo(c["src"], c["kind"], c["out"])
         nr = f"klip {n + 1}" + (f" ({r['id']})" if r.get("id") else "")
         if do <= od:
-            braki.append(f"{nr.capitalize()} krótszy niż klatka przy {fps} kl./s: pominięty.")
+            braki.append(f"{_wielka(nr)} krótszy niż klatka przy {fps} kl./s: pominięty.")
             continue
         x = {"nr": nr, "id": r.get("id"), "zrodlo": z, "od": od, "do": do, "in": c["in"], "out": c["out"],
              "tempo": c["speed"], "glosnosc": 0.0 if c["muted"] else c["volume"], "fi": c.get("fade_in", 0.0),
@@ -182,15 +187,15 @@ def os_nle(projekt: dict, resolve: Callable[[str], Path | None], info: Callable[
         if tr and tr["type"] != "fade":
             braki.append(f"Przejście „{tr['type']}” po: {nr} → cross dissolve (inne przejścia edytora nie mają wspólnego odpowiednika).")
         if c["fit"] == "blur":
-            braki.append(f"{nr.capitalize()}: rozmyte tło z tego samego ujęcia nie ma odpowiednika; ujęcie jest dopasowane do kadru z pasami.")
+            braki.append(f"{_wielka(nr)}: rozmyte tło z tego samego ujęcia nie ma odpowiednika; ujęcie jest dopasowane do kadru z pasami.")
         if c.get("color"):
             wej = c["color"].get("wejscie")      # LUT liczy obraz po przeliczeniu HDR na SDR (edytor.kolor_wejscie)
             hdr = wej in ("hlg", "pq") or (z["hdr"] and wej not in ("rec709", "log"))
-            braki.append(f"{nr.capitalize()}: kolor z edytora jako LUT .cube w folderze przekazania"
+            braki.append(f"{_wielka(nr)}: kolor z edytora jako LUT .cube w folderze przekazania"
                          + (" (LUT zakłada obraz Rec.709: HDR najpierw przelicz w programie)" if hdr else "")
                          + "; wykończenie (winieta, poświata, ziarno, ostrość) tylko w MP4 z edytora.")
         if c.get("voice"):
-            braki.append(f"{nr.capitalize()}: czysty głos ({c['voice']}) nie przechodzi; użyj odszumiania programu (Voice Isolation).")
+            braki.append(f"{_wielka(nr)}: czysty głos ({c['voice']}) nie przechodzi; użyj odszumiania programu (Voice Isolation).")
     klatki = max([kl(p["duration"]), *(x["do"] for x in obraz), 1])
     for a, b in zip(obraz, obraz[1:]):     # przejście bierze materiał spoza przycięcia (edytor stawia wtedy skrajną klatkę)
         if a["przejscie"] and a["do"] == b["od"]:
@@ -211,7 +216,7 @@ def os_nle(projekt: dict, resolve: Callable[[str], Path | None], info: Callable[
                        "glosnosc": m["volume"], "fi": m.get("fade_in", 0.0), "fo": m.get("fade_out", 0.0),
                        "nazwa": r.get("label") or m["src"].name, "przypiete": bool(r.get("linked"))})
         if m.get("voice"):
-            braki.append(f"{nr.capitalize()}: czysty głos ({m['voice']}) nie przechodzi; użyj odszumiania programu.")
+            braki.append(f"{_wielka(nr)}: czysty głos ({m['voice']}) nie przechodzi; użyj odszumiania programu.")
     pasy_audio = _warstwy(dzwiek)
 
     teksty = projekt.get("texts") or []

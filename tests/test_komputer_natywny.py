@@ -1647,3 +1647,142 @@ def test_dziennik_decyzji_maskuje_haslo_z_sejfu_i_zachowuje_oceny_zasad(usluga):
     dziennik = (usluga.root / "dane" / "jarvo" / "komputer" / "dziennik.jsonl").read_text(encoding="utf-8")
     assert haslo not in dziennik and haslo[:8] not in dziennik
     assert '"przycisk_wrazliwy"' in dziennik and '"tak"' in dziennik
+
+
+# ---------------------------------------------------------------------- historia prób płatności i pauza (313/154 do 156)
+
+@pytest.fixture
+def na_polecenie(tmp_path, monkeypatch):
+    """Sesja rozmowy Jarva w płatności na polecenie: (wejście, sesja, atrapa sterownika, lista z poleceniem tury)."""
+    wej = wejscie_natywne.WejscieNatywne(tmp_path / "komputer", "test", kanban=tmp_path)
+    wej.sterownik = Sterownik()
+    sesja = wejscie_natywne.SesjaNatywna(None, wej)
+    sesja._od_agenta(json.dumps({"jsonrpc": "2.0", "method": wejscie_natywne.wejscie.GRUPA, "params": {
+        "grupa": "g" * 32, "rozmowa": "r" * 16}}).encode())
+    polecenie = ["p_1"]
+    monkeypatch.setattr(zgoda_karty, "polecenie_rozmowy", lambda _dane, _rozmowa: polecenie[0])
+    return wej, sesja, wej.sterownik, polecenie
+
+
+def _pole(rola="entry", nazwa="Kod rabatowy", przyciski=("Zapłać 129 zł",), stany=("editable",), tag="input"):
+    return {"rola": rola, "nazwa": nazwa, "atrybuty": {"tag": tag}, "przodkowie": [], "stany": list(stany),
+            "w_formularzu": True, "formularz": [{"rola": "push button", "nazwa": p} for p in przyciski]}
+
+
+def _dzialanie(sesja, nazwa, args) -> tuple:
+    """Ocena i zapis jednego wywołania tą samą drogą co od agenta: (werdykt, dopiski do wyniku)."""
+    w = sesja._ocen(nazwa, args)
+    sesja._zapisz(nazwa, args, w)
+    uwagi, sesja._uwagi = sesja._uwagi, []
+    return w, " ".join(uwagi)
+
+
+ENTER = {"pid": PID, "key": "Return", "delivery_mode": "foreground", "window_id": 3}
+
+
+@pytest.mark.parametrize("nazwa, args", [
+    ("press_key", ENTER), ("type_text", {"pid": PID, "window_id": 3, "delivery_mode": "foreground", "text": "RABAT\n"})])
+def test_platnosc_klawiszem_na_polecenie_jest_w_historii_prob(na_polecenie, nazwa, args):
+    wej, sesja, st, _ = na_polecenie
+    st.fokus_pola = _pole()
+    w, uwagi = _dzialanie(sesja, nazwa, args)
+    assert w.wolno, w
+    wpis, = wej._platnosci()
+    assert wpis["strona"] == "jarvo.test" and wpis["polecenie"] == "p_1" and "Zapisano próbę płatności." in uwagi
+    assert len(st.czasy_fokusu) <= 2                             # zapis nie pyta o fokus drugi raz: tylko zasady
+
+
+@pytest.mark.parametrize("pole, args", [
+    (_pole(przyciski=("Przejdź do kasy",)), ENTER),               # przejście do kasy i wybór sposobu płatności
+    (_pole(przyciski=("BLIK", "Przelew")), ENTER),
+    (_pole(przyciski=("Szukaj",)), ENTER),                        # formularz bez płatności
+    (_pole(nazwa="Uwagi", tag="textarea", stany=("editable", "multi-line")), ENTER),       # nowa linia w uwagach
+    (_pole(), {**ENTER, "key": "a"}),
+])
+def test_klawisz_ktory_nie_placi_nie_trafia_do_historii(na_polecenie, pole, args):
+    wej, sesja, st, _ = na_polecenie
+    st.fokus_pola = pole
+    w, uwagi = _dzialanie(sesja, "press_key", args)
+    assert w.wolno and wej._platnosci() == [] and "płatności" not in uwagi, w
+
+
+def test_enter_w_kasie_bez_polecenia_nie_przechodzi(na_polecenie):
+    wej, sesja, st, polecenie = na_polecenie
+    polecenie[0], st.fokus_pola = None, _pole()
+    w, _ = _dzialanie(sesja, "press_key", ENTER)
+    assert not w.wolno and w.decyzja == zasady.CZLOWIEK and wej._platnosci() == []
+
+
+def test_nieudany_zapis_proby_jest_nazwany_wprost(na_polecenie, monkeypatch):
+    wej, sesja, st, _ = na_polecenie
+    st.fokus_pola = _pole()
+
+    def pelny_dysk(_wpisy):
+        raise OSError(28, "brak miejsca")
+    monkeypatch.setattr(wej, "_podmien_platnosci", pelny_dysk)
+    w, uwagi = _dzialanie(sesja, "press_key", ENTER)
+    assert w.wolno and "Nie udało się zapisać próby płatności w historii prób." in uwagi and "Zapisano" not in uwagi
+    monkeypatch.undo()
+    assert wej._platnosci() == []
+
+
+def test_zgoda_ktorej_nie_da_sie_zuzyc_zatrzymuje_platnosc_takze_na_polecenie(na_polecenie, tmp_path):
+    """Zgoda kliknięta w panelu została użyta, cofnięta albo wygasła między oceną a kliknięciem: kliknięcia nie ma,
+    a próba stoi w historii jako odrzucona i nie blokuje następnej, już ze zgodą."""
+    wej, sesja, st, polecenie = na_polecenie
+    zgoda = zgoda_karty.zapisz_zgode_platnosci(tmp_path, "129 zł", "jarvo.test", zrodlo="w_1:m_1", adresat="jarvo")
+    polecenie[0], st.fokus_pola = zgoda["id"], _pole()
+    w = sesja._ocen("press_key", ENTER)
+    assert w.wolno
+    assert zgoda_karty.zuzyj_zgode_platnosci(tmp_path, zgoda["id"], kto="inna sesja")
+    sesja._zapisz("press_key", ENTER, w)
+    assert not w.wolno and w.kod == "platnosc_zgoda" and "Nie kliknięto" in w.powod
+    wpis, = wej._platnosci()
+    assert wpis["odrzucona"] is True and wej.poprzednia_platnosc("jarvo.test", "") is None
+
+
+def test_zgoda_zostaje_nieuzyta_gdy_proby_nie_da_sie_zapisac(tmp_path, monkeypatch):
+    """Najpierw zapis próby, potem zużycie jednorazowej zgody; gdy zgoda się nie da zużyć, próba znika z historii."""
+    wej = wejscie_natywne.WejscieNatywne(tmp_path / "komputer", "test")
+    zuzyte = []
+    with monkeypatch.context() as m:
+        m.setattr(wej, "_podmien_platnosci", lambda _w: (_ for _ in ()).throw(OSError(28, "brak miejsca")))
+        with pytest.raises(OSError):
+            wej.zapisz_platnosc("sklep.test", "Kasa", zuzyj_zgode=lambda: zuzyte.append(1))
+    assert not zuzyte and wej._platnosci() == []
+
+    def uzyta():
+        raise ValueError("Zgoda użyta lub wygasła")
+    with pytest.raises(ValueError, match="Zgoda użyta"):
+        wej.zapisz_platnosc("sklep.test", "Kasa", zuzyj_zgode=uzyta)
+    assert wej._platnosci() == []
+    wej.zapisz_platnosc("sklep.test", "Kasa", zuzyj_zgode=lambda: zuzyte.append(1))
+    assert zuzyte == [1] and len(wej._platnosci()) == 1
+
+
+def test_odczyt_w_trakcie_paczki_nie_gubi_wpisu_platnosci(na_polecenie):
+    """Klient MCP wysyła odczyt, gdy paczka kroków jest między oceną a zapisem płatności: ustalenia płatności należą do
+    wątku kroku, więc odczyt ich nie wyzeruje."""
+    wej, sesja, st, _ = na_polecenie
+    st.fokus_pola = _pole()
+    w = sesja._ocen("press_key", ENTER)
+    odczyt = threading.Thread(target=lambda: _dzialanie(sesja, "get_window_state", {"window_id": 3}))
+    odczyt.start()
+    odczyt.join(10)
+    sesja._zapisz("press_key", ENTER, w)
+    assert w.wolno and len(wej._platnosci()) == 1
+
+
+def test_wiadomosc_nie_zdejmuje_pauzy_ustawionej_w_trakcie_jej_czytania(tmp_path, monkeypatch):
+    wej = wejscie_natywne.WejscieNatywne(tmp_path / "komputer", "test", kanban=tmp_path)
+    monkeypatch.setattr(zgoda_karty, "wiadomosc_wlasciciela_po", lambda *_: True)
+    wej.ekran.ustaw_pauze(True, "Zaloguj się do sklepu", "flota")
+    assert wej.wznow_po_wiadomosci("r") and wej.ekran.pauza is None
+    wej.ekran.ustaw_pauze(True, "Zaloguj się do sklepu", "flota")
+
+    def czyta(*_):
+        wej.ekran.ustaw_pauze(True, "przerwa", "wlasciciel")      # właściciel klika pauzę, gdy Jarvo czyta wiadomość
+        return True
+    monkeypatch.setattr(zgoda_karty, "wiadomosc_wlasciciela_po", czyta)
+    assert not wej.wznow_po_wiadomosci("r")
+    assert wej.ekran.pauza["kto"] == "wlasciciel" and wej.ekran.plik_pauzy.exists()

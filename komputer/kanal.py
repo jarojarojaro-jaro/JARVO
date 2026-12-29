@@ -2,7 +2,7 @@
 
 Adres liczy się z samego korzenia Jarva (JARVO_ROOT), tym samym przepisem co kanał nadzorcy (16 znaków sha256
 znormalizowanej ścieżki), więc bramka `jarvo_cua.py`, wtyczka Jarva i `jarvo komputer` trafiają w tę samą usługę
-bez dodatkowych zmiennych:
+bez dodatkowych zmiennych (przy gnieździe w katalogu tymczasowym adres mówi klientom sama usługa: `adres`):
   Windows  \\\\.\\pipe\\jarvo-komputer-cua-<skrót> i ...-ster-<skrót>: potok nazwany z DACL tylko dla bieżącego
            użytkownika (D:P(A;;GA;;;<SID>)), bez klientów zdalnych (PIPE_REJECT_REMOTE_CLIENTS), pierwsza instancja
            zakładana z FILE_FLAG_FIRST_PIPE_INSTANCE (cudzy potok o tej nazwie = usługa nie wstaje). Klient sprawdza,
@@ -46,7 +46,26 @@ def katalog_stanu(root: str | os.PathLike) -> Path:
 
 
 def adres(root: str | os.PathLike, nazwa: str) -> str:
-    """Adres kanału `nazwa` ("cua" albo "ster") usługi Komputera tego korzenia."""
+    """Adres kanału, pod którym klient (bramka, panel, `jarvo komputer`) szuka działającej usługi. Gniazdo w katalogu
+    tymczasowym zależy od ustawień procesu, więc przy innym albo nieistniejącym TMPDIR klient szukałby gdzie indziej, niż
+    usługa stoi: wygrywa adres zapisany przez nią w usluga.json, gdy to jej gniazdo tego korzenia."""
+    wyliczony = adres_uslugi(root, nazwa)
+    if WINDOWS or Path(wyliczony).parent == katalog_stanu(root):
+        return wyliczony
+    zapisany = _wczytaj_usluge(root).get(nazwa)
+    if isinstance(zapisany, str) and os.path.isabs(zapisany) \
+            and Path(zapisany).parts[-2:] == Path(wyliczony).parts[-2:]:
+        try:
+            st = os.lstat(zapisany)
+        except OSError:
+            return wyliczony
+        if stat.S_ISSOCK(st.st_mode) and st.st_uid == os.getuid():
+            return zapisany
+    return wyliczony
+
+
+def adres_uslugi(root: str | os.PathLike, nazwa: str) -> str:
+    """Adres, pod którym usługa Komputera tego korzenia zakłada kanał `nazwa` ("cua" albo "ster")."""
     if nazwa not in ("cua", "ster"):
         raise ValueError(nazwa)
     s = skrot(root)
@@ -62,13 +81,18 @@ def adres(root: str | os.PathLike, nazwa: str) -> str:
     return str(p)
 
 
-def pid_uslugi(root: str | os.PathLike) -> int | None:
-    """PID usługi z `<stan>/komputer/usluga.json` (zapisuje go usługa po starcie), albo None."""
+def _wczytaj_usluge(root: str | os.PathLike) -> dict:
+    """Stan z `<stan>/komputer/usluga.json` (zapisuje go usługa po starcie), albo pusty."""
     try:
         dane = json.loads((katalog_stanu(root) / "usluga.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return None
-    pid = dane.get("pid") if isinstance(dane, dict) else None
+        return {}
+    return dane if isinstance(dane, dict) else {}
+
+
+def pid_uslugi(root: str | os.PathLike) -> int | None:
+    """PID usługi Komputera, albo None."""
+    pid = _wczytaj_usluge(root).get("pid")
     return pid if isinstance(pid, int) and pid > 0 else None
 
 

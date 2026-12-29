@@ -28,7 +28,7 @@ Przed „Kup” i prośbą o zgodę sprawdź konto, zaloguj się osobnym wejści
 Do zleconej dostawy wpisz sam numer odbiorcy, który podał właściciel.
 1. Dane tylko z karty albo od właściciela. Czego brakuje, nie zmyślasz: pytasz właściciela w rozmowie albo
    zostawiasz pole puste i piszesz w raporcie.
-2. `komputer` `patrz`: lista pól (rola `entry`, `combo box`, `check box`,
+2. Widok strony z `idz` (na otwartej stronie `komputer` `patrz`): lista pól (rola `entry`, `combo box`, `check box`,
    `radio button`), ich napisy i przycisk wysyłki. Zapisz w `todo` mapę „pole → wartość”.
 3. Pola, których nie wypełniasz sam nigdy: numer karty, CVV, BLIK, PIN, token. Wejście je zatrzyma
    (`pole_wrazliwe`), a Ty od razu robisz `oddaj-ekran`; kartę wpisuje tylko Komputer z sejfu (niżej, „Wysłanie”).
@@ -42,8 +42,11 @@ Do zleconej dostawy wpisz sam numer odbiorcy, który podał właściciel.
 - Lista wyboru (`combo box`, `select`): `set_value` z napisem opcji, bez otwierania menu.
 - Pole z podpowiedziami (adres, miasto): w jednej paczce `type_text`, `{"wait_for": {"text": "<podpowiedź>"}}`
   i klik w podpowiedź napisem.
-- Pole daty: najpierw spróbuj `type` w formacie strony (np. `19.10.2026`); kalendarz klikasz tylko, gdy pole nie
-  przyjmuje tekstu.
+- Pole daty i godziny przeglądarki (rola `date`, `datetime`, `inputtime`): `set_value` z całą wartością (`2027-01-20`,
+  `12:00`, `2027-01-20T12:00`), a jego część (dzień, miesiąc, minuta) przyjmuje samą liczbę. Zły zapis nie czyści pola,
+  a odmowa mówi, jaki ma być.
+- Własne pole daty strony (rola `entry`): najpierw spróbuj `type` w formacie strony (np. `19.10.2026`); kalendarz
+  klikasz tylko, gdy pole nie przyjmuje tekstu.
 - Pole wieloliniowe: nowa linia to Shift+Enter (`key` `shift+return` albo `\n` w środku tekstu `type`). Zwykły Enter i Ctrl+Enter traktuj jak wysyłkę: w formularzu z przyciskiem płatności bez zgody `platnosc` robi to właściciel (`formularz_wrazliwy`).
 - Kolejne pole: `key` `tab` osobno albo klik w pole. Tab i inne znaki sterujące w tekście `type` wejście odrzuca
   (`znak_sterujacy`), a Enter w środku tekstu pola jednowierszowego też (`enter_w_srodku`).

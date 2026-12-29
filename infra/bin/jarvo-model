@@ -4,14 +4,15 @@ konta w Hermesie, czemu agent nie może skorzystać z innego modelu?”).
 
     jarvo-model -m gpt-6.3-astra --effort high "Wymyśl 5 pomysłów na …"
     jarvo-model -m gpt-6.3-astra --plik notatki.md "Oceń ten plan"
+    jarvo-model -m gpt-6.3-astra --zapisz "…"   # pytanie i odpowiedź zostają w historii sesji
     jarvo-model --lista                       # modele kont podłączonych w tym profilu (dostawca: modele)
 
-Jedna tura Hermesa (`hermes chat -Q --oneshot --query-file …`) w profilu agenta, bez narzędzi (`-t none`), bez
-wstrzykiwania zasad i pamięci (`--ignore-rules`, nie zapisuje wspomnień) oraz ze źródłem sesji `--source tool`
-(nie trafia na listę rozmów użytkownika ani do `hermes -c`). Pytanie idzie plikiem tymczasowym UTF-8, więc nie
-uderza w limit długości polecenia (Windows 32 KB, Linux 128 KB) ani cytowanie argumentów. Logowanie i klucze bierze
-Hermes (ten skrypt ich nie czyta). Dostawca bez `--provider`: z listy modeli profilu (pierwszy podłączony, który ma
-ten model). Na stdout sama odpowiedź modelu; błąd na stderr z kodem 1.
+Jedno wywołanie modelu przez klienta pomocniczego Hermesa w profilu agenta: bez narzędzi, zasad, pamięci i sesji
+w historii. `--zapisz` prowadzi zamiast tego zwykłą turę (`hermes chat -Q --oneshot --query-file …`, bez narzędzi
+i zasad, `--source tool`: poza listą rozmów użytkownika i `hermes -c`), która zostaje w historii. Pytanie idzie plikiem
+tymczasowym UTF-8, więc nie uderza w limit długości polecenia (Windows 32 KB, Linux 128 KB) ani cytowanie argumentów.
+Logowanie i klucze bierze Hermes (ten skrypt ich nie czyta). Dostawca bez `--provider`: z listy modeli profilu (pierwszy
+podłączony, który ma ten model). Na stdout sama odpowiedź modelu; błąd na stderr z kodem 1.
 """
 from __future__ import annotations
 
@@ -55,6 +56,34 @@ for p in d.get("providers") or []:
     if modele:
         out[p.get("slug") or p.get("id") or p.get("name")] = [m for m in modele if m]
 print(json.dumps(out, ensure_ascii=True))
+"""
+# Pytanie bez sesji: plik pytania, model, dostawca, wysiłek (może być pusty), limit czasu w sekundach. Klient Hermesa
+# sam ponawia i odświeża logowanie; odpowiedzi innego modelu (dostawca zapasowy) nie podajemy za tę, o którą proszono.
+# Na stdout idzie tylko odpowiedź, co do znaku: komunikaty Hermesa są od pierwszej linii na stderr.
+PYTANIE_PY = """
+import os, sys
+wyjscie = os.dup(1)
+os.dup2(2, 1)
+from pathlib import Path
+plik, model, dostawca, wysilek, czas = sys.argv[1:6]
+from hermes_cli.env_loader import load_hermes_dotenv
+load_hermes_dotenv()
+from agent.auxiliary_client import aux_progress_hook, call_llm, extract_content_or_reasoning
+from hermes_constants import parse_reasoning_effort
+trasa = {}
+try:
+    with aux_progress_hook(lambda: None):
+        odpowiedz = call_llm(
+            provider=dostawca, model=model, timeout=float(czas), route_info=trasa,
+            messages=[{"role": "user", "content": Path(plik).read_text(encoding="utf-8")}],
+            reasoning_config=parse_reasoning_effort(wysilek))
+except Exception as e:
+    sys.exit(f"{type(e).__name__}: {e}")
+uzyty = str(trasa.get("model") or model)
+if uzyty.rsplit("/", 1)[-1] != model.rsplit("/", 1)[-1]:
+    sys.exit(f"zamiast {model} odpowiedział {uzyty} ({trasa.get('failure') or 'dostawca zapasowy'})")
+with open(wyjscie, "w", encoding="utf-8", newline="") as f:
+    f.write(extract_content_or_reasoning(odpowiedz))
 """
 
 
@@ -165,7 +194,7 @@ def hermes(*, nt: bool | None = None) -> tuple[Path, Path]:
 def lista(python: Path, *, wszystkie: bool = False) -> dict[str, list[str]]:
     """Modele kont, które teraz odpowiadają; `wszystkie`: także kont wylogowanych albo na limicie."""
     try:
-        r = subprocess.run([str(python), "-c", LISTA_PY, *(["wszystkie"] if wszystkie else [])],
+        r = subprocess.run([str(python), "-P", "-c", LISTA_PY, *(["wszystkie"] if wszystkie else [])],
                            **_kw_uruchomienia(120))
     except subprocess.TimeoutExpired:
         raise SystemExit("jarvo-model: lista modeli przekroczyła czas (120 s)") from None
@@ -222,6 +251,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--effort", choices=WYSILKI, help="wysiłek myślenia")
     ap.add_argument("--plik", action="append", default=[], help="plik tekstowy dołączony do pytania (można kilka)")
     ap.add_argument("--timeout", type=int, default=CZAS_S, help="limit czasu odpowiedzi w sekundach")
+    ap.add_argument("--zapisz", action="store_true",
+                    help="zostaw pytanie i odpowiedź w historii sesji (domyślnie nic nie zostaje)")
     ap.add_argument("--lista", action="store_true", help="modele kont podłączonych w tym profilu")
     a = ap.parse_args(argv)
     if a.timeout <= 0:
@@ -259,18 +290,22 @@ def main(argv: list[str]) -> int:
             raise SystemExit(f"jarvo-model: nie czytam pliku {p}: {e.strerror or e}") from None
         tresc += f"\n\n--- plik {Path(p).name} ---\n{tekst[:MAKS_PLIK]}"
     plik_pytania = _zapisz_pytanie(tresc)
-    # bez narzędzi: pusta nazwa (`-t ""`) Hermes bierze za domyślny zestaw (12.12: Astra wołała terminal i kończyła na
-    # limicie tur bez odpowiedzi), a nieznany zestaw daje zero narzędzi i jedno ostrzeżenie, które wycinamy;
-    # --query-file omija limit długości argumentów (Windows 32 KB, Linux 128 KB) i cytowanie w CreateProcess;
-    # --ignore-rules wyłącza SOUL/AGENTS/pamięć (skip_memory=True), --source tool nie miesza sesji z rozmowami
-    polecenie = [
-        str(prog), "chat", "-Q", "--oneshot", "--query-file", str(plik_pytania),
-        "-m", a.model, "--provider", dostawca, "-t", BEZ_NARZEDZI,
-        "--ignore-rules", "--source", "tool", "--max-turns", "12",   # lista kroków zjada tury przed odpowiedzią
-        "--run-budget", str(a.timeout),
-    ]
-    if a.effort:
-        polecenie += ["--reasoning", a.effort]
+    if a.zapisz:
+        # bez narzędzi: pusta nazwa (`-t ""`) Hermes bierze za domyślny zestaw (12.12: Astra wołała terminal i kończyła
+        # na limicie tur bez odpowiedzi), a nieznany zestaw daje zero narzędzi i jedno ostrzeżenie, które wycinamy;
+        # --query-file omija limit długości argumentów (Windows 32 KB, Linux 128 KB) i cytowanie w CreateProcess;
+        # --ignore-rules wyłącza SOUL/AGENTS/pamięć (skip_memory=True), --source tool nie miesza sesji z rozmowami
+        polecenie = [
+            str(prog), "chat", "-Q", "--oneshot", "--query-file", str(plik_pytania),
+            "-m", a.model, "--provider", dostawca, "-t", BEZ_NARZEDZI,
+            "--ignore-rules", "--source", "tool", "--max-turns", "12",   # lista kroków zjada tury przed odpowiedzią
+            "--run-budget", str(a.timeout),
+        ]
+        if a.effort:
+            polecenie += ["--reasoning", a.effort]
+    else:
+        polecenie = [str(python), "-P", "-c", PYTANIE_PY, str(plik_pytania), a.model, dostawca, a.effort or "",
+                     str(a.timeout)]     # -P: katalog `agent/` albo `utils/` tam, gdzie pracuje agent, nie zasłoni Hermesa
     try:
         r = subprocess.run(polecenie, **_kw_uruchomienia(a.timeout))
     except subprocess.TimeoutExpired:
@@ -282,8 +317,10 @@ def main(argv: list[str]) -> int:
             plik_pytania.unlink(missing_ok=True)
         except OSError:
             pass
-    linie = [x for x in (r.stdout or "").splitlines() if not _szum(x)]
-    odpowiedz = "\n".join(linie).strip()
+    odpowiedz = r.stdout or ""
+    if a.zapisz:                                  # `hermes chat` dokłada numer sesji i ostrzeżenie o zestawie
+        odpowiedz = "\n".join(x for x in odpowiedz.splitlines() if not _szum(x))
+    odpowiedz = odpowiedz.strip()
     if r.returncode != 0 or not odpowiedz:
         szczegoly = (r.stderr or r.stdout or "").strip()[-500:]
         ogonek = f": {szczegoly}" if szczegoly else f" (kod {r.returncode})"

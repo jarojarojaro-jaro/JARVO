@@ -2047,9 +2047,9 @@ class _Instalacja:
                 pass
 
     def _polecenia(self) -> str:
-        """Ostatni wiersz: polecenia na start i kiedy działają (profil jarvo przychodzi z flotą w etapie E4)."""
+        """Ostatni wiersz: polecenia na start i kiedy działają. Zmiana tekstu = zmiana wzorów w angielski.TEKSTY."""
         chat = ("jarvo chat" if (self.u.dane / "profiles" / "jarvo").is_dir() else
-                "jarvo chat --profil default (profil jarvo przyjdzie z flotą w etapie E4)")
+                "jarvo chat --profil default")
         cel = self.cel_polecenia
         if self.bez_path:
             gdzie = f"pełną ścieżką {cel}" if cel else "pełną ścieżką"

@@ -34,7 +34,7 @@ async function rawFetch(path, init) {
       const body = await res.json();
       msg = (body.blad && ((!isPL() && body.blad.komunikat_en) || body.blad.komunikat)) || body.detail || body.error || msg;
     } catch (_) { /* nie-JSON */ }
-    throw new Error(msg);
+    throw Object.assign(new Error(msg), { status: res.status });
   }
   return res;
 }
@@ -53,6 +53,7 @@ const api = {
     const res = await rawFetch(`${API_ROOT}/file?path=${encodeURIComponent(path)}`);
     return res.blob();
   },
+  wersjePliku: (path) => jsonFetch(`${API_ROOT}/file/wersje?path=${encodeURIComponent(path)}`),
   // Podgląd w rozmowie działa przed wczytaniem edytora (43-api-edytora.js).
   editNaZywo: (id, znak) => jsonFetch(`${API_ROOT}/edit/nazywo?zadanie=${encodeURIComponent(id)}${znak ? `&znak=${znak}` : ""}`),
 };
@@ -352,8 +353,36 @@ async function openTokenLink(get) {
   }
 }
 
-async function downloadFile(file) {
-  pobierzBlob(await api.fileBlob(file.path), file.name);
+// Adres jednego pliku z biletem (serwer: bilety.py): <video> i pobranie nie wyślą nagłówka z kluczem sesji, a klucza
+// w adresie nie ma. Bilet wydaje się tylko dla istniejącego pliku floty, więc od razu widać błąd ścieżki.
+async function adresZBiletem(path, { pobierz = false, oryginal = false } = {}) {
+  const { bilet } = await zadanie("POST", "/file/bilet", { path, oryginal }).catch((e) => {
+    e.message = e.status === 404 ? T("plik.media_brak") : e.tekst();
+    throw e;
+  });
+  return `${location.origin}${basePath()}${API_ROOT}/file?bilet=${bilet}${pobierz ? "&download=1" : ""}`;
+}
+
+// Panel z ikony na ekranie głównym iPhone'a: pobranie i nowa karta otwierają tam systemowy podgląd pliku bez powrotu do
+// panelu (WebKit 275288), a navigator.share wymaga https. Zwykłe Safari pobiera normalnie; otwiera je adres
+// `x-safari-http(s)://` (iOS 17+), a że Safari nie ma sesji panelu, plik idzie z biletem.
+const zIkonyIos = () => navigator.standalone === true && navigator.maxTouchPoints > 1;
+const NA_SAFARI_MS = 2500;
+function otworzWSafari(url) {
+  location.href = `x-safari-${url}`;
+  return new Promise((ok, bad) => setTimeout(() => (document.visibilityState === "visible"
+    ? bad(new Error(T("plik.bez_safari"))) : ok(T("plik.w_safari"))), NA_SAFARI_MS));
+}
+
+// Zwykłe pobranie przeglądarki, z jej własnym postępem; zwraca zdanie dla właściciela. Film idzie w lżejszej wersji,
+// gdy serwer ją ma (lekka.py), a z `oryginal` zawsze plik z dysku.
+async function downloadFile(file, oryginal = false) {
+  const url = await adresZBiletem(file.path, { pobierz: true, oryginal });
+  if (zIkonyIos()) return otworzWSafari(url);
+  const a = document.createElement("a");
+  a.href = url; a.download = file.name || "";
+  document.body.appendChild(a); a.click(); a.remove();
+  return T("plik.pobieram");
 }
 
 // blob tylko jako <a download> (docs/HQ.md „Aplikacja”, bezpieczeństwo: blob nigdy nie staje się stroną)
@@ -416,8 +445,10 @@ function useAdresPliku(path) {
   return url;
 }
 
-// „Otwórz w nowej karcie”: /file albo (bez logowania) link podglądu :9120 w karcie odciętej od panelu
+// „Otwórz w nowej karcie”: /file albo (bez logowania) link podglądu :9120 w karcie odciętej od panelu; z ikony na
+// iPhonie w Safari, na bilet
 function otworzPlik(path) {
+  if (zIkonyIos()) return adresZBiletem(path).then(otworzWSafari);
   if (!zTokenem()) { window.open(urlPliku(path), "_blank", "noopener,noreferrer"); return Promise.resolve(); }
   return openTokenLink(() => api.site(path));
 }

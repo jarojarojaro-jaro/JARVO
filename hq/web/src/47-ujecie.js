@@ -158,7 +158,7 @@ function UjecieStudio({ P, c, nr, onClose, onApply, onDone }) {
           <div class="thq-ed-bar"><i style=${{ width: `${pct}%` }}></i></div>
           ${job.id && html`<button type="button" class="thq-ed-btn" onClick=${() => api.editCancel(job.id).catch(() => {})}>${L("Przerwij", "Cancel")}</button>`}`
         : html`<p class="thq-ed-bad">${job.state === "cancelled" ? L("Przerwano: ujęcie zostało jak było.", "Cancelled: the shot stays as it was.")
-            : `${L("Render ujęcia nie wyszedł", "The shot render failed")}: ${job.error || ""}`}</p>
+            : `${L("Render ujęcia nie wyszedł", "The shot render failed")}: ${edBlad(job.error)}`}</p>
           <button type="button" class="thq-ed-btn" onClick=${() => setJob(null)}>OK</button>`}
     </div>`}`);
 }

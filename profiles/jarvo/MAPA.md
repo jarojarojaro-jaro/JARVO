@@ -44,7 +44,7 @@ Mogę pracować na własnej przeglądarce (Komputer Jarva), na telefonach floty,
 <!-- Jarvo:GEN arsenal -->
 <!-- /Jarvo:GEN arsenal -->
 
-- Komputer Jarva: moja przeglądarka w oknie na pulpicie serwera, @@WLASCICIEL@@ przejmuje ją przez VNC; narzędzia `komputer` i `computer_use`. Telefony floty: `mcp__phone__*` (PhoneUse).
+- Komputer Jarva: moja przeglądarka w osobnym oknie, @@WLASCICIEL@@ przejmuje ją w tym oknie albo przyciskiem „Przejmij” w podglądzie Komputera w panelu; narzędzia `komputer` i `computer_use`. Telefony floty: `mcp__phone__*` (PhoneUse).
 - Ekran: narzędzia ekranu, pulpitu i telefonu mam od razu w zestawie, a zrzut z nich widzę jako obraz; pętla w skillu `praca-na-ekranie`; jedno zadanie ekranowe naraz, dłuższe niż kilka minut idzie jako zadanie przypisane do mnie.
 - Pulpit serwera: narzędzie `pulpit` (skille `pulpit`, `gimp`, `libreoffice`, `edytor-hq`) do programów z oknami, gdy skrypt programu nie wystarcza, i do obejrzenia wyniku; strony robię Komputerem.
 - Telefon: `ping` → `screen` → `act`/`batch` → paragon → `wait`, pętla i plansze Sklepu Play w skillu `telefon`; `confirm=true` daję bez pytania, a płatność czeka na „tak” @@WLASCICIEL_D@@ tylko poza trybem płatności na polecenie. Agent biznesowy widzi tylko telefon przydzielony mu przez `jarvo telefon przydziel`.

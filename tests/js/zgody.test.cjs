@@ -25,4 +25,19 @@ assert.strictEqual(Os.rodzajZgody({ opis: "rm: jarvo-zgody (tryb auto): zapłata
 for (const k of ["zgoda.r_konto", "zgoda.r_platnosc", "zgoda.p_odbiorca", "zgoda.p_ilosc", "zgoda.p_za", "zgoda.p_narzedzie", "zgoda.p_brak"]) {
   assert.ok(SLOWNIK.pl[k] && SLOWNIK.en[k] && SLOWNIK.pl[k] !== SLOWNIK.en[k], k);
 }
+// prośby naraz: jedna odpowiedź nie rusza pozostałych, a linia po niej mówi, czego dotyczyła
+const zwykle = (x) => JSON.parse(JSON.stringify(x));
+const p1 = { request_id: "1", opis: `jarvo-zgody (tryb auto): zapłata: 120 zł, odbiorca: Młyn (narzędzie zaplac)${KONIEC}` };
+const p2 = { request_id: "2", opis: "x", polecenie: "rm -rf b" }, p3 = { request_id: "3", polecenie: "rm c" };
+const trzy = { ...p1, nastepne: [p2, p3] };
+const numery = (z) => zwykle(Os.prosby(z).map((x) => x.request_id));
+assert.deepStrictEqual(numery(trzy), ["1", "2", "3"]);
+assert.deepStrictEqual(numery(Os.bezProsby(trzy, "1")), ["2", "3"]);
+assert.deepStrictEqual(numery(Os.bezProsby(trzy, "2")), ["1", "3"]);
+assert.strictEqual(Os.bezProsby(p1, "1"), null);
+assert.deepStrictEqual(numery({ ...p1, wygasla: true }), []);
+let odp = Os.dodajOdpowiedz(null, p2, p1, "deny");
+odp = Os.dodajOdpowiedz(odp, null, p2, "once");
+assert.deepStrictEqual(zwykle(odp.map((o) => [o.request_id, o.wybor, o.czego])), [["1", "deny", "120 zł, Młyn"], ["2", "once", "rm -rf b"]]);
+assert.deepStrictEqual(zwykle(Os.dodajOdpowiedz(odp, null, p3, "once")), [{ wybor: "once", request_id: "3", inne: false, czego: "" }]);
 console.log("ok");

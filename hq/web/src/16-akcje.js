@@ -370,15 +370,16 @@ const akcje = {
     })));
     return lista.length;
   },
-  async zgoda(p, wybor) {
-    const z = p.zgoda || {};
+  async zgoda(p, z, wybor) {
+    const teraz = () => sklep.stan().przebiegi[p.id] || p;
     try {
       const r = await api.przebiegi.zgoda(p.id, wybor, z.request_id);
       const a = document.activeElement, wKarcie = !!(a && a.closest && a.closest(".j-zgoda"));
-      akcje._przebieg(r && r.przebieg, { zgoda_odp: { wybor, request_id: z.request_id } });
-      if (wKarcie) Fokus.odloz(`[data-zgoda-po="${CSS.escape(p.id)}"]`);
+      const { zgoda_odp: odp } = teraz();
+      akcje._przebieg(r && r.przebieg, { zgoda_odp: Os.dodajOdpowiedz(odp, r && r.przebieg && r.przebieg.zgoda, z, wybor) });
+      if (wKarcie) Fokus.odloz(`[data-zgoda-po="${CSS.escape(z.request_id)}"]`);
     } catch (e) {
-      if (e.kod === "zgoda_wygasla") akcje._przebieg({ id: p.id }, { zgoda: { ...z, wygasla: true }, zgoda_wygasla: { ...z, wygasla: true } });
+      if (e.kod === "zgoda_wygasla") akcje._przebieg({ id: p.id }, { zgoda: Os.bezProsby(teraz().zgoda, z.request_id), zgoda_wygasla: { ...z, wygasla: true } });
       else akcje._blad(e);
     }
   },

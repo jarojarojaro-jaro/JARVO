@@ -434,9 +434,11 @@ def polecenie_pauza(u: Uklad, a, _ot) -> int:
         print("Komputer Jarva nie działa.", file=sys.stderr)
         return 1
     odp = zapytaj(u, {"polecenie": "pauza", "powod": " ".join(a.powod or [])}, wlasciciel=True)
-    print("Komputer Jarva wstrzymany: Jarvo patrzy, ale nie działa. Wznowienie: jarvo komputer wznow"
-          if odp.get("wstrzymane") else f"BŁĄD: {odp.get('blad')}")
-    return 0 if odp.get("wstrzymane") else 1
+    if odp.get("wstrzymane"):
+        print("Komputer Jarva wstrzymany: Jarvo patrzy, ale nie działa. Wznowienie: jarvo komputer wznow")
+        return 0
+    print(f"BŁĄD: {odp.get('blad')}", file=sys.stderr)
+    return 1
 
 
 def polecenie_wznow(u: Uklad, a, _ot) -> int:

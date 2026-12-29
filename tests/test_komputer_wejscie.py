@@ -635,6 +635,9 @@ def test_wtyczka_jarva_przez_ster(komputer, monkeypatch):
     obsluz = narzedzia[0]["handler"]
     stan = json.loads(obsluz({"akcja": "stan"}))
     assert stan["ok"] and stan["dziala"] and not stan["wstrzymane"] and "pauza" not in stan
+    odp = obsluz({"acja": "idz", "adres": "https://sklep.jarvo.test/"})        # literówka: błąd z listą pól, nie stan
+    assert odp.startswith("BŁĄD pole: nie ma pola `acja`") and "Pola: akcja, " in odp and "adres" in odp
+    assert "`zniklo`" in obsluz({"akcja": "czekaj", "tekst": "x", "zniklo": True})
     assert not stan["drzewo_dostepnosci"] and "som" in stan["uwaga"]
     assert "blad" in json.loads(obsluz({"akcja": "oddaj", "prosba": "zrób"}))     # prośba bez treści
     assert "blad" in json.loads(obsluz({"akcja": "wznow"}))

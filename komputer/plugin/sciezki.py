@@ -32,13 +32,15 @@ Skrót (jak „saved flows” agent-browsera: najpierw sam adres): gdy ścieżka
 wszystkie parametry (wyniki wyszukania z filtrem), każdy klik zmienia adres, nic nie jest tajne i jest `sprawdz`,
 odtworzenie bez `od` idzie od razu pod ten adres i czeka na `sprawdz`; strona pod skrótem inna → cała ścieżka.
 
-Plik: `<HERMES_HOME>/sciezki-komputera.json` (dane profilu agenta), zapis atomowy.
+Plik: `<HERMES_HOME>/sciezki-komputera.json` (dane profilu agenta), zapis atomowy. Chwilowy błąd odczytu to odmowa
+zmiany, a nie pusty plik; uszkodzony plik przed nadpisaniem zostaje obok jako `sciezki-komputera.json.uszkodzony`.
 """
 from __future__ import annotations
 
 import json
 import os
 import re
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -93,21 +95,35 @@ def plik() -> Path:
     return (Path(dom) if dom else Path.home() / ".hermes") / PLIK
 
 
-def wczytaj(p: Optional[Path] = None) -> Dict[str, Any]:
-    p = p or plik()
+def _odczyt(p: Path) -> Optional[Dict[str, Any]]:
+    """Ścieżki z pliku: {} gdy pliku nie ma, None gdy jest uszkodzony (ucięty zapis, inna budowa). BladSciezki, gdy
+    pliku nie da się teraz przeczytać: to nie znaczy, że ścieżek nie ma."""
     try:
         dane = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return {}
+    except OSError as e:
+        raise BladSciezki(f"nie da się teraz odczytać zapisanych ścieżek ({e.strerror or type(e).__name__}); nic nie "
+                          "zmienione, spróbuj jeszcze raz") from e
+    except ValueError:
+        return None
     sc = dane.get("sciezki") if isinstance(dane, dict) else None
-    return {k: v for k, v in sc.items() if isinstance(v, dict)} if isinstance(sc, dict) else {}
+    return {k: v for k, v in sc.items() if isinstance(v, dict)} if isinstance(sc, dict) else None
+
+
+def wczytaj(p: Optional[Path] = None) -> Dict[str, Any]:
+    return _odczyt(p or plik()) or {}
 
 
 def zmien(fn: Callable[[Dict[str, Any]], Any], p: Optional[Path] = None) -> Any:
-    """Odczyt, zmiana `fn(sciezki)` i zapis atomowy (plik tymczasowy obok i os.replace)."""
+    """Odczyt, zmiana `fn(sciezki)` i zapis atomowy (plik tymczasowy obok i os.replace). Uszkodzony plik zostaje w kopii
+    obok, zanim zastąpi go nowy."""
     p = p or plik()
     with _LOCK:
-        sciezki = wczytaj(p)
+        sciezki = _odczyt(p)
+        if sciezki is None:
+            shutil.copyfile(p, p.with_name(p.name + ".uszkodzony"))
+            sciezki = {}
         wynik = fn(sciezki)
         sprawdz_bez_sekretow(sciezki)
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -666,6 +682,11 @@ def odtworz(sc: Dict[str, Any], wartosci: Dict[str, str], od: int,
                 if not isinstance(j, int) or not 0 <= j < len(p["mapa"]):
                     continue
                 i, rodzaj = p["mapa"][j]
+                if r.get("ok") and j == s.get("failed_step"):
+                    # pole ma po wpisie inną treść niż wpisana: następne kroki działałyby na złej wartości
+                    dowod = r.get("proof") if isinstance(r.get("proof"), dict) else {}
+                    wynik.update(rodzaj="cel", stop=i, powod=f"BŁĄD wpis: {dowod.get('text') or r.get('message')}"[:400])
+                    break
                 if r.get("ok"):
                     if rodzaj == "krok":
                         wynik["wykonane"].append(i)

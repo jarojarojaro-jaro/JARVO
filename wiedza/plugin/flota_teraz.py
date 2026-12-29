@@ -93,7 +93,7 @@ def maszyna(obraz: Path, wlasne: set[str], teraz: float, en: bool = False) -> st
     except (OSError, ValueError, AttributeError, TypeError):
         return ""
     s = next((m for m in maszyny if m.get("id") == "serwer"), None)
-    if s is None or s.get("stan") == "wolna" or not 0 <= teraz - _liczba(d.get("at")) < OBRAZ_S:
+    if s is None or s.get("stan") in (None, "wolna") or not 0 <= teraz - _liczba(d.get("at")) < OBRAZ_S:
         return ""
     rdzenie = max(1.0, _liczba(s.get("rdzenie")))
     inne = sorted((p for p in prace if p.get("rodzaj") not in ("tlo", "system") and _liczba(p.get("cpu")) >= 0.2

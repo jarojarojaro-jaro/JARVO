@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import io
 import json
 import math
 import os
 import re
 import sys
 import shutil
+import sqlite3
 import threading
 import time
 from collections.abc import Mapping
@@ -96,11 +98,7 @@ def _agent(name: str) -> dict:
     return a
 
 
-@router.get("/file")
-async def file(path: str, download: bool = False):
-    p = core.safe_path(path, ROOTS)
-    if p is None:
-        raise HTTPException(404, "Plik poza katalogami floty albo nie istnieje")
+def _plik_odpowiedz(p: Path, download: bool, lekka: Path | None = None) -> FileResponse:
     kind = core.KIND_BY_EXT.get(p.suffix.lower(), "other")
     headers = {
         "X-Content-Type-Options": "nosniff",
@@ -111,9 +109,87 @@ async def file(path: str, download: bool = False):
     media = None
     if kind in ("text", "html"):
         media = "text/plain; charset=utf-8"          # HTML jako tekst: podgląd kodu, bez wykonywania
-    return FileResponse(p, media_type=media, headers=headers,
-                        filename=p.name if download else None,
+    nazwa = p.with_suffix(".mp4").name if lekka else p.name
+    return FileResponse(lekka or p, media_type=media, headers=headers,
+                        filename=nazwa if download else None,
                         content_disposition_type="attachment" if download else "inline")
+
+
+# bilet na jeden plik (bilety.py): film, dźwięk i pobranie idą prosto do przeglądarki, kawałkami, bez klucza sesji
+bilety = _load("jarvo_hq_bilety", "bilety.py")
+BILETY = bilety.Bilety()
+
+
+async def _plik_z_biletu(numer: str, download: bool) -> Response:
+    """Plik z biletu, sprawdzany przy każdym odczycie: dalej w katalogach floty i dalej ten sam po rozwiązaniu
+    dowiązań, a lżejsza wersja tylko, gdy film się od jej zrobienia nie zmienił."""
+    wydany = BILETY.plik(numer)
+
+    def sprawdz() -> tuple[Path, Path | None] | None:
+        p = core.safe_path(wydany[0], ROOTS) if wydany else None
+        if p is None or str(p) != wydany[0]:
+            return None
+        return p, wydany[1] if wydany[1] and LEKKIE.gotowa(p) == wydany[1] else None
+
+    plik = await asyncio.to_thread(sprawdz)
+    if plik is None:
+        return trasy_rozmow.blad(404, "bilet", "Link do pliku wygasł. Otwórz plik jeszcze raz.",
+                                 "This file link expired. Open the file again.")
+    return _plik_odpowiedz(plik[0], download, plik[1])
+
+
+BILETY.odpowiedz = _plik_z_biletu
+
+
+@router.get("/file")
+async def file(path: str = "", download: bool = False, bilet: str = ""):
+    if bilet:                      # zwykle odpowiada już bilety.Wpust; tu tylko z sesją, gdy nie dał się podpiąć
+        return await _plik_z_biletu(bilet, download)
+    p = core.safe_path(path, ROOTS)
+    if p is None:
+        raise HTTPException(404, "Plik poza katalogami floty albo nie istnieje")
+    return _plik_odpowiedz(p, download)
+
+
+@router.post("/file/bilet")
+async def file_bilet(request: Request):
+    """{path, oryginal?} → {bilet}: adres `/file?bilet=…` na ten plik. Film dostaje lżejszą wersję, gdy jest gotowa;
+    bez niej (albo z `oryginal`) idzie plik z dysku, a lżejsza powstaje w tle na następny raz."""
+    body = await request.json()
+
+    def wybierz() -> tuple[Path, Path | None] | None:
+        p = core.safe_path(str(body.get("path") or ""), ROOTS)
+        if p is None or body.get("oryginal") or ed.media_kind(p) != "video":
+            return p and (p, None)
+        lekka = LEKKIE.gotowa(p)
+        if lekka is None:
+            LEKKIE.zlec(str(p))
+        return p, lekka
+
+    plik = await asyncio.to_thread(wybierz)
+    if plik is None:
+        return trasy_rozmow.blad(404, "brak_pliku", "Plik poza katalogami floty albo nie istnieje",
+                                 "The file is outside the fleet folders or does not exist")
+    return {"bilet": BILETY.wydaj(str(plik[0]), plik[1])}
+
+
+@router.get("/file/wersje")
+async def file_wersje(path: str):
+    """Rozmiar oryginału i lżejszej wersji filmu (None, gdy jej nie ma) do menu „Pobierz oryginał”."""
+    def zmierz() -> dict | None:
+        p = core.safe_path(path, ROOTS)
+        if p is None:
+            return None
+        lekka = LEKKIE.gotowa(p)
+        return {"oryginal": p.stat().st_size, "lekka": lekka.stat().st_size if lekka else None}
+
+    try:
+        wynik = await asyncio.to_thread(zmierz)
+    except OSError:                # zniknął między sprawdzeniem a pomiarem
+        wynik = None
+    if wynik is None:
+        raise HTTPException(404, "Plik poza katalogami floty albo nie istnieje")
+    return wynik
 
 
 # ------------------------------------------------------------------ edytor filmów
@@ -129,6 +205,28 @@ if not hasattr(_edit, "jobs"):
 def _media_path(raw: str) -> Path | None:
     p = core.safe_path(raw, ROOTS)
     return p if p is not None and ed.media_kind(p) else None
+
+
+# lżejsze wersje oddanych filmów (lekka.py); `_oddane_filmy` woła silnik po odpowiedzi agenta i oś floty po karcie
+LEKKIE = _load("jarvo_hq_lekka", "lekka.py").Lekkie(
+    core.JARVO_DIR / "state" / "filmy", film=_media_path, ed=ed, popen=przenosne.popen, log=lambda linia: _log_hq(linia))
+
+
+def _oddane_filmy(wpis: Mapping) -> None:
+    """Skończona praca na osi floty: filmy z wyniku i z załączników karty kanbana."""
+    LEKKIE.z_odpowiedzi(wpis["wynik_pelny"])
+    if not str(wpis["id"]).startswith("k:"):
+        return
+    conn = core._connect_ro(HOME / "kanban.db")
+    if conn is None:
+        return
+    try:
+        for r in conn.execute("SELECT stored_path FROM task_attachments WHERE task_id = ?", (wpis["id"][2:],)):
+            LEKKIE.z_odpowiedzi(f"MEDIA:{r['stored_path']}")
+    except sqlite3.Error:          # tablica zajęta: film dostanie lżejszą wersję przy otwarciu
+        pass
+    finally:
+        conn.close()
 
 
 _probe_cache: dict[tuple, dict] = {}
@@ -178,9 +276,21 @@ async def edit_info(path: str):
 
     def gather():
         # pliki robocze kontroli (qa-*.jpg, arkusze, zrzuty telefonu) to nie materiał filmu: lista ich nie pokazuje
-        sib = sorted((x for x in p.parent.iterdir() if x.is_file() and ed.media_kind(x) and not x.name.startswith(".")
-                      and not ed.plik_roboczy(x)), key=lambda x: -x.stat().st_mtime)[:60]
-        media = [_media_entry(x) for x in sib]
+        sib = []
+        for x in p.parent.iterdir():
+            if x.name.startswith(".") or not ed.media_kind(x) or ed.plik_roboczy(x):
+                continue
+            try:
+                if x.is_file():
+                    sib.append((-x.stat().st_mtime, x))
+            except OSError:             # sąsiad zniknął w trakcie (render obok): wypada z listy
+                continue
+        media = []
+        for _czas, x in sorted(sib)[:60]:
+            try:
+                media.append(_media_entry(x))
+            except OSError:
+                continue
         proj = None
         pp = ed.project_path(p)
         mtime = pp.stat().st_mtime if pp.is_file() else 0.0
@@ -955,21 +1065,25 @@ async def edit_nagranie(request: Request):
 @router.post("/edit/save")
 async def edit_save(request: Request):
     body = await request.json()
-    p = _media_path(str(body.get("path") or ""))
-    if p is None or ed.media_kind(p) != "video":
-        raise HTTPException(404, "Film poza katalogami floty")
-    _do_zapisu(p)
+    return await asyncio.to_thread(_zapisz_projekt, body)
+
+
+def _zapisz_projekt(body: dict) -> dict:
+    p = _film(str(body.get("path") or ""))
     proj = body.get("project")
     raw = json.dumps(proj, ensure_ascii=False, indent=1)
     if not isinstance(proj, dict) or len(raw) > 2_000_000:
-        raise HTTPException(400, "Projekt musi być obiektem JSON do 2 MB")
+        raise HTTPException(400, "Projekt musi być obiektem JSON do 2 MB / The project must be a JSON object up to 2 MB")
     target = ed.project_path(p)
-    # projekt zmieniony w międzyczasie przez kogoś innego (Wideograf: projekt.py) nie jest nadpisywany po cichu
     base = body.get("base")
-    if base is not None and not body.get("force") and target.is_file() and target.stat().st_mtime > float(base) + 1e-3:
-        raise HTTPException(409, "Projekt zmienił się poza edytorem")
-    ed.zapisz_atomowo(target, raw)     # projekt czyta i pisze też Wideograf (projekt.py) i recenzja (Odrzuć)
-    return {"ok": True, "path": target.as_posix(), "ts": time.time(), "mtime": target.stat().st_mtime}
+    # ta sama blokada co decyzja o zmianie agenta (recenzja_decyzja): między sprawdzeniem wersji a zapisem projekt się
+    # nie zmieni; zmieniony w międzyczasie przez kogoś innego (Wideograf: projekt.py) nie jest nadpisywany po cichu
+    with ed.zamek_zmian(p):
+        if base is not None and not body.get("force") and target.is_file() and target.stat().st_mtime > float(base) + 1e-3:
+            raise HTTPException(409, "Projekt zmienił się poza edytorem / The project changed outside the editor")
+        ed.zapisz_atomowo(target, raw)
+        mtime = target.stat().st_mtime
+    return {"ok": True, "path": target.as_posix(), "ts": time.time(), "mtime": mtime}
 
 
 _wiedza_lock = threading.Lock()
@@ -1062,10 +1176,13 @@ async def edit_stamp(path: str):
 _NAZYWO = ed.NaZywo()
 _zadania_kanbana: dict[str, tuple[tuple, dict | None]] = {}
 ZADANIE_KONIEC = {"done", "archived"}
+NIE_WIEM_CZY_PRACUJE = ("Nie mogę teraz sprawdzić, czy agent pracuje nad tym filmem, więc nic nie zapisuję. Spróbuj za chwilę. / "
+                        "I can't check right now whether an agent is working on this film, so nothing was saved. Try again in a moment.")
 
 
 def _zadanie_kanbana(tid: str) -> dict | None:
-    """{status, agent, katalog} zadania z kanban.db (tylko odczyt), pamiętane po mtime bazy i jej WAL; None = brak."""
+    """{status, agent, katalog} zadania z kanban.db (tylko odczyt), pamiętane po mtime bazy i jej WAL; None = brak.
+    Nieudany odczyt to sqlite3.Error, a nie „karty nie ma”: zapis przeszedłby mimo pracującego agenta."""
     db = HOME / "kanban.db"
     klucz = tuple(x.stat().st_mtime_ns if x.is_file() else 0 for x in (db, db.with_name("kanban.db-wal")))
     hit = _zadania_kanbana.get(tid)
@@ -1078,8 +1195,6 @@ def _zadanie_kanbana(tid: str) -> dict | None:
             r = conn.execute("SELECT status, assignee, workspace_path FROM tasks WHERE id = ?", (tid,)).fetchone()
             t = {"status": r["status"], "agent": r["assignee"],
                  "katalog": r["workspace_path"] or str(HOME / "kanban" / "workspaces" / tid)} if r else None
-        except Exception:   # sqlite3.Error: baza w trakcie zapisu albo bez tabeli
-            t = None
         finally:
             conn.close()
     if len(_zadania_kanbana) > 256:
@@ -1094,9 +1209,13 @@ def _do_zapisu(p: Path) -> Path:
         tid = p.resolve().relative_to((HOME / "kanban" / "workspaces").resolve()).parts[0]
     except (ValueError, IndexError, OSError):
         return p
-    t = _zadanie_kanbana(tid) if ed.NAZYWO_ID.match(tid) else None
+    try:
+        t = _zadanie_kanbana(tid) if ed.NAZYWO_ID.match(tid) else None
+    except sqlite3.Error as exc:
+        raise HTTPException(503, NIE_WIEM_CZY_PRACUJE) from exc
     if t is not None and t["status"] not in ZADANIE_KONIEC:
-        raise HTTPException(423, "Agent jeszcze pracuje nad tym filmem: edycja po zakończeniu zadania")
+        raise HTTPException(423, "Agent jeszcze pracuje nad tym filmem: edycja po zakończeniu zadania / "
+                                 "The agent is still working on this film: edit it once the task is done")
     return p
 
 
@@ -1116,7 +1235,10 @@ async def edit_nazywo(zadanie: str, znak: str = ""):
         return {"pracuje": t["status"] in core.OPEN and t["status"] != "blocked", "status": t["status"], "agent": t["agent"],
                 **_NAZYWO.stan(ws, time.time())}
 
-    wynik = await asyncio.to_thread(zbierz)
+    try:
+        wynik = await asyncio.to_thread(zbierz)
+    except sqlite3.Error as exc:                 # baza zajęta: edytor zapyta znowu za 3 s
+        raise HTTPException(503, "Tablica zadań jest zajęta / The task board is busy") from exc
     if wynik is None:
         raise HTTPException(404, "Zadanie bez katalogu w katalogach floty")
     import hashlib
@@ -1457,7 +1579,7 @@ async def edit_export(request: Request):
     if not (t["ffmpeg"] and t["ffprobe"]):
         raise HTTPException(503, "Brak ffmpeg")
     if any(j.get("state") == "running" and j.get("kind", "export") == "export" for j in _edit.jobs.values()):
-        raise HTTPException(409, "Trwa inny eksport: poczekaj, aż się skończy")
+        raise HTTPException(409, "Trwa inny eksport: poczekaj, aż się skończy / Another export is running: wait until it ends")
     try:
         proj = ed.normalize(body.get("project") or {}, _media_path)
         pngs = body.get("texts") or []
@@ -1476,6 +1598,8 @@ async def edit_export(request: Request):
     tmpdir = core.JARVO_DIR / "state" / "edytor" / uuid.uuid4().hex[:12]
     tmpdir.mkdir(parents=True, exist_ok=True)
     try:
+        # znacznik od razu: katalog po panelu, który padł przed startem ffmpeg, sprzątnie następny eksport
+        ed.zapisz_eksport(tmpdir, Path())
         files = []   # tylko napisy, które przeszły walidację, w kolejności proj["texts"]
         kara: dict[int, list] = {}
         for k, x in enumerate(proj["texts"]):
@@ -1503,9 +1627,13 @@ async def edit_export(request: Request):
         maska = ed.maska_concat(p, body.get("project") or {}, proj, tmpdir) if typo.get("tyl") else None
         cmd = ed.build_command(proj, has_audio, files, out, ffmpeg=t["ffmpeg"], karaoke=layer, typo=typo, maska=maska,
                                sdr=sdr, szum=szum)
-    except (ed.ProjectError, ValueError) as exc:
+    except BaseException as exc:                 # także przerwane żądanie: przygotowanie nie zostawia plików roboczych
         shutil.rmtree(tmpdir, ignore_errors=True)
-        raise HTTPException(400, str(exc))
+        if isinstance(exc, ValueError):          # w tym ed.ProjectError
+            raise HTTPException(400, str(exc)) from exc
+        if isinstance(exc, OSError):
+            raise HTTPException(507, f"Nie udało się przygotować eksportu: {exc} / Could not prepare the export: {exc}") from exc
+        raise
     for jid in [k for k, j in _edit.jobs.items() if j.get("ended") and time.time() - j["ended"] > 3600]:
         _edit.jobs.pop(jid, None)
     jid = uuid.uuid4().hex[:12]
@@ -1645,7 +1773,7 @@ async def edit_ujecie(request: Request):
     if skrypt is None:
         raise HTTPException(503, "Brak projekt.py (profil Wideografa nie jest zainstalowany)")
     if any(j.get("state") == "running" and j.get("kind") == "ujecie" for j in _edit.jobs.values()):
-        raise HTTPException(409, "Trwa render innego ujęcia: poczekaj, aż się skończy")
+        raise HTTPException(409, "Trwa render innego ujęcia: poczekaj, aż się skończy / Another shot is rendering: wait until it ends")
     wartosci = body.get("wartosci") or {}
     parametry, stare = None, None
     if wartosci:
@@ -1731,6 +1859,26 @@ def nasluch(baza, adres: str, port: int, handler):
         return klasa((adres, 0), handler)
 
 
+_ZAKRES = re.compile(r"bytes=(\d*)-(\d*)")
+
+
+def _zakres(naglowek: str | None, rozmiar: int) -> tuple[int, int] | None:
+    """Nagłówek Range → (pierwszy, ostatni bajt); None = cały plik (brak, kilka zakresów, zły zapis). ValueError =
+    zakres poza plikiem (416)."""
+    m = _ZAKRES.fullmatch((naglowek or "").strip())
+    if not m or not (m[1] or m[2]):
+        return None
+    if not m[1]:                                 # „-N”: ostatnie N bajtów
+        a, b = max(0, rozmiar - int(m[2])), rozmiar - 1
+    else:
+        a, b = int(m[1]), int(m[2]) if m[2] else rozmiar - 1
+        if m[2] and b < a:
+            return None
+    if a >= rozmiar:
+        raise ValueError("zakres poza plikiem")
+    return a, min(b, rozmiar - 1)
+
+
 def _preview_handler():
     from http.server import BaseHTTPRequestHandler
     from urllib.parse import unquote, urlsplit
@@ -1789,20 +1937,46 @@ def _preview_handler():
             if p is None:
                 return self._fail(404, "Nie ma takiego pliku.")
             ctype = core.typ_pliku(p.name)              # jawna mapa: rejestr Windows nie zmieni typów (W10)
-            data = p.read_bytes()
-            if "jarvo-podglad=1" in parts.query and p.suffix.lower() in (".html", ".htm"):
-                data = anim.wstrzyknij_most(data)          # tylko podgląd animacji w HQ, nie „▶ Odpal”
-            self.send_response(200)
+            z_mostem = "jarvo-podglad=1" in parts.query and p.suffix.lower() in (".html", ".htm")
+            try:                                        # most: tylko podgląd animacji w HQ, nie „▶ Odpal”
+                f = io.BytesIO(anim.wstrzyknij_most(p.read_bytes())) if z_mostem else p.open("rb")
+            except OSError:                             # zniknął po sprawdzeniu, bez prawa odczytu
+                return self._fail(404, "Nie ma takiego pliku.")
+            with f:
+                try:
+                    self._plik(f, ctype, body)
+                except ConnectionError:                 # odtwarzacz przewinął albo zamknął kartę
+                    self.close_connection = True
+
+        def _plik(self, f, ctype: str, body: bool):
+            """Plik strumieniem i z `Range` (206): bez zakresów Safari nie odtwarza filmu, a cały duży plik szedł do
+            pamięci panelu. Bez ETag nie ma czego porównać z `If-Range`, więc taka prośba dostaje całość."""
+            rozmiar = f.seek(0, os.SEEK_END)
+            try:
+                zakres = _zakres(self.headers.get("Range"), rozmiar) if body and not self.headers.get("If-Range") else None
+            except ValueError:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{rozmiar}")
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            a, b = zakres or (0, rozmiar - 1)
+            self.send_response(206 if zakres else 200)
             self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Length", str(b - a + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            if zakres:
+                self.send_header("Content-Range", f"bytes {a}-{b}/{rozmiar}")
             self.send_header("Content-Security-Policy", PREVIEW_CSP)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Access-Control-Allow-Origin", "*")   # moduły JS i fonty z nieprzezroczystego pochodzenia
             self.end_headers()
-            if body:
-                self.wfile.write(data)
+            f.seek(a)
+            zostalo = b - a + 1 if body else 0
+            while zostalo and (kawalek := f.read(min(zostalo, 256 * 1024))):
+                self.wfile.write(kawalek)
+                zostalo -= len(kawalek)
 
         def do_GET(self):
             self._serve(True)
@@ -2530,6 +2704,10 @@ LOKALNE.prefill_fn = REAKTOR_LOKALNY.prefill_zmierzony
 threading.Thread(target=LOKALNE.serwery, name="jarvo-lokalne", daemon=True).start()
 
 
+roz.po_koncu = lambda _przebieg, stan, tekst: LEKKIE.z_odpowiedzi(tekst) if stan == "gotowe" else None
+OS_FLOTY.oddane = _oddane_filmy
+
+
 def _start_silnika():
     stary = roz.silnik.instancja()
     if stary is not None:                     # drugi import wtyczki w tym samym procesie: ten sam silnik i hub
@@ -2591,6 +2769,12 @@ roz.klucze_omp.dolacz(router, trasy=trasy_rozmow, omp=roz.omp_sesje, dane=HOME, 
 # jednorazowym, gdy <dane>/jarvo/konfig/panel-siec.json ma wlaczony (jarvo panel siec on); 127.0.0.1 bez zmian
 siec = _load("jarvo_hq_siec", "siec.py")
 siec.zahacz(core.JARVO_DIR, _log_hq, podglad=podglad_w_sieci)
+try:
+    BILETY = bilety.podepnij(siec._hermes_app(), BILETY, _log_hq)
+except ImportError:                              # poza Hermesem (testy)
+    pass
+BILETY.odpowiedz = _plik_z_biletu
+siec.Bramka.wpusc = staticmethod(BILETY.z_zadania)
 # start aplikacji (GET /app, podpowiedzi N0): gotowość bez sekretów (aplikacja.py), nawyki.db (podpowiedzi.py);
 # rutyny Jarva włączają się same po podłączeniu mózgu (aplikacja.Rutyny, instalacja natywna)
 RUTYNY = roz.aplikacja.Rutyny(log=_log_hq)

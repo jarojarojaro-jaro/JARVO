@@ -1,7 +1,8 @@
 """Narzędzie `pulpit` na prawdziwym ekranie X11: własny Xvfb z menedżerem okien, szyną AT-SPI i programem GTK.
 
 Silnik biegnie Pythonem testów, więc bez pakietu `gi` i Pillow z systemu; `gi` ma tylko program, w który silnik klika
-i pisze (Python systemu). Bez Xvfb, xfwm4, D-Bus, GTK albo Pillow testy są pomijane.
+i pisze (Python systemu). Bez Xvfb, xfwm4, D-Bus albo Pillow testy są pomijane, a bez `gi` w Pythonie systemu te
+z programem.
 """
 from __future__ import annotations
 
@@ -35,8 +36,8 @@ def _gtk() -> bool:
 
 pytestmark = [pytest.mark.linux_only, pytest.mark.skipif(
     not (sys.platform.startswith("linux") and all(map(shutil.which, ("Xvfb", "xfwm4", "dbus-daemon")))
-         and importlib.util.find_spec("PIL") and _gtk()),
-    reason="potrzebne Xvfb, xfwm4, dbus-daemon, GTK 3 w Pythonie systemu i Pillow")]
+         and importlib.util.find_spec("PIL")), reason="potrzebne Xvfb, xfwm4, dbus-daemon i Pillow")]
+GTK = _gtk()
 
 PROGRAM = textwrap.dedent('''
     import json, os, sys
@@ -56,6 +57,17 @@ PROGRAM = textwrap.dedent('''
         stan[co] += 1
         zapisz()
 
+    def terminal(*_):
+        o = Gtk.Window(title="Terminal - xfce4-terminal")
+        o.set_wmclass("xfce4-terminal", "Xfce4-terminal")
+        o.connect("key-press-event", licz_klawisz)
+        o.show_all()
+        o.present()
+
+    def licz_klawisz(*_):
+        stan["terminal"] = stan.get("terminal", 0) + 1
+        zapisz()
+
     okno = Gtk.Window(title="Próba pulpitu")
     okno.set_default_size(700, 500)
     siatka = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -71,10 +83,12 @@ PROGRAM = textwrap.dedent('''
         pola[nazwa].get_accessible().set_name(nazwa)
         siatka.pack_start(pola[nazwa], False, False, 0)
         pola[nazwa].connect("changed", zapisz)
+    siatka.pack_start(Gtk.Label(label="Opis bez pola"), False, False, 0)
     for napis, co in (("Zapisz", "zapisane"), ("Kup teraz za 129 zł", "kupione")):
         b = Gtk.Button(label=napis)
         b.connect("clicked", licz, co)
         siatka.pack_start(b, False, False, 0)
+    pola["Imię"].connect("activate", lambda *_: pola["Imię"].get_text() == "otwórz" and terminal())
     bufor.connect("changed", zapisz)
     okno.connect("destroy", Gtk.main_quit)
     okno.show_all()
@@ -116,9 +130,9 @@ def ekran(tmp_path_factory):
     env["DBUS_SESSION_BUS_ADDRESS"] = szyna.stdout.readline().strip()
     try:
         start("xfwm4", "--compositor=off", env=env, stdout=subprocess.DEVNULL)
-        # jak xfdesktop na prawdziwym pulpicie: przy jednym oknie xfwm4 nie podaje kolejności okien
-        start(PYTHON_GTK, "-c", "import gi; gi.require_version('Gtk', '3.0'); from gi.repository import Gtk; "
-              "Gtk.Window(title='Tło').show_all(); Gtk.main()", env=env, stdout=subprocess.DEVNULL)
+        if GTK:   # jak xfdesktop na prawdziwym pulpicie: przy jednym oknie xfwm4 nie podaje kolejności okien
+            start(PYTHON_GTK, "-c", "import gi; gi.require_version('Gtk', '3.0'); from gi.repository import Gtk; "
+                  "Gtk.Window(title='Tło').show_all(); Gtk.main()", env=env, stdout=subprocess.DEVNULL)
         yield env
     finally:
         for p in reversed(procesy):
@@ -128,8 +142,8 @@ def ekran(tmp_path_factory):
 
 
 @pytest.fixture
-def pulpit(ekran, tmp_path, monkeypatch):
-    """Wtyczka na tym ekranie i program testowy: `p.zrob(akcja, …)`, `p.stan()` = co program naprawdę dostał."""
+def wtyczka(ekran, tmp_path, monkeypatch):
+    """Wtyczka pulpitu na tym ekranie, bez programu."""
     for k in ("DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
         monkeypatch.setenv(k, ekran[k])
     monkeypatch.setenv("JARVO_ROOT", str(tmp_path / "root"))
@@ -139,6 +153,16 @@ def pulpit(ekran, tmp_path, monkeypatch):
     spec = importlib.util.spec_from_file_location("jarvo_pulpit_ekran", REPO / "pulpit" / "plugin" / "__init__.py")
     w = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(w)
+    yield w
+    w._koniec()
+
+
+@pytest.fixture
+def pulpit(wtyczka, ekran, tmp_path):
+    """Program testowy na ekranie: `p.zrob(akcja, …)`, `p.stan()` = co program naprawdę dostał."""
+    if not GTK:
+        pytest.skip("program testowy potrzebuje GTK 3 w Pythonie systemu")
+    w = wtyczka
     plik = tmp_path / "stan.json"
     program = subprocess.Popen([PYTHON_GTK, "-c", PROGRAM, str(plik)], env={**ekran, "GTK_IM_MODULE": "gtk-im-context-simple"},
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -161,7 +185,38 @@ def pulpit(ekran, tmp_path, monkeypatch):
     finally:
         program.kill()
         program.wait(timeout=10)
-        w._koniec()
+
+
+def test_silnik_i_widocznosc_bez_gi(wtyczka, tmp_path, monkeypatch):
+    """Narzędzie widać dokładnie wtedy, gdy Python silnika wczytuje wszystko, czego silnik używa."""
+    r = subprocess.run([wtyczka.PYTHON_SILNIKA, "-I", "-c", "import gi"], capture_output=True)
+    assert r.returncode, "Python testów ma pakiet gi, więc niczego nie dowodzi"
+    assert wtyczka.dostepny()
+    odp = wtyczka.obsluz({"akcja": "zobacz"}, session_id="s1")
+    assert base64.b64decode(odp["content"][1]["image_url"]["url"].partition(",")[2]).startswith(b"\xff\xd8\xff")
+
+    def widac(**zmiany):
+        for k, v in {"BIBLIOTEKI": wtyczka.TU / "biblioteki.py", "PYTHON_SILNIKA": sys.executable, **zmiany}.items():
+            monkeypatch.setattr(wtyczka, k, v)
+        monkeypatch.setitem(wtyczka._STAN, "biblioteki", (False, float("-inf")))
+        return wtyczka.dostepny()
+
+    # biblioteka, której nie ma w katalogach systemu, a potem jest w LD_LIBRARY_PATH
+    kopia = tmp_path / "biblioteki.py"
+    kopia.write_text((wtyczka.TU / "biblioteki.py").read_text(encoding="utf-8").replace("libwnck-3.so.0", "libwnck-proba.so.0"),
+                     encoding="utf-8")
+    assert not widac(BIBLIOTEKI=kopia)
+    kod = "import ctypes; ctypes.CDLL('libwnck-3.so.0'); print(next(x.split()[-1] for x in open('/proc/self/maps') if 'libwnck' in x))"
+    prawdziwa = subprocess.run([sys.executable, "-c", kod], capture_output=True, text=True, check=True).stdout.strip()
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "libwnck-proba.so.0").symlink_to(prawdziwa)
+    monkeypatch.setenv("LD_LIBRARY_PATH", str(tmp_path / "lib"))
+    assert widac(BIBLIOTEKI=kopia)
+    # Python bez Pillow
+    bez = tmp_path / "python"
+    bez.write_text(f'#!/bin/sh\nexec {sys.executable} -S "$@"\n', encoding="utf-8")
+    bez.chmod(0o755)
+    assert not widac(PYTHON_SILNIKA=str(bez)) and widac()
 
 
 def test_zobacz_daje_zrzut_jpeg_i_elementy(pulpit):
@@ -189,15 +244,22 @@ def test_wielowierszowy_tekst_z_polskimi_literami(pulpit):
                "x = m.X(sys.argv[1])\n"
                "with x.pisanie(sys.argv[2], time.monotonic() + 60) as plan:\n"
                "    m.pisz_czesciami(sys.argv[2], lambda: None, lambda t: x.pisz(t, plan),\n"
-               "                     lambda k: (plan.krok(), x.klawisz([], [k])))\n"
+               "                     lambda k, ile: (plan.krok(ile), x.klawisz([], [k])))\n"
                "print(plan.wyszlo, plan.razem)\n")
         r = subprocess.run([sys.executable, "-c", kod, os.environ["DISPLAY"], tekst], capture_output=True, text=True,
                            timeout=60)
         assert r.returncode == 0, r.stderr
-        assert r.stdout.split() == [str(len(tekst) - 1)] * 2
+        assert r.stdout.split() == [str(len(tekst))] * 2
     finally:
         pulpit.program.send_signal(signal.SIGCONT)
     _czekaj(lambda: len(pulpit.stan()["notatka"]) >= len(tekst) - 1)
+    assert pulpit.stan()["notatka"] == tekst.replace("\r\n", "\n")
+
+
+def test_wielowierszowy_tekst_przez_narzedzie(pulpit):
+    tekst = "Zażółć gęślą jaźń\r\n\r\n— „ŻÓŁĆ”; może €\nłódź\tkoń…"
+    assert f"wpisane {len(tekst)} znaków" in pulpit.zrob("pisz", numer=pulpit.numer("Notatka"), tekst=tekst)
+    _czekaj(lambda: pulpit.stan()["notatka"].endswith("koń…"))
     assert pulpit.stan()["notatka"] == tekst.replace("\r\n", "\n")
 
 
@@ -221,6 +283,38 @@ def test_enter_i_tab_w_tekscie_nie_omijaja_platnosci(pulpit):
     pulpit.zrob("klawisz", klawisz="shift+Tab")
     pulpit.zrob("pisz", tekst="\n")
     assert _czekaj(lambda: pulpit.stan()["zapisane"]) == 1 and pulpit.stan()["kupione"] == 0
+
+
+@pytest.mark.parametrize("koncowka", ["\n", " "])
+def test_jeden_tekst_nie_dochodzi_tabem_do_zaplaty(pulpit, koncowka):
+    """Kontrola pola sprzed pisania („Imię”) nic nie wie o przycisku, na który tekst sam przejdzie."""
+    odp = pulpit.zrob("pisz", numer=pulpit.numer("Imię"), tekst="Jan\t\t\t" + koncowka)
+    assert odp.startswith("ODMOWA: płatność") and "wpisane 6 z 7 znaków" in odp
+    time.sleep(0.5)
+    assert pulpit.stan()["kupione"] == 0 and pulpit.stan()["pola"] == {"Imię": "Jan", "Numer karty": ""}
+
+
+def test_klik_w_tlo_nie_przepuszcza_tekstu_do_zlego_pola(pulpit):
+    pulpit.zrob("pisz", numer=pulpit.numer("Imię"), tekst="Jan\t")                # fokus w „Numer karty”
+    napis = pulpit.numer("Opis bez pola")
+    odp = pulpit.zrob("pisz", numer=napis, tekst="4111")
+    assert odp.startswith("ODMOWA") and "ma fokus po kliknięciu" in odp and pulpit.stan()["pola"]["Numer karty"] == ""
+    assert "fokus: przycisk „Kup teraz" in pulpit.zrob("klawisz", klawisz="Tab", razy=2)
+    odp = pulpit.zrob("pisz", numer=pulpit.numer("Opis bez pola"), tekst=" ")
+    time.sleep(0.3)
+    assert odp.startswith("ODMOWA: płatność") and pulpit.stan()["kupione"] == 0
+
+
+def test_tekst_i_klawisze_nie_wchodza_do_terminala_otwartego_enterem(pulpit):
+    odp = pulpit.zrob("pisz", numer=pulpit.numer("Imię"), tekst="otwórz\nrm plik\n")
+    assert odp.startswith("ODMOWA") and "wpisane 7 z 15 znaków" in odp, odp
+    pulpit.zrob("zamknij", okno="Terminal")
+    pulpit.zrob("aktywuj", okno="Próba pulpitu")
+    pulpit.zrob("klik", numer=pulpit.numer("Imię"))
+    odp = pulpit.zrob("klawisz", klawisz="Return", razy=5)
+    assert odp.startswith("ODMOWA") and "Klawisz poszedł 1 z 5 razy" in odp, odp
+    time.sleep(0.3)
+    assert "terminal" not in pulpit.stan()
 
 
 def test_koniec_czasu_mowi_ile_weszlo_a_reszta_dopisuje_sie_bez_powtorzen(pulpit, monkeypatch, tmp_path):
@@ -290,7 +384,7 @@ def test_uruchom_przelacz_okna_i_paczka_krokow(pulpit, monkeypatch, tmp_path):
     assert pulpit.stan()["pola"]["Imię"] == "Zoё Żak" and pulpit.stan()["kupione"] == 0
 
 
-def test_podglad_na_zywo_pokazuje_ten_sam_ekran(pulpit):
+def test_podglad_na_zywo_pokazuje_ten_sam_ekran(ekran):
     """„Na żywo” w panelu: klatka JPEG całego ekranu Pythonem panelu, bez `gi`."""
     import asyncio
     from PIL import Image
@@ -298,7 +392,7 @@ def test_podglad_na_zywo_pokazuje_ten_sam_ekran(pulpit):
     pz = importlib.util.module_from_spec(spec)
     sys.modules["podglad_ekran"] = pz
     spec.loader.exec_module(pz)
-    p = pz.Pulpit.z_otoczenia({"DISPLAY": os.environ["DISPLAY"], "HOME": os.environ["HOME"]}, None)
+    p = pz.Pulpit.z_otoczenia({"DISPLAY": ekran["DISPLAY"], "HOME": ekran["HOME"]}, None)
 
     async def klatka():
         zrodlo = pz.zrodlo_pulpitu(p, klatki=2, maks=800)
@@ -311,4 +405,5 @@ def test_podglad_na_zywo_pokazuje_ten_sam_ekran(pulpit):
     rodzaj, dane, opis = asyncio.run(klatka())
     obraz = Image.open(io.BytesIO(dane))
     assert (rodzaj, opis["w_css"], opis["h_css"], obraz.format, obraz.size) == ("jpeg", 1600, 900, "JPEG", (800, 450))
-    assert len(obraz.convert("RGB").getcolors(1 << 20)) > 20
+    if GTK:                                                                        # okno „Tło”, a nie puste tło ekranu
+        assert len(obraz.convert("RGB").getcolors(1 << 20)) > 20

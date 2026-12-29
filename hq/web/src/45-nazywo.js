@@ -105,11 +105,11 @@ function EdytorNaZywo({ zadanie, onClose }) {
   const pokaz = film.pokaz;
   useEffect(() => {
     if (!pokaz) return undefined;
-    let zywy = true, u = null;
+    let zywy = true;
     chwila.current = vid.current ? vid.current.currentTime : 0;
-    if (!zTokenem()) setUrl(`${urlPliku(pokaz.path)}&v=${pokaz.mtime}`);
-    else nzPlik(pokaz.path, pokaz.mtime).then((r) => r.blob()).then((b) => { u = URL.createObjectURL(b); if (zywy) setUrl(u); }, () => {});
-    return () => { zywy = false; if (u) setTimeout(() => URL.revokeObjectURL(u), 1000); };
+    // strumieniem, bez pobierania całości; `oryginal`: film w trakcie pracy agenta nie dostaje lżejszej wersji
+    adresZBiletem(pokaz.path, { oryginal: true }).then((u) => zywy && setUrl(`${u}&v=${pokaz.mtime}`), () => {});
+    return () => { zywy = false; };
   }, [pokaz && pokaz.path, pokaz && pokaz.mtime]);
 
   const edl = useNzJson(stan && stan.edl);

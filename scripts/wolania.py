@@ -17,6 +17,8 @@ przeszły, a błąd wyszedł u właściciela. Dwie kontrole:
 from __future__ import annotations
 
 import ast
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -234,10 +236,69 @@ def nieznane_metody(pliki: list[Path], korzen: Path = REPO, zrodla: _Pliki | Non
     return {n: m for n, m in sorted(wolane.items()) if n not in zdefiniowane and n not in znane}
 
 
+def nieuzywane(korzen: Path, pliki: list[Path], zrodla: _Pliki) -> list[str]:
+    """Tylko prywatne funkcje modułu. Publiczne wejścia, rejestracja dekoratorem i odwołania przez nazwę są dozwolone."""
+    prywatne = []
+    uzyte = set()
+    for plik in pliki:
+        d = zrodla.wezly(plik)
+        if d is None:
+            continue
+        for w in d[0].body:
+            if (isinstance(w, (ast.FunctionDef, ast.AsyncFunctionDef)) and not w.decorator_list
+                    and w.name.startswith('_') and not w.name.startswith('__')):
+                prywatne.append((plik, w))
+        for w in d[1]:
+            if isinstance(w, ast.Name) and isinstance(w.ctx, ast.Load):
+                uzyte.add(w.id)
+            elif isinstance(w, ast.Attribute):
+                uzyte.add(w.attr)
+            elif isinstance(w, ast.alias):
+                uzyte.add(w.name)
+            elif isinstance(w, ast.Constant) and isinstance(w.value, str) and w.value.startswith('_') and w.value.isidentifier():
+                uzyte.add(w.value)
+    return [f'{p.relative_to(korzen).as_posix()}:{f.lineno}: nikt nie używa funkcji `{f.name}`'
+            for p, f in prywatne if f.name not in uzyte]
+
+
+def zbedne_paczki(korzen: Path) -> list[str]:
+    """Bezpośrednie zależności narzędzi, nie biblioteki przechodnie z plików blokad. Liczy się też CLI w skillu."""
+    node = korzen / 'infra/node/package.json'
+    py = korzen / 'infra/python/requirements-tools.txt'
+    wymagane = set(json.loads(node.read_text(encoding='utf-8')).get('dependencies', {})) if node.is_file() else set()
+    if py.is_file():
+        wymagane.update(re.findall(r'^([\w.-]+)(?:\[.*?\])?==', py.read_text(encoding='utf-8'), re.M))
+    # Angielski lektor używa misaki.en bez dodatku [en] z torch. Jego zależności instalujemy oddzielnie.
+    fonemy = {'spacy', 'num2words'} if 'misaki' in wymagane else set()
+    nazwy = {}
+    for paczka in wymagane:
+        for n in (paczka, paczka.replace('-', '_'), paczka.removesuffix('-fork')):
+            nazwy[n] = paczka
+    if not nazwy:
+        return []
+    wzor = re.compile(r'(?<![\w-])(?:' + '|'.join(map(re.escape, sorted(nazwy, key=len, reverse=True))) + r')(?![\w-])')
+    for glowny in ('infra/bin', 'profiles', 'shared', 'komputer', 'jarvo', 'hq'):
+        for p in (korzen / glowny).rglob('*'):
+            if (p.suffix not in ('.js', '.cjs', '.mjs', '.py', '.sh') and p.name not in ('SKILL.md', 'config.yaml', 'toolbox.yaml')
+                    and not (glowny == 'infra/bin' and not p.suffix)):
+                continue
+            if not p.is_file() or p.is_symlink() or POMIN.intersection(p.relative_to(korzen).parts) or 'evals' in p.parts:
+                continue
+            for m in wzor.finditer(p.read_text(encoding='utf-8')):
+                wymagane.discard(nazwy[m[0]])
+                if m[0] == 'misaki':
+                    wymagane.difference_update(fonemy)
+            if not wymagane:
+                return []
+    return [f'infra: paczka `{n}` bez użycia w kodzie lub poleceniach narzędzi' for n in sorted(wymagane)]
+
+
 def sprawdz(korzen: Path = REPO) -> list[str]:
-    """Błędy obu kontroli, gotowe do wypisania."""
+    """Błędy kontroli, gotowe do wypisania."""
     pliki, zrodla = pliki_pythona(korzen), _Pliki()
     bledy = sprawdz_moduly(korzen, pliki, zrodla)
+    bledy.extend(nieuzywane(korzen, pliki, zrodla))
+    bledy.extend(zbedne_paczki(korzen))
     for nazwa, miejsca in nieznane_metody(pliki, korzen, zrodla).items():
         bledy.append(f"{miejsca[0]}: wołana metoda `{nazwa}` nie istnieje w repo ani na liście scripts/wolania-znane.txt"
                      + (f" (i {len(miejsca) - 1} inne miejsca)" if len(miejsca) > 1 else "")

@@ -192,7 +192,7 @@ KARTA = {"rola": "text", "nazwa": "Numer karty", "atrybuty": {}}
 def test_enter_i_tab_w_tekscie_przechodza_kontrole_platnosci(tekst, pola, przechodzi, wyslane):
     kolejne, poszlo = iter(pola), []
     try:
-        silnik.pisz_czesciami(tekst, lambda: next(kolejne), poszlo.append, lambda k: poszlo.append(f"<{k}>"))
+        silnik.pisz_czesciami(tekst, lambda: next(kolejne), poszlo.append, lambda k, _ile: poszlo.append(f"<{k}>"))
         wynik = True
     except silnik.Odmowa:
         wynik = False
@@ -223,8 +223,8 @@ def _wpisz_do_spoznionego(tekst, mapa, kmin=8):
 
     plan = silnik.Pisanie(tekst, mapa, kmin, time.monotonic() + 60, lambda z: (1, False))     # 1 = klawisz układu
 
-    def klawisz(k):
-        plan.krok()
+    def klawisz(k, znakow):
+        plan.krok(znakow)
         czekaja.append(("\t" if k == "Tab" else "\n", 0))
 
     silnik.pisz_czesciami(tekst, lambda: None, lambda t: czekaja.extend(
@@ -238,6 +238,8 @@ def _wpisz_do_spoznionego(tekst, mapa, kmin=8):
     ("może\n— tak", "ż"), ("może\n— tak", "żó"), ("żółw\n„gęś”\tłąka\r\nkoń", "żół"), ("ż\n\n—\nż\n—", "ż"),
     ("Zażółć\ngęślą\njaźń\n\nŻÓŁTĄ ŁÓDŹ\t„koniec”…", "ąćęł"), ("price: 5 €\n— café", "€"),
     ("bez polskich\nliter", "ż"), ("\n\tż\n", "—"),
+    ("żó", "żż"), ("ół ż", "żżó"),                                           # ten sam znak na dwóch klawiszach
+    ("ół", "R~"), ("ąć#", "[]"),                                             # znaki ASCII spoza układu też wracają do puli
 ])
 def test_nastepny_wiersz_nie_zmienia_liter_poprzedniego(tekst, zajete):
     """Wszystkie wolne klawisze zajęte literami z wcześniejszego pisania."""
@@ -257,9 +259,14 @@ def test_kazda_litera_ma_wlasny_klawisz_i_zostaje_na_nim():
 
 def test_klawisz_ukladu_z_jednym_znakiem_nie_jest_do_wziecia():
     """Pojedynczy „§” z układu właściciela to nie klawisz dopisany przez silnik (ten ma znak na obu poziomach)."""
-    mapa = [[0xA7, 0], [silnik._keysym("ż")] * 2]
+    # spacja i klawisze specjalne (tu XF86AudioRaiseVolume) mają w wielu układach ten sam znak na obu poziomach
+    mapa = [[0xA7, 0], [silnik._keysym("ż")] * 2, [0x20, 0x20], [0x1008FF13, 0x1008FF13]]
     for _ile, przypisz, kody in silnik.plan_pisania([silnik._keysym(z) for z in "ół"], mapa, 8):
         assert {k for k, _ in przypisz} == {9} and set(kody.values()) == {9}
+    # „R” i „~” dopisane kiedyś przy układzie bez nich: oba klawisze wracają, więc dwie litery idą bez przerwy
+    mapa = [[0x52, 0x52], [0x7E, 0x7E], [0x61, 0x41]]
+    porcje = silnik.plan_pisania([silnik._keysym(z) for z in "ół"], mapa, 8)
+    assert len(porcje) == 1 and set(porcje[0][2].values()) == {8, 9}
 
 
 def test_pisanie_po_czasie_mowi_ile_weszlo():
@@ -267,8 +274,38 @@ def test_pisanie_po_czasie_mowi_ile_weszlo():
     assert plan.znak("a", lambda *_: pytest.fail("litera układu nie zmienia mapy")) == (1, False)
     plan.koniec = time.monotonic()
     for proba in (lambda: plan.znak("b", None), plan.krok):
-        with pytest.raises(silnik.Przerwane, match="wpisane 1 z 5 znaków"):
+        with pytest.raises(silnik.Przerwane, match="wpisane 1 z 6 znaków"):
             proba()
+    plan = silnik.Pisanie("ż", _klawiatura(2), 8, time.monotonic(), lambda z: (1, False))
+    with pytest.raises(silnik.Przerwane, match="wpisane 0 z 1 znaków"):          # po czasie nie rusza też mapy klawiszy
+        plan.znak("ż", lambda *_: pytest.fail("zmiana mapy po czasie"))
+
+
+@pytest.mark.parametrize("po", range(1, 9))
+def test_liczba_wpisanych_wskazuje_reszte_tekstu(po):
+    """Agent dopisuje `tekst[N:]`, więc koniec linii Windows liczy się jak w tekście, za dwa znaki."""
+    tekst, wyszlo = "a\r\nb\t\r\nc\r\nd", []
+    plan = silnik.Pisanie(tekst, _klawiatura(2), 8, time.monotonic() + 60, lambda z: (1, False))
+
+    def dopisz(kawalek):
+        if len(wyszlo) == po:
+            plan.koniec = 0
+        wyszlo.append(kawalek)
+
+    def klawisz(k, znakow):
+        plan.krok(znakow)
+        dopisz("\t" if k == "Tab" else "\r\n")
+
+    def znaki(t):
+        for znak in t:
+            plan.znak(znak, None)
+            dopisz(znak)
+    try:
+        silnik.pisz_czesciami(tekst, lambda: None, znaki, klawisz)
+    except silnik.Przerwane:
+        pass
+    assert "".join(wyszlo) == tekst[:plan.wyszlo] and 0 < plan.wyszlo
+    assert f"wpisane {plan.wyszlo} z {len(tekst)} znaków" == plan.ile()
 
 
 # ------------------------------------------------------------------------------------------------ wtyczka
@@ -307,7 +344,9 @@ def test_zamek_pulpitu(wtyczka, monkeypatch):
 def test_dluga_akcja_trzyma_pulpit_do_konca(wtyczka):
     """Paczka kroków trwa do 400 s: po 120 s od jej początku drugie zadanie nie może wejść w połowę pisania."""
     assert wtyczka.zajmij("a", teraz=1000.0, na=wtyczka.CZASY["kroki"]) is None
-    assert "za 100 s" in wtyczka.zajmij("b", teraz=1300.0)
+    assert "za 140 s" in wtyczka.zajmij("b", teraz=1300.0)
+    # silnik wstaje do 30 s, dopiero potem liczy swój czas, więc rezerwacja obejmuje i start
+    assert "pulpit zajęty" in wtyczka.zajmij("b", teraz=1000.0 + wtyczka.CZAS_STARTU + wtyczka.CZASY["kroki"])
     assert wtyczka.zajmij("a", teraz=1310.0) is None                           # koniec paczki: jeszcze ZAJETE_S s
     assert "za 119 s" in wtyczka.zajmij("b", teraz=1311.0)
     assert wtyczka.zajmij("b", teraz=1431.0) is None
@@ -315,14 +354,16 @@ def test_dluga_akcja_trzyma_pulpit_do_konca(wtyczka):
 
 @pytest.mark.posix_only
 @pytest.mark.parametrize("tresc", ["", "{\"klucz\": \"1:s", "[]", "null", "{\"klucz\": \"x\"}", "{\"czas\": 5}",
-                                   "{\"klucz\": \"x\", \"czas\": \"kiedyś\"}"])
+                                   "{\"klucz\": \"x\", \"czas\": \"kiedyś\"}", "{\"klucz\": \"x\", \"czas\": NaN}",
+                                   "{\"klucz\": \"x\", \"czas\": 1e309}", "{\"klucz\": \"x\", \"czas\": 5, \"do\": Infinity}",
+                                   "{\"klucz\": \"x\", \"czas\": true}", "{\"klucz\": \"\", \"czas\": 5}"])
 def test_uszkodzony_zamek_nie_oddaje_pulpitu(wtyczka, tresc):
     plik = wtyczka.katalog_stanu() / "zamek.json"
     plik.write_text(tresc, encoding="utf-8")
     teraz = plik.stat().st_mtime
     powod = wtyczka.zajmij("b", teraz=teraz + 200)
-    assert "uszkodzony" in powod and "za 200 s" in powod and plik.read_text(encoding="utf-8") == tresc
-    assert wtyczka.zajmij("b", teraz=teraz + max(wtyczka.CZASY.values()) + 1) is None       # potem od nowa
+    assert "uszkodzony" in powod and "za 240 s" in powod and plik.read_text(encoding="utf-8") == tresc
+    assert wtyczka.zajmij("b", teraz=teraz + wtyczka.NAJDLUZSZA_S + 1) is None              # potem od nowa
     assert json.loads(plik.read_text(encoding="utf-8"))["klucz"] == "b"
 
 
@@ -348,6 +389,40 @@ def test_bez_zapisu_rezerwacji_pulpit_nie_jest_wolny(wtyczka, monkeypatch):
 
 
 @pytest.mark.posix_only
+def test_nieudane_pobranie_programu_nie_trzyma_pulpitu(wtyczka, monkeypatch):
+    def nie_pobierze(_id):
+        raise RuntimeError("pobieranie: brak sieci")
+    monkeypatch.setattr(wtyczka, "program_z_manifestu", nie_pobierze)
+    monkeypatch.setattr(wtyczka, "_silnik", lambda: pytest.fail("bez programu silnik nie rusza"))
+    assert "brak sieci" in wtyczka.obsluz({"akcja": "uruchom", "program": sorted(wtyczka.Z_MANIFESTU)[0]}, session_id="s")
+    do = json.loads((wtyczka.katalog_stanu() / "zamek.json").read_text(encoding="utf-8"))["do"]
+    assert do - time.time() <= wtyczka.ZAJETE_S
+
+
+@pytest.mark.posix_only
+def test_podglad_nazywa_agenta_przez_cala_akcje(wtyczka, tmp_path, monkeypatch):
+    """„Na żywo”: pisanie trwa minuty, a po akcji nazwa gaśnie, choć zamek trzyma pulpit dalej."""
+    monkeypatch.setenv("HERMES_HOME", "/x/profiles/jarvo-wideo")
+    spec = importlib.util.spec_from_file_location("podglad_zamka", REPO / "hq" / "plugin" / "podglad_zywo.py")
+    pz = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "podglad_zamka", pz)
+    spec.loader.exec_module(pz)
+    plik = wtyczka.katalog_stanu() / "zamek.json"
+    p = pz.Pulpit(python="", biblioteki="", ekran=":9", xauthority="", zamek=plik)
+    ja = f"{os.getpid()}:s"
+    assert wtyczka.zajmij(ja, teraz=1000.0, na=wtyczka.CZASY["pisz"]) is None
+    assert "jarvo-wideo" in p.zajety(teraz=1200.0) and p.zajety(teraz=1400.0) is None
+    assert wtyczka.zajmij(ja, teraz=1210.0) is None                            # koniec akcji
+    assert "jarvo-wideo" in p.zajety(teraz=1215.0) and p.zajety(teraz=1235.0) is None
+    proces = subprocess.Popen([sys.executable, "-c", "pass"])
+    proces.wait()
+    plik.write_text(json.dumps({"klucz": f"{proces.pid}:s", "kto": "x", "czas": 1000, "trwa": 1400}), encoding="utf-8")
+    assert p.zajety(teraz=1200.0) is None                                      # proces akcji już nie działa
+    plik.write_text(json.dumps({"klucz": "", "kto": "nieznane zadanie", "czas": 1000}), encoding="utf-8")
+    assert p.zajety(teraz=1001.0) is None
+
+
+@pytest.mark.posix_only
 def test_obsluz_zajete_i_zla_akcja(wtyczka, monkeypatch):
     monkeypatch.setattr(wtyczka, "zajmij", lambda klucz, **_: "pulpit zajęty: test")
     assert wtyczka.obsluz({"akcja": "klik", "numer": 1}, session_id="s") == "ODMOWA: pulpit zajęty: test"
@@ -355,19 +430,18 @@ def test_obsluz_zajete_i_zla_akcja(wtyczka, monkeypatch):
 
 
 @pytest.mark.linux_only
-def test_narzedzie_widac_bez_gi_gdy_sa_biblioteki(wtyczka, tmp_path, monkeypatch):
-    spis = tmp_path / "ld.so.cache"
-    monkeypatch.setattr(wtyczka, "SPIS_BIBLIOTEK", spis)
+def test_sprawdzenie_bibliotek_raz_a_brak_od_nowa_po_minucie(wtyczka, tmp_path, monkeypatch):
+    """Hermes pyta o widoczność często; prawdziwe biblioteki bada tests/test_pulpit_ekran.py."""
+    slad, jest = tmp_path / "slad", tmp_path / "jest"
+    program = tmp_path / "biblioteki.py"
+    program.write_text(f"import os, sys\nopen({str(slad)!r}, 'a').write('x')\n"
+                       f"sys.exit(None if os.path.exists({str(jest)!r}) else 'brak biblioteki')\n", encoding="utf-8")
+    monkeypatch.setattr(wtyczka, "BIBLIOTEKI", program)
     monkeypatch.setenv("JARVO_PULPIT_DISPLAY", ":99")
-    monkeypatch.setitem(sys.modules, "gi", None)                               # Python bez pakietu gi
-    sciezki = [f"/usr/lib64/{b}" for b in wtyczka.BIBLIOTEKI]
-    spis.write_bytes(b"glibc-ld.so.cache1.1\0" + "\0".join(sciezki).encode() + b"\0")
-    assert wtyczka.dostepny() is True
-    for brak in wtyczka.BIBLIOTEKI:
-        spis.write_bytes("\0".join(s + ".1" if s.endswith(brak) else s for s in sciezki).encode() + b"\0")
-        assert wtyczka.dostepny() is False, brak
-    spis.unlink()
-    assert wtyczka.dostepny() is True                                          # bez spisu mówi silnik przy starcie
+    assert [wtyczka.dostepny() for _ in range(3)] == [False] * 3 and slad.read_text() == "x"
+    jest.touch()
+    monkeypatch.setattr(wtyczka, "PONOW_BIBLIOTEKI_S", 0.0)                    # minuta minęła
+    assert [wtyczka.dostepny() for _ in range(3)] == [True] * 3 and slad.read_text() == "xx"
     monkeypatch.delenv("JARVO_PULPIT_DISPLAY")
     monkeypatch.delenv("DISPLAY", raising=False)
     assert wtyczka.dostepny() is os.path.exists("/tmp/.X11-unix/X0")
@@ -377,7 +451,7 @@ def test_limity_silnika_mieszcza_sie_w_limitach_wtyczki():
     """Inaczej wtyczka zamknęłaby silnik w połowie tekstu i nikt by nie wiedział, ile wszedł."""
     zrodlo = (REPO / "pulpit" / "plugin" / "__init__.py").read_text(encoding="utf-8")
     czasy = eval(next(x for x in zrodlo.splitlines() if x.startswith("CZASY = ")).partition("=")[2])
-    assert czasy["pisz"] >= silnik.CZAS_AKCJI + 30 and czasy["kroki"] >= silnik.CZAS_PACZKI + 30
+    assert min(czasy["pisz"], czasy["klawisz"]) >= silnik.CZAS_AKCJI + 30 and czasy["kroki"] >= silnik.CZAS_PACZKI + 30
 
 
 @pytest.mark.posix_only

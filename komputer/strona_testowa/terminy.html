@@ -1,0 +1,22 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Termin Jarvo</title>
+<style>body{font:16px sans-serif;margin:24px}label{display:block;margin:10px 0}#kal{border:1px solid #999;width:330px;padding:8px}#kal button{width:42px}#kal .n{width:auto}</style></head><body>
+<!-- pola daty i godziny przeglądarki oraz własny kalendarz strony -->
+<h1>Termin</h1>
+<label>Data <input id="data" type="date" value="2027-01-19"></label>
+<label>Godzina <input id="godzina" type="time" value="10:00"></label>
+<label>Data i godzina <input id="oba" type="datetime-local"></label>
+<label>Ważność karty <input id="waznosc" type="month" autocomplete="cc-exp"></label>
+<label>Dzień wizyty <input id="wizyta" readonly onclick="document.getElementById('kal').hidden = false"></label>
+<div id="kal" role="dialog" aria-label="Dzień wizyty" hidden></div>
+<button type="button" id="zapisz" onclick="document.getElementById('wynik').textContent = 'Zapisano: ' + ['data', 'godzina', 'oba', 'wizyta'].map(i => document.getElementById(i).value).join(' | ')">Zapisz</button><p id="wynik"></p>
+<script>
+const M = ['styczeń 2027', 'luty 2027'], kal = document.getElementById("kal"); let m = 0;
+const guzik = (t, f, k) => { const b = document.createElement("button"); b.type = "button"; b.textContent = t; b.onclick = f; b.className = k || ""; return b; };
+function rysuj() {
+  const h = document.createElement("strong"); h.textContent = M[m];
+  kal.replaceChildren(h, " ", guzik("Następny miesiąc", () => { m = 1; rysuj(); }, "n"), document.createElement("br"),
+    ...Array.from({ length: m ? 28 : 31 }, (_, i) => guzik(i + 1, () => {
+      document.getElementById("wizyta").value = "2027-0" + (m + 1) + "-" + String(i + 1).padStart(2, "0"); kal.hidden = true; document.getElementById("wynik").textContent = "Wybrany dzień: " + (i + 1); })));
+}
+rysuj();
+</script></body></html>

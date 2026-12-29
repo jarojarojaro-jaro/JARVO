@@ -1,0 +1,600 @@
+"""Wiedza z rozmów nie ginie: przerwany proces, dwie sesje naraz, awaria i limit dostawcy, nieczytelny plik, szkic bez
+śladu w notatkach, krótka wiadomość z faktem, Jarvo po angielsku i raport karty z hasłem. Model jest podstawiony."""
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+import types
+
+import pytest
+
+from test_kompilacja import REPO, k, model_z, notatka, sk, szkic, w  # noqa: F401
+from test_wiedza_plugin import pl, srodowisko  # noqa: F401
+
+FAKT = "Magazyn przenosimy do Opola 14 marca 2027, umowę podpisuje Nowak."
+
+
+def wynik(**pola):
+    return {"wyniki": [{"decyzja": "nowa", "sciezka": "pojecia/x", "typ": "fakt", "tytul": "X", "streszczenie": "x", "tresc": "x",
+                        "powod": "test", **pola}]}
+
+
+def szkice(sk):
+    return sorted(p.name for p in (sk.root / "skrzynka").glob("*.md"))
+
+
+# ---------------------------------------------------------------- dostawca modelu
+
+class Blad(Exception):
+    def __init__(self, tekst, status=None):
+        super().__init__(tekst)
+        if status:
+            self.status_code = status
+
+
+def odpowiedz(tekst):
+    return {"choices": [{"message": {"content": tekst}}]}
+
+
+@pytest.fixture
+def dostawcy(monkeypatch):
+    """Atrapa Hermesa: `dzialanie[dostawca]` to odpowiedź albo wyjątek, `wolania` to (dostawca, ustawienia)."""
+    cfg = {"auxiliary": {"jarvo_wiedza": {"provider": "commandcode", "model": "a", "timeout": 600}},
+           "fallback_providers": [{"provider": "numes", "model": "b"}, {"provider": "local-ai", "model": "c"}]}
+    dzialanie, wolania = {}, []
+
+    def call_llm(task=None, provider=None, model=None, **kw):
+        kto = provider or cfg["auxiliary"][task]["provider"]
+        wolania.append((kto, kw))
+        if isinstance(dzialanie[kto], Exception):
+            raise dzialanie[kto]
+        return odpowiedz(dzialanie[kto])
+
+    monkeypatch.setitem(sys.modules, "agent.auxiliary_client", types.SimpleNamespace(call_llm=call_llm))
+    monkeypatch.setitem(sys.modules, "hermes_cli.config", types.SimpleNamespace(load_config_readonly=lambda: cfg))
+    return types.SimpleNamespace(cfg=cfg, dzialanie=dzialanie, wolania=wolania,
+                                 pytaj=lambda: w.zadanie_z_zapasem("jarvo_wiedza", messages=[])["choices"][0]["message"]["content"])
+
+
+def test_model_w_tle_nie_mysli_a_po_ciszy_pyta_nastepnego(dostawcy):
+    d = dostawcy
+    d.dzialanie.update({"commandcode": TimeoutError("request timed out"), "numes": "", "local-ai": "z komputera"})
+    assert d.pytaj() == "z komputera"
+    assert [(kto, kw["extra_body"]["reasoning_effort"], kw.get("timeout")) for kto, kw in d.wolania] == [
+        ("commandcode", "off", w.CISZA_DOSTAWCY_S), ("numes", "none", w.CISZA_DOSTAWCY_S), ("local-ai", "none", None)]
+    # zmieniony dostawca i wysiłek właściciela działają od następnego pytania, bez restartu; jedyny dostawca ma czas zadania
+    d.wolania.clear()
+    d.cfg["auxiliary"]["jarvo_wiedza"] = {"provider": "nowy", "model": "z", "reasoning_effort": "high"}
+    d.cfg["fallback_providers"] = []
+    d.dzialanie["nowy"] = "od nowego"
+    assert d.pytaj() == "od nowego" and d.wolania == [("nowy", {"messages": []})]
+
+
+def test_limit_konta_wychodzi_mimo_bledu_zapasowego(dostawcy):
+    d = dostawcy
+    d.dzialanie.update({"commandcode": Blad("Error code: 429 - weekly limit reached", 429),
+                        "numes": Blad("model not found", 404), "local-ai": ConnectionError("Connection refused")})
+    with pytest.raises(Blad, match="weekly limit") as e:
+        d.pytaj()
+    assert w.limit_konta(e.value) and [kto for kto, _kw in d.wolania] == ["commandcode", "numes", "local-ai"]
+
+
+# ---------------------------------------------------------------- kompilacja
+
+def test_szkic_bez_sladu_zostaje_a_powtorka_po_30_dniach_znika(sk):
+    notatka(sk, "projekty/magazyn", "Magazyn", FAKT, typ="projekt", linki=["projekty/_hub-projekty"])
+    znany = szkic(sk, "fakt", "Magazyn w Opolu", "Od 14 marca 2027 magazyn jest w Opolu, umowę podpisuje Nowak.")
+    nowy = szkic(sk, "fakt", "Kod do bramy", "Kod do bramy na Kolejowej to 4471.")
+    odrzuc = {"wyniki": [{"decyzja": "odrzuc", "powod": "duplikat"}]}
+    r = k.Kompilacja(sk, model_z([odrzuc, odrzuc])).uruchom()
+    assert r["odlozone"] == 1 and not szkice(sk)
+    odlozony, zrobiony = (sk.root / "skrzynka" / f / f"{rel.rsplit('/', 1)[1]}.md" for f, rel in
+                          (("odrzucone", nowy), ("zrobione", znany)))
+    assert "4471" in odlozony.read_text(encoding="utf-8") and zrobiony.is_file()
+    assert time.time() - zrobiony.stat().st_mtime < 60           # 30 dni liczy się od kompilacji, nie od zapisu szkicu
+    for p in (odlozony, zrobiony):
+        os.utime(p, (time.time() - 40 * 86400,) * 2)
+    assert k.Kompilacja(sk, None).sprzatnij_zrobione() == 1 and odlozony.is_file() and not zrobiony.exists()
+
+
+@pytest.mark.parametrize("co", ["zmieniony", "zabrany"])
+def test_szkic_ruszony_w_czasie_pracy_modelu(sk, co):
+    """Autor poprawia albo zabiera szkic, gdy model już go czyta: stara odpowiedź nie wchodzi, poprawka czeka, a szkic
+    zabrany nie wraca."""
+    rel = szkic(sk, "fakt", "Magazyn", FAKT)
+    p = sk.root / f"{rel}.md"
+
+    def model(_system, _user):
+        if co == "zabrany":
+            p.unlink()
+        else:
+            p.write_text(p.read_text(encoding="utf-8").replace("14 marca", "21 marca"), encoding="utf-8")
+        return json.dumps(wynik(sciezka="projekty/magazyn", typ="projekt", tytul="Magazyn", tresc=FAKT))
+    k.Kompilacja(sk, model).uruchom()
+    assert not sk.istnieje("projekty/magazyn") and szkice(sk) == ([p.name] if co == "zmieniony" else [])
+    if co == "zmieniony":
+        poprawka = model_z([wynik(sciezka="projekty/magazyn", typ="projekt", tytul="Magazyn", tresc=FAKT.replace("14", "21"))])
+        k.Kompilacja(sk, poprawka).uruchom()
+        assert "21 marca" in poprawka.prompty[0] and "21 marca" in sk.wczytaj("projekty/magazyn").tresc and not szkice(sk)
+
+
+@pytest.mark.parametrize("blad", ["Error code: 429 - usage limit", "insufficient credits", "quota exceeded",
+                                  "Connection error.", "[Errno -3] Temporary failure in name resolution",
+                                  "Error code: 401 - invalid api key"])
+def test_dluga_awaria_konta_albo_sieci_nie_odrzuca_szkicow(sk, blad):
+    pierwszy, drugi = szkic(sk, "fakt", "Magazyn", FAKT), szkic(sk, "fakt", "Kurier", "Paczki wozi InPost od 2 maja.")
+
+    def padniety(_s, _u):
+        raise RuntimeError(blad)
+    for _ in range(k.LIMIT_AWARII + 3):
+        assert k.Kompilacja(sk, padniety).uruchom()["przerwana"]
+    assert len(szkice(sk)) == 2 and not list((sk.root / "skrzynka/odrzucone").glob("*.md"))
+    for rel in (pierwszy, drugi):
+        fm = sk.wczytaj(rel).fm
+        assert not fm.get("proby") and not fm.get("awarie")
+    assert k.Kompilacja(sk, model_z([wynik(tytul="A", tresc=FAKT), wynik(tytul="B", tresc="InPost od 2 maja.")])).uruchom()["nowe"] == 2
+
+
+def test_pusta_odpowiedz_to_awaria_dostawcy(sk):
+    rel = szkic(sk, "fakt", "Magazyn", FAKT)
+    for _ in range(k.LIMIT_PROB + 1):
+        r = k.Kompilacja(sk, lambda _s, _u: "").uruchom()
+        assert "pusta odpowiedź" in r["przerwana"]
+    assert sk.istnieje(rel) and not sk.wczytaj(rel).fm.get("proby")
+
+
+def test_poprawka_zapisana_w_czasie_awarii_wygrywa(sk):
+    """Nieudana próba przestawia starą wersję na koniec kolejki; nowszą wersją dalej jest ta, którą autor zapisał później."""
+    stara = szkic(sk, "lekcja", "Zrzuty", "Zrzuty robimy na 3 szerokościach ekranu.", zrodlo="karta t_5")
+    nowa = []
+
+    def model(_s, _u):
+        nowa.append(w.zapisz_szkic(sk, "lekcja", "Zrzuty", "Zrzuty robimy na 4 szerokościach ekranu.", "karta t_5", "jarvo-web",
+                                   skad="test"))
+        raise TimeoutError("request timed out")
+    k.Kompilacja(sk, model).uruchom()
+    teraz = time.time()
+    os.utime(sk.root / f"{nowa[0]}.md", (teraz - 5, teraz - 5))
+    os.utime(sk.root / f"{stara}.md", (teraz, teraz))
+    pytany = model_z([wynik(sciezka="pojecia/zrzuty", typ="lekcja", tytul="Zrzuty", tresc="Zrzuty robimy na 4 szerokościach ekranu.")])
+    r = k.Kompilacja(sk, pytany).uruchom()
+    assert r["zastapione"] == 1 and len(pytany.prompty) == 1 and "na 4 szerokościach" in pytany.prompty[0]
+
+
+PRZERWANA = """import json, os, sys
+sys.path.insert(0, sys.argv[1])
+import kompilacja as k, wiedza as w
+k.ROWNOLEGLE = 1
+n = []
+def model(_s, user):
+    n.append(1)
+    if len(n) == 2:
+        os._exit(9)                    # proces ginie w środku przebiegu, bez sprzątania
+    return json.dumps({"wyniki": [{"decyzja": "nowa", "sciezka": "projekty/magazyn", "typ": "projekt", "tytul": "Magazyn",
+                                   "streszczenie": "Magazyn w Opolu", "tresc": sys.argv[4], "powod": "t"}]})
+k.Kompilacja(w.Skarbiec(sys.argv[2], sys.argv[3]), model).uruchom()
+"""
+
+
+def test_przerwany_proces_kompilacji_i_nastepny_przebieg(sk):
+    szkic(sk, "fakt", "Magazyn", FAKT)
+    szkic(sk, "fakt", "Kurier", "Paczki wozi InPost od 2 maja.")
+    p = subprocess.run([sys.executable, "-c", PRZERWANA, str(REPO / "wiedza"), str(sk.root), str(sk.stan), FAKT], capture_output=True,
+                       timeout=60)
+    assert p.returncode == 9, p.stderr
+    assert sk.istnieje("projekty/magazyn") and len(szkice(sk)) == 1 and (sk.stan / "wiedza.lock").exists()
+    r = k.Kompilacja(sk, model_z([wynik(sciezka="podmioty/inpost", typ="podmiot", tytul="InPost", tresc="InPost od 2 maja.")])).uruchom()
+    assert not r["zablokowana"] and r["nowe"] == 1 and not szkice(sk) and not (sk.stan / "wiedza.lock").exists()
+    assert sk.wczytaj("projekty/magazyn").tresc.count("Nowak") == 1
+
+
+def test_blad_przebiegu_nie_udaje_sukcesu_ani_zajetego_skarbca(sk, monkeypatch, capsys):
+    szkic(sk, "fakt", "Magazyn", FAKT)
+
+    def zepsuta(*_a):
+        raise sqlite3.OperationalError("disk I/O error")
+    monkeypatch.setattr(k._lib(), "zbuduj_index", zepsuta)
+    monkeypatch.setattr(k, "model_profilu", lambda _p: model_z([wynik(tytul="Magazyn", tresc=FAKT)]))
+    assert k.main(["--skarbiec", str(sk.root), "--stan", str(sk.stan)]) == 3          # 1 = zajęty, 2 = brak modelu
+    assert "OperationalError" in capsys.readouterr().err and not (sk.stan / "wiedza.lock").exists()
+    ostatnia, przerwana = w.stan_kompilacji(sk.stan)
+    assert przerwana and "błąd przebiegu: OperationalError" in (sk.root / "LOG.md").read_text(encoding="utf-8")
+    szkic(sk, "fakt", "Kurier", "Paczki wozi InPost.")                                # nie rusza od nowa co minutę
+    assert not w.pora_kompilacji(sk.root, sk.stan, ostatnia + 60)
+    assert w.pora_kompilacji(sk.root, sk.stan, ostatnia + w.KOMPILACJA_PO_AWARII_S)
+
+
+def test_niedostepny_plik_kluczy_nie_kasuje_kluczy_ani_notatki(sk):
+    plik = sk.root / w.PLIK_KLUCZY
+    w.zapisz_klucze(sk, {"pojecia/audyt strony": {"pytania": ["kto sprawdza strony"], "slowa": []}})
+    zapas = plik.read_bytes()
+    plik.unlink()
+    plik.mkdir()                                      # odczyt pliku kończy się błędem systemu, nie jego brakiem
+    szkic(sk, "fakt", "Magazyn", FAKT)
+    r = k.Kompilacja(sk, model_z([wynik(sciezka="projekty/magazyn", typ="projekt", tytul="Magazyn", tresc=FAKT,
+                                        pytania=["gdzie magazyn"])])).uruchom()
+    assert r["nowe"] == 1 and "klucze notatki projekty/magazyn niezapisane" in r["bledy_opis"][0]
+    with pytest.raises(OSError):
+        w.zapisz_klucze(sk, {"projekty/magazyn": {"pytania": ["x"], "slowa": []}})
+    plik.rmdir()
+    plik.write_bytes(zapas)
+    assert w.czytaj_klucze(sk)["pojecia/audyt strony"]["pytania"] == ["kto sprawdza strony"]
+
+
+def test_nowy_fakt_w_notatce_firmy_ma_wlasne_pytania(sk):
+    """Notatka firmy zaczęła się od pieca i ma o nim komplet pytań; fakt o Wigilii wraca na potoczne pytanie o święta."""
+    cel = "podmioty/zakwas i spółka"
+    notatka(sk, cel, "Zakwas i spółka", "Piekarnia, w której piec nr 2 czeka na termostat.", typ="podmiot",
+            linki=["podmioty/_hub-podmioty"])
+    o_piecu = {"pytania": ["co z piecem", "kiedy bedzie termostat", "kto naprawia piec", "czy piec dziala",
+                           "kto serwisuje piec", "co mowil marek"],
+               "slowa": ["bakery", "oven", "awaria", "serwis", "naprawa", "termostat", "grzanie", "czesc", "marek", "piecyk"]}
+    w.zapisz_klucze(sk, {cel: o_piecu})
+    szkic(sk, "fakt", "Wigilia do 13", "W Wigilię piekarnia Zakwas i spółka jest otwarta do 13:00.")
+    k.Kompilacja(sk, model_z([wynik(decyzja="aktualizacja", sciezka=cel, typ="podmiot", tytul="Zakwas i spółka",
+                                    tresc="W Wigilię piekarnia jest otwarta do 13:00.", pytania=["do ktorej w swieta"],
+                                    slowa=["boze narodzenie"])])).uruchom()
+    assert w.czytaj_klucze(sk)[cel]["pytania"] == [*o_piecu["pytania"], "do ktorej w swieta"]
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        assert ix.szukaj("post o swietach na boze narodzenie")[0]["sciezka"] == cel
+    finally:
+        ix.zamknij()
+
+
+def test_notatki_po_angielsku(sk):
+    sk.zapisz_plik("user/USER", "# USER\n\n- Language: English\n")
+    notatka(sk, "podmioty/bakery", "Bakery", "The bakery closes at 5 pm.", typ="podmiot", linki=["podmioty/_hub-podmioty"])
+    szkic(sk, "fakt", "Bakery hours", "The bakery does not close at 5 pm, it closes at 3 pm.")
+    systemy = []
+    odp = [wynik(decyzja="aktualizacja", sciezka="podmioty/bakery", typ="podmiot", tytul="Bakery", koryguje=True,
+                 streszczenie="The bakery closes at 3 pm", tresc="The bakery does not close at 5 pm."),
+           wynik(decyzja="sprzecznosc", sciezka="podmioty/bakery", typ="podmiot", tytul="Bakery", streszczenie="It closes at 4 pm",
+                 tresc="The website says 4 pm.")]
+
+    def model(system, _user):
+        systemy.append(system)
+        return json.dumps(odp[len(systemy) - 1])
+    k.Kompilacja(sk, model).uruchom()
+    szkic(sk, "fakt", "Bakery web", "The website says the bakery closes at 4 pm.", zrodlo="https://bakery.example")
+    k.Kompilacja(sk, model).uruchom()
+    tresc = sk.wczytaj("podmioty/bakery").tresc
+    assert all("JĘZYK WŁAŚCICIELA: ANGIELSKI" in s for s in systemy)
+    assert "Previously: The bakery closes at 5 pm" in tresc and "does not close at 5 pm" in tresc
+    assert "## Contradiction (2026-09-30)" in tresc and "Another source says" in tresc and "Wcześniej" not in tresc
+
+
+# ---------------------------------------------------------------- indeks
+
+def test_nieczytelna_notatka_nie_wylacza_szukania(sk, monkeypatch, tmp_path):
+    notatka(sk, "pojecia/zepsuta", "Zepsuta", "Stara treść gwiazda.", typ="pojecie", linki=["pojecia/audyt strony"])
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        notatka(sk, "pojecia/zepsuta", "Zepsuta", "Nowa treść planeta, dłuższa.", typ="pojecie")
+        notatka(sk, "pojecia/zdrowa", "Zdrowa", "Nowa treść kometa.", typ="pojecie")
+        prawdziwe, zamkniete = sk.wczytaj, [True]
+
+        def wczytaj(rel):
+            if zamkniete and rel == "pojecia/zepsuta":
+                raise PermissionError(13, "odmowa")
+            return prawdziwe(rel)
+        monkeypatch.setattr(sk, "wczytaj", wczytaj)
+        szukaj = lambda q: [r["sciezka"] for r in ix.szukaj(q)]                                          # noqa: E731
+        ix.odswiez()
+        assert szukaj("kometa") == ["pojecia/zdrowa"] and szukaj("gwiazda") == ["pojecia/zepsuta"]       # ostatni znany stan
+        assert ("pojecia/zepsuta", "pojecia/audyt strony") in {(l["z"], l["do_"]) for l in ix.linki()}
+        assert any("nieczytelny plik (PermissionError): [[pojecia/zepsuta]]" in b for b in w.lint(sk, ix)["bledy"])
+        ix.odswiez(pelny=True)
+        assert szukaj("kometa") == ["pojecia/zdrowa"] and szukaj("gwiazda") == []
+        zamkniete.clear()
+        ix.odswiez()                                  # plik się nie zmienił, tylko znowu daje się czytać
+        assert szukaj("planeta") == ["pojecia/zepsuta"]
+    finally:
+        ix.zamknij()
+
+
+@pytest.mark.wymaga_symlinku
+def test_dowiazanie_poza_skarbiec_i_zamkniety_folder(sk, tmp_path, monkeypatch):
+    (tmp_path / "obcy.md").write_text("# Obcy\n\nTajna planeta.\n", encoding="utf-8")
+    (sk.root / "pojecia/obcy.md").symlink_to(tmp_path / "obcy.md")
+    notatka(sk, "projekty/orion", "Orion", "Projekt mgławica.", typ="projekt")
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        assert not ix.szukaj("planeta") and ix.szukaj("mgławica")
+        skan = os.scandir
+
+        def zamkniety(sciezka):
+            if str(sciezka).endswith("projekty"):
+                raise PermissionError(13, "odmowa", str(sciezka))
+            return skan(sciezka)
+        monkeypatch.setattr(os, "scandir", zamkniety)
+        r = ix.odswiez()
+        assert r["usuniete"] == 0 and ix.szukaj("mgławica")[0]["sciezka"] == "projekty/orion"
+    finally:
+        ix.zamknij()
+
+
+def test_szukanie_widzi_notatki_za_czolowka_ktorej_nie_pokazuje(sk):
+    """Czterdzieści trafniejszych źródeł i szkiców nie zabiera miejsca jedynej notatce, także w folderze i u agenta."""
+    for i in range(40):
+        sk.zapisz_plik(f"zrodla/karty/raport {i}", f"---\ntyp: zrodlo\n---\n# Teleskop teleskop {i}\n\n**Teleskop.**\n")
+        notatka(sk, f"projekty/teleskop {i}", f"Teleskop teleskop {i}", "Teleskop.", typ="projekt", agent="jarvo-web")
+    notatka(sk, "pojecia/astronomia", "Astronomia", "Długa notatka o niebie, w której raz pada słowo teleskop. " * 3, typ="pojecie",
+            agent="jarvo")
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        assert [r["sciezka"] for r in ix.szukaj("teleskop", folder="pojecia")] == ["pojecia/astronomia"]
+        assert [r["sciezka"] for r in ix.szukaj("teleskop", agent="jarvo", limit=3)] == ["pojecia/astronomia"]
+        assert len(ix.szukaj("teleskop", limit=5)) == 5
+    finally:
+        ix.zamknij()
+
+
+def test_dwa_szkice_o_tej_samej_tresci_z_roznych_zrodel(sk):
+    a, b = (w.zapisz_szkic(sk, "fakt", "Magazyn", FAKT, zrodlo, "jarvo") for zrodlo in ("karta t_1", "karta t_2"))
+    assert a != b and w.zapisz_szkic(sk, "fakt", "Magazyn", FAKT, "karta t_1", "jarvo") == a and len(szkice(sk)) == 2
+
+
+# ---------------------------------------------------------------- wyciąg z rozmowy
+
+WYCIAG = f"## Fakty\n- {FAKT}\nTytuł: Przenosiny magazynu"
+
+
+def dostawca(home, sesja):
+    p = pl.SkarbiecProvider()
+    p.initialize(sesja, hermes_home=str(home), platform="api_server", agent_context="primary")
+    return p
+
+
+def ustaw_model(monkeypatch, odp=WYCIAG):
+    """Podstawiony model wyciągu; `odp` to tekst, wyjątek albo funkcja."""
+    stan = types.SimpleNamespace(odp=odp, wolania=[], systemy=[])
+
+    def model(system, user, max_tokens=4000):
+        stan.wolania.append(user)
+        stan.systemy.append(system)
+        if isinstance(stan.odp, Exception):
+            raise stan.odp
+        return stan.odp(user) if callable(stan.odp) else stan.odp
+    monkeypatch.setattr(pl.SkarbiecProvider, "_model", staticmethod(model))
+    return stan
+
+
+def rozmowa(p, sid):
+    p.sync_turn("Ustalmy przenosiny magazynu, bo umowa się kończy.", "Kiedy?", session_id=sid)
+    p.sync_turn(FAKT, "Zapisane, 14 marca.", session_id=sid)
+
+
+PO_CISZY = pl.CISZA_S + 60
+
+
+def test_rozmowa_sprzed_restartu_trafia_do_skarbca_raz(srodowisko, monkeypatch):
+    """Brama wstała po restarcie, a właściciel zaczął inną rozmowę: przerwana i tak daje jeden szkic, choć instancji
+    dostawcy jest kilka i zaglądają po nią naraz."""
+    _, home, sk, przed = srodowisko
+    rozmowa(przed, "przerwana")
+    przed.shutdown()
+    a, b = dostawca(home, "nowa-a"), dostawca(home, "nowa-b")
+    m = ustaw_model(monkeypatch)
+    m.odp = lambda _u: b._obieg_ciszy(time.time() + PO_CISZY) or WYCIAG       # druga instancja wchodzi w trakcie pracy modelu
+    a._obieg_ciszy(time.time() + PO_CISZY)
+    b._obieg_ciszy(time.time() + PO_CISZY)
+    a._obieg_ciszy(time.time() + PO_CISZY)
+    assert len(m.wolania) == 1 and "Nowak" in m.wolania[0] and len(szkice(sk)) == 1
+    assert "przerwana" not in a._bufor and "przerwana" not in b._bufor
+
+
+def test_awaria_modelu_nie_pomija_rozmowy(srodowisko, monkeypatch):
+    """Dostawca milczy pół dnia: każda próba czeka coraz dłużej, żadna się nie liczy, a po powrocie modelu wyciąg jest.
+    Przerwa przeżywa restart."""
+    _, home, sk, p = srodowisko
+    rozmowa(p, "sesja-123")
+    teraz = [time.time() + PO_CISZY]
+    monkeypatch.setattr(pl.time, "time", lambda: teraz[0])
+    m = ustaw_model(monkeypatch, RuntimeError("Error code: 429 - usage limit"))
+    for _ in range(12 * 60):
+        p._obieg_ciszy(teraz[0])
+        teraz[0] += 60
+    assert 10 < len(m.wolania) < 20 and not szkice(sk)
+    p.shutdown()
+    p = dostawca(home, "sesja-123")
+    p._obieg_ciszy(p._bufor["sesja-123"]["odroczone"] - 1)
+    przed, m.odp = len(m.wolania), WYCIAG
+    p._obieg_ciszy(p._bufor["sesja-123"]["odroczone"])
+    assert len(m.wolania) == przed + 1 and len(szkice(sk)) == 1 and "odroczone" not in p._bufor["sesja-123"]
+
+
+@pytest.mark.parametrize("koniec", ["cisza", "koniec sesji", "kompresja"])
+def test_tura_dopisana_w_czasie_wyciagu_czeka_na_nastepny(srodowisko, monkeypatch, koniec):
+    _, _, sk, p = srodowisko
+    rozmowa(p, "sesja-123")
+    historia = [{"role": "user", "content": t[0]} for t in p._bufor["sesja-123"]["tury"]]
+    pozna = "Jeszcze jedno, od kwietnia czynsz to 5200 zł netto i płacimy go z góry, najpóźniej do piątego dnia miesiąca."
+    m = ustaw_model(monkeypatch)
+    m.odp = lambda _u: (p.sync_turn(pozna, "Jasne.", session_id="sesja-123") if len(m.wolania) == 1 else None) or WYCIAG
+    if koniec == "cisza":
+        p._obieg_ciszy(time.time() + PO_CISZY)
+    elif koniec == "kompresja":
+        assert p.on_pre_compress(historia)
+    else:
+        p.on_session_end(historia)
+    p._obieg_ciszy(time.time() + PO_CISZY)
+    assert len(m.wolania) == 2 and "5200" in m.wolania[1] and "Nowak" not in m.wolania[1]
+
+
+def test_proces_zabity_przed_oznaczeniem_tur_nie_pyta_modelu_drugi_raz(srodowisko, monkeypatch):
+    _, home, sk, p = srodowisko
+    rozmowa(p, "sesja-123")
+    plik = p._plik_bufora("sesja-123")
+    sprzed = plik.read_bytes()
+    m = ustaw_model(monkeypatch)
+    p._obieg_ciszy(time.time() + PO_CISZY)
+    (sk.root / "skrzynka" / szkice(sk)[0]).unlink()                # źródło zapisane, szkic i bufor już nie zdążyły
+    plik.write_bytes(sprzed)
+    po = dostawca(home, "inna")
+    po._obieg_ciszy(time.time() + PO_CISZY)
+    assert len(m.wolania) == 1 and len(szkice(sk)) == 1 and len(list((sk.root / "zrodla/rozmowy").glob("*.md"))) == 1
+    fm, tresc = w.podziel((sk.root / "skrzynka" / szkice(sk)[0]).read_text(encoding="utf-8"))
+    assert fm["tytul"] == "Przenosiny magazynu" and FAKT in tresc
+
+
+def test_ta_sama_sesja_po_koncu_nie_nadpisuje_zrodla(srodowisko, monkeypatch):
+    _, _, sk, p = srodowisko
+    m = ustaw_model(monkeypatch)
+    for ile in ("14", "21"):
+        m.odp = WYCIAG.replace("14", ile)
+        historia = [{"role": "user", "content": FAKT.replace("14", ile) + " " + "Szczegóły w umowie. " * 20}]
+        p.sync_turn(historia[0]["content"], "Jasne.")
+        p.on_session_end(historia)
+    zrodla = [f.read_text(encoding="utf-8") for f in (sk.root / "zrodla/rozmowy").glob("*.md")]
+    assert len(zrodla) == 2 and any("14 marca" in z for z in zrodla) and any("21 marca" in z for z in zrodla)
+
+
+@pytest.mark.parametrize("wiadomosc,fakt", [
+    ("Wigilia do 13, 25 i 26 zamknięte. Napisz maila do klientów.", True),
+    ("w wigilię otwarte do 13, napisz maila do klientów", True),
+    ("We're closed on Friday and Saturday. Write an email to customers.", True),
+    ("Dostawca mąki zmienił się na Młyn Kowalski, zamawiamy u niego w poniedziałki do południa.", True),
+    ("napisz maila do klienta ze zamowienie bedzie jutro, tylko grzecznie i nie za dlugo, zeby sie nie obrazil", False),
+    ("Please write an email to a customer that the order will be ready tomorrow, polite and not too long.", False),
+    ("ile litrow ma wiadro 40x30x30 cm i ile takich wiader wejdzie do beczki, ktora ma dwiescie litrow?", False),
+    ("remind me tomorrow at 9.30 about the call with the bakery supplier and the new oven parts we ordered", False),
+    ("hej, dzięki!", False),
+])
+def test_jedna_krotka_wiadomosc_z_faktem(srodowisko, monkeypatch, wiadomosc, fakt):
+    _, _, sk, p = srodowisko
+    m = ustaw_model(monkeypatch, "## Fakty\n- Godziny i dostawcy ustalone przez właściciela na ten tydzień.\nTytuł: Godziny")
+    p.sync_turn(wiadomosc, "Gotowe.")
+    p._obieg_ciszy(time.time() + PO_CISZY)
+    assert (len(m.wolania), len(szkice(sk))) == ((1, 1) if fakt else (0, 0))
+
+
+def test_dwie_krotkie_wiadomosci_z_ustaleniem(srodowisko, monkeypatch):
+    _, _, sk, p = srodowisko
+    m = ustaw_model(monkeypatch, "## Fakty\n- Kurier to InPost, a magazyn jest w Opolu.\nTytuł: Kurier i magazyn")
+    for sid, wiadomosci in (("ustalenia", ("Kurier to InPost.", "Magazyn w Opolu.")), ("powitanie", ("hej", "co tam?"))):
+        for tekst in wiadomosci:
+            p.sync_turn(tekst, "Ok.", session_id=sid)
+    p._obieg_ciszy(time.time() + PO_CISZY)
+    assert len(m.wolania) == 1 and "InPost" in m.wolania[0] and len(szkice(sk)) == 1
+
+
+def test_brak_ustalen_zamyka_rozmowe_bez_szkicu(srodowisko, monkeypatch):
+    _, _, sk, p = srodowisko
+    m = ustaw_model(monkeypatch, "Brak ustaleń.")
+    p.sync_turn("napisz maila, że zamówienie będzie jutro", "Dzień dobry, " + "zamówienie będzie jutro. " * 10)
+    p.sync_turn("a teraz krócej", "Zamówienie będzie jutro.")
+    for _ in range(3):
+        p._obieg_ciszy(time.time() + PO_CISZY)
+    assert len(m.wolania) == 1 and not szkice(sk) and not list((sk.root / "zrodla/rozmowy").glob("*.md"))
+
+
+def test_linia_z_haslem_nie_zabiera_reszty_ustalen(srodowisko, monkeypatch):
+    _, _, sk, p = srodowisko
+    m = ustaw_model(monkeypatch, f"## Fakty\n- Hasło do panelu: Kot12345\n- {FAKT}\nTytuł: Magazyn")
+    rozmowa(p, "sesja-123")
+    p._obieg_ciszy(time.time() + PO_CISZY)
+    for folder in ("zrodla/rozmowy", "skrzynka"):
+        plik, = (sk.root / folder).glob("*.md")
+        tresc = plik.read_text(encoding="utf-8")
+        assert "Nowak" in tresc and "Kot12345" not in tresc
+    assert len(m.wolania) == 1
+
+
+def test_decyzja_bez_cytatu_schodzi_do_faktow_a_prosba_znika():
+    wiadomosci = [("WŁAŚCICIEL", "Od teraz kurier to InPost."), ("WŁAŚCICIEL", "Napisz maila, że paczka idzie jutro.")]
+    wyciag = pl._kontrola_decyzji(
+        "## Decyzje\n- Kurier to InPost | cytat: „Od teraz kurier to InPost”\n- Paczka idzie jutro | cytat: „że paczka idzie jutro”\n"
+        "- Landing Acme robimy w Astro\n## Otwarte\n- Kiedy start?", wiadomosci)
+    assert wyciag == ("## Decyzje\n- WŁAŚCICIEL: „Od teraz kurier to InPost”\n## Fakty\n"
+                      "- Landing Acme robimy w Astro (bez potwierdzonego cytatu właściciela)\n## Otwarte\n- Kiedy start?")
+
+
+def test_wyciag_po_angielsku(srodowisko, monkeypatch):
+    _, _, sk, p = srodowisko
+    sk.zapisz_plik("user/USER", "# USER\n\n- Language: English\n")
+    m = ustaw_model(monkeypatch, "## Owner's rules\n- Reports go out on Friday. | quote: “always send reports on Friday morning” | applies to: everyone\n"
+                                 "- Never at night. | quote: “the agent made this up entirely” | applies to: everyone\n"
+                                 "## Decyzje\n- Courier is InPost | quote: “From now on the courier is InPost”\nTitle: Reports and courier")
+    p.sync_turn("Please always send reports on Friday morning, not on Monday.", "Sure.")
+    p.sync_turn("From now on the courier is InPost.", "Noted.")
+    p._obieg_ciszy(time.time() + PO_CISZY)
+    assert "JĘZYK WŁAŚCICIELA: ANGIELSKI" in m.systemy[0]
+    zrodlo, = (sk.root / "zrodla/rozmowy").glob("*-reports-and-courier.md")
+    assert w.podziel(zrodlo.read_text(encoding="utf-8"))[1] == (
+        "# Conversation extract: Reports and courier\n\n"
+        "## Owner's rules\n- Reports go out on Friday. | quote: “always send reports on Friday morning” | applies to: everyone\n"
+        "## Decisions\n- Owner: “From now on the courier is InPost”\n"
+        "## Facts\n- Never at night. | quote: “the agent made this up entirely” | applies to: everyone (no confirmed quote from the owner)\n")
+
+
+def test_stary_bufor_z_ustaleniami_czeka_a_pusty_znika(srodowisko, monkeypatch):
+    """Po dwóch tygodniach bez komputera rozmowa dalej czeka na wyciąg; bufor bez ustaleń znika po tygodniu."""
+    _, home, sk, p = srodowisko
+    rozmowa(p, "urlop")
+    p.sync_turn("hej", "cześć", session_id="pogawedka")
+    dawno = time.time() - 14 * 86400
+    for sid in ("urlop", "pogawedka"):
+        p._bufor[sid]["ts"] = dawno
+        p._zapisz_bufor(sid)
+        os.utime(p._plik_bufora(sid), (dawno, dawno))
+    monkeypatch.setattr(pl, "_BUFORY_SPRZATNIETE", set())
+    po = dostawca(home, "po-urlopie")
+    assert po._plik_bufora("urlop").is_file() and not po._plik_bufora("pogawedka").exists()
+    m = ustaw_model(monkeypatch)
+    po._obieg_ciszy()
+    assert len(m.wolania) == 1 and len(szkice(sk)) == 1
+
+
+def test_zapis_bufora_przez_dwie_instancje_naraz(srodowisko):
+    """Dwie instancje tej samej sesji dopisują tury jednocześnie: w pliku są wszystkie."""
+    _, home, _, _ = srodowisko
+    a, b = dostawca(home, "wspolna"), dostawca(home, "wspolna")
+    start = threading.Barrier(2)
+
+    def pisz(p, kto):
+        start.wait()
+        for i in range(15):
+            p.sync_turn(f"wiadomość {kto}{i}", "ok", session_id="wspolna")
+    watki = [threading.Thread(target=pisz, args=x) for x in ((a, "a"), (b, "b"))]
+    for t in watki:
+        t.start()
+    for t in watki:
+        t.join()
+    tury = json.loads(a._plik_bufora("wspolna").read_text(encoding="utf-8"))["tury"]
+    assert sorted(t[0] for t in tury) == sorted(f"wiadomość {kto}{i}" for kto in "ab" for i in range(15))
+
+
+# ---------------------------------------------------------------- raport karty
+
+def test_raport_karty_z_haslem_zostaje_w_karcie(srodowisko, monkeypatch):
+    root, home, sk, _ = srodowisko
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    out = root / "praca/out"
+    (out / "pl").mkdir(parents=True)
+    tajne = {"a.md": "Panel sklepu, hasło: Tajne1234!", "b.md": "**Hasło:** `Tajne1234`", "c.md": "| Login | admin |\n| Hasło | Tajne1234 |"}
+    for nazwa, tresc in {**tajne, "wynik.md": "Strona działa, 12 podstron.", "pl/wynik.md": "Polska wersja, 9 podstron."}.items():
+        (out / nazwa).write_text(tresc + "\n", encoding="utf-8")
+    with sqlite3.connect(root / "kanban.db") as db:
+        db.execute("CREATE TABLE tasks(id TEXT PRIMARY KEY, title TEXT, workspace_path TEXT, result TEXT)")
+        db.execute("INSERT INTO tasks VALUES ('t_1', 'Sklep', ?, 'Hasło do panelu: Tajne1234')", (str(root / "praca"),))
+    pl.karta_zamknieta(task_id="t_1", assignee="jarvo-web", summary="Sklep wgrany, 12 podstron.")
+    skopiowane = {f.name: f.read_text(encoding="utf-8") for f in (sk.root / "zrodla/karty").glob("*t_1*.md")}
+    assert sorted(skopiowane.values()) == ["Polska wersja, 9 podstron.\n", "Strona działa, 12 podstron.\n"]
+    plik, = (sk.root / "skrzynka").glob("*karta-sklep*.md")
+    tresc = plik.read_text(encoding="utf-8")
+    assert "Sklep wgrany, 12 podstron." in tresc and "Tajne1234" not in tresc and "zostają w karcie): 4" in tresc
+    assert not any("Tajne1234" in f.read_text(encoding="utf-8", errors="replace") for f in sk.root.rglob("*.md"))
+
+
+@pytest.mark.parametrize("tekst", ["hasło zmienione, następne 2026-10-01", "Hasło jest wymagane na 3 stronach", "password is required",
+                                   "Hasło to 12-znakowy ciąg", "formularz hasła: https://example.com/reset/12", "| Hasło | Rola |"])
+def test_opis_hasla_to_nie_haslo(tekst):
+    assert w.zawiera_sekret(tekst) is None

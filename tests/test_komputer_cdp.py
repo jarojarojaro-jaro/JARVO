@@ -923,6 +923,196 @@ def test_wait_for_tekst_po_chwili_zniknienie_adres_i_czysty_limit(przegl, wejsci
         k.zamknij()
 
 
+def test_logowanie_zastepuje_stare_haslo_i_konczy_czekanie_na_odmowie(przegl, wejscie):
+    """22.12: poprawne hasło dopisało się do złego, które zostało w polu (same kropki), a po każdej odmowie strony
+    agent czekał 20 s na napis z panelu. Wpisanie w pole hasła zastępuje całość, zwykłe pole dostaje dopisek,
+    a wait_for kończy się na nowym komunikacie odmowy (stary, sprzed czekania, go nie przerywa)."""
+    st, _, _ = przegl
+    nr = otworz(st, "https://sklep.jarvo.test/dluga.html")
+    js(st, nr, "document.body.insertAdjacentHTML('afterbegin', '<p id=k></p><input id=l aria-label=Konto>"
+               "<input id=h type=password aria-label=Sekret><button id=z>Wejdź</button>'); 1")
+    _, el = migawka(st, nr)
+    cel = {"pid": st.pid, "window_id": nr}
+    for tekst in ("zle-Haslo-1", "dobre-Haslo-22"):
+        w = st.wywolaj("type_text", {**cel, "element_token": el["Sekret"]["element_token"], "text": tekst}, {})
+        assert js(st, nr, "document.getElementById('h').value") == tekst, w
+    assert "w miejsce starego hasła" in w["structuredContent"]["message"], w
+    assert w["structuredContent"]["proof"]["confirmed"] is True and "dobre-Haslo-22" not in json.dumps(w), w
+    js(st, nr, "document.getElementById('h').focus(); 1")
+    st.wywolaj("type_text", {**cel, "text": "trzecie-333"}, {})                    # bez celu: pole z fokusem
+    assert js(st, nr, "document.getElementById('h').value") == "trzecie-333"
+    for tekst in ("jan", "@example.com"):
+        st.wywolaj("type_text", {**cel, "element_token": el["Konto"]["element_token"], "text": tekst}, {})
+    assert js(st, nr, "document.getElementById('l').value") == "jan@example.com"
+    k = Mcp(wejscie)
+    try:
+        def odmowa(tekst):
+            js(st, nr, f"setTimeout(() => {{ document.getElementById('k').textContent = {tekst!r}; }}, 700); 1")
+        for zdanie in ("Login i/lub hasło są nieprawidłowe.", "Incorrect username or password."):
+            js(st, nr, "document.getElementById('k').textContent = ''; 1")
+            odmowa(zdanie)
+            sc = k.narzedzie("wait_for", {"window_id": nr, "text": "Poczta", "timeout_ms": 15000})["structuredContent"]
+            assert sc["met"] is False and sc["waited_ms"] < 8000 and "strona pokazała odmowę" in sc["message"], sc
+        odmowa("Incorrect username or password. Poczta")                            # stara odmowa nie przerywa
+        w = k.narzedzie("wait_for", {"window_id": nr, "text": "Poczta", "timeout_ms": 8000})
+        assert w["structuredContent"]["met"] is True, w
+        # odmowa widoczna już, gdy klik się skończył: czekanie w tej samej paczce staje od razu, a nie po limicie
+        js(st, nr, """document.getElementById('k').textContent = '';
+            document.getElementById('z').onclick = () => document.getElementById('k').textContent = 'Złe hasło'; 1""")
+        sc = k.narzedzie("run_steps", {"window_id": nr, "steps": [
+            {"click": {"text": "Wejdź"}}, {"wait_for": {"text": "Poczta", "timeout_ms": 15000}}]})["structuredContent"]
+        assert sc["failed_step"] == 1 and sc["steps"][1]["wait_for"]["waited_ms"] < 3000, sc
+    finally:
+        k.zamknij()
+
+
+def test_dowod_kroku_z_odczytu_pola_i_stanu_a_brak_skutku_nazwany(przegl, wejscie):
+    """Krok mówi, co potwierdził odczyt strony: pole, które zmieniło zapis, ma wpis; uparte pole wyboru i martwy przycisk
+    są bez skutku. Przycisk bez nazwy i bliźniak mają położenie, a pole odznaczone jest tak opisane."""
+    st, _, _ = przegl
+    nr = otworz(st, "https://sklep.jarvo.test/dowod.html")
+    k = Mcp(wejscie)
+    try:
+        sc = k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False})["structuredContent"]
+        przyciski = [e for e in sc["elements"] if e["role"] == "push button"]
+        ikona = next(e for e in przyciski if not e["label"])
+        assert ikona["near"].startswith("na prawo od „Bez skutku”"), ikona
+        dodaj = [e for e in przyciski if e["label"] == "Dodaj"]
+        assert ["Kubek" in e["near"] for e in dodaj] == [True, False] and "Talerz" in dodaj[1]["near"], dodaj
+        drzewo = "\n".join(_wtyczka()._drzewo(sc["elements"]))
+        assert "check box „Zgoda” (unchecked)" in drzewo and "push button (bez nazwy: na prawo od" in drzewo, drzewo
+        kroki = [{"type_text": {"name": "Kod pocztowy", "text": "00950"}},
+                 {"set_value": {"name": "Dzień", "role": "date", "value": "2027-01-20"}},
+                 {"set_value": {"name": "Dostawa", "value": "p"}},
+                 {"click": {"name": "Zgoda", "role": "checkbox"}}, {"click": {"name": "Uparta zgoda", "role": "checkbox"}},
+                 {"click": {"name": "Bez skutku"}}, {"click": {"element_index": ikona["element_index"]}}]
+        w = k.narzedzie("run_steps", {"window_id": nr, "snapshot_id": sc["snapshot_id"], "steps": kroki})
+        r = w["structuredContent"]
+        assert not w["isError"], w["content"][0]["text"]
+        assert [x["proof"]["confirmed"] for x in r["steps"]] == [True, True, True, True, False, False, True], r
+        assert r["unconfirmed"] == [4, 5] and "bez potwierdzonego skutku: 5, 6" in r["message"]
+        assert "00-950" in r["steps"][0]["proof"]["text"]
+        assert (r["steps"][3]["proof"]["state"], r["steps"][4]["proof"]["state"]) == (True, False)
+        assert "bez nazwy (na prawo od „Bez skutku”" in w["content"][0]["text"]
+        w = k.narzedzie("run_steps", {"window_id": nr, "stop_on": "unconfirmed", "steps": [
+            {"click": {"name": "Bez skutku"}}, {"set_value": {"name": "Dostawa", "value": "Kurier"}}]})
+        assert w["isError"] and w["structuredContent"]["executed"] == 1
+        assert js(st, nr, "document.getElementById('dostawa').value") == "p"
+    finally:
+        k.zamknij()
+
+
+def test_paczka_staje_gdy_strona_zmienila_wpisana_kwote(przegl, wejscie):
+    """Pole kwoty zjada kropkę: „1250.00” staje się „125000”. Krok jest niepotwierdzony, choć strona się zmieniła, a „Dalej”
+    nie idzie, także przy `stop_on: refusal`. Obcięty wpis i liczba doklejona do cyfr w polu tak samo."""
+    st, _, _ = przegl
+    nr = otworz(st, "https://sklep.jarvo.test/dowod.html")
+    js(st, nr, """document.body.insertAdjacentHTML('afterbegin', '<label>Kwota <input id=kwota></label>'
+        + '<label>Rata <input id=rata value=1></label><button id=dalej onclick="this.dataset.klik = 1">Dalej</button>');
+        const k = document.getElementById('kwota');
+        k.addEventListener('input', () => { k.value = k.value.replace(/[^0-9]/g, ''); }); 1""")
+    k = Mcp(wejscie)
+    try:
+        for pole, tekst, jest in (("Kwota", "1250.00", "125000"), ("Skrót", "ABCD", "ABC"), ("Rata", "60", "160")):
+            w = k.narzedzie("run_steps", {"window_id": nr, "stop_on": "refusal", "steps": [
+                {"type_text": {"name": pole, "text": tekst}}, {"click": {"name": "Dalej"}}]})
+            sc = w["structuredContent"]
+            assert w["isError"] and (sc["executed"], sc["failed_step"], sc["unconfirmed"]) == (1, 0, [0]), (pole, sc)
+            assert f"pole ma „{jest}”" in w["content"][0]["text"], (pole, w["content"][0]["text"])
+        assert js(st, nr, "document.getElementById('dalej').dataset.klik || ''") == ""
+        w = k.narzedzie("run_steps", {"window_id": nr, "steps": [
+            {"set_value": {"name": "Rata", "value": "60"}}, {"click": {"name": "Dalej"}}]})
+        assert not w["isError"] and js(st, nr, "document.getElementById('dalej').dataset.klik") == "1", w
+    finally:
+        k.zamknij()
+
+
+@pytest.mark.parametrize("strona, data, godzina, oba, waznosc, wizyta, dalej", [
+    ("terminy.html", "Data", "Godzina", "Data i godzina", "Ważność karty", "Dzień wizyty", "Następny miesiąc"),
+    ("dates.html", "Date", "Time", "Date and time", "Card expiry", "Visit day", "Next month")])
+def test_pola_daty_i_godziny_po_czesciach_i_w_calosci(przegl, wejscie, strona, data, godzina, oba, waznosc, wizyta, dalej):
+    """24.12: dzień zwykłego pola daty odmawiał wpisu („element bez wartości”) i kliknięcia („element przesłonięty” przez
+    własne pole), a „ArrowUp” był nieznanym klawiszem. Części pola przyjmują liczby, całe pole wartość w zapisie
+    przeglądarki, a zły zapis nie czyści pola i mówi, jaki ma być."""
+    st, _, _ = przegl
+    nr = otworz(st, "https://sklep.jarvo.test/" + strona)
+    k = Mcp(wejscie)
+
+    def czesci(pole):
+        """Migawka i numery części pola w kolejności na ekranie (zależy od języka przeglądarki)."""
+        el = k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False})["structuredContent"]
+        e = el["elements"]
+        i = next(i for i, x in enumerate(e) if x["label"] == pole and x["role"] in ("date", "inputtime", "datetime"))
+        return el["snapshot_id"], [x["element_index"] for x in e[i + 1:i + 9]
+                                   if x["role"] == "spin button" and x["depth"] > e[i]["depth"]]
+
+    def krok(sid, **kroki):
+        w = k.narzedzie("run_steps", {"window_id": nr, "snapshot_id": sid, "steps": [{n: a} for n, a in kroki.items()]})
+        return w["structuredContent"]["steps"]
+
+    def zakres(numer, sid):                              # część rozpoznana odmową: podaje swój zakres
+        r = krok(sid, set_value={"element_index": numer, "value": "x"})[0]
+        assert not r["ok"] and "ustaw całą wartość (" in r["message"], r
+        return r["message"]
+    try:
+        # dzień: wpis, klik i strzałka
+        sid, nrs = czesci(data)
+        dzien = next(n for n in nrs if "od 1 do 31" in zakres(n, sid))
+        r = krok(sid, set_value={"element_index": dzien, "value": "20"})[0]
+        assert r["ok"] and r["proof"]["confirmed"] and "2027-01-20" in r["proof"]["text"], r
+        r = krok(sid, click={"element_index": dzien}, press_key={"key": "ArrowUp"})
+        assert all(x["ok"] for x in r) and js(st, nr, "data.value") == "2027-01-21", r
+        assert krok(sid, type_text={"element_index": dzien, "text": "7"})[0]["ok"] and js(st, nr, "data.value") == "2027-01-07"
+        # minuta, a potem cała godzina przez jej część
+        sid, nrs = czesci(godzina)
+        minuta = next(n for n in nrs if "od 0 do 59" in zakres(n, sid))
+        assert krok(sid, set_value={"element_index": minuta, "value": "45"})[0]["proof"]["confirmed"]
+        assert js(st, nr, "godzina.value") == "10:45"
+        assert krok(sid, set_value={"element_index": minuta, "value": "14:15"})[0]["proof"]["confirmed"]
+        assert js(st, nr, "godzina.value") == "14:15"
+        # puste pole daty z godziną: po części jest niepełne, w całości gotowe, a zły zapis go nie czyści
+        sid, nrs = czesci(oba)
+        rok = next(n for n in nrs if "do 275760" in zakres(n, sid))
+        r = krok(sid, set_value={"element_index": rok, "value": "2027"})[0]
+        assert r["ok"] and r["proof"]["confirmed"] and "niepełne" in r["proof"]["text"] and js(st, nr, "oba.value") == "", r
+        for wpis in ("2027-02-03T12:30", "2027-02-04 08:15"):
+            r = krok(sid, type_text={"name": oba, "text": wpis})[0]
+            assert r["ok"] and r["proof"]["confirmed"] and js(st, nr, "oba.value") == wpis.replace(" ", "T"), r
+        r = krok(sid, set_value={"name": oba, "value": "03.02.2027 12:30"})[0]
+        assert not r["ok"] and "RRRR-MM-DDTGG:MM" in r["message"] and js(st, nr, "oba.value") == "2027-02-04T08:15", r
+        # część pola ważności karty jest tak samo wrażliwa jak całe pole
+        e = k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False})["structuredContent"]
+        po = next(i for i, x in enumerate(e["elements"]) if x["label"] == waznosc)
+        miesiac = next(x["element_index"] for x in e["elements"][po + 1:] if x["role"] == "spin button")
+        r = krok(e["snapshot_id"], set_value={"element_index": miesiac, "value": "7"})[0]
+        assert not r["ok"] and r["code"] == "wymaga_czlowieka" and js(st, nr, "waznosc.value") == "", r
+        # własny kalendarz strony: otwarcie, następny miesiąc, dzień
+        r = k.narzedzie("run_steps", {"window_id": nr, "steps": [
+            {"click": {"name": wizyta, "role": "entry"}}, {"click": {"name": dalej, "role": "push button"}},
+            {"click": {"name": "15", "role": "push button"}}]})
+        assert not r["isError"] and js(st, nr, "wizyta.value") == "2027-02-15", r["structuredContent"]
+    finally:
+        k.zamknij()
+
+
+def test_spacja_jako_znak_i_skrot_z_nieznanym_klawiszem(przegl):
+    """Klawisz „ ” to spacja, a skrót z nieznanym klawiszem nie zostawia strony z wciśniętym modyfikatorem."""
+    st, _, _ = przegl
+    nr = otworz(st, "https://sklep.jarvo.test/dluga.html")
+    js(st, nr, """document.body.insertAdjacentHTML('afterbegin', '<input type=checkbox aria-label=Zgoda>');
+        window.__k = []; for (const t of ['keydown', 'keyup']) document.addEventListener(t, e => __k.push(t + ' ' + e.key), true); 1""")
+    _, el = migawka(st, nr)
+    cel = {"pid": st.pid, "window_id": nr}
+    st.wywolaj("click", {**cel, "element_token": el["Zgoda"]["element_token"]}, {})
+    w = st.wywolaj("press_key", {**cel, "key": " "}, {})
+    assert not w["isError"] and js(st, nr, "document.querySelector('[aria-label=Zgoda]').checked") is False, w
+    js(st, nr, "__k.length = 0")
+    w = st.wywolaj("hotkey", {**cel, "keys": ["ctrl", "shift", "nie_ma_takiego"]}, {})
+    assert w["structuredContent"]["code"] == "klawisz" and js(st, nr, "__k.join()") == "", w
+    st.wywolaj("hotkey", {**cel, "keys": ["ctrl", "b"]}, {})
+    assert js(st, nr, "__k.join()") == "keydown Control,keydown b,keyup b,keyup Control"
+
+
 def test_navigate_adres_zablokowany_przez_zasady_a_dozwolony_z_paragonem(przegl, wejscie):
     """navigate oceniają te same zasady co adres wpisany w pasek: file:, javascript:, chrome: i klucz w adresie
     nie przechodzą (sterownik ich nie dostaje), także jako krok paczki, która wtedy staje. Adres http(s): przejście
@@ -992,13 +1182,16 @@ def test_wtyczka_jarva_idz_patrz_kroki_przez_bramke(przegl, monkeypatch):
         odp = wt.obsluz({"akcja": "idz", "adres": "https://sklep.jarvo.test/dluga.html?z=wtyczka"}, session_id="s1")
         assert odp.startswith("ok: okno") and "Długa strona Jarvo" in odp and \
             "adres: sklep.jarvo.test/dluga.html?z=wtyczka" in odp, odp
+        # idz oddaje od razu ten sam widok z numerami co patrz
+        widok, patrz = odp.split("widok strony (jak z patrz):\n")[1], wt.obsluz({"akcja": "patrz"}, session_id="s1")
+        assert "push button „Przycisk na górze”" in widok and widok.split("\n")[1:] == patrz.split("\n")[2:], odp
         js(st, st.aktywne_okno(), "document.getElementById('zgoda').style.display = 'block'")
         odp = wt.obsluz({"akcja": "patrz"}, session_id="s1")
         assert "[1] dialog „Zgoda na ciasteczka”" in odp and "„Przycisk na górze”" not in odp, odp
         odp = wt.obsluz({"akcja": "kroki", "obserwuj": True, "kroki": [
             {"click": {"text": "Odrzucam"}}, {"click": {"text": "Przycisk na górze"}},
             {"wait_for": {"text": "Kliknięto górę"}}]}, session_id="s1")
-        assert "run_steps: 3/3 kroków ok" in odp and "obserwacja po krokach:" in odp, odp
+        assert "run_steps: 3/3 kroków wykonanych" in odp and "obserwacja po krokach:" in odp, odp
         nowe = [linia for linia in odp.splitlines() if linia.lstrip().startswith("*[")]
         assert len(nowe) == 1 and "paragraph „Kliknięto górę”" in nowe[0], odp      # tylko to, czego nie było
         assert "dialog „Zgoda na ciasteczka”" not in odp.split("obserwacja po krokach:")[1]
@@ -1545,7 +1738,7 @@ def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie,
         assert not w["isError"] and js(st, nr, "document.title") == "wyslane", w["content"][0]["text"]   # Enter w kasie
         polecenia = [x["polecenie"] for x in wejscie._platnosci()]
         assert polecenia[0] == "poprzednie" and set(polecenia[1:]) == ({klucz, p["id"]} if klucz else {p["id"]})
-        assert len(polecenia) == 5
+        assert len(polecenia) == 6                                          # Enter w kasie też jest w historii
         if klucz:
             assert zgoda_karty.zgoda_ze_zrodla(tmp_path, wid + ":zakup")["uzyta_at"] is not None
         db.zmien_przebieg(p["id"], stan="gotowe")
@@ -1829,12 +2022,12 @@ def test_autoryzacja_jedna_runda_bez_starej_wiadomosci(przegl, wejscie, monkeypa
         token = wynik.split("element_token=")[1].split(". ")[0]
         mail = wt._strona("kroki", {"okno": poczta, "kroki": [{"click": {"element_token": token}}],
                                     "obserwuj": True}, c)
-        assert "1/1 kroków ok" in mail and js(st, poczta, "document.title") == "123"
+        assert "1/1 kroków wykonanych" in mail and js(st, poczta, "document.title") == "123"
         pola = dict(linia.split(": element_token=") for linia in wynik.splitlines() if ": element_token=" in linia)
         odpowiedz = wt._strona("kroki", {"okno": sklep, "kroki": [
             {"type_text": {"element_token": pola["entry One-Time Passcode"], "text": "123456"}},
             {"click": {"element_token": pola["push button Submit"]}}], "obserwuj": True}, c)
-        assert "2/2 kroków ok" in odpowiedz and "Transaction verified" in odpowiedz
+        assert "2/2 kroków wykonanych" in odpowiedz and "Transaction verified" in odpowiedz
         assert "123456" not in str(c.nagranie)
         assert "Nie wysłano ponownie" in wt._strona("autoryzacja", {"okno": sklep}, c)
         assert len(wejscie._platnosci()) == 1

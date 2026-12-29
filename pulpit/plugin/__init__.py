@@ -27,6 +27,8 @@ import atexit
 import base64
 import fcntl
 import json
+import logging
+import math
 import os
 import subprocess
 import sys
@@ -37,18 +39,21 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+logger = logging.getLogger(__name__)
 NAZWA = "jarvo-pulpit"
 TU = Path(__file__).resolve().parent
 SILNIK = TU / "silnik.py"
 PYTHON_SILNIKA = os.environ.get("JARVO_PULPIT_PYTHON") or sys.executable
-# biblioteki, bez których silnik nie ruszy; reszta (libX11, libgdk_pixbuf, GLib) przychodzi razem z nimi
-BIBLIOTEKI = ("libgdk-3.so.0", "libwnck-3.so.0", "libatspi.so.0", "libXtst.so.6")
-SPIS_BIBLIOTEK = Path("/etc/ld.so.cache")
+BIBLIOTEKI = TU / "biblioteki.py"
+PONOW_BIBLIOTEKI_S = 60.0    # s, po których brak biblioteki sprawdzamy od nowa (właściciel mógł ją doinstalować)
 BEZCZYNNOSC = 900.0          # s bez wywołania: silnik się kończy (numery elementów i tak wymagają nowego zobacz)
 ZAJETE_S = 120.0             # s od ostatniego działania innego zadania agenta, przez które pulpit jest zajęty
 ZRZUTY = 20                  # ile ostatnich zrzutów zostaje w cache obrazów Hermesa
 CZAS = 60.0                  # s na odpowiedź silnika; dłużej tylko akcje z CZASY (silnik kończy je wcześniej sam)
-CZASY = {"uruchom": 200.0, "czekaj": 75.0, "pisz": 300.0, "kroki": 400.0}
+CZASY = {"uruchom": 200.0, "czekaj": 75.0, "pisz": 300.0, "klawisz": 300.0, "kroki": 400.0}
+CZAS_STARTU = 30.0           # s na start silnika
+ZAPAS_S = CZAS_STARTU + 10.0  # s rezerwacji ponad akcję: start silnika przed nią i zamknięcie zawieszonego po niej
+NAJDLUZSZA_S = max(CZASY.values()) + ZAPAS_S
 DZIALANIA = frozenset({"klik", "pisz", "klawisz", "przewin", "przeciagnij", "aktywuj", "zamknij", "uruchom", "kroki"})
 AKCJE = ["zobacz", "klik", "pisz", "klawisz", "przewin", "przeciagnij", "okna", "aktywuj", "zamknij", "uruchom",
          "czekaj", "kroki"]
@@ -121,7 +126,7 @@ class _Silnik:
                                   text=True, encoding="utf-8", bufsize=1)
         self.ostatnio = time.monotonic()
         self.n = 0
-        gotowy = self._linia(30.0)
+        gotowy = self._linia(CZAS_STARTU)
         if not gotowy.get("gotowy"):
             self.zamknij()
             raise RuntimeError(gotowy.get("blad") or "silnik pulpitu nie wstał")
@@ -165,7 +170,7 @@ class _Silnik:
 
 
 _LOCK = threading.Lock()
-_STAN: Dict[str, Any] = {"silnik": None, "sprzatacz": None}
+_STAN: Dict[str, Any] = {"silnik": None, "sprzatacz": None, "biblioteki": (False, float("-inf"))}
 
 
 def _sprzataj() -> None:
@@ -235,15 +240,17 @@ def _czytaj_zamek(plik: Path, teraz: float) -> dict:
     """Rezerwacja z pliku ({} = nikt); `do` = kiedy najpóźniej mija. Z uszkodzonego pliku nie wiadomo, kto działa na
     pulpicie, więc jest zajęty tyle, ile od jego zapisu może jeszcze trwać najdłuższa akcja. Po cofnięciu zegara
     rezerwacja liczy się od teraz, a po procesie, który już nie działa, nie zostaje."""
-    najdluzej = max(CZASY.values())
+    najdluzej = NAJDLUZSZA_S
     try:
         stan = json.loads(plik.read_text(encoding="utf-8"))
-        klucz, czas = str(stan["klucz"]), float(stan["czas"])
+        klucz, czas, do = stan["klucz"], stan["czas"], stan.get("do", 0)
+        if not (isinstance(klucz, str) and klucz and all(type(x) in (int, float) and math.isfinite(x) for x in (czas, do))):
+            raise ValueError
         stan = {"klucz": klucz, "kto": str(stan.get("kto") or "inny agent"), "czas": czas,
-                "do": min(max(czas + ZAJETE_S, float(stan.get("do") or 0)), czas + najdluzej)}
+                "do": min(max(czas + ZAJETE_S, do), czas + najdluzej)}
     except FileNotFoundError:
         return {}
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
         czas = plik.stat().st_mtime
         stan = {"klucz": "", "kto": "nieznane zadanie, bo zapis rezerwacji jest uszkodzony", "czas": czas,
                 "do": czas + najdluzej}
@@ -256,8 +263,9 @@ def _czytaj_zamek(plik: Path, teraz: float) -> dict:
 
 
 def zajmij(klucz: str, teraz: Optional[float] = None, na: float = 0.0) -> Optional[str]:
-    """Pulpit dla zadania `klucz` (proces i sesja) na `na` s akcji, a potem jeszcze ZAJETE_S s od jej końca; powód
-    odmowy, gdy trzyma go inne zadanie albo gdy rezerwacji nie da się zapisać."""
+    """Pulpit dla zadania `klucz` (proces i sesja) na `na` s akcji (z ZAPAS_S; `trwa` = do kiedy, dla podglądu na
+    żywo), a potem jeszcze ZAJETE_S s od jej końca; powód odmowy, gdy trzyma go inne zadanie albo gdy rezerwacji nie da
+    się zapisać."""
     teraz = time.time() if teraz is None else teraz
     try:
         plik = katalog_stanu() / "zamek.json"
@@ -268,7 +276,9 @@ def zajmij(klucz: str, teraz: Optional[float] = None, na: float = 0.0) -> Option
                 return (f"pulpit zajęty: pracuje na nim {stan['kto']} (ostatnie działanie {int(teraz - stan['czas'])} s "
                         f"temu); zwolni się najpóźniej za {int(stan['do'] - teraz)} s: zrób w tym czasie inną część "
                         "zadania albo czekaj i spróbuj ponownie")
-            _zapisz_zamek(plik, {"klucz": klucz, "kto": kto(), "czas": teraz, "do": teraz + max(na, ZAJETE_S)})
+            trwa = teraz + na + ZAPAS_S if na else 0
+            _zapisz_zamek(plik, {"klucz": klucz, "kto": kto(), "czas": teraz, "do": max(trwa, teraz + ZAJETE_S),
+                                 "trwa": trwa})
     except OSError as e:
         return (f"nie udało się zarezerwować pulpitu ({type(e).__name__}: {e.strerror}), a bez rezerwacji inne zadanie "
                 "mogłoby klikać na nim w tej samej chwili: ponów za chwilę, a gdy to się powtarza, powiedz właścicielowi")
@@ -364,6 +374,7 @@ def obsluz(args: Dict[str, Any], **kontekst: Any) -> Any:
             if str(k.get("program") or "").strip().lower() in Z_MANIFESTU:
                 k["polecenie"] = program_z_manifestu(str(k["program"]).strip().lower())
     except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+        zajmij(klucz)                                          # nic nie ruszyło: bez rezerwacji na całą akcję
         return f"BŁĄD pulpit: {e}"
     with _LOCK:
         # drugi raz, bo pobieranie programu i czekanie na silnik mogły trwać dłużej niż rezerwacja
@@ -387,13 +398,21 @@ def obsluz(args: Dict[str, Any], **kontekst: Any) -> Any:
 
 
 def _sa_biblioteki() -> bool:
-    """Czy spis bibliotek systemu (nazwy zakończone zerem) ma wszystkie BIBLIOTEKI. Bez wczytywania ich tutaj, bo to
-    proces Hermesa. Bez spisu (inny linker) narzędzie jest widoczne, a czego brak, mówi silnik przy starcie."""
+    """Czy Python silnika wczytuje wszystko, czego silnik używa (biblioteki.py jako program). Osobny proces, bo do
+    Hermesa GTK nie ma wchodzić; „tak” pamiętamy na stałe, a „nie” PONOW_BIBLIOTEKI_S s."""
+    sa, kiedy = _STAN["biblioteki"]
+    if sa or time.monotonic() - kiedy < PONOW_BIBLIOTEKI_S:
+        return sa
     try:
-        spis = SPIS_BIBLIOTEK.read_bytes()
-    except OSError:
-        return True
-    return all(b.encode() + b"\0" in spis for b in BIBLIOTEKI)
+        p = subprocess.run([PYTHON_SILNIKA, "-I", str(BIBLIOTEKI)], stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", timeout=20)
+        sa, powod = p.returncode == 0, (p.stderr.strip().splitlines() or [""])[-1]
+    except (OSError, subprocess.TimeoutExpired) as e:
+        sa, powod = False, type(e).__name__
+    if not sa:
+        logger.warning("jarvo-pulpit: narzędzie pulpitu ukryte: %s", powod[:200])
+    _STAN["biblioteki"] = sa, time.monotonic()
+    return sa
 
 
 def dostepny() -> bool:

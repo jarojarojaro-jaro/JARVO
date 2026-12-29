@@ -26,6 +26,7 @@ import contextlib
 import copy
 import functools
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -1172,7 +1173,7 @@ def remap_times(p0: dict, p1: dict) -> dict:
     przycięcie, tempo, przestawienie) napisy, uwagi i bloki typografii (z każdym słowem) idą za materiałem, z którego
     pochodzą (czas źródła klipu), a muzyka i lektor przesuwają się o wycięty albo wstawiony czas. Przy samym
     przestawieniu napis i blok jadą w całości z klipem. Dźwięk przypięty do obrazu (`linked`) idzie kawałkami
-    za materiałem (`przypiete`)."""
+    za materiałem (`przypiete`). Słowa karaoke zostają przy swoim dźwięku."""
     l0, l1 = layout_clips(p0.get("clips") or []), layout_clips(p1.get("clips") or [])
     tot0, tot1 = (l0[-1][2] if l0 else 0.0), (l1[-1][2] if l1 else 0.0)
     ids0 = {c.get("id") for c in p0.get("clips") or []}
@@ -1183,21 +1184,28 @@ def remap_times(p0: dict, p1: dict) -> dict:
                and sorted(map(klucz, p0.get("clips") or [])) == sorted(map(klucz, p1.get("clips") or [])))
 
     def mapuj(t: float) -> float:
+        if t < 0:                                            # słowo karaoke sprzed początku osi: ten sam odstęp
+            return mapuj(0.0) + t
         if t >= tot0 - 1e-9:
             return t + tot1 - tot0
         i = next((k for k, s in enumerate(l0) if t < s[2]), 0)
         c0, a0, _ = l0[i]
         u = float(c0.get("in", 0)) + (t - a0) * float(c0.get("speed") or 1)
 
+        def nowy(s) -> bool:
+            return s[0].get("src") == c0.get("src") and s[0].get("id") not in ids0
+
         def trafia(s) -> bool:
             c = s[0]
             return c.get("src") == c0.get("src") and float(c.get("in", 0)) - 1e-6 <= u <= float(c.get("out", 0)) + 1e-6
-        same = next((s for s in l1 if s[0].get("id") == c0.get("id")), None)
-        s1 = same if same and trafia(same) else next((s for s in l1 if s[0].get("id") not in ids0 and trafia(s)), None)
+        # pocięty klip: stare id ma tylko pierwszy kawałek, następne stoją zaraz za nim
+        k = next((n for n, s in enumerate(l1) if s[0].get("id") == c0.get("id")), None)
+        kawalki = [] if k is None else [l1[k], *itertools.takewhile(nowy, l1[k + 1:])]
+        s1 = next((s for s in kawalki if trafia(s)), None) or next((s for s in l1 if nowy(s) and trafia(s)), None)
         if s1:
             return s1[1] + (u - float(s1[0].get("in", 0))) / float(s1[0].get("speed") or 1)
-        if same:                                             # wycięty fragment klipu: na jego krawędź
-            return same[1] if u < float(same[0].get("in", 0)) else same[2]
+        if kawalki:                                          # wycięty fragment klipu: na koniec kawałka tuż przed nim
+            return next((s[2] for s in reversed(kawalki) if float(s[0].get("in", 0)) <= u), kawalki[0][1])
         for s in l0[i + 1:]:                                 # klip usunięty: tam, gdzie był
             nast = next((x for x in l1 if x[0].get("id") == s[0].get("id")), None)
             if nast:
@@ -1209,11 +1217,14 @@ def remap_times(p0: dict, p1: dict) -> dict:
         a, b = float(x.get("start", 0)), float(x.get("end", 0))
         if reorder:
             d = mapuj((a + b) / 2) - (a + b) / 2
-            a, b = a + d, b + d
+            a, b, slowa = a + d, b + d, {}
         else:
-            a, b = mapuj(a), mapuj(b)
+            s = mapuj(a)
+            slowa = {"words": [[round(mapuj(a + float(w[0])) - s, 3), round(mapuj(a + float(w[1])) - s, 3), *w[2:]]
+                               for w in x["words"]]} if x.get("words") else {}
+            a, b = s, mapuj(b)
         if b - a >= 0.05:
-            texts.append({**x, "start": round(a, 3), "end": round(b, 3)})
+            texts.append({**x, "start": round(a, 3), "end": round(b, 3), **slowa})
     audio, uzyte = [], {m.get("id") for m in p1.get("audio") or []}
     for m in p1.get("audio") or []:
         if m.get("linked"):
@@ -1756,7 +1767,8 @@ def kolor_klucz(raw: Any) -> str | None:
 
 
 def kolor_lut_plik(raw: Any, katalog: Path | None = None) -> Path | None:
-    """Tablica .cube grade'u w pamięci podręcznej (JARVO_KOLOR_CACHE albo <tmp>/jarvo-kolor), wypiekana raz na grade."""
+    """Tablica .cube grade'u w pamięci podręcznej (JARVO_KOLOR_CACHE albo <tmp>/jarvo-kolor), wypiekana raz na grade.
+    None = grade nic nie zmienia; nieudany zapis to ProjectError, bo film bez kolorów z edytora nie może wyjść po cichu."""
     klucz = kolor_klucz(raw)
     if klucz is None:
         return None
@@ -1767,10 +1779,16 @@ def kolor_lut_plik(raw: Any, katalog: Path | None = None) -> Path | None:
     lut = kolor_lut(raw)
     if lut is None:
         return None
-    d.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f"{p.stem}.{os.getpid()}.tmp")
-    tmp.write_text(kolor_cube_tekst(lut, KOLOR_LUT_N, klucz), encoding="utf-8")
-    tmp.replace(p)
+    tmp = p.with_name(f"{p.stem}.{uuid.uuid4().hex[:8]}.tmp")      # ten sam grade naraz w dwóch wątkach
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        try:
+            tmp.write_text(kolor_cube_tekst(lut, KOLOR_LUT_N, klucz), encoding="utf-8")
+            tmp.replace(p)
+        finally:
+            tmp.unlink(missing_ok=True)
+    except OSError as exc:
+        raise ProjectError(f"Nie udało się zapisać kolorów filmu: {exc} / Could not save the film colours: {exc}") from exc
     return p
 
 

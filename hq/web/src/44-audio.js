@@ -38,21 +38,27 @@ function wczytajKatalog() {
 // Odsłuch jednego dźwięku naraz: drugi klik zatrzymuje, inny dźwięk przerywa poprzedni.
 function useOdsluch() {
   const [gra, setGra] = useState(null);
-  const ref = useRef(null);
-  const stop = () => { if (ref.current) ref.current.pause(); ref.current = null; setGra(null); };
-  useEffect(() => () => { if (ref.current) ref.current.pause(); }, []);
+  const ref = useRef(null), proba = useRef(0);          // proba: numer ostatniego kliknięcia, także czekającego na plik
+  const cisza = () => { proba.current++; if (ref.current) ref.current.pause(); ref.current = null; };
+  const stop = () => { cisza(); setGra(null); };
+  useEffect(() => cisza, []);
   const graj = async (klucz, pobierz) => {
     if (gra === klucz) { stop(); return; }
     stop();
     setGra(klucz);
+    const nr = proba.current;
     try {
       let url = audioUrls.get(klucz);
-      if (!url) { url = URL.createObjectURL(await pobierz()); audioUrls.set(klucz, url); }
+      if (!url) {
+        const plik = await pobierz();
+        if (proba.current !== nr) return;              // zatrzymany albo menu zamknięte, zanim plik przyszedł
+        url = URL.createObjectURL(plik); audioUrls.set(klucz, url);
+      }
       const a = new Audio(url);
       ref.current = a;
       a.onended = () => { if (ref.current === a) { ref.current = null; setGra(null); } };
       await a.play();
-    } catch (_) { setGra((g) => (g === klucz ? null : g)); }
+    } catch (_) { if (proba.current === nr) setGra(null); }
   };
   return { gra, graj, stop };
 }

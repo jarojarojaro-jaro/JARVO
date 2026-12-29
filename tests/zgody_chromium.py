@@ -12,19 +12,19 @@ from playwright.sync_api import expect, sync_playwright
 import proba_chromium
 import test_panel_siec as S
 from proba_chromium import _serwer, panel  # noqa: F401
-from test_zgody_panelu import ZAPLATA, Brama108
+from test_zgody_panelu import ZAPLATA, BramaNaraz
 
 OKNA = [("pl", 1280, 800), ("en", 390, 844)]
 TEKSTY = {
     "pl": dict(raz="Zezwól raz", nie="Odmów", tytul="Agent chce zapłacić albo coś kupić", kwota="Kwota", odbiorca="Odbiorca",
-               tak="Zgoda: Zezwól raz", karta="Tak, użyj karty", karta_nie="Nie", dlaczego="Dlaczego pyta",
+               tak="Zgoda: Zezwól raz", nie_po="Odmówiono. Polecenie nie zostało wykonane.", karta="Tak, użyj karty", karta_nie="Nie", dlaczego="Dlaczego pyta",
                siec="Brak połączenia"),
     "en": dict(raz="Allow once", nie="Deny", tytul="The agent wants to pay or buy something", kwota="Amount", odbiorca="Recipient",
-               tak="Approved: Allow once", karta="Yes, use the card", karta_nie="No", dlaczego="Why it asks",
+               tak="Approved: Allow once", nie_po="Denied. The command did not run.", karta="Yes, use the card", karta_nie="No", dlaczego="Why it asks",
                siec="Cannot reach Jarvo")}
 
 
-class Brama(Brama108):
+class Brama(BramaNaraz):
     opis, polecenie = ZAPLATA, "<mcp__kasa__zaplac> (plugin approval rule)"
 
 
@@ -85,6 +85,52 @@ def test_karta_platnosci_ma_kwote_odbiorce_i_dwa_wybory(panel, okno):  # noqa: F
     decyzje = [d["cialo"]["choice"] for d in panel.brama.dziennik if d["sciezka"].endswith("/approval")]
     assert decyzje[-2:] == ["once", "deny"]
     expect(karta).to_have_count(0)
+
+
+def test_dwie_platnosci_naraz_to_dwie_karty(panel, okno):  # noqa: F811
+    """Druga odpowiedziana pierwsza, przeładowanie, pierwsza odmówiona: każda karta rozlicza własną płatność."""
+    s, jezyk, t = okno
+    panel.brama.wykonane.clear()
+    s.goto(f"{panel.adres}/jarvo#/nowa")
+    napisz(s, f"[naraz] zapłać {jezyk}")
+    karty = s.locator(".j-zgoda:not(.is-wygasla)")
+    mlyn, piekarnia = (karty.filter(has_text=x) for x in ("Młyn Kaszuby", "Piekarnia Hel"))
+    expect(karty).to_have_count(2)
+    expect(mlyn.locator("dl")).to_contain_text(t["kwota"] + "120 zł")
+    expect(piekarnia.locator("dl")).to_contain_text(t["kwota"] + "80 zł")
+    assert s.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    zrzut(s, f"dwie-{jezyk}")
+    piekarnia.get_by_role("button", name=t["raz"]).click()
+    po = s.locator(".j-zgoda-po")
+    expect(po).to_have_text([f"{t['tak']} · 80 zł, Piekarnia Hel"])
+    expect(karty).to_have_count(1)
+    expect(mlyn).to_be_visible()
+    zrzut(s, f"dwie-po-pierwszej-{jezyk}")
+    s.reload()
+    expect(mlyn.locator("dl")).to_contain_text("120 zł")
+    expect(karty).to_have_count(1)
+    mlyn.get_by_role("button", name=t["nie"]).click()
+    expect(po).to_contain_text(t["nie_po"])
+    expect(karty).to_have_count(0)
+    expect(s.locator(".j-glowna")).to_contain_text(f"Odpowiedź: [naraz] zapłać {jezyk}")
+    decyzje = [d["cialo"] for d in panel.brama.dziennik if d["sciezka"].endswith("/approval")][-2:]
+    assert [(d["choice"], d["request_id"][:6]) for d in decyzje] == [("once", "req_1_"), ("deny", "req_0_")]
+    assert panel.brama.wykonane == ["80 zł, Piekarnia Hel"]
+
+
+def test_odmowa_i_zgoda_bez_przeladowania(panel, okno):  # noqa: F811
+    s, jezyk, t = okno
+    panel.brama.wykonane.clear()
+    s.goto(f"{panel.adres}/jarvo#/nowa")
+    napisz(s, "[naraz] zapłać")
+    karty = s.locator(".j-zgoda:not(.is-wygasla)")
+    expect(karty).to_have_count(2)
+    karty.filter(has_text="Młyn Kaszuby").get_by_role("button", name=t["nie"]).click()
+    expect(karty).to_have_count(1)
+    karty.filter(has_text="Piekarnia Hel").get_by_role("button", name=t["raz"]).click()
+    expect(s.locator(".j-zgoda-po")).to_have_text([f"{t['nie_po']} · 120 zł, Młyn Kaszuby", f"{t['tak']} · 80 zł, Piekarnia Hel"])
+    zrzut(s, f"dwie-obie-{jezyk}")
+    assert panel.brama.wykonane == ["80 zł, Piekarnia Hel"]
 
 
 def test_zakup_w_rozmowie_po_zerwanym_polaczeniu(panel, okno):  # noqa: F811

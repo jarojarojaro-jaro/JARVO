@@ -2,6 +2,7 @@
 // a serwer rozmów oddaje stałe dane z opóźnieniem sieci. Dotyk mierzy przeglądarka: od wciśnięcia do klatki z treścią.
 //   node tests/js/hq_czat_ui.test.cjs                        zachowanie i progi (pl i en, telefon i komputer)
 //   node tests/js/hq_czat_ui.test.cjs --pomiar plik.json [--katalog inne/drzewo]   te same dane i dotknięcia, same czasy
+//   node tests/js/hq_czat_ui.test.cjs --hermes web_dist                            wejście lekkie i pełne na prawdziwym pakiecie Hermesa
 // NODE_PATH: react@19 react-dom@19 playwright-core; CHROME: ścieżka Chromium; PYTHON: interpreter z hqbuild.
 "use strict";
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path"), http = require("node:http");
@@ -9,6 +10,7 @@ const { execFileSync } = require("node:child_process"), assert = require("node:a
 const { chromium } = require("playwright-core");
 
 const arg = (n) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : null; };
+const DIST = arg("--hermes");     // web_dist prawdziwego Hermesa: czas wejścia lekkiego i pełnego (startNaPrawdziwym)
 const KATALOG = path.resolve(arg("--katalog") || path.join(__dirname, "../..")), POMIAR = arg("--pomiar"), ZRZUT = arg("--zrzut");
 const SIEC_MS = 60, PROG = { model: 300, wysilek: 300, krok: 300, plik: 300, ustawienia: 300, powrot: 500, krokWDlugiej: 150 };
 
@@ -47,7 +49,7 @@ const HERMES = `<!doctype html>
 </html>
 `;
 const ZASOBY = fs.mkdtempSync(path.join(os.tmpdir(), "jarvo-czat-"));
-const [RDZEN, STYL, START_JS = "", LEKKA = ""] = JSON.parse(execFileSync(process.env.PYTHON || "python3", ["-c",
+const [RDZEN, STYL, START_JS = "", LEKKA = "", LOADER = ""] = JSON.parse(execFileSync(process.env.PYTHON || "python3", ["-c",
   `import sys, json, pathlib; sys.path[:0] = ["scripts", "branding"]; import hqbuild
 z = pathlib.Path(sys.argv[1]); wynik = [*hqbuild.zapisz_pakiety(z)]
 if hasattr(hqbuild, "start_js"):
@@ -55,8 +57,8 @@ if hasattr(hqbuild, "start_js"):
     s = z / "index.html"
     s.write_text(sys.argv[2].replace("@@POWLOKA@@", pathlib.Path("branding/powloka.js").read_text(encoding="utf-8")), encoding="utf-8")
     assert patch_dashboard.patch_lekki(s)
-    wynik += [hqbuild.start_js(z, *wynik), s.read_text(encoding="utf-8")]
-print(json.dumps(wynik))`, ZASOBY, HERMES],
+    wynik += [hqbuild.start_js(z, *wynik), s.read_text(encoding="utf-8"), hqbuild.loader_js(*wynik)]
+print(json.dumps(wynik))`, ZASOBY, DIST ? fs.readFileSync(path.join(DIST, "index.html"), "utf8") : HERMES],
 { cwd: KATALOG, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim().split("\n").at(-1));
 const START = `window.__HERMES_PLUGIN_SDK__ = { React, hooks: React, fetchJSON: (u, i) => fetch(u, i).then((r) => r.json()) };`;
 const dokument = (lang) => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -101,11 +103,17 @@ async function swiat(browser, lang, telefon, siec = SIEC_MS) {
     if (awaria && awaria.test(p)) { pobrane.push(`awaria ${p}`); return req.socket.destroy(); }
     if (p === "/") return wyslij("text/html", dokument(lang), 0);
     if (p === "/jarvo" || p === "/sessions") pobrane.push(`strona ${p}${u.search}`);
-    if (p === "/jarvo" || p === "/sessions") return wyslij("text/html", LEKKA.replace("</head>", '<script>window.__HERMES_BASE_PATH__="";window.__HERMES_AUTH_REQUIRED__=false;</script></head>'), 0);
+    if (p === "/jarvo" || p === "/sessions") return wyslij("text/html", LEKKA.replace("</head>", `<script>window.__HERMES_BASE_PATH__="";window.__HERMES_AUTH_REQUIRED__=false;${q.get("bezklucza") ? "" : 'window.__HERMES_SESSION_TOKEN__="proba";'}</script></head>`), 0);
     if (p.startsWith("/assets/")) {
       pobrane.push(p);
+      if (DIST) return wyslij(p.endsWith(".css") ? "text/css" : "application/javascript", fs.readFileSync(path.join(DIST, "assets", path.basename(p))));
       return p.includes("react-vendor") ? wyslij("application/javascript", MODUL_REACTA) : wyslij(p.endsWith(".css") ? "text/css" : "application/javascript", p.endsWith(".css") ? "" : "window.__PELNY__ = true;");
     }
+    const hermes = { "/api/profiles": { profiles: [{ name: "default", is_default: true }] }, "/api/profiles/active": { active: "default", current: "default" },
+      "/api/dashboard/themes": { themes: [], active: "default" }, "/api/dashboard/font": { font: "" }, "/api/status": { version: "1.0.8", gateway_running: true } }[p];
+    if (hermes) return json(hermes);
+    if (p === "/api/dashboard/plugins") return json([JSON.parse(fs.readFileSync(path.join(KATALOG, "hq/plugin/manifest.json"), "utf8"))]);
+    if (p === "/dashboard-plugins/jarvo-hq/dist/index.js") return wyslij("application/javascript", LOADER);
     if (p === "/dashboard-plugins/jarvo-hq/dist/start.js") return wyslij("application/javascript", START_JS);
     if (p === "/react.js") return wyslij("application/javascript", REACT, 0);
     if (p.startsWith("/zasoby/") || p.startsWith("/dashboard-plugins/jarvo-hq/dist/zasoby/")) {
@@ -327,6 +335,9 @@ async function lekkiStart(browser, lang) {
     assert.equal(await pelny(), true);
     await page.goto(`${s.url}jarvo?pelny=1#/o/f:jarvo`);
     assert.equal(await pelny(), true);
+    // bez tokenu sesji wpuszcza (albo odmawia) Hermes, nie lekki start
+    await page.goto(`${s.url}jarvo?bezklucza=1#/o/f:jarvo`);
+    assert.deepEqual(await page.evaluate(() => [!!window.__PELNY__, !!window.__JARVO_START__]), [true, false]);
     // zerwane połączenie w każdym miejscu startu: jedno przejście na pełny panel, z rozmową z adresu
     const otworz = async (re) => {
       s.psuj(re);
@@ -372,11 +383,38 @@ async function lekkiStart(browser, lang) {
   } finally { await s.zamknij(); }
 }
 
+// Prawdziwy pakiet Hermesa: ta sama rozmowa z adresu przez lekki start i przez pełny dashboard, na przemian
+async function startNaPrawdziwym(browser, telefon) {
+  const wynik = { telefon, lekki: [], pelny: [] };
+  for (let i = 0; i < 5; i++) for (const [jak, q] of [["lekki", ""], ["pelny", "?pelny=1"]]) {
+    const s = await swiat(browser, i % 2 ? "en" : "pl", telefon), { page } = s;
+    let bajty = 0;
+    page.on("response", async (r) => { if (/\/(assets|dashboard-plugins)\//.test(r.url())) bajty += (await r.body().catch(() => "")).length; });
+    try {
+      const t = Date.now();
+      await page.goto(`${s.url}jarvo${q}#/o/f:jarvo`);
+      await page.locator(dymek("m1019")).waitFor({ timeout: 30000 });
+      wynik[jak].push(Date.now() - t);
+      assert.equal(await page.evaluate(() => !!window.__JARVO_START__), jak === "lekki");
+      if (ZRZUT && !i) { await page.waitForTimeout(1500); await page.screenshot({ path: ZRZUT.replace(".png", `-${jak}${telefon ? "-telefon" : ""}.png`) }); }
+      wynik[`${jak}_kB`] = Math.round(bajty / 1024);
+      wynik[`${jak}_styl`] = await page.evaluate(() => { const o = (e) => { const k = getComputedStyle(e), r = e.getBoundingClientRect(); return [k.fontSize, k.lineHeight, k.fontFamily.slice(0, 40), Math.round(r.width), Math.round(r.height)].join("|"); };
+        return [".j-dymek", "[data-kompozytor]", "[data-pozycja]"].map((q) => [...document.querySelectorAll(q)].at(-1)).filter(Boolean).map(o); });
+    } catch (e) {
+      console.error(jak, page.url(), s.bledy.slice(0, 5), s.pobrane.slice(-25), await page.evaluate(() => document.body.innerText.slice(0, 600)));
+      throw e;
+    } finally { await s.zamknij(); }
+  }
+  console.log(JSON.stringify(wynik));
+  assert.deepEqual(wynik.lekki_styl, wynik.pelny_styl, "ten sam wygląd na obu wejściach");
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/chromium" });
   const wyniki = [], proba = async (nazwa, f) => { try { return await f(); } catch (e) { console.error(`BŁĄD: ${nazwa}\n${e.stack}`); process.exitCode = 1; return null; } };
   try {
-    for (const telefon of [false, true]) for (const lang of ["pl", "en"]) {
+    if (DIST) for (const telefon of [false, true]) await proba("startNaPrawdziwym", () => startNaPrawdziwym(browser, telefon));
+    else for (const telefon of [false, true]) for (const lang of ["pl", "en"]) {
       if (POMIAR) {
         const w = await proba("czasy", () => czasy(browser, lang, telefon));
         if (w) { wyniki.push({ lang, telefon, obciazenie: Number(os.loadavg()[0].toFixed(1)), ...w }); console.log(JSON.stringify(wyniki.at(-1))); }
@@ -397,7 +435,7 @@ async function lekkiStart(browser, lang) {
       });
       await proba("zachowanie", () => zachowanie(browser, lang, telefon));
     }
-    if (!POMIAR) for (const lang of ["pl", "en"]) {
+    if (!POMIAR && !DIST) for (const lang of ["pl", "en"]) {
       await proba("ponowPakiet", () => ponowPakiet(browser, lang));
       await proba("lekkiStart", () => lekkiStart(browser, lang));
     }

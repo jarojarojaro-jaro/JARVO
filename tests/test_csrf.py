@@ -179,6 +179,8 @@ def test_odczyty_hq_bez_skutkow(monkeypatch):
     get = {t.path for t in _trasy(api.router) if "GET" in t.methods}
     assert get == {
         "/file", "/edit/info", "/edit/maska", "/edit/media",
+        # rozmiar filmu i jego lżejszej wersji (lekka.py): sam stat
+        "/file/wersje",
         "/edit/dzwieki", "/edit/dzwiek-plik", "/edit/muzyka", "/edit/stamp", "/edit/srt", "/edit/speech",
         "/edit/kolor-looki",
         # podgląd pracy agenta na żywo (edytor.py): stat i listdir katalogu zadania, kanban.db mode=ro, pamięć w procesie

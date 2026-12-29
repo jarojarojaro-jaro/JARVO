@@ -129,10 +129,11 @@ kroków PHONEUSE: cel z kilku kroków robi sam na szybkim modelu bez rozumowania
 serwer dostaje do niego `PHONEUSE_TASK_URL` i `PHONEUSE_TASK_MODEL` z głównego modelu profilu (dziś dostawca
 `commandcode`) i `PHONEUSE_TASK_KEY` jako `${COMMANDCODE_API_KEY}`, który Hermes podstawia ze środowiska bramy.
 Plik `<dane>/jarvo/konfig/telefon-wykonawcy.json` to lista szybkich dostawców, pytanych po kolei przed dostawcą głównego
-modelu (`PHONEUSE_TASK_PROVIDERS=@<plik>`, wymaga PHONEUSE z tą zmienną): `[{"name", "url", "model", "key_env",
-"key_file"}]`, gdzie `key_env` to nazwa zmiennej z kluczem, a `key_file` plik, w którym stoi. Nowy plik działa po
-`jarvo telefon on` albo `jarvo update`, a zmiany w nim od razu. Listy z błędem serwer nie dostaje, więc `task` działa na
-dostawcy głównego modelu, a `jarvo telefon status` i `jarvo doctor` mówią, co poprawić.
+modelu: `[{"name", "url", "model", "key_env", "key_file"}]`, gdzie `key_env` to nazwa zmiennej z kluczem, a `key_file`
+plik, w którym stoi. Serwer dostaje treść sprawdzonej listy w `PHONEUSE_TASK_PROVIDERS`, więc nowy plik i zmiany w nim
+działają po `jarvo telefon on` albo `jarvo update`, a późniejszy błąd w pliku nie zabiera działającej listy ani zapasu.
+Listy z błędem serwer nie dostaje i `task` działa na dostawcy głównego modelu. `jarvo telefon status` i `jarvo doctor`
+mówią, co poprawić, a także, że ta wersja PHONEUSE nie obsługuje listy.
 Wpis nie ma `idle_timeout_seconds`: po uśpieniu serwera Hermes 1.0.8 nie daje jego narzędzi następnym sesjom i rutynom.
 Serwer dostaje `ADB` z platform-tools `jarvo android` (jeden serwer adb jednej wersji)
 i `PHONEUSE_PHONE` z `--telefon`, a także `HOME` (Windows: `USERPROFILE`) właściciela zapisany przy `on`: PHONEUSE czyta

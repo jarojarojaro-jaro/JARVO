@@ -5,11 +5,13 @@ w Pythonie Hermesa: `gi` nie jest potrzebne, a Pillow ma w nim własny koder JPE
 `libjpeg` z systemu (Fedora ma inną wersję niż Ubuntu, a wiele systemów nie ma wcale).
 
 Obiekty GObject trzymają jedną referencję i oddają ją przy sprzątaniu, a błąd GError wraca jako `BladBiblioteki`.
-Moduł wczytuje biblioteki dopiero przy otwarciu ekranu, więc import działa na każdym systemie.
+Moduł wczytuje biblioteki dopiero przy otwarciu ekranu, więc import działa na każdym systemie. Uruchomiony jako
+program sprawdza, czy ten Python ma wszystko dla silnika: kod 0 albo 1 z nazwą tego, czego brak.
 """
 from __future__ import annotations
 
 import ctypes
+import sys
 from ctypes import byref, c_char_p, c_double, c_int, c_uint, c_ulong, c_void_p, string_at
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -337,6 +339,19 @@ def programy() -> Element:
     return Element(p)
 
 
+def sprawdz_zaleznosci() -> str:
+    """Czego brakuje silnikowi w tym Pythonie i systemie ("" = niczego); ekranu nie otwiera."""
+    try:
+        import PIL.Image  # noqa: F401
+        F.wczytaj(GDK)
+        F.wczytaj(OKNA)
+        otworz("libX11.so.6")
+        otworz("libXtst.so.6")
+    except (ImportError, BladBiblioteki) as e:
+        return str(e)
+    return ""
+
+
 def wlacz_dostepnosc() -> None:
     """org.a11y.Status IsEnabled = true: Qt, Firefox i Chromium budują drzewo AT-SPI dopiero po tym sygnale (jak przy
     włączonym czytniku ekranu)."""
@@ -350,3 +365,7 @@ def wlacz_dostepnosc() -> None:
             F.g_variant_unref(odp)
     finally:
         F.g_variant_unref(parametry)
+
+
+if __name__ == "__main__":
+    sys.exit(sprawdz_zaleznosci() or None)

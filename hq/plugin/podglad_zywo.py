@@ -833,16 +833,19 @@ class Pulpit:
         return env
 
     def zajety(self, teraz: float | None = None) -> str | None:
-        """Kto pracuje na pulpicie (`kto` z zamka narzędzia, działanie w OKNO_AGENTA s), inaczej None."""
+        """Kto pracuje na pulpicie (`kto` z zamka narzędzia): akcja trwa (`trwa` = najpóźniej do kiedy, a proces z
+        klucza działa) albo skończyła się w OKNO_AGENTA s; inaczej None. Zamek bez klucza jest uszkodzony, nie czyjś."""
         if self.zamek is None:
             return None
         try:
             z = json.loads(self.zamek.read_text(encoding="utf-8"))
-            czas = float(z.get("czas") or 0)
+            czas, trwa, klucz = float(z.get("czas") or 0), float(z.get("trwa") or 0), str(z.get("klucz") or "")
         except (OSError, ValueError, TypeError, AttributeError):
             return None
         teraz = time.time() if teraz is None else teraz
-        return str(z.get("kto") or "agent")[:80] if 0 <= teraz - czas <= OKNO_AGENTA else None
+        pid = klucz.partition(":")[0]
+        w_toku = 0 <= teraz - czas and teraz < trwa and pid.isdigit() and Path(f"/proc/{pid}").exists()
+        return str(z.get("kto") or "agent")[:80] if klucz and (w_toku or 0 <= teraz - czas <= OKNO_AGENTA) else None
 
 
 async def zrodlo_pulpitu(pulpit: Pulpit, *, klatki: float = KLATKI_PULPITU, maks: int = MAKS_PULPITU,

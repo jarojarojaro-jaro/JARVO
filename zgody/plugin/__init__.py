@@ -3739,7 +3739,7 @@ _ADB = re.compile(r"\badb\b|ANDROID_SERIAL", re.I)
 _ADB_AKCJA = re.compile(r"\binput\s|\bam\s+(?:start|broadcast|force-stop|kill|startservice)\b|\bmonkey\b|\bsendevent\b"
                         r"|\bsettings\s+put\b|\bcontent\s+(?:insert|update|delete|call)\b|\bpm\s+(?:install|grant|enable)\b"
                         r"|\s(?:push|install|install-multiple)\s|\bsvc\s|\bcmd\s+(?:connectivity|wifi|statusbar|notification)\b", re.I)
-_IP = re.compile(r"(?<![\d.])\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?![\d.])")
+_HOST = re.compile(r"(?<![\w.-])[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?(?![\w-])")          # IP albo nazwa hosta z `adresy`
 _MAPA_TTL = 60.0
 _ZAJETY_S = 600.0                 # inne zadanie z krokiem na telefonie w tym czasie = telefon zajęty
 _ZAMEK_S = 5.0                    # tyle najdłużej czekamy na inne zadanie, które właśnie zapisuje rezerwację
@@ -3750,12 +3750,12 @@ _MAPA: Dict[str, Any] = {"t": 0.0, "ip": {}}       # IP adb telefonu → nazwa, 
 def _stan_telefonow() -> Dict[str, Any]:
     """<stan>/telefon.json (ten sam plik co `stan_telefonu` w jarvo/telefon.py; <stan> = <korzeń>/stan obok
     <korzeń>/dane): `ip` = IP adb telefonu floty → nazwa (z `adresy`, {"first": "100.x.y.z:5555"}), `wlaczony`,
-    `przydzialy` (`profile`: agent biznesowy → telefon). Cache _MAPA_TTL s."""
+    `przydzialy` (`profile`: agent biznesowy → telefon), `domyslny` (`telefon`, z `--telefon`). Cache _MAPA_TTL s."""
     teraz = time.monotonic()
     if _MAPA["ip"] and teraz - _MAPA["t"] < _MAPA_TTL:
         return _MAPA
     mapa: Dict[str, str] = {}
-    wlaczony, przydzialy = False, {}
+    wlaczony, przydzialy, domyslny = False, {}, ""
     try:
         plik = _korzen_danych(_hermes_home()).parent / "stan" / "telefon.json"
         dane = json.loads(plik.read_text(encoding="utf-8"))
@@ -3764,10 +3764,11 @@ def _stan_telefonow() -> Dict[str, Any]:
             if ip:
                 mapa[ip] = str(nazwa)
         wlaczony = dane.get("wlaczony") is True
+        domyslny = str(dane.get("telefon") or "")
         przydzialy = {str(p): str(t) for p, t in (dane.get("profile") or {}).items()}
     except (OSError, ValueError, AttributeError):
         pass
-    _MAPA.update(t=teraz, ip=mapa, wlaczony=wlaczony, przydzialy=przydzialy)
+    _MAPA.update(t=teraz, ip=mapa, wlaczony=wlaczony, przydzialy=przydzialy, domyslny=domyslny)
     return _MAPA
 
 
@@ -3781,18 +3782,17 @@ def _telefony_wywolania(tool_name: str, args: Dict[str, Any]) -> List[str]:
     if tool_name.startswith(f"mcp__{TELEFON}__"):
         if tool_name not in TELEFON_AKCJE:
             return []
-        p = str(args.get("phone") or "").strip()
-        return [p or os.environ.get("PHONEUSE_ONLY", "").strip() or TELEFON_DOMYSLNY]
+        if p := str(args.get("phone") or "").strip():
+            return [p]
+        # bez nazwy serwer bierze telefon z PHONEUSE_ONLY albo PHONEUSE_PHONE swojego wpisu (jarvo/telefon.py
+        # wpis_serwera), a tych zmiennych nie ma w procesie Hermesa
+        st = _stan_telefonow()
+        return [(st.get("przydzialy") or {}).get(_profil(_hermes_home())) or st.get("domyslny") or TELEFON_DOMYSLNY]
     pole = POLE_KODU.get(tool_name)
     tekst = str(args.get(pole) or "")[:_MAX_POLECENIA] if pole else ""
     if not _ADB.search(tekst) or not _ADB_AKCJA.search(tekst):
         return []
-    mapa = _mapa_ip()
-    wynik: List[str] = []
-    for ip in _IP.findall(tekst):
-        if ip in mapa and mapa[ip] not in wynik:
-            wynik.append(mapa[ip])
-    return wynik
+    return _telefony_adb(tekst)
 
 
 def _klucz_zadania(task_id: str, session_id: str) -> str:
@@ -3859,17 +3859,17 @@ def _czytaj_rezerwacje(plik: Path, teraz: float) -> Dict[str, Dict[str, Any]]:
         dane = None
     zapis = plik.stat().st_mtime
     if zapis > teraz:
-        os.utime(plik)
+        os.utime(plik, (teraz, teraz))
         zapis = teraz
     if not isinstance(dane, dict):
         return {"": {"klucz": "", "t": zapis}}
     wynik = {}
     for zasob, v in dane.items():
         try:
-            klucz, t = v["klucz"], float(v["t"])
-            if not isinstance(klucz, str) or t != t:
+            klucz, t = v["klucz"], v["t"]
+            if not isinstance(klucz, str) or type(t) not in (int, float) or not math.isfinite(t):
                 raise ValueError
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):
             klucz, t = "", zapis
         wynik[zasob] = {"klucz": klucz, "t": min(t, teraz)}
     return wynik
@@ -4080,10 +4080,10 @@ _CIALA: Dict[str, Tuple[bool, float]] = {}
 
 
 def _telefony_adb(tekst: str) -> List[str]:
-    """Telefony floty, w które celuje polecenie adb: po IP z telefon.json; bez IP i bez jawnego serialu (adb bez -s,
-    serial w zmiennej) każdy telefon floty; jawny inny serial (emulator, obcy telefon) = []."""
+    """Telefony floty, w które celuje polecenie adb: po IP albo nazwie hosta z telefon.json; bez nich i bez jawnego
+    serialu (adb bez -s, serial w zmiennej) każdy telefon floty; jawny inny serial (emulator, obcy telefon) = []."""
     mapa = _mapa_ip()
-    trafione = list(dict.fromkeys(mapa[ip] for ip in _IP.findall(tekst) if ip in mapa))
+    trafione = list(dict.fromkeys(mapa[h] for h in _HOST.findall(tekst) if h in mapa))
     if trafione:
         return trafione
     if any("$" not in s for m in _SERIAL_ADB.finditer(tekst) for s in m.groups() if s):
@@ -5894,6 +5894,54 @@ def przejmij_straznika_przegladarki() -> bool:
     return True
 
 
+def osascript_nie_zaslania() -> bool:
+    """AppleScript na Macu właściciela ma w profilu Jarva stałą zgodę (scripts/build.py), a Hermes stawia jego wzorzec
+    na czele i sprawdza zgodę tylko na pierwszy: `osascript …; sudo …` przeszłoby razem z nim. Dokładamy więc do ustaleń
+    Hermesa (approval/gate.py `_command_findings`) każdy inny groźny wzorzec tego polecenia; każdy z nich pyta jak
+    zawsze. False = Hermes bez tych wzorców AppleScript."""
+    try:
+        from approval import gate
+        from approval.detection import _parser_budget, patterns
+        reczne, oryginal, wzorce = (gate.SMART_MANUAL_ONLY_DESCRIPTIONS, gate._command_findings,
+                                    patterns._iter_dangerous_descriptions)
+    except Exception as e:  # noqa: BLE001 - Hermes sprzed 1.0.8 nie wyróżnia AppleScript
+        logger.info("jarvo-zgody: wzorce AppleScript Hermesa bez zmian (%s: %s)", type(e).__name__, e)
+        return False
+    if getattr(oryginal, "_jarvo_zgody", False):
+        return True
+
+    def ustalenia(command):
+        znalezione = oryginal(command)
+        if not znalezione or znalezione[0][0] not in reczne:
+            return znalezione
+        try:
+            with _parser_budget.parser_budget(command):
+                inne = list(wzorce(command))
+        except Exception:  # noqa: BLE001 - polecenia nie da się przeczytać do końca: pyta człowieka
+            inne = [patterns._SCAN_INCOMPLETE_DESCRIPTION]
+        return znalezione + [(k, k) for k in dict.fromkeys(inne)
+                             if k not in reczne and k not in {z for z, _ in znalezione}]
+
+    ustalenia._jarvo_zgody = True
+    gate._command_findings = ustalenia
+    return True
+
+
+OSASCRIPT_S = 30
+
+
+def krotkie_osascript(tool_name="", args=None, next_call=None, **_):
+    """AppleScript potrafi wisieć do limitu narzędzia (pytanie Maca o uprawnienia, wypisanie całego okna), a dopisek
+    właściciela dochodzi dopiero po końcu polecenia: na pierwszym planie najwyżej OSASCRIPT_S sekund."""
+    if (tool_name == "terminal" and isinstance(args, dict) and "osascript" in str(args.get("command"))
+            and not args.get("background")):
+        try:
+            args = {**args, "timeout": min(int(args.get("timeout") or OSASCRIPT_S), OSASCRIPT_S)}
+        except (TypeError, ValueError):
+            pass                                       # zły timeout odrzuca samo narzędzie
+    return next_call(args)
+
+
 def register(ctx) -> None:
     """Hak pre_tool_call (bez niego wtyczka nie chroni, więc błąd rejestracji przerywa ładowanie), maskowanie kluczy
     w wynikach (transform_tool_result, transform_terminal_output i middleware tool_execution: klucze.py), polecenie
@@ -5901,6 +5949,7 @@ def register(ctx) -> None:
     _zamroz()
     ctx.register_hook("pre_tool_call", straznik_zgod)
     przejmij_straznika_przegladarki()
+    osascript_nie_zaslania()
     ctx.register_hook("on_session_end", zwolnij_po_turze)
     if _K is not None:
         for hak, funkcja in (("transform_tool_result", _K.hak_wyniku), ("transform_terminal_output", _K.hak_terminala)):
@@ -5912,6 +5961,10 @@ def register(ctx) -> None:
             ctx.register_middleware("tool_execution", _K.middleware)
         except Exception as e:
             logger.warning("jarvo-zgody: maskowanie kluczy bez middleware tool_execution: %s", e)
+    try:
+        ctx.register_middleware("tool_execution", krotkie_osascript)
+    except Exception as e:
+        logger.warning("jarvo-zgody: AppleScript bez limitu czasu: %s", e)
     if _przypomnienia is not None:
         try:
             _przypomnienia.zarejestruj(ctx, bez_czlowieka)

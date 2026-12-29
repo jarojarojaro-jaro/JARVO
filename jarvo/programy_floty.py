@@ -13,9 +13,11 @@ wejście w `<program>/bin-floty`, a build floty wpisuje do poleceń bramy pełn�
 jarvo-tts, jarvo-stt, jarvo-klucz, jarvo-model i jarvo-ekran uruchamiają skrypt `<app>/infra/bin/<nazwa>` aktywnej wersji Jarva
 (`<program>/current.json`) w tym samym procesie (runpy), więc lektor i rozpoznawanie mowy idą za aktualizacją bez
 nowych programów. python3 (Windows) to Python venvu narzędzi z tymi samymi argumentami; tesseract to program
-z instalacji pixi (`<stan>/narzedzia.json`, wpis tesseract, pole program). Uruchomione poza procesami Jarva (np.
-z terminala właściciela pełną ścieżką) biorą brakujące zmienne z `<stan>/srodowisko.json` (modele, PATH narzędzi),
-nigdy nie nadpisując tych, które już są. Moduł działa na bibliotece standardowej, bez importu pakietu jarvo.
+z instalacji pixi (`<stan>/narzedzia.json`, wpis tesseract, pole program). `jarvo` (POSIX) to polecenie Jarva aktywnej
+wersji: launchd i systemd nie znają `~/.local/bin`, a agent ma je wołać tak samo jak właściciel. Uruchomione poza
+procesami Jarva (np. z terminala właściciela pełną ścieżką) biorą brakujące zmienne z `<stan>/srodowisko.json` (modele,
+PATH narzędzi), nigdy nie nadpisując tych, które już są. Moduł działa na bibliotece standardowej, bez importu pakietu
+jarvo.
 W lekkiej instalacji (JARVO_LEKKA=1) program bez swojej części (DODATKI) kończy się kodem 1 z poleceniem
 `jarvo dodatki <nazwa>`, które ją doinstaluje.
 """
@@ -160,6 +162,22 @@ def uruchom_skrypt(nazwa: str, argv: list[str]) -> int:
     return 0
 
 
+def uruchom_jarvo(argv: list[str]) -> int:
+    """Polecenie `jarvo` aktywnej wersji (`<app>/jarvo/start.py`) na korzeniu tej instalacji."""
+    try:
+        program = katalog_programu()
+        app = _czytaj_json(program / "current.json").get("app")
+        start = Path(str(app or "")) / "jarvo" / "start.py"
+        if not app or not start.is_file():
+            raise BladProgramu(f"{program / 'current.json'} nie wskazuje kodu Jarva (pole app)")
+    except BladProgramu as e:
+        return _blad("jarvo", e)
+    os.environ.setdefault("JARVO_ROOT", str(program.parent))
+    sys.argv = [str(start), *argv]
+    runpy.run_path(str(start), run_name="__main__")      # kończy się sys.exit z kodem polecenia
+    return 0
+
+
 def uruchom_program(nazwa: str, argv: list[str]) -> int:
     """Program z instalacji jako proces potomny z tymi samymi argumentami, wejściem i wyjściem; kod wyjścia wraca.
     Ctrl+C dostaje cała konsola: ten proces czeka, aż program zdecyduje sam."""
@@ -195,6 +213,8 @@ def uruchom(nazwa: str, argv: list[str] | None = None) -> int:
         return uruchom_skrypt(nazwa, argv)
     if nazwa in PROGRAMY:
         return uruchom_program(nazwa, argv)
+    if nazwa == "jarvo":
+        return uruchom_jarvo(argv)
     return _blad(nazwa, BladProgramu(f"nieznany program floty (są: {', '.join(SKRYPTY + PROGRAMY)})"))
 
 

@@ -263,8 +263,10 @@ class Pomiar:
         reszta = max(0, przyrost - w_dzieciach)
         czyja = sciezka
         if not pidy and reszta:
-            czyja = next((k for k, x in self.grupy.items() if x.runda == self.runda - 1 and k.rpartition("/")[0] == sciezka),
-                         sciezka)
+            # kilka skończonych naraz: nie wiadomo, która ile wzięła, więc żadna nie dostaje cudzego zużycia
+            znikle = [k for k, x in self.grupy.items() if x.runda == self.runda - 1 and k.rpartition("/")[0] == sciezka]
+            if len({self.grupy[k].kto or k for k in znikle}) == 1:
+                czyja = znikle[0]
         if pidy or reszta:
             out.append((czyja, pidy, reszta))
         return przyrost

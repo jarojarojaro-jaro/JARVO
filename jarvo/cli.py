@@ -33,6 +33,8 @@ JARVO_ROOT) ustawia korzeń jak JARVO_ROOT: zadanie Harmonogramu nie przekazuje 
                        zmian hosta, usunięcie programu, logów i cache; dane tylko z --all po pytaniu; skan śladów
   sesja <klucz> [stan|terminal|skrzynka]
                        sesja omp z wpisu sesje.json (jarvo/sesje_omp.py): stan, terminal z blokadą, tura skrzynki
+  skrypt <nazwa> […]   skrypt floty z każdego katalogu (jarvo/skrypty.py), także piaskownica, przyrost
+                       i wrzuc_do_kernel; `jarvo skrypt --help` wypisuje nazwy
 
 Panel liczy się tylko NASZ: /api/status z hermes_home = <dane> tej instalacji (instalator.stan_panelu). Port 9119
 może trzymać stara flota z WSL albo prywatny Hermes właściciela; wtedy polecenie mówi, kto trzyma port.
@@ -60,10 +62,11 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import webbrowser
 from pathlib import Path
 
-from . import chrome, instalator, manifest, sciezki, srodowisko
+from . import angielski, chrome, instalator, manifest, sciezki, srodowisko
 from .instalator import (Otoczenie, _uruchom, adres_panelu, kto_slucha, port_panelu, port_zajety,  # noqa: F401
                          stan_serwisu)
 from .sciezki import MACOS, WINDOWS, BladUkladu, Uklad
@@ -199,6 +202,11 @@ def _parser() -> argparse.ArgumentParser:
     dodatki.dodaj_polecenia(sub)
     from . import agenci                    # agenci właściciela: jarvo agent nowy|lista|wdroz (docs/FLEET.md)
     agenci.dodaj_polecenia(sub)
+
+    sub.add_parser("skrypt", add_help=False, usage="jarvo skrypt <nazwa> [argumenty]",
+                   help="skrypt floty po nazwie (film, wiedza, …), piaskownica, przyrost, wrzuc_do_kernel",
+                   description="Uruchamia skrypt floty z każdego katalogu. Nazwy: jarvo skrypt --help; "
+                   "pomoc skryptu: jarvo skrypt <nazwa> --help.")
 
     s = sub.add_parser("komputer", add_help=False, help="Komputer Jarva: przeglądarka Jarva (on, off, status, …)",
                        description="Argumenty idą do jarvo/komputer.py (jarvo komputer --help).")
@@ -356,6 +364,20 @@ def _uklad(ot: Otoczenie, polecenie: str | None) -> Uklad | None:
     return None
 
 
+def _powod(e: BaseException) -> str:
+    """Rodzaj i treść błędu; pusty komunikat i sam kod programu nic nie mówią, więc dochodzi przyczyna albo wyjście
+    programu."""
+    czesci = [type(e).__name__, str(e).strip()]
+    if isinstance(e, subprocess.CalledProcessError):
+        wyjscie = e.stderr or e.stdout or ""
+        wyjscie = wyjscie.decode("utf-8", errors="replace") if isinstance(wyjscie, bytes) else str(wyjscie)
+        czesci.append(" / ".join(wyjscie.strip().splitlines()[-3:]))
+    przyczyna = e.__cause__ or (None if e.__suppress_context__ else e.__context__)
+    if not czesci[1] and przyczyna is not None:
+        czesci.append(_powod(przyczyna))
+    return ": ".join(c for c in czesci if c)
+
+
 def main(argv: list[str] | None = None, *, otoczenie: Otoczenie | None = None) -> int:
     """`jarvo <polecenie>`; kod wyjścia: 0 dobrze, 1 błąd albo serwis nie działa (status), 2 złe argumenty
     i polecenia w budowie, 130 przerwane przez Ctrl+C."""
@@ -372,14 +394,17 @@ def main(argv: list[str] | None = None, *, otoczenie: Otoczenie | None = None) -
         sys.stderr = sys.stderr or log
     if not argv or (argv[0].startswith("-") and argv[0] not in ("-h", "--help", "--wersja")):
         argv = ["chat", *argv]                    # samo `jarvo` albo same opcje rozmowy (`jarvo --tryb pytaj`)
-    try:
-        with _po_polsku():
-            parser = _parser()
-            args, reszta = parser.parse_known_args(argv)
-            if reszta and args.polecenie not in Z_RESZTA:
-                parser.error(f"nieznane argumenty: {' '.join(reszta)}")
-    except SystemExit as e:                       # --help albo błąd argumentów: argparse już wypisał komunikat
-        return e.code if isinstance(e.code, int) else (0 if e.code is None else 2)
+    if argv[0] == "skrypt":                       # wszystko za nazwą należy do skryptu, także `--` i --help
+        args, reszta = argparse.Namespace(polecenie="skrypt", wersja=False, funkcja=polecenie_skrypt), argv[1:]
+    else:
+        try:
+            with _po_polsku():
+                parser = _parser()
+                args, reszta = parser.parse_known_args(argv)
+                if reszta and args.polecenie not in Z_RESZTA:
+                    parser.error(f"nieznane argumenty: {' '.join(reszta)}")
+        except SystemExit as e:                   # --help albo błąd argumentów: argparse już wypisał komunikat
+            return e.code if isinstance(e.code, int) else (0 if e.code is None else 2)
     u = _uklad(ot, args.polecenie)
     if u is None:
         return 1
@@ -397,10 +422,13 @@ def main(argv: list[str] | None = None, *, otoczenie: Otoczenie | None = None) -
     except KeyboardInterrupt:
         print()
         return 130
-    except Exception as e:                        # noqa: BLE001 - błąd polecenia: komunikat zamiast śladu stosu
-        if ot.env.get("JARVO_DEBUG") == "1":
-            raise
-        print(f"BŁĄD: {type(e).__name__}: {e} (pełny ślad: JARVO_DEBUG=1)", file=sys.stderr)
+    except Exception as e:                        # noqa: BLE001 - błąd polecenia: powód zawsze, ślad stosu na życzenie
+        slad = ot.env.get("JARVO_DEBUG") == "1"
+        if slad:
+            traceback.print_exc()
+        print(f"{_w_jezyku('BŁĄD', 'ERROR')}: {_powod(e)}"
+              + ("" if slad else _w_jezyku(" (pełny ślad: JARVO_DEBUG=1)", " (full trace: JARVO_DEBUG=1)")),
+              file=sys.stderr)
         return 1
 
 
@@ -408,6 +436,10 @@ def main(argv: list[str] | None = None, *, otoczenie: Otoczenie | None = None) -
 
 def _zainstalowane(u: Uklad) -> bool:
     return bool(srodowisko.biezace(u).get("app"))
+
+
+def _w_jezyku(pl: str, en: str) -> str:
+    return en if angielski.jezyk() == "en" else pl
 
 
 def _brak_instalacji(u: Uklad) -> int:
@@ -485,6 +517,12 @@ def polecenie_uninstall(u: Uklad, a, _reszta, ot: Otoczenie) -> int:
     return int(odinstalowanie.polecenie(u, a, ot) or 0)
 
 
+def polecenie_skrypt(u: Uklad, _a, reszta, ot: Otoczenie) -> int:
+    """`jarvo skrypt <nazwa> …` (jarvo/skrypty.py)."""
+    from . import skrypty
+    return skrypty.polecenie(u, list(reszta), ot)
+
+
 def polecenie_komputer(u: Uklad, _a, reszta, ot: Otoczenie) -> int:
     """`jarvo komputer …` (jarvo/komputer.py)."""
     reszta = list(reszta)
@@ -521,8 +559,11 @@ def polecenie_chat(u: Uklad, a, reszta, ot: Otoczenie) -> int:
     if not biez.get("hermes"):
         return _brak_instalacji(u)
     if a.profil != "default" and not (u.dane / "profiles" / a.profil).is_dir():
-        print(f"Profil {a.profil} nie jest jeszcze zainstalowany (profile floty instaluje etap E4). Rozmowa "
-              "z samym Hermesem: jarvo chat --profil default", file=sys.stderr)
+        profile = u.dane / "profiles"
+        znane = ", ".join(sorted(["default", *(p.name for p in (profile.iterdir() if profile.is_dir() else ())
+                                               if p.is_dir() and PROFIL.match(p.name))]))
+        print(_w_jezyku(f"Nie ma profilu {a.profil}. Zainstalowane: {znane}.",
+                        f"There is no profile {a.profil}. Installed: {znane}."), file=sys.stderr)
         return 1
     try:
         hermes = ot.modul("hermes")
@@ -1103,6 +1144,7 @@ def sprawdz_polecenie(u: Uklad, ot: Otoczenie) -> dict:
     nasze = [u.root / "bin" / ("jarvo.cmd" if WINDOWS else "jarvo")]
     if not WINDOWS:
         nasze.insert(0, Path.home() / ".local" / "bin" / "jarvo")
+        nasze.append(u.bin_floty / "jarvo")         # doctor uruchomiony przez agenta (PATH procesów Jarva)
     aliasy = instalator.katalog_aliasow(ot.env)
     if aliasy is not None:                          # kopia polecenia w katalogu aliasów aplikacji (instalator)
         nasze.append(aliasy / "jarvo.cmd")

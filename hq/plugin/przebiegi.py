@@ -30,7 +30,8 @@ Stany (nazwy dokładnie jak w `przebiegi.stan`): `kolejka` (powód `start` | `za
   `czeka_na_ture`.
 - **Zgoda**: `approval.request` → `czeka_na_zgode` z `wygasa_at` = czas zdarzenia + `approvals.timeout` profilu; po
   czasie `zgoda.wygasla` i `pracuje` (brama dalej mówi `waiting_for_approval`, więc ten status po wygaśnięciu czytamy
-  jak `running`); spóźnione `zgoda()` = 409 `zgoda_wygasla`. Brama ma ten sam czas i zwykle odmawia pierwsza (bez
+  jak `running`); spóźnione `zgoda()` = 409 `zgoda_wygasla`. Wywołania naraz pytają naraz: najstarsza prośba to `zgoda`,
+  reszta `zgoda.nastepne`, każda z własnym numerem i czasem (`prosby`). Brama ma ten sam czas i zwykle odmawia pierwsza (bez
   `approval.responded`): zdarzenie pracy w `czeka_na_zgode` najwyżej 1 s przed `wygasa_at` to też wygaśnięcie.
 - **Stop**: `zatrzymywanie` + `stop_lokalny`; kolejne przebiegi tego członka w wątku → `kolejka(wstrzymane)` (tylko
   „Wyślij teraz” je puści). `run.cancelled` = `zatrzymane` przy naszym stopie, inaczej `przerwane`. Stop w
@@ -599,6 +600,16 @@ def przyczyna(powod: str | None) -> str:
     return PRZYCZYNY.get(str(powod or ""), "Nieznana przyczyna")
 
 
+def prosby(p: Mapping) -> list[dict]:
+    """Wszystkie prośby, które czekają na właściciela, od najstarszej."""
+    z = p.get("zgoda") or {}
+    return [] if not z or z.get("wygasla") else [{k: v for k, v in z.items() if k != "nastepne"}, *(z.get("nastepne") or [])]
+
+
+def pole_zgody(lista: list[dict]) -> dict | None:
+    return {**lista[0], **({"nastepne": lista[1:]} if lista[1:] else {})} if lista else None
+
+
 def numer_prosby(ev: Mapping) -> str:
     """Numer prośby o zgodę: Hermes 1.0.8 podaje go jako `prompt_id`, wcześniejszy jako `request_id`."""
     return str(ev.get("request_id") or ev.get("prompt_id") or "")
@@ -845,9 +856,9 @@ class Rejestr:
         self._zadania: set[asyncio.Task] = set()
         self._sluchacze: dict[str, asyncio.Task] = {}
         self._odpytywane: dict[str, asyncio.Task] = {}
-        self._wygasle: dict[str, float] = {}          # request_id → kiedy wygasła
+        self._wygasle: dict[str, float] = {}          # request_id → kiedy wygasła albo dostała odpowiedź
         self._odpowiadane: set[str] = set()            # request_id, na które odpowiedź właśnie idzie do bramy
-        self._niepewne: dict[str, str] = {}            # request_id → decyzja wysłana bez potwierdzenia bramy
+        self._decyzje: dict[str, str] = {}             # request_id → decyzja, którą brama przyjęła albo mogła przyjąć
         self._w_locie: set[str] = set()                # przebiegi `dopisany`, których steer właśnie idzie do bramy
         self._proby_odbioru: dict[str, int] = {}
         self.angielski: Callable[[], bool] = lambda: False      # język właściciela (silnik.py: USER.md)
@@ -2015,18 +2026,24 @@ class Rejestr:
     def _do_pracy(self, p: dict) -> dict:
         if p["stan"] in ("przyjety", "czeka_na_ture"):
             return self._przejdz(p, "pracuje")
-        if p["stan"] == "czeka_na_zgode":
-            return self._po_zgodzie(p)
+        for z in prosby(p):                 # praca innego narzędzia z tej samej wiadomości nie rozstrzyga prośby
+            if self._po_czasie_bramy(z):
+                p = self._wygas(p, z)
         return p
 
-    def _po_zgodzie(self, p: dict) -> dict:
-        """Brama pracuje dalej bez `approval.responded`. Po swoim `approvals.timeout` (tym samym co nasz) sama odmawia,
-        zwykle zanim zrobi to kontrola co 1 s: wtedy to wygaśnięcie (`zgoda.wygasla`), a nie zwykły powrót do pracy."""
-        z = p.get("zgoda") or {}
-        if not z.get("wygasla") and z.get("wygasa_at") is not None and z.get("request_id") not in self._odpowiadane \
-                and self.zegar() >= float(z["wygasa_at"]) - ZGODA_TOLERANCJA_S:
-            return self._wygas(p)
-        return self._przejdz(p, "pracuje", zgoda=z if z.get("wygasla") else None)
+    def _po_czasie_bramy(self, z: Mapping) -> bool:
+        """Po swoim `approvals.timeout` (tym samym co nasz) brama sama odmawia, zwykle zanim zrobi to kontrola co 1 s:
+        prośba, która wtedy znika, wygasła, a nie dostała odpowiedź."""
+        return z["request_id"] not in self._odpowiadane and self.zegar() >= float(z["wygasa_at"]) - ZGODA_TOLERANCJA_S
+
+    def _po_zgodzie(self, p: dict, z: Mapping) -> dict:
+        """Brama nie czeka już na odpowiedź na prośbę `z`."""
+        return self._wygas(p, z) if self._po_czasie_bramy(z) else self._zdejmij(p, z)
+
+    def _zdejmij(self, p: dict, z: Mapping) -> dict:
+        """Prośba `z` rozstrzygnięta; tura wraca do pracy dopiero, gdy nie czeka żadna inna."""
+        zostaja = [x for x in prosby(p) if x["request_id"] != z["request_id"]]
+        return self._przejdz(p, "czeka_na_zgode" if zostaja else "pracuje", zgoda=pole_zgody(zostaja))
 
     def _zdarzenie(self, pid: str, ev: Mapping) -> bool:
         """Jedno zdarzenie `/v1/runs`; True = zdarzenie końcowe (słuchacz kończy)."""
@@ -2186,11 +2203,12 @@ class Rejestr:
             self._prosba_o_zgode(p, ev, dz.komentarz)
         elif typ in ("approval.responded", "approval.settled"):
             rid = numer_prosby(ev)
-            if p["stan"] == "czeka_na_zgode" and (not rid or rid == (p.get("zgoda") or {}).get("request_id")):
+            z = next((x for x in prosby(p) if not rid or x["request_id"] == rid), None)
+            if p["stan"] == "czeka_na_zgode" and z:
                 if typ == "approval.settled":        # także po czasie bramy: wtedy to wygaśnięcie, nie odpowiedź
-                    self._po_zgodzie(p)
+                    self._po_zgodzie(p, z)
                 else:
-                    self._przejdz(p, "pracuje", zgoda=None)
+                    self._zdejmij(p, z)
         elif typ == "run.petla":                      # strażnik pętli jarvo-sesje przerwał turę: widoczny krok z próbką
             p = self._do_pracy(p)
             self._zamknij_mysl(p, dz)
@@ -2371,7 +2389,8 @@ class Rejestr:
     # =========================================================================================== zgoda
     def _prosba_o_zgode(self, p: dict, ev: Mapping, komentarz: str = "") -> dict:
         rid = numer_prosby(ev)
-        if rid and rid in self._wygasle:
+        czekaja = [z for z in prosby(p) if z["request_id"]]
+        if rid and (rid in self._wygasle or any(z["request_id"] == rid for z in czekaja)):
             return p
         od = float(ev.get("created_at") or ev.get("timestamp") or self.zegar())
         opis = str(ev.get("description") or "")
@@ -2388,41 +2407,44 @@ class Rejestr:
                  "co": self.utajnij(zdanie_zgody(komentarz)),
                  "klucz_wzorca": str(ev.get("pattern_key") or "")}
         if p["stan"] in ("przyjety", "czeka_na_ture", "pracuje", "czeka_na_zgode"):
+            zgoda = pole_zgody([*czekaja, zgoda])
             p = self._przejdz(p, "czeka_na_zgode", zgoda=zgoda)
             self._nadaj(p, "przebieg.zgoda", {"zgoda": zgoda})
         return p
 
-    def _wygas(self, p: dict) -> dict:
-        z = dict(p.get("zgoda") or {})
-        if z.get("request_id") in self._odpowiadane:     # odpowiedź właściciela właśnie idzie do bramy
+    def _wygas(self, p: dict, z: Mapping) -> dict:
+        rid = z["request_id"]
+        if rid in self._odpowiadane:                     # odpowiedź właściciela właśnie idzie do bramy
             return p
-        if z.get("request_id"):
-            self._wygasle[z["request_id"]] = self.zegar()
-        z["wygasla"] = True
-        if p["stan"] == "czeka_na_zgode":
-            p = self._przejdz(p, "pracuje", zgoda=z)
+        if rid:
+            self._wygasle[rid] = self.zegar()
+            self._decyzje.pop(rid, None)
+        zostaja = [x for x in prosby(p) if x["request_id"] != rid]
+        z = {**z, "wygasla": True}
+        if zostaja:                                      # panel dostaje wygasłą, a po niej te, które dalej czekają
+            self._nadaj(p, "przebieg.zgoda", {"zgoda": z})
+            p = self._przejdz(p, "czeka_na_zgode", zgoda=pole_zgody(zostaja))
         else:
-            p = self._zmien(p, zgoda=z)
-        self._nadaj(p, "przebieg.zgoda", {"zgoda": z})
+            p = self._przejdz(p, "pracuje", zgoda=z)
+            self._nadaj(p, "przebieg.zgoda", {"zgoda": z})
         self.log(f"jarvo-hq: przebieg {p['id']}: czas na zgodę minął")
         return p
 
     async def zgoda(self, pid: str, wybor: str, request_id: str) -> dict:
         p = self._wez(pid)
-        z = p.get("zgoda") or {}
+        z = next((x for x in prosby(p) if x["request_id"] == request_id), None)
         wygasla = Blad(409, "zgoda_wygasla", "Czas minął: polecenie nie zostało wykonane.",
                        "Time is up: the command did not run.")
         if p["stan"] == "zatrzymywanie" or p.get("stop_lokalny"):
             raise Blad(409, "nieaktywny", "Pracę zatrzymano lub trwa jej zatrzymywanie. Nie przekazano decyzji.",
                        "The run has stopped or is stopping. The decision was not forwarded.")
-        wyslana = self._niepewne.get(request_id)      # poprzednia decyzja mogła dojść mimo zerwanego połączenia z bramą
-        if p["stan"] != "czeka_na_zgode" or z.get("request_id") != request_id:
-            if wyslana and not z.get("wygasla"):
+        wyslana = self._decyzje.get(request_id)       # poprzednia decyzja mogła dojść mimo zerwanego połączenia z bramą
+        if p["stan"] != "czeka_na_zgode" or z is None:
+            if wyslana:
                 return self._decyzja_doszla(p, wyslana, wybor)
             raise wygasla
-        if z.get("wygasla") or self.zegar() >= float(z.get("wygasa_at") or 0):
-            if not z.get("wygasla"):
-                self._wygas(p)
+        if self.zegar() >= float(z["wygasa_at"]):
+            self._wygas(p, z)
             raise wygasla
         if wybor not in (z.get("wybory") or []):
             raise Blad(422, "zly_wybor", "Taki wybór nie był proponowany.", "That choice was not offered.")
@@ -2435,15 +2457,15 @@ class Rejestr:
         except self.BladBramy as e:
             self._odpowiadane.discard(request_id)
             if e.dotarlo:
-                self._niepewne[request_id] = wybor
+                self._decyzje[request_id] = wybor
             if e.status == 409 or e.typ in ("approval_not_pending", "approval_not_active"):
                 q = self.db.przebieg(pid)
+                czeka = bool(q) and q["stan"] == "czeka_na_zgode" and any(x["request_id"] == request_id for x in prosby(q))
                 if wyslana and q:
-                    if q["stan"] == "czeka_na_zgode" and (q.get("zgoda") or {}).get("request_id") == request_id:
-                        q = self._przejdz(q, "pracuje", zgoda=None)
-                    return self._decyzja_doszla(q, wyslana, wybor)
-                if q and (q.get("zgoda") or {}).get("request_id") == request_id:
-                    self._wygas(q)
+                    self._wygasle[request_id] = self.zegar()
+                    return self._decyzja_doszla(self._zdejmij(q, z) if czeka else q, wyslana, wybor)
+                if czeka:
+                    self._wygas(q, z)
                 raise wygasla from None
             raise Blad(503, "brama", "Jarvo chwilowo nie odpowiada, spróbuj jeszcze raz.",
                        "Jarvo is not responding right now, try again.") from None
@@ -2451,11 +2473,11 @@ class Rejestr:
             self._odpowiadane.discard(request_id)
             raise
         self._odpowiadane.discard(request_id)
-        self._niepewne.pop(request_id, None)
-        # w czasie odpowiedzi mogła przyjść następna prośba (inny request_id): tej nie czyścimy
+        self._decyzje[request_id] = wybor
+        self._wygasle[request_id] = self.zegar()    # spóźniony stan bramy sprzed odpowiedzi nie przywróci prośby
         p = self._wez(pid)                          # wątek mógł zostać usunięty na stałe w trakcie: 404
-        if p["stan"] == "czeka_na_zgode" and (p.get("zgoda") or {}).get("request_id") == request_id:
-            p = self._przejdz(p, "pracuje", zgoda=None)
+        if p["stan"] == "czeka_na_zgode" and any(x["request_id"] == request_id for x in prosby(p)):
+            p = self._zdejmij(p, z)
         self.log(f"jarvo-hq: przebieg {pid}: zgoda {wybor}")
         return p
 
@@ -3511,13 +3533,18 @@ class Rejestr:
     def _ze_statusu(self, p: dict, st: Mapping) -> None:
         s = str(st.get("status") or "")
         if s == "waiting_for_approval":
-            a = st.get("approval") or next((x for x in st.get("pending_controls") or () if x.get("kind") == "approval"), {})
-            rid = numer_prosby(a)
-            if rid and rid not in self._wygasle and (p.get("zgoda") or {}).get("request_id") != rid:
-                self._prosba_o_zgode(p, a, self.dziennik(p["id"]).komentarz)
+            pelna = "pending_controls" in st            # wcześniejszy Hermes podaje tylko ostatnią prośbę
+            lista = [x for x in st["pending_controls"] if x.get("kind") == "approval"] if pelna else [st.get("approval") or {}]
+            numery = {numer_prosby(a) for a in lista}
+            for z in prosby(p) if pelna and p["stan"] == "czeka_na_zgode" else ():
+                if z["request_id"] not in numery:
+                    p = self._po_zgodzie(p, z)
+            for a in lista:
+                if numer_prosby(a):
+                    p = self._prosba_o_zgode(p, a, self.dziennik(p["id"]).komentarz)
         elif s == "running":
-            if p["stan"] == "czeka_na_zgode":
-                self._po_zgodzie(p)
+            for z in prosby(p) if p["stan"] == "czeka_na_zgode" else ():
+                p = self._po_zgodzie(p, z)
         elif s == "stopping" and p["stan"] not in ("zatrzymywanie",):
             self._przejdz(p, "zatrzymywanie")
 
@@ -3550,10 +3577,9 @@ class Rejestr:
             if p["stan"] == "zatrzymywanie" and p.get("stop_lokalny") and pid in self._stop_proby:
                 continue                            # stop ponawia `_ponow_stopy` (w tle)
             if p["stan"] == "czeka_na_zgode":
-                z = p.get("zgoda") or {}
-                if not z.get("wygasla") and z.get("request_id") not in self._odpowiadane \
-                        and teraz >= float(z.get("wygasa_at") or teraz + 1):
-                    self._wygas(p)
+                for z in prosby(p):
+                    if teraz >= float(z["wygasa_at"]):
+                        p = self._wygas(p, z)
                 continue
             if p.get("user_msg_id") and p["stan"] in ("przyjety", "czeka_na_ture"):
                 self._przejdz(p, "pracuje")
@@ -3714,6 +3740,7 @@ class Rejestr:
         for rid, at in list(self._wygasle.items()):
             if teraz - at > WYGASLE_PAMIEC_S:
                 self._wygasle.pop(rid, None)
+                self._decyzje.pop(rid, None)
 
     # =========================================================================================== ponów
     async def ponow(self, pid: str) -> dict:

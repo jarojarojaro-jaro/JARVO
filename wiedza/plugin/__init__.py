@@ -39,7 +39,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import sqlite3
 import sys
 import threading
@@ -58,10 +57,15 @@ SCHEMAT_DLA = {"jarvo"}
 NAZWA = "jarvo-wiedza"
 ZADANIE_AUX = "jarvo_wiedza"          # auxiliary.jarvo_wiedza.model = poziom frontier (scripts/build.py)
 MIN_TUR = 2                           # wyciąg, gdy właściciel albo operator napisał tyle razy (nowych wiadomości)…
-MIN_ZNAKOW_TURY = 300                 # …albo choć raz tyle znaków (jedno konkretne zlecenie, pytanie z danymi)
+MIN_ZNAKOW_TURY = 300                 # …albo choć raz tyle znaków (jedno konkretne zlecenie, pytanie z danymi), albo krótko
+                                      # powiedział fakt (wyciag.mowi_fakt)
 CISZA_S = 10 * 60                     # wyciąg po tylu sekundach ciszy w sesji
-BUFOR_DNI = 7                         # bufor tur sesji na dysku starszy niż tyle dni jest porzucany
-PROBY_CISZY = 2                       # tyle prób wyciągu po ciszy z tej samej części rozmowy
+BUFOR_DNI = 7                         # bufor tur sesji na dysku starszy niż tyle dni jest porzucany…
+BUFOR_CZEKA_DNI = 30                  # …a gdy są w nim ustalenia bez wyciągu (urlop, długa awaria dostawcy), po tylu
+PROBY_CISZY = 2                       # tyle prób wyciągu po ciszy z tej samej części rozmowy…
+PROBY_CISZY_PRZERWA_S = 86400         # …a następna dopiero po dobie albo po nowej turze
+PRZERWA_PO_BLEDZIE_S = 300            # model nie odpowiedział (sieć, limit konta): próba się nie liczy, następna po tylu
+PRZERWA_PO_BLEDZIE_MAX_S = 3600       # sekundach, a przy kolejnych błędach dwa razy dłużej, najwyżej tyle
 MAX_ZNAKOW_ROZMOWY = 24_000           # jedna część zapisu na wywołanie modelu wyciągu; dłuższy zapis idzie w kilku częściach
 MAX_PRZYPOMNIENIA = 1_900             # do pięciu opisów i pięciu dalszych ścieżek
 MAX_STRESZCZENIA = 140                # streszczenie jednej notatki w przypomnieniu
@@ -96,6 +100,12 @@ WYCIAG_SYSTEM = (
     "stan na koniec rozmowy (działa, nie działa, czeka na co). Propozycję albo twierdzenie AGENTA zapisz jako fakt "
     "tylko wtedy, gdy właściciel je potwierdził albo gdy to wynik pracy sprawdzony narzędziem. Stałe polecenie "
     "OPERATORA zapisz w decyzjach z dopiskiem „(operator)”.\n\n"
+    "Prośba o treść, radę, rachunek albo przypomnienie („napisz maila, że zamówienie będzie jutro”, „podaj przepis”, "
+    "„write an email saying the order ships tomorrow”, „remind me…”) to zlecenie dla agenta: nie rób z niej ani z jej "
+    "treści faktu, decyzji ani stanu, a tekstu, rad, wyliczeń i wiedzy ogólnej z odpowiedzi AGENTA nie zapisuj wcale. "
+    "Zdanie obok prośby, w którym właściciel mówi, jak jest u niego („w sobotę zamknięte, napisz o tym post”, „we're "
+    "closed on Saturday, write a post”), to fakt i go zapisujesz. Gdy poza tym nic w rozmowie nie ma, odpowiedz samym "
+    "„Brak ustaleń”.\n\n"
     "Format (dokładnie te nagłówki; pustą sekcję pomiń):\n"
     "## Zasady właściciela\n"
     "- <co agent ma robić albo czego nie robić, jedno zdanie w trybie oznajmującym> | cytat: „<dosłowny fragment "
@@ -113,9 +123,8 @@ WYCIAG_SYSTEM = (
     "- ścieżka · co to jest\n\n"
     "Na końcu jedna linia: `Tytuł: <tytuł rozmowy, do 8 słów>`."
 )
-# Sekcje wyciągu w kolejności z WYCIAG_SYSTEM. Zasada stoi w „Zasadach właściciela” tylko z cytatem, który padł
-# w wiadomości właściciela (_kontrola_zasad); cytat krótszy niż MIN_CYTATU znaków pasuje do byle czego.
-SEKCJE_WYCIAGU = ("Zasady właściciela", "Decyzje", "Fakty", "Stan na koniec", "Otwarte", "Pliki")
+# Zasada stoi w „Zasadach właściciela” tylko z cytatem, który padł w wiadomości właściciela (_kontrola_zasad); cytat
+# krótszy niż MIN_CYTATU znaków pasuje do byle czego. Sekcje po polsku i po angielsku: wyciag.SEKCJE.
 MIN_CYTATU = 12
 ZGODNOSC_CYTATU = 0.9                 # tyle znaków cytatu musi stać w tej samej kolejności w słowach właściciela
 PROBY_PUSTEJ_ODPOWIEDZI = 2           # model bywa pusty (powtórka 14.12: 8 ze 115 wyciągów): druga próba od razu
@@ -148,6 +157,10 @@ def _lib():
 
 def _tematy():
     return _modul("jarvo_tematy", "tematy.py")
+
+
+def _wyciagi():
+    return _modul("jarvo_wyciag", "wyciag.py")
 
 
 def _przywolanie():
@@ -397,7 +410,7 @@ def _tresc_odpowiedzi(resp: Any) -> str:
         return ""
 
 
-def wywolaj_model(system: str, user: str, max_tokens: int = 1200) -> str:
+def wywolaj_model(system: str, user: str, max_tokens: int = 4000) -> str:
     """Główny model przez zadanie pomocnicze Hermesa (auxiliary.jarvo_wiedza); testy podmieniają tę funkcję. Z hakiem
     postępu odpowiedź przychodzi strumieniem, a limit czasu zadania liczy ciszę dostawcy, nie czas całej odpowiedzi."""
     from agent.auxiliary_client import aux_progress_hook   # lazy: ciężki import, a testy go nie mają
@@ -409,26 +422,68 @@ def wywolaj_model(system: str, user: str, max_tokens: int = 1200) -> str:
 
 
 def _dosc_tresci(teksty: List[str]) -> bool:
-    """Nowe wiadomości właściciela i operatora (bez komunikatów AUTOMAT, _nadawca) warte wyciągu: co najmniej MIN_TUR
-    albo jedna od MIN_ZNAKOW_TURY znaków."""
-    return len(teksty) >= MIN_TUR or any(len(t.strip()) >= MIN_ZNAKOW_TURY for t in teksty)
+    """Nowe wiadomości właściciela i operatora (bez komunikatów AUTOMAT, _nadawca) warte wyciągu: co najmniej MIN_TUR,
+    jedna od MIN_ZNAKOW_TURY znaków albo krótsza, która poza prośbą mówi fakt."""
+    return len(teksty) >= MIN_TUR or any(len(t.strip()) >= MIN_ZNAKOW_TURY or _wyciagi().mowi_fakt(_lib(), t) for t in teksty)
 
 
+# Bufory tur piszą wszystkie instancje dostawcy w procesie (jedna na sesję agenta), a każda może dokończyć cudzy wyciąg.
+_BUFORY_LOCK = threading.Lock()
 _BUFORY_SPRZATNIETE: set = set()
 
 
+def _czeka_na_wyciag(b: Dict[str, Any]) -> bool:
+    """W buforze są niewyciągnięte wiadomości warte wyciągu (komunikaty programów się nie liczą)."""
+    return _dosc_tresci([t[0] for t in b["tury"][b["wyciagnieto"]:] if _nadawca(t[0]) != "AUTOMAT"])
+
+
+def _bufor_z_pliku(plik: Path) -> Optional[tuple]:
+    """(sesja, agent, bufor) z pliku bufora tur; None, gdy to nie bufor albo jest za stary (BUFOR_DNI, a z ustaleniami bez
+    wyciągu BUFOR_CZEKA_DNI). OSError i ValueError przy pliku, którego nie da się przeczytać."""
+    d = json.loads(plik.read_text(encoding="utf-8"))
+    if not isinstance(d, dict) or not d.get("sesja") or not isinstance(d["sesja"], str):
+        return None
+    try:
+        tury = [(str(t[0]), str(t[1]), bool(t[2]), t[3] if len(t) == 4 else "")
+                for t in d.get("tury") or [] if isinstance(t, list) and len(t) in (3, 4)]
+        b: Dict[str, Any] = {"tury": tury, "ts": float(d.get("ts") or 0.0),
+                             "wyciagnieto": min(len(tury), max(0, int(d.get("wyciagnieto") or 0)))}
+        b["temat"] = str(d.get("temat") or "")
+        b["regula"] = str(d.get("regula") or "")
+        b["propozycja"] = str(d.get("propozycja") or "")
+        b['nawiazania'] = [w for w in d.get('nawiazania', [])[:2] if isinstance(w, str)]
+        if isinstance(d.get("proby"), list) and len(d["proby"]) == 2:
+            b["proby"] = (int(d["proby"][0]), int(d["proby"][1]))
+        for klucz in ("proby_do", "odroczone", "awarie"):
+            if d.get(klucz):
+                b[klucz] = float(d[klucz])
+    except (TypeError, IndexError, AttributeError) as e:
+        raise ValueError(f"zły kształt bufora: {type(e).__name__}") from e
+    wiek = time.time() - b["ts"]
+    if wiek >= BUFOR_DNI * 86400 and (wiek >= BUFOR_CZEKA_DNI * 86400 or not _czeka_na_wyciag(b)):
+        return None
+    return d["sesja"], str(d.get("agent") or ""), b
+
+
 def _sprzatnij_bufory(stan: Any) -> None:
-    """Raz na proces i katalog stanu: pliki bufora tur starsze niż BUFOR_DNI (sesje, które nie dały wyciągu) znikają."""
+    """Raz na proces i katalog stanu: pliki bufora tur starsze niż BUFOR_DNI znikają, chyba że niosą ustalenia, które
+    czekają na wyciąg (_bufor_z_pliku). Razem z nimi stare zamki wyciągów i resztki przerwanych zapisów."""
     kat = Path(stan) / "wiedza-bufor" if stan else None
     if kat is None or str(kat) in _BUFORY_SPRZATNIETE:
         return
     _BUFORY_SPRZATNIETE.add(str(kat))
-    try:
-        for f in kat.glob("*.json"):
-            if time.time() - f.stat().st_mtime > BUFOR_DNI * 86400:
-                f.unlink(missing_ok=True)
-    except OSError:
-        pass
+    for f in kat.glob("*"):
+        try:
+            if f.suffix not in (".json", ".zamek", ".tmp") or time.time() - f.stat().st_mtime <= BUFOR_DNI * 86400:
+                continue
+            try:
+                if f.suffix == ".json" and _bufor_z_pliku(f):
+                    continue
+            except ValueError:
+                pass                                  # nieczytelny od tygodnia: nic z niego nie będzie
+            f.unlink(missing_ok=True)
+        except OSError:
+            continue
 
 
 # Tura z narzędziem ekranu albo telefonu (Komputer Jarva, PHONEUSE): wyniki to treść ekranu, czyli cudze dane (maile,
@@ -750,7 +805,6 @@ def _tytul_z_wyciagu(wyciag: str, domyslny: str) -> tuple[str, str]:
     return tytul[:70] or domyslny, tresc
 
 
-_CYTAT_RE = re.compile(r"\|\s*cytat:\s*(.*?)\s*(?:\|\s*dotyczy:.*)?$", re.I)
 _UJEDNOLICENIE = str.maketrans({**dict.fromkeys("\"'„”“‟«»‚‘’‛‹›", None), "…": "..."})
 
 
@@ -784,88 +838,77 @@ def _slowa_wiadomosci(cytat: str, teksty: List[str]) -> Optional[str]:
     return None
 
 
-def _kontrola_decyzji(wyciag, wiadomosci):
-    """W decyzjach tylko oryginalny fragment wiadomości, nie przypisanie modelu."""
-    linie = []
-    decyzje = False
-    for linia in wyciag.splitlines():
-        if linia.startswith("## "):
-            decyzje = linia.strip().lower() in ("## decyzje", "## decisions")
-            naglowek = linia
-            if decyzje:
+def _kontrola_decyzji(wyciag, wiadomosci, en=False):
+    """W decyzjach tylko oryginalny fragment wiadomości, nie przypisanie modelu. Reszta linii nie ginie: schodzi do faktów
+    bez cytatu i z dopiskiem, że właściciel tego nie potwierdził. Znika tylko prośba do agenta i pytanie, bo niczego nie
+    ustalają."""
+    wy = _wyciagi()
+    sekcje = wy.podziel(wyciag)
+    fakty = []
+    for s in [s for s in sekcje if s[0] and wy.numer_sekcji(s[0]) == 1]:
+        linie = []
+        for linia in s[1]:
+            pole = wy.POLE_CYTATU.search(linia)
+            m = re.search(r"\|\s*(?:cytat|quote):\s*(.*?)\s*$", linia, re.I)
+            cytat = m[1].strip("„”“\" ") if m else ""
+            jego = [(k, t) for k, t in wiadomosci if k in ("WŁAŚCICIEL", "OPERATOR") and len(cytat) >= MIN_CYTATU and cytat in t]
+            autor = next((k for k, t in jego if _tematy().stwierdzenie(t)), "")
+            if autor:
+                linie.append(f"- {wy.AUTORZY[autor]}: “{cytat}”" if en else f"- {autor}: „{cytat}”")
                 continue
-        if not decyzje:
-            linie.append(linia)
-            continue
-        m = re.search(r"\|\s*(?:cytat|quote):\s*(.*?)\s*$", linia, re.I)
-        cytat = m[1].strip("„”“\" ") if m else ""
-        if not cytat or len(cytat) < MIN_CYTATU:
-            continue
-        autor = next((k for k, s in wiadomosci if k in ("WŁAŚCICIEL", "OPERATOR") and cytat in s
-                      and _tematy().stwierdzenie(s)), "")
-        if autor:
-            if naglowek:
-                linie.append(naglowek)
-                naglowek = ""
-            linie.append(f"- {autor}: „{cytat}”")
-    return "\n".join(linie).strip()
+            zdania = [z for _k, t in jego for z in wy.zdania(t) if z in cytat or cytat in z]
+            if any(z.endswith("?") or wy.prosba(_lib(), z) or _tematy().PROSBA.match(z) for z in zdania):
+                continue
+            opis = (linia[:pole.start()] if pole else linia).rstrip()
+            if len(opis.strip(" -*•")) >= MIN_CYTATU:
+                fakty.append(opis + wy.BEZ_CYTATU[en])
+        if linie:
+            s[1] = linie
+        else:
+            sekcje.remove(s)
+    wy.dopisz(sekcje, 2, fakty, en)
+    return wy.zloz(sekcje).strip()
 
 
-def _kontrola_zasad(wyciag: str, wiadomosci: List[tuple]) -> str:
+def _kontrola_zasad(wyciag: str, wiadomosci: List[tuple], en: bool = False) -> str:
     """Wyciąg (bez linii tytułu), w którym „## Zasady właściciela” mają tylko zasady poparte słowami właściciela: cytat
     linii (`| cytat: „…”`) po ujednoliceniu (_ujednolic, bez kropek na brzegach) ma co najmniej MIN_CYTATU znaków i jest
     fragmentem jednej wiadomości WŁAŚCICIEL (_slowa_wiadomosci; cytat z drobną różnicą zastępują słowa z wiadomości,
     więc w linii stoi to, co właściciel naprawdę napisał). Cytat z wiadomości OPERATOR: linia idzie do „## Decyzje”
     z dopiskiem „(operator)”; cytat nieodnaleziony, za krótki albo linia bez cytatu: do „## Fakty” z dopiskiem „(bez
-    potwierdzonego cytatu właściciela)”. Pusta sekcja zasad znika, brakująca docelowa powstaje w kolejności SEKCJE_WYCIAGU.
-    `wiadomosci`: (etykieta, tekst) z zapisu tej części rozmowy."""
-    sekcje: List[list] = [["", []]]               # [linia nagłówka, linie]; pierwsza: tekst przed nagłówkami
-    for linia in wyciag.splitlines():
-        if linia.startswith("## "):
-            sekcje.append([linia, []])
-        else:
-            sekcje[-1][1].append(linia)
-    kolejnosc = [s.lower() for s in SEKCJE_WYCIAGU]
-    nazwa = lambda s: s[0][3:].strip(" :").lower()            # noqa: E731
-    zasady = [s for s in sekcje if nazwa(s) == kolejnosc[0]]
+    potwierdzonego cytatu właściciela)”. Pusta sekcja zasad znika, brakująca docelowa powstaje w kolejności
+    wyciag.SEKCJE, w języku właściciela (`en`). `wiadomosci`: (etykieta, tekst) z zapisu tej części rozmowy."""
+    wy = _wyciagi()
+    sekcje = wy.podziel(wyciag)
+    zasady = [s for s in sekcje if s[0] and wy.numer_sekcji(s[0]) == 0]
     if not zasady:
         return wyciag
     slowa = {kto: [_ujednolic(t) for k, t in wiadomosci if k == kto] for kto in ("WŁAŚCICIEL", "OPERATOR")}
-    przeniesione: Dict[str, List[str]] = {"decyzje": [], "fakty": []}
+    decyzje, fakty = [], []
     for s in zasady:
         zostaje = []
         for linia in s[1]:
             if not linia.strip():
                 continue
-            m = _CYTAT_RE.search(linia)
+            m = wy.CYTAT.search(linia)
             cytat = _ujednolic(m.group(1)).strip(" .") if m else ""
             padlo = _slowa_wiadomosci(cytat, slowa["WŁAŚCICIEL"]) if len(cytat) >= MIN_CYTATU else None
             if padlo is not None:
                 if _tematy().PROSBA.match(padlo) or all(_tematy().PROSBA.match(t) for t in slowa['WŁAŚCICIEL'] if padlo in t):
                     continue
-                zostaje.append(linia if padlo == cytat else f"{linia[:m.start(1)]}„{padlo}”{linia[m.end(1):]}")
+                zostaje.append(linia if padlo == cytat else
+                               f"{linia[:m.start(1)]}{'“' if en else '„'}{padlo}”{linia[m.end(1):]}")
             elif len(cytat) >= MIN_CYTATU and _slowa_wiadomosci(cytat, slowa["OPERATOR"]) is not None:
-                przeniesione["decyzje"].append(f"{linia.rstrip()} (operator)")
+                decyzje.append(f"{linia.rstrip()} (operator)")
             else:
-                przeniesione["fakty"].append(f"{linia.rstrip()} (bez potwierdzonego cytatu właściciela)")
+                fakty.append(linia.rstrip() + wy.BEZ_CYTATU[en])
         if zostaje:
             s[1] = zostaje
         else:
             sekcje.remove(s)
-    for cel, linie in przeniesione.items():
-        if not linie:
-            continue
-        s = next((s for s in sekcje if nazwa(s) == cel), None)
-        if s is None:
-            ranga = kolejnosc.index(cel)
-            i = next((i for i, x in enumerate(sekcje) if nazwa(x) in kolejnosc[ranga + 1:]), len(sekcje))
-            s = [f"## {SEKCJE_WYCIAGU[ranga]}", []]
-            sekcje.insert(i, s)
-        k = len(s[1])
-        while k and not s[1][k - 1].strip():      # przed pustymi liniami na końcu sekcji
-            k -= 1
-        s[1][k:k] = linie
-    return "\n".join(l for glowa, tresc in sekcje for l in ([glowa] if glowa else []) + tresc)
+    wy.dopisz(sekcje, 1, decyzje, en)
+    wy.dopisz(sekcje, 2, fakty, en)
+    return wy.zloz(sekcje)
 
 
 _ZRODLO_ORZECZENIA_RE = re.compile(r"\s*\(źródło: .*\)\s*$")
@@ -1105,13 +1148,16 @@ class SkarbiecProvider(MemoryProvider):
         self._stan: Optional[Path] = None
         self._meta: Dict[str, Any] = {}
         self._bufor: Dict[str, Dict[str, Any]] = {}        # sesja → tury (właściciel, agent, ekran, czas), ts, wyciagnieto, proby
+        self._wersje: Dict[str, int] = {}                   # sesja → mtime_ns pliku bufora z ostatniego odczytu albo zapisu
+        self._osierocone: set[str] = set()                  # sesje innych instancji, po których wyciąg robi ta (po ciszy)
+        self._obejrzane: Dict[str, int] = {}                # plik bufora → mtime_ns, przy którym nie było co wyciągać
         self._biezaca: Dict[str, str] = {}                  # sesja → bieżąca wiadomość użytkownika (strażnik orzeczeń)
         self._od_bota: set[str] = set()
         self._probna = False
         self._zapisane: Dict[str, str] = {}
         self._czas_startu: Dict[str, str] = {}
         self._w_prompcie: Optional[set] = None              # odciski orzeczeń z ostatniego bloku promptu tej instancji
-        self._lock = threading.Lock()
+        self._lock = _BUFORY_LOCK
         self._watek: Optional[threading.Thread] = None
         self._stop = threading.Event()
         self._odcisk_pamieci: Optional[tuple] = None        # (mtime_ns, rozmiar) MEMORY.md i USER.md z ostatniego lustra
@@ -1835,28 +1881,64 @@ class SkarbiecProvider(MemoryProvider):
         return Path(self._stan) / "wiedza-bufor" / f"{self._agent or 'agent'}-{hashlib.sha256(sid.encode('utf-8')).hexdigest()[:16]}.json"
 
     def _bufor_sesji(self, sid: str, zaloz: bool = False) -> Optional[Dict[str, Any]]:
-        """Bufor sesji z pamięci albo z dysku (wołać pod `self._lock`); `zaloz` tworzy pusty, gdy nie ma żadnego."""
+        """Bufor sesji z pamięci albo z dysku (wołać pod `self._lock`); `zaloz` tworzy pusty, gdy nie ma żadnego. Plik
+        zmieniony przez inną instancję albo proces (nowa tura, dokończony wyciąg) zastępuje stan z pamięci."""
         b = self._bufor.get(sid)
-        if b is None:
-            plik = self._plik_bufora(sid)
+        plik = self._plik_bufora(sid)
+        try:
+            wersja = plik.stat().st_mtime_ns if plik else None
+        except OSError:
+            wersja = None
+        if wersja is None:
+            if self._wersje.pop(sid, None) is not None:            # wyciąg skończyła inna instancja i plik zniknął
+                self._bufor.pop(sid, None)
+                b = None
+        elif wersja != self._wersje.get(sid):
+            self._wersje[sid] = wersja
             try:
-                d = json.loads(plik.read_text(encoding="utf-8")) if plik and plik.is_file() else None
-                if isinstance(d, dict) and d.get("sesja") == sid and time.time() - float(d.get("ts") or 0) < BUFOR_DNI * 86400:
-                    tury = [(str(t[0]), str(t[1]), bool(t[2]), t[3] if len(t) == 4 else "")
-                            for t in d.get("tury") or [] if isinstance(t, list) and len(t) in (3, 4)]
-                    b = {"tury": tury, "ts": float(d.get("ts") or 0.0), "wyciagnieto": min(len(tury), max(0, int(d.get("wyciagnieto") or 0)))}
-                    b["temat"] = str(d.get("temat") or "")
-                    b["regula"] = str(d.get("regula") or "")
-                    b["propozycja"] = str(d.get("propozycja") or "")
-                    b['nawiazania'] = [w for w in d.get('nawiazania', [])[:2] if isinstance(w, str)]
-                    if isinstance(d.get("proby"), list) and len(d["proby"]) == 2:
-                        b["proby"] = (int(d["proby"][0]), int(d["proby"][1]))
-                    self._bufor[sid] = b
-            except (OSError, ValueError, TypeError, IndexError) as e:
-                logger.warning("jarvo-wiedza: bufor tur sesji %s nieczytelny: %s", sid, e)
+                wczytany = _bufor_z_pliku(plik)
+                if wczytany and wczytany[0] == sid:
+                    b = self._bufor[sid] = wczytany[2]
+            except (OSError, ValueError) as e:
+                logger.warning("jarvo-wiedza: bufor tur sesji %s nieczytelny: %s", sid, type(e).__name__)
         if b is None and zaloz:
             b = self._bufor[sid] = {"tury": [], "ts": 0.0, "wyciagnieto": 0}
         return b
+
+    def _wczytaj_osierocone(self) -> None:
+        """Bufory tego agenta, których ta instancja nie zna, a czekają na wyciąg (wołać pod `self._lock`): rozmowa
+        przerwana restartem trafia do skarbca, choć nikt do niej nie wrócił. Rozmowę żywą w innej instancji chroni
+        próg ciszy i rezerwacja wyciągu."""
+        if not self._stan:
+            return
+        agent = self._agent or "agent"
+        znane = {self._plik_bufora(s).name for s in self._bufor if s}
+        for plik in (Path(self._stan) / "wiedza-bufor").glob("*.json"):
+            if plik.name in znane or not re.fullmatch(re.escape(agent) + r"-[0-9a-f]{16}\.json", plik.name):
+                continue
+            try:
+                wersja = plik.stat().st_mtime_ns
+                if self._obejrzane.get(plik.name) == wersja:
+                    continue
+                self._obejrzane[plik.name] = wersja
+                wczytany = _bufor_z_pliku(plik)
+            except (OSError, ValueError) as e:
+                logger.warning("jarvo-wiedza: bufor tur %s nieczytelny: %s", plik.name, type(e).__name__)
+                continue
+            if wczytany and wczytany[1] == agent and _czeka_na_wyciag(wczytany[2]):
+                self._bufor[wczytany[0]], self._wersje[wczytany[0]] = wczytany[2], wersja
+                self._osierocone.add(wczytany[0])
+
+    @contextlib.contextmanager
+    def _rezerwacja(self, sid: str):
+        """Wyciąg z jednej rozmowy robi naraz jedna instancja w jednym procesie: daje False, gdy ktoś go już robi. Ginie
+        razem z procesem, więc przerwany wyciąg podejmie następna."""
+        plik = self._plik_bufora(sid)
+        if plik is None:
+            yield True
+            return
+        with _lib().zamek_pliku(plik.with_suffix(".zamek"), 0) as moja:
+            yield moja
 
     def _zapisz_bufor(self, sid: str) -> None:
         """Stan bufora sesji na dysk (wołać pod `self._lock`); sesja bez bufora = plik znika. Tury już wyciągnięte
@@ -1868,6 +1950,7 @@ class SkarbiecProvider(MemoryProvider):
         try:
             if b is None:
                 plik.unlink(missing_ok=True)
+                self._wersje.pop(sid, None)
                 return
             w = b["wyciagnieto"] = min(len(b["tury"]), b["wyciagnieto"])
             b["tury"][:w] = [("", "", False, "")] * w
@@ -1878,58 +1961,78 @@ class SkarbiecProvider(MemoryProvider):
                                        "propozycja": b.get("propozycja", ""),
                                        'nawiazania': b.get('nawiazania', []),
                                        "proby": list(b["proby"]) if b.get("proby") else None,
+                                       **{k: b[k] for k in ("proby_do", "odroczone", "awarie") if b.get(k)},
                                        "tury": [list(t) for t in b["tury"]]}, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, plik)
+            _zamien(tmp, plik)
+            self._wersje[sid] = plik.stat().st_mtime_ns
         except OSError as e:
             logger.warning("jarvo-wiedza: bufor tur sesji %s niezapisany: %s", sid, e)
 
-    def _od_tury(self, sid: str, messages: List[Dict[str, Any]]) -> Optional[int]:
-        """Od której wypowiedzi użytkownika w historii brać wyciąg przy kompresji albo na koniec sesji: tyle ostatnich,
-        ile bufor ma niewyciągniętych tur. Sesja bez bufora (stara, sprzed tej wersji) = cała historia; None = wszystko
-        już wyciągnięte po ciszy."""
+    def _od_tury(self, sid: str, messages: List[Dict[str, Any]]) -> tuple:
+        """(od której wypowiedzi użytkownika w historii brać wyciąg przy kompresji albo na koniec sesji, ile tur ma teraz
+        bufor): tyle ostatnich wypowiedzi, ile bufor ma niewyciągniętych tur. Sesja bez bufora (stara, sprzed tej
+        wersji) = cała historia; None = wszystko już wyciągnięte po ciszy."""
         with self._lock:
             b = self._bufor_sesji(sid)
             if b is None:
-                return 0
-            nowe = len(b["tury"]) - b["wyciagnieto"]
+                return 0, 0
+            tur = len(b["tury"])
+            nowe = tur - b["wyciagnieto"]
         if nowe <= 0:
-            return None
-        return max(0, sum(1 for m in messages or [] if isinstance(m, dict) and m.get("role") == "user") - nowe)
+            return None, tur
+        return max(0, sum(1 for m in messages or [] if isinstance(m, dict) and m.get("role") == "user") - nowe), tur
+
+    def _wyciag_z_historii(self, messages: List[Dict[str, Any]], powod: str) -> Optional[Dict[str, Any]]:
+        """Wyciąg z historii tej sesji (koniec sesji, kompresja) i zapis w buforze, co jest już wyciągnięte. None, gdy nie
+        było czego wyciągać albo ktoś właśnie to robi: tury i tak czekają w buforze na wyciąg po ciszy."""
+        sid = self._session_id
+        with self._rezerwacja(sid) as moja:
+            if not moja:
+                return None
+            od, tur = self._od_tury(sid, messages)
+            n = self._wyciag(messages, sid, od_tury=od, powod=powod) if od is not None else None
+            with self._lock:
+                if n and n["wyciagnieto"] > od:
+                    self._oznacz_wyciag(sid, n, od, tur)
+                if n and n["blad"] == "model":
+                    self._odroc(sid)
+                b = self._bufor_sesji(sid)
+                # koniec sesji: bufor znika, gdy nic w nim nie czeka (tura dopisana w czasie pracy modelu czeka)
+                if powod == "koniec sesji" and (od is None or n) and b and b["wyciagnieto"] >= len(b["tury"]):
+                    self._bufor.pop(sid, None)
+                    self._zapisz_bufor(sid)
+        return n
 
     def on_session_end(self, messages: List[Dict[str, Any]]) -> None:
-        if self._kontekst != "primary":
-            return
-        sid = self._session_id
-        od = self._od_tury(sid, messages)
-        n = self._wyciag(messages, sid, od_tury=od, powod="koniec sesji") if od is not None else None
-        if n and n["wyciagnieto"] < n["tury"]:          # nieudana część: jej tury i dalsze czekają w buforze
-            with self._lock:
-                self._oznacz_wyciag(sid, n, od)
-        elif n or od is None:
-            with self._lock:
-                self._bufor.pop(sid, None)
-                self._zapisz_bufor(sid)
+        if self._kontekst == "primary":
+            self._wyciag_z_historii(messages, "koniec sesji")
 
     def on_pre_compress(self, messages: List[Dict[str, Any]]) -> str:
-        if self._kontekst != "primary":
+        n = self._wyciag_z_historii(messages, "kompresja") if self._kontekst == "primary" else None
+        if not n or not n["wyciagi"]:
             return ""
-        sid = self._session_id
-        od = self._od_tury(sid, messages)
-        n = self._wyciag(messages, sid, od_tury=od, powod="kompresja") if od is not None else None
-        if not n:
-            return ""
-        with self._lock:
-            self._oznacz_wyciag(sid, n, od)
         na_czesc = 1500 // len(n["wyciagi"])          # 1500 znaków ustaleń razem, po równo z każdej części
         return (f"Ustalenia z tej części rozmowy zapisano w skarbcu wiedzy: {', '.join(n['zrodla'])}\n"
                 + "\n\n".join(w[:na_czesc] for w in n["wyciagi"]))
 
-    def _oznacz_wyciag(self, sid: str, n: Dict[str, Any], od: int) -> None:
-        """Po wyciągu z historii (kompresja, koniec sesji; wołać pod `self._lock`): tury udanych części są w buforze
-        wyciągnięte, a po nieudanej części jej tury i dalsze czekają na następną próbę."""
+    def _oznacz_wyciag(self, sid: str, n: Dict[str, Any], od: int, tur: int) -> None:
+        """Po wyciągu (wołać pod `self._lock`): tury udanych części są w buforze wyciągnięte, a po nieudanej części jej
+        tury i dalsze czekają na następną próbę. `tur`: ile tur miał bufor, gdy wyciąg ruszał; późniejsze czekają."""
         b = self._bufor_sesji(sid, zaloz=True)
-        b["wyciagnieto"] = len(b["tury"]) if n["wyciagnieto"] == n["tury"] else b["wyciagnieto"] + n["wyciagnieto"] - od
-        b.pop("proby", None)
+        gotowe = tur if n["wyciagnieto"] == n["tury"] else b["wyciagnieto"] + n["wyciagnieto"] - od
+        b["wyciagnieto"] = min(len(b["tury"]), max(b["wyciagnieto"], gotowe))
+        for klucz in ("proby", "proby_do", "odroczone", "awarie"):
+            b.pop(klucz, None)
+        self._zapisz_bufor(sid)
+
+    def _odroc(self, sid: str) -> None:
+        """Model nie odpowiedział (sieć, limit konta, pusta odpowiedź) albo dysk odmówił zapisu: to nie wina rozmowy,
+        więc próba się nie liczy, a następna rusza po przerwie, coraz dłuższej (wołać pod `self._lock`)."""
+        b = self._bufor_sesji(sid)
+        if b is None:
+            return
+        b["awarie"] = b.get("awarie", 0) + 1
+        b["odroczone"] = time.time() + min(PRZERWA_PO_BLEDZIE_MAX_S, PRZERWA_PO_BLEDZIE_S * 2 ** (min(b["awarie"], 10) - 1))
         self._zapisz_bufor(sid)
 
     def _petla_ciszy(self) -> None:
@@ -1943,45 +2046,77 @@ class SkarbiecProvider(MemoryProvider):
                 logger.warning("jarvo-wiedza: pętla ciszy: %s", e)
 
     def _obieg_ciszy(self, teraz: Optional[float] = None) -> None:
-        """Jeden obieg pętli ciszy. Nieudany wyciąg (błąd modelu, za krótki, z sekretem) liczy próbę dla
-        tej samej części rozmowy; po PROBY_CISZY próbach sesja czeka na nową turę, kompresję albo koniec sesji (audyt
-        5.12: nieudany wyciąg wracał co minutę z kolejnym wywołaniem modelu aż do restartu bramy). Gdy pierwsze części
-        długiego zapisu się udały, a dalsza nie, wyciągnięte są tury udanych części, a reszta wraca w następnym obiegu."""
-        for sid, b in self._sesje_po_ciszy(teraz):
-            msgs = []
-            for u, a, ekran, czas in b["tury"]:
-                msgs += [{"role": "user", "content": u, "timestamp": czas}, {"role": "assistant", "content": a, "ekran": ekran}]
-            n = self._wyciag(msgs, sid, od_tury=b["wyciagnieto"], powod="cisza")
+        """Jeden obieg pętli ciszy, także po rozmowach sprzed restartu (_wczytaj_osierocone). Zły wyciąg (za krótki,
+        z sekretem) liczy próbę dla tej samej części rozmowy; po PROBY_CISZY próbach sesja czeka na nową turę,
+        kompresję, koniec sesji albo następną dobę (audyt 5.12: nieudany wyciąg wracał co minutę z kolejnym wywołaniem
+        modelu aż do restartu bramy). Brak odpowiedzi modelu prób nie liczy (_odroc). Gdy pierwsze części długiego
+        zapisu się udały, a dalsza nie, wyciągnięte są tury udanych części, a reszta wraca w następnym obiegu."""
+        teraz = time.time() if teraz is None else teraz
+        with self._lock:
+            self._wczytaj_osierocone()
+        for sid, _b in self._sesje_po_ciszy(teraz):
+            try:
+                with self._rezerwacja(sid) as moja:
+                    if moja:
+                        self._wyciag_po_ciszy(sid, teraz)
+            except Exception as e:                        # jedna rozmowa nie zatrzymuje wyciągów z pozostałych
+                logger.warning("jarvo-wiedza: wyciąg po ciszy z sesji %s: %s", sid, type(e).__name__)
+                with self._lock:
+                    self._odroc(sid)
             with self._lock:
-                biezacy = self._bufor.get(sid)
-                if biezacy is None:
-                    continue
-                if n:                                     # tury udanych części; reszta wraca w następnym obiegu
-                    biezacy["wyciagnieto"] = max(biezacy["wyciagnieto"], n["wyciagnieto"])
-                    biezacy.pop("proby", None)
-                    self._zapisz_bufor(sid)
-                    continue
-                tur, ile = biezacy.get("proby") or (len(b["tury"]), 0)
-                biezacy["proby"] = (len(b["tury"]), (ile if tur == len(b["tury"]) else 0) + 1)
-                self._zapisz_bufor(sid)
-                if biezacy["proby"][1] == PROBY_CISZY:
-                    logger.warning("jarvo-wiedza: wyciąg po ciszy z sesji %s nieudany %d razy, czeka na nową turę", sid, PROBY_CISZY)
+                b = self._bufor.get(sid)
+                if sid in self._osierocone and (b is None or not _czeka_na_wyciag(b)):
+                    self._osierocone.discard(sid)         # cudza rozmowa bez zaległości nie zostaje w pamięci
+                    self._bufor.pop(sid, None)
+                    self._wersje.pop(sid, None)
+
+    def _wyciag_po_ciszy(self, sid: str, teraz: float) -> None:
+        """Wyciąg z jednej sesji po ciszy (pod _rezerwacja). Stan czytany na nowo: ktoś mógł go zrobić przed chwilą."""
+        with self._lock:
+            self._bufor_sesji(sid)
+        b = next((b for s, b in self._sesje_po_ciszy(teraz) if s == sid), None)
+        if b is None:
+            return
+        tur, od = len(b["tury"]), b["wyciagnieto"]
+        msgs = []
+        for u, a, ekran, czas in b["tury"]:
+            msgs += [{"role": "user", "content": u, "timestamp": czas}, {"role": "assistant", "content": a, "ekran": ekran}]
+        n = self._wyciag(msgs, sid, od_tury=od, powod="cisza")
+        with self._lock:
+            biezacy = self._bufor_sesji(sid)
+            if biezacy is None:
+                return
+            if n and n["wyciagnieto"] > od:               # tury udanych części; reszta wraca w następnym obiegu
+                self._oznacz_wyciag(sid, n, od, tur)
+            if n and n["blad"] == "model":
+                self._odroc(sid)
+            if n and (n["wyciagnieto"] > od or n["blad"] == "model"):
+                return
+            liczone, ile = biezacy.get("proby") or (tur, 0)
+            biezacy["proby"] = (tur, (ile if liczone == tur else 0) + 1)
+            if biezacy["proby"][1] >= PROBY_CISZY:
+                biezacy["proby_do"] = time.time() + PROBY_CISZY_PRZERWA_S
+                logger.warning("jarvo-wiedza: wyciąg po ciszy z sesji %s nieudany %d razy, czeka na nową turę", sid,
+                               biezacy["proby"][1])
+            self._zapisz_bufor(sid)
 
     def _sesje_po_ciszy(self, teraz: Optional[float] = None) -> List[tuple]:
-        """Sesje bez nowej tury od CISZA_S z niewyciągniętymi wiadomościami wartymi wyciągu i bez wyczerpanych prób dla
-        tej części rozmowy: [(sesja, kopia bufora)]."""
+        """Sesje bez nowej tury od CISZA_S z niewyciągniętymi wiadomościami wartymi wyciągu, bez wyczerpanych prób dla
+        tej części rozmowy i bez trwającej przerwy po awarii modelu: [(sesja, kopia bufora)]."""
         teraz = time.time() if teraz is None else teraz
         with self._lock:
             return [(sid, dict(b)) for sid, b in self._bufor.items()
-                    if b["tury"] and teraz - b["ts"] >= CISZA_S
-                    and _dosc_tresci([t[0] for t in b["tury"][b["wyciagnieto"]:] if _nadawca(t[0]) != "AUTOMAT"])
-                    and (b.get("proby") or (0, 0)) < (len(b["tury"]), PROBY_CISZY)]
+                    if b["tury"] and teraz - b["ts"] >= CISZA_S and teraz >= b.get("odroczone", 0)
+                    and _czeka_na_wyciag(b)
+                    and ((b.get("proby") or (0, 0)) < (len(b["tury"]), PROBY_CISZY) or teraz >= b.get("proby_do", float("inf")))]
 
     def _wyciag(self, messages: List[Dict[str, Any]], sid: str, *, od_tury: int, powod: str) -> Optional[Dict[str, Any]]:
         """Wyciąg z tur po `od_tury`: każda część zapisu (_zapis_rozmowy) to jedno wywołanie modelu, osobny plik
         w zrodla/rozmowy/ i osobny szkic. Nieudana część zatrzymuje dalsze, a udane zostają. Wynik: `zrodla`
-        i `wyciagi` udanych części, `tury` (liczba tur w `messages`) i `wyciagnieto` (ostatnia tura udanych części;
-        mniej niż `tury` = reszta czeka na następną próbę); None, gdy żadna część nie dała wyciągu."""
+        i `wyciagi` udanych części, `tury` (liczba tur w `messages`), `wyciagnieto` (ostatnia tura części, które się
+        udały albo według modelu niczego nie ustalają; mniej niż `tury` = reszta czeka na następną próbę) i `blad`:
+        „model” (nie odpowiedział albo dysk odmówił zapisu), „tresc” (zły wyciąg) albo pusto. None, gdy w tej rozmowie
+        nie ma czego wyciągać. Część zapisana tuż przed przerwaniem procesu nie idzie do modelu drugi raz (`odcisk`)."""
         if self._probna or _proba(sid, self._stan) or _czat_sesji(sid, self._stan)[0]:
             return None
         sk = self._sk()
@@ -2001,53 +2136,92 @@ class SkarbiecProvider(MemoryProvider):
                                 idx = wiadomosci[-i-1]
                                 messages[idx] = dict(messages[idx], author_is_bot=True)
         czesci, tury, nowe = _zapis_rozmowy(messages, self._agent, od_tury, czasy)
-        if not _dosc_tresci(nowe) or sum(len(c["zapis"]) for c in czesci) < 200:
+        lib, wy = _lib(), _wyciagi()
+        # krótka rozmowa też ustala („kurier to InPost”, „magazyn w Opolu”); odpadają same powitania, pytania i prośby
+        if not _dosc_tresci(nowe) or (sum(len(c["zapis"]) for c in czesci) < 200 and not any(
+                wy.fakt_i_prosba(lib, t, wy.MIN_ZNAKOW_FAKTU_Z_LICZBA)[0] for t in nowe)):
             return None
-        lib = _lib()
         skrot = hashlib.sha256(sid.encode("utf-8")).hexdigest()[:10]
-        wynik: Dict[str, Any] = {"zrodla": [], "wyciagi": [], "tury": tury, "wyciagnieto": od_tury}
-        system = WYCIAG_SYSTEM
-        if _tematy().angielski(sk):
-            system = system.replace("po polsku, zwięźle", "po angielsku, zwięźle") + "\nKeep the section names. Write all summaries in English; quote the original words."
+        wynik: Dict[str, Any] = {"zrodla": [], "wyciagi": [], "tury": tury, "wyciagnieto": od_tury, "blad": ""}
+        en = _tematy().angielski(sk)
+        system = WYCIAG_SYSTEM + (wy.PO_ANGIELSKU if en else "")
         for c in czesci:
             data = c["data"] or lib.dzis()
-            try:
-                for _ in range(PROBY_PUSTEJ_ODPOWIEDZI):
-                    wyciag = (self._model(system, f"Agent: {self._agent}. Powód: {powod}. Data wyciągu: {data}.\n\nZAPIS ROZMOWY:\n{c['zapis']}") or "").strip()
-                    if wyciag:
-                        break
-            except Exception as e:
-                logger.warning("jarvo-wiedza: wyciąg nieudany (%s, tury %d–%d): %s", powod, c["od"], c["do"], e)
-                break
-            if not wyciag or len(wyciag) < 40 or lib.zawiera_sekret(wyciag):
-                break
-            domyslny = f"rozmowa {self._agent} {data}"
-            tytul, tresc = _tytul_z_wyciagu(wyciag, domyslny)
-            tresc = _kontrola_decyzji(tresc, c["wiadomosci"])
-            tresc = _kontrola_zasad(tresc, c["wiadomosci"])
-            if not tresc:
-                break
-            rel_zrodlo = f"zrodla/rozmowy/{data}-{self._agent}-s{skrot}-t{c['od']}-{lib.slug_ascii(tytul, 30)}"
+            odcisk = hashlib.sha256(c["zapis"].encode("utf-8")).hexdigest()[:16]
+            poczatek = f"{data}-{self._agent}-s{skrot}-t{c['od']}-"
+            gotowy = self._gotowe_zrodlo(sk, poczatek, odcisk)
+            if gotowy:
+                rel_zrodlo, tytul, tresc = gotowy
+            else:
+                try:
+                    for _ in range(PROBY_PUSTEJ_ODPOWIEDZI):
+                        wyciag = (self._model(system, f"Agent: {self._agent}. Powód: {powod}. Data wyciągu: {data}.\n\nZAPIS ROZMOWY:\n{c['zapis']}") or "").strip()
+                        if wyciag:
+                            break
+                except Exception as e:
+                    logger.warning("jarvo-wiedza: wyciąg nieudany (%s, tury %d–%d): %s", powod, c["od"], c["do"], e)
+                    wynik["blad"] = "model"
+                    break
+                if not wyciag:
+                    logger.warning("jarvo-wiedza: wyciąg nieudany (%s, tury %d–%d): pusta odpowiedź modelu", powod, c["od"], c["do"])
+                    wynik["blad"] = "model"
+                    break
+                if wy.BRAK_USTALEN.match(wyciag) and "\n- " not in wyciag:      # same prośby albo pogawędka: przejrzane
+                    wynik["wyciagnieto"] = c["do"]
+                    continue
+                wyciag = wy.bez_sekretow(wyciag, lambda l: lib.zawiera_sekret(l) or _poufne(l))
+                if len(wyciag) < 40 or lib.zawiera_sekret(wyciag):
+                    wynik["blad"] = "tresc"
+                    break
+                tytul, tresc = _tytul_z_wyciagu(wyciag, f"{wy.ROZMOWA[en]} {self._agent} {data}")
+                tresc = _kontrola_decyzji(wy.w_jezyku(tresc, en), c["wiadomosci"], en)
+                tresc = _kontrola_zasad(tresc, c["wiadomosci"], en)
+                if not any(l.strip() and not l.startswith("## ") for l in tresc.splitlines()):      # były w nim same prośby
+                    wynik["wyciagnieto"] = c["do"]
+                    continue
+                rel_zrodlo = f"zrodla/rozmowy/{poczatek}{lib.slug_ascii(tytul, 30)}"
+                if sk.istnieje(rel_zrodlo):          # ta sama sesja liczona od nowa po jej końcu: inna rozmowa, inny plik
+                    rel_zrodlo += f"-{odcisk[:6]}"
             skad = f"data wyciągu: {data}, identyfikator sesji, to nie data: {sid}"
             fm = {"typ": "zrodlo", "tagi": ["rozmowa", self._agent], "utworzono": lib.dzis(), "zmieniono": lib.dzis(), "status": "aktualna",
-                  "zrodlo": f"{skad} ({self._platforma or 'czat'}, {powod}, tury {c['od']}–{c['do']})", "agent": self._agent}
+                  "zrodlo": f"{skad} ({self._platforma or 'czat'}, {powod}, tury {c['od']}–{c['do']})", "agent": self._agent,
+                  "odcisk": odcisk}
             try:
-                with self._lock:
-                    sk.zapisz_plik(rel_zrodlo, lib.sklej(fm, f"# Wyciąg z rozmowy: {tytul}\n\n{tresc}\n"))
-                    lib.zapisz_szkic(sk, "rozmowa", tytul, tresc, rel_zrodlo, self._agent, ["rozmowa"], skad=f"{skad} ({powod})",
-                                     marka=self._moja_marka())
+                if not gotowy:
+                    sk.zapisz_plik(rel_zrodlo, lib.sklej(fm, f"# {wy.NAGLOWEK[en]}: {tytul}\n\n{tresc}\n"))
+                lib.zapisz_szkic(sk, "rozmowa", tytul, tresc, rel_zrodlo, self._agent, ["rozmowa"], skad=f"{skad} ({powod})",
+                                 marka=self._moja_marka())
             except ValueError as e:
                 logger.info("jarvo-wiedza: szkic odrzucony: %s", e)
+                wynik["blad"] = "tresc"
+                break
+            except OSError as e:
+                logger.warning("jarvo-wiedza: wyciąg niezapisany (%s, tury %d–%d): %s", powod, c["od"], c["do"], type(e).__name__)
+                wynik["blad"] = "model"
                 break
             wynik["zrodla"].append(rel_zrodlo)
             wynik["wyciagi"].append(tresc)
             wynik["wyciagnieto"] = c["do"]
-        return wynik if wynik["zrodla"] else None
+        return wynik
+
+    @staticmethod
+    def _gotowe_zrodlo(sk, poczatek: str, odcisk: str) -> Optional[tuple]:
+        """(ścieżka, tytuł, treść) wyciągu z dokładnie tej części rozmowy, który zdążył się zapisać, zanim przerwany
+        proces oznaczył jej tury w buforze; None, gdy go nie ma."""
+        for plik in sorted((sk.root / "zrodla/rozmowy").glob(f"{poczatek}*.md")):
+            try:
+                n = sk.wczytaj(sk.rel(plik))
+            except (OSError, ValueError):
+                continue
+            if n.fm.get("odcisk") == odcisk:
+                return n.sciezka, n.tytul.partition(": ")[2] or n.tytul, re.sub(r"\A\s*# [^\n]*\n+", "", n.tresc).strip()
+        return None
 
 
 # ------------------------------------------------------------------------------------------------ kompilacja (harmonogram)
 
 _kompilacja_trwa = threading.Lock()      # jedna kompilacja z haka naraz w tym procesie (drugą i tak odbije blokada skarbca)
+_BLEDY_TIKU: set = set()                  # błędy harmonogramu już zapisane w logu (tik jest co 30 s)
 
 
 def polecenie_kompilacji(hermes_home: str) -> Optional[tuple[List[str], Dict[str, str], Optional[str]]]:
@@ -2080,6 +2254,8 @@ def _kompiluj_w_tle(argv: List[str], env: Dict[str, str], cwd: Optional[str]) ->
         if r.returncode:
             ogon = (r.stderr.strip().splitlines() or [f"kod {r.returncode}"])[-1]
             logger.warning("jarvo-wiedza: kompilacja (harmonogram) nieudana: %s", ogon[:300])
+        elif isinstance(raport, dict) and raport.get("przerwana"):
+            logger.warning("jarvo-wiedza: kompilacja (harmonogram) przerwana, szkice czekają: %s", raport["przerwana"])
         elif isinstance(raport, dict) and raport.get("szkice") and not raport.get("zablokowana"):
             logger.info("jarvo-wiedza: kompilacja (harmonogram): %s szkiców → %s nowych, %s aktualizacji, %s sprzecznych, "
                         "%s odrzuconych, %s błędów", raport["szkice"], raport.get("nowe"), raport.get("aktualizacje"),
@@ -2109,13 +2285,17 @@ def tik_kompilacji(**_kwargs) -> None:
             _kompilacja_trwa.release()
             raise
     except Exception as e:                       # hak nie może psuć tiku dyspozytora
-        logger.debug("jarvo-wiedza: harmonogram kompilacji: %s", e)
+        opis = f"{type(e).__name__}: {e}"[:200]
+        if opis not in _BLEDY_TIKU and len(_BLEDY_TIKU) < 100:
+            _BLEDY_TIKU.add(opis)
+            logger.warning("jarvo-wiedza: harmonogram kompilacji: %s", opis)
 
 
 # ------------------------------------------------------------------------------------------------ hak kanbana
 
 def karta_zamknieta(task_id: str = "", profile_name: str = "", board: str = "", assignee: str = "", run_id=None, summary: str = "", **kwargs) -> None:
-    """Zamknięta karta: raporty z out/ do zrodla/karty/ i szkic w skrzynce (0 tokenów). Błędy nigdy nie psują karty."""
+    """Zamknięta karta: raporty z out/ do zrodla/karty/ i szkic w skrzynce (0 tokenów). Raport i zdanie z hasłem albo
+    kluczem zostają w karcie: skarbiec czytają wszyscy agenci. Błędy nigdy nie psują karty."""
     try:
         try:
             from hermes_constants import get_hermes_home
@@ -2133,29 +2313,43 @@ def karta_zamknieta(task_id: str = "", profile_name: str = "", board: str = "", 
             return
         agent = assignee or profile_name or "agent"
         tytul = (karta.get("title") or f"karta {task_id}").strip()
-        pliki = []
+        if lib.zawiera_sekret(tytul):
+            tytul = f"karta {task_id}"
+        pliki, tajne = [], 0
         ws = karta.get("workspace_path")
         if ws and Path(ws).is_dir():
             out = Path(ws) / "out"
-            for p in sorted(out.rglob("*.md"))[:5] if out.is_dir() else []:
-                if p.stat().st_size > 200_000:
+            raporty = [p for p in sorted(out.rglob("*.md")) if not p.is_symlink()] if out.is_dir() else []
+            for p in raporty[:5]:
+                try:
+                    if p.stat().st_size > 200_000:
+                        continue
+                    raport = p.read_text(encoding="utf-8", errors="replace")
+                except OSError as e:                      # jeden nieczytelny raport nie zabiera szkicu karty
+                    logger.warning("jarvo-wiedza: raport karty %s nieczytelny: %s", task_id, type(e).__name__)
+                    continue
+                if lib.zawiera_sekret(raport):
+                    tajne += 1
                     continue
                 cel = f"zrodla/karty/{lib.dzis()}-{task_id}-{lib.slug_ascii(p.stem, 30)}"
-                shutil.copy2(p, sk.plik(cel))
+                if cel in pliki:                          # ta sama nazwa w dwóch katalogach
+                    cel += f"-{len(pliki) + 1}"
+                sk.zapisz_plik(cel, raport)               # dokładnie ta treść, którą sprawdziliśmy
                 pliki.append(cel)
+        zdania = [f"{nazwa}: {' '.join(str(t).split())}" for nazwa, t in
+                  (("Podsumowanie", summary), ("Wynik", karta.get("result"))) if t]
+        jawne = [z[:1500] for z in zdania if not lib.zawiera_sekret(z)]
+        tajne += len(zdania) - len(jawne)
         tresc = "\n".join(x for x in (
-            f"**Zamknięta karta `{task_id}` agenta `{agent}`: {tytul}.**",
-            f"Podsumowanie: {' '.join(str(summary).split())[:1500]}" if summary else "",
-            f"Wynik: {' '.join(str(karta.get('result') or '').split())[:1500]}" if karta.get("result") else "",
+            f"**Zamknięta karta `{task_id}` agenta `{agent}`: {tytul}.**", *jawne,
             ("Raporty: " + ", ".join(f"[[{p}]]" for p in pliki)) if pliki else "",
             f"Katalog roboczy: `{ws}`" if ws else "",
+            f"Pominięte, bo są w nich dane logowania (zostają w karcie): {tajne}." if tajne else "",
         ) if x)
-        if lib.zawiera_sekret(tresc):
-            return
         lib.zapisz_szkic(sk, "projekt", f"Karta: {tytul[:60]}", tresc, f"karta {task_id}", agent, ["karta"], skad=f"kanban {board or ''} {run_id or ''}".strip(),
                          marka=_marka(lib.meta_agentow(stan), agent))
     except Exception as e:
-        logger.debug("jarvo-wiedza: hak karty %s: %s", task_id, e)
+        logger.warning("jarvo-wiedza: szkic karty %s niezapisany: %s: %s", task_id, type(e).__name__, e)
 
 
 def _karta_z_bazy(db: Path, task_id: str) -> Dict[str, Any]:

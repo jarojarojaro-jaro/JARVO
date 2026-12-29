@@ -146,3 +146,78 @@ def test_kroki_instalatora_maja_tlumaczenie():
 
 def test_tlumaczenia_bez_polskich_liter():
     assert [en for _, en in angielski.TEKSTY if PL.search(en)] == []
+
+
+@pytest.mark.parametrize("system", ["linux", "macos", "windows"])
+def test_uwaga_o_autostarcie_podaje_powod(monkeypatch, system):
+    """Powód bywa kilkoma zdaniami z nawiasem w środku: wzór kończył go na pierwszym „). ” i powód ginął."""
+    from jarvo import autostart, instalator
+    monkeypatch.setattr(instalator, "WINDOWS", system == "windows")
+    monkeypatch.setattr(instalator, "MACOS", system == "macos")
+    powod = str(autostart._bez_busa("Failed to connect to bus: No medium found"))[:300]
+    for start in (True, False):
+        en = angielski.przetlumacz(f"Uwaga: autostart nie działa ({powod}). {instalator.rada_autostartu(start)}")
+        assert "Failed to connect to bus: No medium found" in en and "no systemd user services" in en, en
+        assert angielski.W_DZIENNIKU not in en and "jarvo up" in en
+
+
+@pytest.mark.parametrize("system", ["linux", "macos", "windows"])
+def test_wiersz_polecen_ma_pelna_sciezke(monkeypatch, tmp_path, system):
+    """Bootstrap odsyła do ścieżki z wiersza „Commands”."""
+    from jarvo import instalator, sciezki
+    monkeypatch.setattr(instalator, "WINDOWS", system == "windows")
+    monkeypatch.setattr(instalator, "MACOS", system == "macos")
+    i = instalator._Instalacja.__new__(instalator._Instalacja)
+    i.u, i.cel_polecenia = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "j")}), tmp_path / "Mój dom" / "jarvo"
+    i.ot = instalator.Otoczenie(env={"PATH": ""})
+    for bez_path in (False, True):
+        i.bez_path = bez_path
+        en = angielski.przetlumacz(i._polecenia())
+        assert en.startswith("Commands: jarvo panel, jarvo status, jarvo doctor, jarvo chat --profil default (")
+        assert (instalator.ODSWIEZ_PATH_PS if system == "windows" and not bez_path else str(i.cel_polecenia)) in en
+        assert not PL.search(en.replace(str(tmp_path), "").replace("Mój dom", ""))
+    i.bez_path, i.ot.env["PATH"] = False, str(i.cel_polecenia.parent)
+    assert "work in this terminal" in angielski.przetlumacz(i._polecenia())
+
+
+def test_nazwy_plikow_i_wyjscie_programow_bez_zmian(tmp_path):
+    from jarvo import instalator, sciezki
+    u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "j")})
+    u.root.mkdir()
+    (u.root / "zdjęcia z wakacji.jpg").write_bytes(b"x")
+    en = angielski.przetlumacz(instalator.korzen_nieosobny(u))
+    assert "has files that are not Jarvo's" in en and "zdjęcia z wakacji.jpg" in en
+    wyjscie = r"error: failed to access C:\Users\Jan Łukasz Nowak\Jarvo\uv: Odmowa dostępu"
+    en = angielski.przetlumacz(f"Hermes: `uv sync` nie przeszedł (kod 2). Menedżer sprawdza sumy. Ostatnie linie:\n    {wyjscie}")
+    assert en.startswith("Hermes: `uv sync` failed (code 2)") and wyjscie in en
+
+
+def test_zajety_port_i_brak_miejsca_po_angielsku_z_danymi(tmp_path):
+    from types import SimpleNamespace
+
+    from jarvo import instalator, sciezki
+    kto = angielski.przetlumacz(instalator.opis_obcego_portu(9119, "program, który nie odpowiada jak panel Hermesa (HTTP 404)",
+                                                             SimpleNamespace(sluchacz=lambda _p: (77, "nginx"))))
+    assert "9119" in kto and "nginx" in kto and "77" in kto and "JARVO_PANEL_PORT" in kto and not PL.search(kto)
+    u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "j")})
+    u.program.mkdir(parents=True)
+    (u.program / "current.json").write_text("{}", encoding="utf-8")
+    brak = [{"punkt": "/mnt/dysk", "dysk": 1, "wolne": 10 ** 9, "potrzeba": 5 * 10 ** 9, "zostaje": 3 * 10 ** 9}]
+    en = angielski.przetlumacz(instalator.komunikat_braku_miejsca(u, REPO, "linux-x64", brak, None))
+    assert "/mnt/dysk" in en and "1,0" in en and "5,0" in en and not PL.search(en) and angielski.W_DZIENNIKU not in en
+
+
+@pytest.mark.skipif(angielski.os.name == "nt", reason="ścieżka macOS na POSIX")
+@pytest.mark.parametrize("wyjscie,jezyk", [('(\n    "pl-PL",\n    "en-PL"\n)\n', "pl"), ('(\n    "en-US",\n    "pl-PL"\n)\n', "en"),
+                                           ("", "en")])
+def test_jezyk_maca_z_pierwszego_jezyka_systemu(monkeypatch, wyjscie, jezyk):
+    from types import SimpleNamespace
+    monkeypatch.delenv("JARVO_JEZYK", raising=False)
+    monkeypatch.setenv("LANG", "pl_PL.UTF-8" if jezyk == "en" else "en_US.UTF-8")          # na Macu się nie liczy
+    monkeypatch.setattr(angielski.sys, "platform", "darwin")
+    monkeypatch.setattr(angielski.subprocess, "run", lambda *_a, **_k: SimpleNamespace(stdout=wyjscie))
+    angielski._systemu.cache_clear()
+    try:
+        assert angielski.jezyk() == jezyk
+    finally:
+        angielski._systemu.cache_clear()

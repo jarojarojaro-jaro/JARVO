@@ -373,13 +373,28 @@ def _node_ma(*paczki: str) -> bool:
 def test_kadry_z_ios_w_prawdziwej_przegladarce(app, monkeypatch, capsys):  # noqa: F811
     monkeypatch.setenv("CHROME_PATH", os.environ.get("CHROME_PATH") or os.environ["CHROME"])
     ml.zapisz(app / "out/sklep/zrzuty.yaml", "kadry:\n  - {trasa: /, naglowek: Wizyta w 30 sekund}\n  - {trasa: /oferta, naglowek: Oferta}\n")
-    for t in ("start", "oferta"):
-        png(app / "out/jakosc/ios" / f"jasny-{t}.png", 660, 1434)
+    # Dwa różne ekrany. Sam rozmiar planszy nie wykrywa zniknięcia lub zamiany obrazków.
+    surowe = app / "out/jakosc/ios"
+    surowe.mkdir(parents=True, exist_ok=True)
+    kolory = [[24, 132, 197], [123, 191, 61]]
+    subprocess.run(["node", "-e", """
+      const sharp = require('sharp'), path = require('node:path');
+      Promise.all(JSON.parse(process.argv[2]).map(([r,g,b], i) =>
+        sharp({create:{width:660,height:1434,channels:3,background:{r,g,b}}})
+          .png().toFile(path.join(process.argv[1], i ? 'jasny-oferta.png' : 'jasny-start.png'))));
+    """, str(surowe), json.dumps(kolory)], check=True, cwd=SKRYPTY)
     assert pakiet.main(["zrzuty", str(app), "--zrodlo", "ios"]) == 0, capsys.readouterr().err
     kadr = app / "out/sklep/apple/pl-PL/ios-6.9/01.png"
     o = ml.obraz(kadr)
     assert (o["typ"], o["szer"], o["wys"], o["alfa"]) == ("png", 1320, 2868, False) and o["bajty"] > 15_000
     assert sorted(p.name for p in kadr.parent.iterdir()) == ["01.png", "02.png"]
+    odczyt = subprocess.run(["node", "-e", """
+      const sharp = require('sharp');
+      Promise.all(process.argv.slice(1).map(async p => [...await sharp(p)
+        .extract({left:660,top:1434,width:1,height:1}).removeAlpha().raw().toBuffer()]))
+        .then(x => console.log(JSON.stringify(x)));
+    """, str(kadr), str(kadr.with_name('02.png'))], cwd=SKRYPTY, capture_output=True, check=True)
+    assert json.loads(odczyt.stdout) == kolory
     if os.environ.get("KADR_WYNIK"):
         shutil.copyfile(kadr, os.environ["KADR_WYNIK"])
 

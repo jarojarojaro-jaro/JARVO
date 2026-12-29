@@ -269,16 +269,19 @@ function WiadomoscAgenta({ x, ctx, ostatniaPrzebiegu, tak }) {
 function ZgodaPoKoncu({ pid, ctx }) {
   const p = useSklep((s) => s.przebiegi[pid]);
   const z = p && (p.zgoda_wygasla || (p.zgoda && p.zgoda.wygasla ? p.zgoda : null));
-  if (z) return html`<${ZgodaWygasla} p=${p} z=${z} ctx=${ctx}/>`;
-  return p && p.zgoda_odp ? html`<${ZgodaOdpowiedz} odp=${p.zgoda_odp} pid=${pid}/>` : null;
+  if (z) return html`<${React.Fragment}>${wGrupie(p) && html`<${ZgodaOdpowiedzi} lista=${p.zgoda_odp}/>`}
+    <${ZgodaWygasla} p=${p} z=${z} ctx=${ctx}/></${React.Fragment}>`;
+  return p && p.zgoda_odp ? html`<${ZgodaOdpowiedzi} lista=${p.zgoda_odp}/>` : null;
 }
 
 // po „Zezwól” albo „Odmów” karta znika, a zostaje jedna spokojna linia z tym, co się stało
-// (tabIndex -1: po kliknięciu w karcie fokus przechodzi tutaj, a nie na <body>)
-function ZgodaOdpowiedz({ odp, pid }) {
+// (tabIndex -1: po kliknięciu w karcie fokus przechodzi tutaj, a nie na <body>); przy prośbach naraz mówi, na co
+const wGrupie = (p) => (p.zgoda_odp || []).some((o) => o.inne);
+const ZgodaOdpowiedzi = ({ lista }) => lista.map((o) => html`<${ZgodaOdpowiedz} key=${o.request_id} odp=${o}/>`);
+function ZgodaOdpowiedz({ odp }) {
   const nie = odp.wybor === "deny";
-  return html`<p class=${cx("j-zgoda-po", nie && "is-nie")} data-wybor=${odp.wybor} data-zgoda-po=${pid} tabIndex="-1"><${Ikona} n=${nie ? "x" : "check"} r=${14}/>
-    <span>${nie ? T("zgoda.odp_nie") : T("zgoda.odp_tak", { wybor: T(`zgoda.w_${odp.wybor}`) })}</span></p>`;
+  return html`<p class=${cx("j-zgoda-po", nie && "is-nie")} data-wybor=${odp.wybor} data-zgoda-po=${odp.request_id} tabIndex="-1"><${Ikona} n=${nie ? "x" : "check"} r=${14}/>
+    <span>${nie ? T("zgoda.odp_nie") : T("zgoda.odp_tak", { wybor: T(`zgoda.w_${odp.wybor}`) })}${odp.czego ? ` · ${odp.czego.slice(0, 200)}` : ""}</span></p>`;
 }
 
 // ------------------------------------------------------------------------------------------------- kroki pracy
@@ -438,8 +441,7 @@ function DanePlatnosci({ d }) {
   return html`<dl class="j-tak-dl">${wiersze.filter(([, w]) => w).map(([k, w]) => html`<${React.Fragment} key=${k}><dt>${T(k)}</dt><dd>${w}</dd></${React.Fragment}>`)}</dl>`;
 }
 
-function Zgoda({ p }) {
-  const z = p.zgoda;
+function Zgoda({ p, z }) {
   const teraz = useTeraz(1000);
   const [wysylam, setWysylam] = useState(null);
   const [szczegolyOtwarte, setSzczegoly] = useState(false);
@@ -449,7 +451,7 @@ function Zgoda({ p }) {
   const odliczanie = Czas.odliczanie(z.wygasa_at, teraz);
   const odpowiedz = async (w) => {
     setWysylam(w);
-    try { await akcje.zgoda(p, w); } finally { setWysylam(null); }
+    try { await akcje.zgoda(p, z, w); } finally { setWysylam(null); }
   };
   // 29.11 właściciel: „krótkie streszczenie, co to robi, zdanie plus kod i tyle”: zdanie agenta przed krokiem (`co`),
   // bez niego zdanie o ryzyku; polecenie widać od razu, powód zgody (opis Hermesa, techniczny) tylko pod „Dlaczego pyta”
@@ -458,15 +460,15 @@ function Zgoda({ p }) {
   const wazna = Os.rodzajZgody(z), dane = Os.opisPlatnosci(z);
   const zdanie = wazna ? ryzyko : z.co || ryzyko;
   const szczegoly = !!z.opis;
-  return html`<div class="j-zgoda" role="group" aria-labelledby=${`${id}-q`}>
+  return html`<div class="j-zgoda" role="group" aria-labelledby=${`${id}-q ${id}-d`}>
     <p class="j-zgoda-h"><${Ikona} n="hand" r=${14}/><span>${T("zgoda.naglowek", { agent: nazwaAgenta(p.agent) })}</span>
       <span class="j-rozpych"></span>
       <span class=${cx("j-zgoda-czas", odliczanie.zostalo <= 10 && "is-malo")} role="timer" aria-live="off"
         title=${T("zgoda.czas_opis")}>${odliczanie.minelo ? T("zgoda.mija") : odliczanie.tekst}</span></p>
     <p class="j-zgoda-q" id=${`${id}-q`}>${zdanie}</p>
-    ${dane && html`<${DanePlatnosci} d=${dane}/>`}
+    ${dane && html`<div id=${`${id}-d`}><${DanePlatnosci} d=${dane}/></div>`}
     ${wazna && z.co && html`<p class="j-zgoda-p">${z.co}</p>`}
-    ${z.polecenie && html`<pre class="j-zgoda-pol"><code>${z.polecenie}</code></pre>`}
+    ${z.polecenie && html`<pre class="j-zgoda-pol" id=${dane ? undefined : `${id}-d`}><code>${z.polecenie}</code></pre>`}
     <div class="j-zgoda-b">
       ${widoczne.map((w, i) => html`<${Przycisk} key=${w} maly rodzaj=${w === "deny" ? "cichy" : i === 0 ? "mocny" : "zwykly"}
         disabled=${!!wysylam} onClick=${() => odpowiedz(w)}>${wysylam === w ? html`<${Spinner}/>` : null}${T(`zgoda.w_${w}`)}</${Przycisk}>`)}
@@ -691,9 +693,9 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
     ${tresc ? html`<${TrescMd} tekst=${tresc} zywy=${trwa} klasa="j-msg-t"/>`
       : oczekiwanie ? html`<p class="j-msg-meta" role="status">${oczekiwanie}</p>`
       : czekaNaSlowo ? html`<div class="j-pisze-wrap"><${Pisze}/>${postepCzytania && html`<p class="j-msg-meta j-czyta">${postepCzytania}</p>`}</div>` : null}
-    ${zgoda && html`<${Zgoda} key=${z.request_id} p=${p}/>`}
+    ${ostatni && p.zgoda_odp && (wGrupie(p) || (!zgoda && !wygasla)) && html`<${ZgodaOdpowiedzi} lista=${p.zgoda_odp}/>`}
+    ${zgoda && Os.prosby(z).map((x) => html`<${Zgoda} key=${x.request_id} p=${p} z=${x}/>`)}
     ${wygasla && html`<${ZgodaWygasla} p=${p} z=${wygasla} ctx=${ctx}/>`}
-    ${ostatni && !zgoda && !wygasla && p.zgoda_odp && html`<${ZgodaOdpowiedz} odp=${p.zgoda_odp} pid=${p.id}/>`}
     ${blad && html`<${BladPrzebiegu} p=${p}/>`}
     ${ostatni && html`<${MetaPrzebiegu} p=${p}/>`}
     ${ostatni && html`<${AkcjeWiadomosci} tekst=${tresc ? kopia : ""} agent=${ctx.rozmowca ? null : p.agent} watek=${ctx.watek} koordynator=${ctx.koordynator}/>`}

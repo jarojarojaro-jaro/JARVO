@@ -60,7 +60,7 @@
   # Jezyk komputera, jak w jarvo/angielski.py: JARVO_JEZYK=pl|en albo jezyk Windows uzytkownika.
   # Kazdy tekst dla czlowieka to para: po polsku, po angielsku.
   function JarvoTekst([string]$Pl, [string]$En) {
-    $jezyk = [string]$env:JARVO_JEZYK
+    $jezyk = ([string]$env:JARVO_JEZYK).Trim()
     if (@('pl', 'en') -notcontains $jezyk) { $jezyk = [Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName }
     if ($jezyk -eq 'pl' -or -not $En) { return $Pl }
     return $En

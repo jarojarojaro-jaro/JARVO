@@ -8,6 +8,7 @@ inert poza korzeniem aplikacji). Do tego restart dashboardu z limitem timeout-ki
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -180,6 +181,13 @@ def test_lekki_start_zabiera_pakiet_hermesa_z_glowy_a_zostawia_go_innym_stronom(
     for link in ("/assets/react-vendor-1a2b3c.js", "/assets/index-bw.css", "fonts.gstatic.com", "fonts.googleapis.com/css2"):
         assert znaczniki.count(link) == 1
     assert 'w.__JARVO_REACT__ = b + "/assets/react-vendor-1a2b3c.js";' in skrypt
+    # serwer dalej dopisuje token sesji, i to przed skryptem, który o niego pyta
+    spec = importlib.util.spec_from_file_location("siec_powloki", REPO / "hq" / "plugin" / "siec.py")
+    siec = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(siec)
+    hermes = html.replace("</head>", '<script>window.__HERMES_BASE_PATH__="";window.__HERMES_AUTH_REQUIRED__=false;</script></head>', 1)
+    z_kluczem = siec.z_kluczem_sesji(hermes.encode(), "k1").decode()
+    assert 0 < z_kluczem.index('window.__HERMES_SESSION_TOKEN__="k1"') < z_kluczem.index('id="jarvo-lekki"')
     # druga łatka niczego nie zmienia
     r = _patch(tmp_path)
     assert r.returncode == 0 and (web / "index.html").read_text(encoding="utf-8") == html

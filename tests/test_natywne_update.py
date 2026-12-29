@@ -2524,3 +2524,15 @@ def test_odinstalowanie_ctrl_c_przy_pytaniu_i_w_polowie(tmp_path, dom, monkeypat
     assert "Uruchom jarvo uninstall jeszcze raz" in log[-1]
     kod, raport, log2 = _odinstaluj(u, ot, _zaplecze(), tak=True)
     assert kod == 0 and raport["wynik"] == "odinstalowane" and not u.program.exists(), log2
+
+
+@pytest.mark.skipif(WINDOWS or getattr(os, "geteuid", lambda: 1)() == 0, reason="prawa pliku nie dotyczą roota i Windows")
+def test_usun_drzewo_z_nieczytelnym_katalogiem_i_plikiem(tmp_path):
+    k = tmp_path / "0.1.0.stary-1"
+    (k / "zamkniety" / "glebiej").mkdir(parents=True)
+    (k / "zamkniety" / "glebiej" / "plik").write_text("x", encoding="utf-8")
+    (k / "tajny").write_text("x", encoding="utf-8")
+    (k / "tajny").chmod(0)
+    (k / "zamkniety" / "glebiej").chmod(0)
+    (k / "zamkniety").chmod(0)
+    assert instalator.usun_drzewo(k) == [] and not k.exists()

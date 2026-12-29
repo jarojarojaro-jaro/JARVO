@@ -133,3 +133,37 @@ def test_pid_uslugi(korzen):
     assert kanal.pid_uslugi(korzen) == 1234
     p.write_text("zepsute", encoding="utf-8")
     assert kanal.pid_uslugi(korzen) is None
+
+
+@pytest.mark.posix_only
+def test_klient_z_innym_katalogiem_tymczasowym_trafia_do_dzialajacej_uslugi(korzen, monkeypatch, tmp_path):
+    """Usługa i panel miały różny TMPDIR (w panelu katalog, którego nie ma), a długi korzeń kładzie gniazdo w katalogu
+    tymczasowym: panel i `jarvo komputer` zgłaszały działający Komputer jako wyłączony."""
+    from jarvo import komputer as jk
+    from jarvo import sciezki
+    from test_komputer_sciezki import _modul
+    wtyczka = _modul("jarvo_test_wtyczka_tmpdir", REPO / "komputer" / "plugin" / "__init__.py")
+    root, tmp_uslugi = korzen / ("k" * 110), korzen / "tmp"
+    kanal.katalog_stanu(root).mkdir(parents=True)
+    tmp_uslugi.mkdir()
+
+    def srodowisko(tmpdir) -> None:
+        monkeypatch.setenv("TMPDIR", str(tmpdir))
+        monkeypatch.setattr(tempfile, "tempdir", None)             # każdy proces liczy katalog tymczasowy od nowa
+    srodowisko(tmp_uslugi)
+    adres = kanal.adres_uslugi(root, "ster")
+    assert adres.startswith(str(tmp_uslugi))
+    srv = kanal.Serwer(adres, _echo_json, "ster").start()
+    plik = kanal.katalog_stanu(root) / "usluga.json"
+    plik.write_text(json.dumps({"pid": os.getpid(), "ster": adres}), encoding="utf-8")
+    try:
+        srodowisko("/nie/ma/takiego/katalogu")
+        assert kanal.adres_uslugi(root, "ster") != adres            # sam klient szukałby gdzie indziej
+        assert kanal.adres(root, "ster") == adres == wtyczka.adres_natywny(str(root))
+        u = sciezki.Uklad(root=root, program=root, dane=root, stan=root / "stan", logi=root, cache=root, build=root)
+        assert jk.dziala(u)["ok"]
+        for obcy in ("/tmp/inny/ster.sock", "ster.sock", str(plik), 7, None):
+            plik.write_text(json.dumps({"pid": os.getpid(), "ster": obcy}), encoding="utf-8")
+            assert kanal.adres(root, "ster") == kanal.adres_uslugi(root, "ster") == wtyczka.adres_natywny(str(root))
+    finally:
+        srv.zamknij()

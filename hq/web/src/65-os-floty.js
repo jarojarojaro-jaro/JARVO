@@ -278,11 +278,11 @@ const osfSlowo = (znane, przedrostek, v) => (znane.includes(v) ? T(`${przedroste
 // pełne wpisy w pamięci karty po id: ponowne rozwinięcie niezmienionego wpisu rysuje się od razu i bez zapytania
 const OSF_PELNE = new Map();
 
-// Odwołanie zadania z listy zadań (plan naprawy 1.3): karta w toku albo z pytaniem ma w rozwinięciu „Odwołaj zadanie”.
+// Odwołanie zadania z listy zadań (plan naprawy 1.3): karta, która czeka, jest w toku albo z pytaniem, ma w rozwinięciu „Odwołaj zadanie”.
 // Drugi klik w tym samym miejscu („Na pewno odwołać?”, najwcześniej po 0,5 s, żeby podwójny klik nie potwierdzał)
 // woła POST /flota/os/{id}/odwolaj (to samo co `jarvo flota stop`); wynik albo błąd zostaje w wierszu, także gdy
 // strumień zmieni już stan wpisu. Żywe procesy albo odmowa listy zadań: przycisk zostaje do ponowienia.
-const osfDoOdwolania = (w) => !!w && osfAktywny(w) && /^k:t_[0-9a-f]{4,32}$/.test(w.id || "")
+const osfDoOdwolania = (w) => !!w && (osfAktywny(w) || w.stan === "czeka") && /^k:t_[0-9a-f]{2,32}$/.test(w.id || "")
   && (!w.rodzaj || w.rodzaj === "karta");
 function osfWynikOdwolania(o) {
   const n = (o && o.zatrzymane) || 0, zywe = ((o && o.zywe) || []).length;

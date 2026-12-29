@@ -56,5 +56,27 @@ def test_wolanie_funkcji_ktorej_nie_ma_w_module_repo(tmp_path, monkeypatch):
     assert bledy == ["pakiet/a.py:8: `sciezki.domyslny_korzen` nie istnieje w pakiet/sciezki.py"], bledy
 
 
+def test_sierota_to_nie_rejestracja_ani_import_pod_inna_nazwa(tmp_path):
+    repo = _repo(tmp_path, {
+        'jarvo/modul.py': 'def _sierota(): pass\ndef _wywolana(): pass\n@trasa\nasync def _odbior(): pass\n',
+        'jarvo/klient.py': 'from .modul import _wywolana as rob\nrob()\n',
+    })
+    bledy = wolania.sprawdz(repo)
+    assert len(bledy) == 1 and 'jarvo/modul.py:1' in bledy[0] and '_sierota' in bledy[0]
+
+
+def test_nieuzywana_paczka_nie_przechodzi_dzieki_plikowi_blokady_ani_podobnej_nazwie(tmp_path):
+    repo = _repo(tmp_path, {
+        'infra/node/package.json': '{"dependencies":{"abc":"1","xyz":"1","@x/proba":"2"}}',
+        'infra/node/package-lock.json': '{"abc":"1"}',
+        'infra/python/requirements-tools.txt': 'pierwszy-model[cpu]==1.0\nporzucona==2.0\n',
+        'infra/bin/mowa': '#!/usr/bin/python3\nimport pierwszy_model\n',
+        'profiles/agent/scripts/skrypt.cjs': 'require("abc-plus"); require("@x/proba");',
+        'shared/skills/film/SKILL.md': 'Wykonaj `xyz plik`.',
+    })
+    bledy = wolania.sprawdz(repo)
+    assert len(bledy) == 2 and '`abc`' in bledy[0] and '`porzucona`' in bledy[1]
+
+
 def test_repo_nie_wola_nieistniejacych_nazw():
     assert wolania.sprawdz() == []

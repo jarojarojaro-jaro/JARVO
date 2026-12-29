@@ -61,9 +61,70 @@ class Brama108(atrapa_bramy.AtrapaBramy):
         return status, odp, naglowki
 
 
+class BramaNaraz(Brama108):
+    """`[naraz]`: dwa wywołania z jednej wiadomości modelu pytają jednocześnie. Każde czeka na swój numer, wykonuje się
+    zaraz po swojej zgodzie i daje zdarzenie pracy, gdy drugie dalej czeka."""
+    naraz = [("120 zł, Młyn Kaszuby", ZAPLATA),
+             ("80 zł, Piekarnia Hel", ZAPLATA.replace("120 zł", "80 zł").replace("Młyn Kaszuby", "Piekarnia Hel"))]
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.wykonane: list[str] = []
+
+    async def _tura(self, p):
+        if "[naraz]" in self._tekst(p.wejscie)[0]:
+            p.naraz = {f"req_{i}_{p.id}": (opis, self.loop.create_future()) for i, (_, opis) in enumerate(self.naraz)}
+            p.status = "waiting_for_approval"
+            for rid in p.naraz:
+                p.kolejka.put_nowait({"event": "approval.request", "timestamp": time.time(), "naraz": self._naraz(p, rid)})
+            prace = asyncio.gather(*(self._wywolanie(p, rid, co) for rid, (co, _) in zip(p.naraz, self.naraz)))
+            stop = asyncio.ensure_future(p.stop.wait())
+            await asyncio.wait({prace, stop}, return_when=asyncio.FIRST_COMPLETED)
+            stop.cancel()
+            if p.stop.is_set():
+                prace.cancel()
+                await asyncio.gather(prace, return_exceptions=True)
+                self._koniec(p, "cancelled", interrupted=True)
+                return
+        await super()._tura(p)
+
+    async def _wywolanie(self, p, rid, co):
+        wybor = await p.naraz[rid][1]
+        p.kolejka.put_nowait({"event": "approval.settled", "timestamp": time.time(), "prompt_id": rid,
+                              "execution_generation": POKOLENIE})
+        if wybor == "once":
+            self.wykonane.append(co)
+        p.kolejka.put_nowait({"event": "tool.completed", "tool": "zaplac", "duration": 0.01, "error": False,
+                              "preview": "ok", "timestamp": time.time()})
+
+    @staticmethod
+    def _naraz(p, rid) -> dict:
+        return {"kind": "approval", "prompt_id": rid, "execution_generation": POKOLENIE, "description": p.naraz[rid][0],
+                "command": "<mcp__kasa__zaplac> (plugin approval rule)", "choices": ["once", "deny", "session", "always"]}
+
+    def _prosba(self, z):
+        return z.get("naraz") or super()._prosba(z)
+
+    async def _zadanie(self, metoda, sciezka, agent, dane, *reszta):
+        p = self.przebiegi.get(sciezka.split("/")[3]) if sciezka.startswith("/v1/runs/") else None
+        naraz = getattr(p, "naraz", None)
+        if naraz and sciezka.endswith("/approval"):
+            if dane["request_id"] not in naraz or naraz[dane["request_id"]][1].done():
+                return atrapa_bramy._blad(409, "approval_not_pending")
+            naraz[dane["request_id"]][1].set_result(dane["choice"])
+            return 200, {"ok": True}, {}
+        status, odp, naglowki = await super()._zadanie(metoda, sciezka, agent, dane, *reszta)
+        czekaja = [self._naraz(p, rid) for rid, (_, f) in (naraz or {}).items() if not f.done()]
+        if metoda == "GET" and czekaja:
+            odp |= {"status": "waiting_for_approval", "pending_controls": czekaja}
+        elif metoda == "GET" and naraz and odp["status"] == "waiting_for_approval":
+            odp["status"] = "running"
+        return status, odp, naglowki
+
+
 @pytest.fixture
 def swiat(tmp_path, monkeypatch):
-    monkeypatch.setattr(atrapa_bramy, "AtrapaBramy", Brama108)
+    monkeypatch.setattr(atrapa_bramy, "AtrapaBramy", BramaNaraz)
     s = T.Swiat(tmp_path)
     config = s.home / "profiles" / "test-e2e-a" / "config.yaml"
     config.write_text("model: x\napprovals:\n  timeout: 60\n", encoding="utf-8")
@@ -133,6 +194,97 @@ def test_ponowienie_po_zgubionej_odpowiedzi_nie_udaje_ze_czas_minal(swiat):
     assert r.status_code == 409 and r.json()["blad"]["kod"] == "decyzja_przyjeta"
     swiat.do_stanu(pid, "gotowe")
     assert swiat.brama.przebiegi[swiat.p(pid)["run_id"]].odpowiedz.count("zgoda:once") == 1
+
+
+# ------------------------------------------------------------------------------------- dwie prośby naraz
+
+(A, OPIS_A), (B, OPIS_B) = BramaNaraz.naraz
+
+
+def czekaja(swiat, pid, ile):
+    """{co: prośba} po opisie, gdy tura czeka na dokładnie `ile` odpowiedzi."""
+    def jest():
+        p = swiat.p(pid)
+        z = p.get("zgoda") or {}
+        lista = [{**z, "nastepne": None}, *({**x, "nastepne": None} for x in z.get("nastepne") or [])] \
+            if p["stan"] == "czeka_na_zgode" else []
+        return {{OPIS_A: A, OPIS_B: B}[x["opis"]]: x for x in lista} if len(lista) == ile else None
+    return T.czekaj(jest, 8, f"czekające prośby: {ile}")
+
+
+def naraz(swiat):
+    pid = swiat.nowy("@teste2ea [naraz] zapłać")["przebiegi"][0]["id"]
+    z = czekaja(swiat, pid, 2)
+    assert list(z) == [A, B] and all(x["request_id"] == f"req_{i}_{swiat.p(pid)['run_id']}" for i, x in enumerate(z.values()))
+    return pid, z
+
+
+def wyslane(swiat):
+    return [(d["cialo"]["request_id"], d["cialo"]["choice"]) for d in swiat.brama.dziennik if d["sciezka"].endswith("/approval")]
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("kolejnosc", [((A, "once"), (B, "deny")), ((B, "once"), (A, "deny")),
+                                       ((A, "deny"), (B, "once")), ((B, "once"), (A, "once"))])
+def test_dwie_prosby_naraz_rozliczaja_sie_osobno(swiat, kolejnosc, restart):
+    pid, z = naraz(swiat)
+    (x, wx), (y, wy) = kolejnosc
+    assert odpowiedz(swiat, pid, z[x], wx).status_code == 200
+    if restart:
+        swiat.restart()
+    time.sleep(0.5)                                     # wynik pierwszego i stan bramy nie zdejmują drugiej prośby
+    assert czekaja(swiat, pid, 1) == {y: z[y]}
+    inny = "deny" if wx == "once" else "once"           # drugi klik w rozstrzygniętą nie zmienia jej ani drugiej
+    assert odpowiedz(swiat, pid, z[x], inny).status_code == 409
+    assert odpowiedz(swiat, pid, z[y], wy).status_code == 200
+    swiat.do_stanu(pid, "gotowe")
+    assert wyslane(swiat) == [(z[x]["request_id"], wx), (z[y]["request_id"], wy)]
+    assert swiat.brama.wykonane == [co for co, w in kolejnosc if w == "once"]
+
+
+def test_dwie_prosby_naraz_zna_po_restarcie_ze_stanu_bramy(swiat):
+    pid, z = naraz(swiat)
+    swiat.sil.db.zmien_przebieg(pid, zgoda=None, stan="pracuje")
+    swiat.restart()
+    po = czekaja(swiat, pid, 2)
+    assert {k: x["request_id"] for k, x in po.items()} == {k: x["request_id"] for k, x in z.items()}
+    for co, wybor in ((B, "deny"), (A, "once")):
+        assert odpowiedz(swiat, pid, po[co], wybor).status_code == 200
+    swiat.do_stanu(pid, "gotowe")
+    assert swiat.brama.wykonane == [A]
+
+
+def test_ten_sam_klik_dwa_razy_przy_dwoch_prosbach(swiat):
+    """Ta sama decyzja z drugiego urządzenia to nadal jedna decyzja, a nie „czas minął”."""
+    pid, z = naraz(swiat)
+    assert [odpowiedz(swiat, pid, z[A], "once").status_code for _ in range(2)] == [200, 200]
+    r = odpowiedz(swiat, pid, z[A], "deny")
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "decyzja_przyjeta"
+    assert list(czekaja(swiat, pid, 1)) == [B] and wyslane(swiat) == [(z[A]["request_id"], "once")]
+    assert odpowiedz(swiat, pid, z[B], "deny").status_code == 200
+    swiat.do_stanu(pid, "gotowe")
+    assert swiat.brama.wykonane == [A]
+
+
+def test_wygasniecie_jednej_z_dwoch_zostawia_druga(swiat):
+    pid, z = naraz(swiat)
+    p = swiat.p(pid)
+    swiat.sil.db.zmien_przebieg(pid, zgoda={**p["zgoda"], "wygasa_at": time.time() - 1})
+    assert list(czekaja(swiat, pid, 1)) == [B]
+    ramki = [(t, d) for t, d in swiat.ramki("przebieg.zgoda") if d["id"] == pid]
+    assert ramki[-1][1]["zgoda"]["wygasla"] and ramki[-1][1]["zgoda"]["request_id"] == z[A]["request_id"]
+    r = odpowiedz(swiat, pid, z[A], "once")
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "zgoda_wygasla"
+    assert odpowiedz(swiat, pid, z[B], "once").status_code == 200
+    assert wyslane(swiat) == [(z[B]["request_id"], "once")]
+
+
+def test_stop_zdejmuje_obie_prosby(swiat):
+    pid, z = naraz(swiat)
+    assert swiat.k.post(f"{P}/przebiegi/{pid}/stop").status_code == 202
+    assert swiat.p(pid)["zgoda"] is None
+    assert [odpowiedz(swiat, pid, z[co], "once").status_code for co in (A, B)] == [409, 409]
+    assert wyslane(swiat) == [] and swiat.brama.wykonane == []
 
 
 # ------------------------------------------------------------------------------------- zgoda na płatność

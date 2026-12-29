@@ -31,6 +31,31 @@ function strefyUI(W, H, pf) {
 const strefyKolizja = (box, W, H, pf) => strefyUI(W, H, pf)
   .filter((s) => box.x0 < s.x1 && box.x1 > s.x0 && box.y0 < s.y1 && box.y1 > s.y0).map((s) => s.k);
 
+// Zapisy projektu idą jeden po drugim, bo podstawą następnego jest mtime poprzedniego. `zalegly()` wysyła zmianę,
+// na którą autozapis (1,2 s) jeszcze czeka: zamknięcie edytora gubiło ją, choć przycisk obiecuje zapis (audyt 24.12).
+// `naDysku` to projekt ostatnio wczytany albo zapisany: tylko inny obiekt jest zmianą (`zmiana`).
+function edZapis(wyslij, projRef, baseRef, dirtyRef) {
+  let ostatni = Promise.resolve(), naDysku = null;
+  const zapisz = (force, tylkoZmiana) => {
+    ostatni = ostatni.catch(() => {}).then(async () => {
+      if (tylkoZmiana && !dirtyRef.current) return;        // zrobił to zapis, na który ten czekał
+      const tresc = projRef.current;
+      naDysku = null;                                      // do odpowiedzi nie wiadomo, która wersja leży na dysku
+      const r = await wyslij(tresc, baseRef.current, force);
+      if (r && r.mtime) baseRef.current = r.mtime;
+      naDysku = tresc;
+      dirtyRef.current = projRef.current !== tresc;
+    });
+    return ostatni;
+  };
+  return {
+    teraz: (force) => zapisz(force),
+    zalegly: () => (dirtyRef.current ? zapisz(false, true) : null),
+    wczytany: (proj, mtime) => { naDysku = proj; baseRef.current = mtime; dirtyRef.current = false; },
+    zmiana: (proj) => { dirtyRef.current = proj !== naDysku; return dirtyRef.current; },
+  };
+}
+
 // Klip o innych proporcjach niż kadr: czarne pasy, rozmyte tło z tego samego ujęcia albo wypełnienie (przycięcie).
 const ED_FITS = [["contain", "Pasy", "Bars"], ["blur", "Rozmyte tło", "Blurred"], ["cover", "Wypełnij", "Fill"]];
 const ED_STYLES = [["shadow", "Cień", "Shadow"], ["box", "Tło", "Box"], ["outline", "Obrys", "Outline"], ["plain", "Zwykły", "Plain"]];
@@ -166,6 +191,7 @@ const typoTekst = (b) => b.slowa.map((w) => w.tekst).join(" ");
 // czas osi jak w CapCut: 00:05.20 (minuty zawsze dwucyfrowe, setne do precyzyjnego montażu)
 function edTC(s, fine = true) {
   s = Math.max(0, s || 0);
+  if (fine) s = Math.round(s * 100) / 100;          // przed podziałem na minuty: 59,996 s to 01:00.00, a nie 00:60.00
   const m = Math.floor(s / 60), r = s - m * 60;
   return `${String(m).padStart(2, "0")}:${fine ? r.toFixed(2).padStart(5, "0") : String(Math.floor(r)).padStart(2, "0")}`;
 }
@@ -186,11 +212,15 @@ const audioDur = (m) => m.out - m.in;
 const audioNaOsi = (m, tot) => Math.max(0, Math.min(audioDur(m), tot - m.start));   // eksport ucina muzykę na końcu filmu
 function fmtT(s, fine) {
   s = Math.max(0, s || 0);
+  if (fine) s = Math.round(s * 100) / 100;
   const m = Math.floor(s / 60), r = s - m * 60;
   return fine ? `${m}:${r.toFixed(2).padStart(5, "0")}` : `${m}:${String(Math.floor(r)).padStart(2, "0")}`;
 }
 const fmtSek = (d) => `${L(String(+(+d).toFixed(2)).replace(".", ","), String(+(+d).toFixed(2)))} s`;
 const trNazwa = (type) => { const r = ED_PRZEJSCIA.find(([k]) => k === type); return r ? L(r[1], r[2]) : type; };
+// Karaoke: czasy słów liczą się od początku napisu, więc początek przesunięty o `d` s (przycięcie, podział) je zabiera.
+// Słowa sprzed początku mają czas ujemny: wyciągnięcie napisu z powrotem w lewo oddaje im właściwy moment.
+const edSlowaOd = (words, d) => words.map(([a, b, ...w]) => [+(a - d).toFixed(3), +(b - d).toFixed(3), ...w]);
 function layoutClips(clips) {
   let t = 0;
   return clips.map((c) => { const s = t; t += clipDur(c); return { c, start: s, end: t }; });
@@ -199,30 +229,39 @@ function layoutClips(clips) {
 // i uwagi idą za materiałem, z którego pochodzą (czas źródła klipu), a muzyka i lektor przesuwają się o wycięty albo
 // wstawiony czas. Przy samym przestawieniu napis jedzie w całości z klipem, w którym leży, a audio stoi. Dźwięk
 // przypięty do obrazu (linked) idzie kawałkami za materiałem (przypiete).
-// Ta sama reguła w edytor.py remap_times (zmiany agenta przez projekt.py).
-function remapTimes(P0, P1) {
+// Ta sama reguła w edytor.py remap_times (zmiany agenta przez projekt.py). `rodzic` (id nowego klipu → id klipu, z którego
+// go wycięto) rozstrzyga, gdy ten sam fragment pliku jest na osi dwa razy.
+function remapTimes(P0, P1, rodzic = {}) {
   const L0 = layoutClips(P0.clips), L1 = layoutClips(P1.clips);
   const tot0 = L0.length ? L0[L0.length - 1].end : 0, tot1 = L1.length ? L1[L1.length - 1].end : 0;
   const ids0 = new Set(P0.clips.map((c) => c.id));
+  const nowyZ = (n, o) => !ids0.has(n.id) && (rodzic[n.id] || o.id) === o.id;
   const key = (c) => `${c.id}|${c.in}|${c.out}|${c.speed || 1}`;
   const reorder = P0.clips.length === P1.clips.length && P0.clips.map(key).sort().join() === P1.clips.map(key).sort().join();
   const map = (t) => {
+    if (t < 0) return map(0) + t;                                       // słowo karaoke sprzed początku osi: ten sam odstęp
     if (t >= tot0 - 1e-9) return t + tot1 - tot0;
     const i = Math.max(0, L0.findIndex((s) => t < s.end));
     const s0 = L0[i], sp0 = s0.c.speed || 1;
     const u = s0.c.in + (t - s0.start) * sp0;
     const hit = (s) => s.c.src === s0.c.src && u >= s.c.in - 1e-6 && u <= s.c.out + 1e-6;
-    const same = L1.find((s) => s.c.id === s0.c.id);
-    const s1 = (same && hit(same) ? same : null) || L1.find((s) => !ids0.has(s.c.id) && hit(s));
+    // pocięty klip: stare id ma tylko pierwszy kawałek, następne stoją zaraz za nim
+    const i1 = L1.findIndex((s) => s.c.id === s0.c.id), obcy = L1.findIndex((s, k) => k > i1 && !(s.c.src === s0.c.src && nowyZ(s.c, s0.c)));
+    const kaw = i1 < 0 ? [] : L1.slice(i1, obcy < 0 ? L1.length : obcy);
+    const s1 = kaw.find(hit) || L1.find((s) => nowyZ(s.c, s0.c) && hit(s));
     if (s1) return s1.start + (u - s1.c.in) / (s1.c.speed || 1);
-    if (same) return u < same.c.in ? same.start : same.end;            // wycięty fragment klipu: na jego krawędź
+    if (kaw.length) {                                                   // wycięty fragment klipu: na koniec kawałka tuż przed nim
+      const przed = kaw.filter((s) => s.c.in <= u).pop();
+      return przed ? przed.end : kaw[0].start;
+    }
     const next = L0.slice(i + 1).map((s) => L1.find((x) => x.c.id === s.c.id)).find(Boolean);
     return next ? next.start : tot1;                                    // klip usunięty: tam, gdzie był
   };
   const r = (x) => +x.toFixed(3);
   const texts = (P1.texts || []).map((x) => {
     if (reorder) { const mid = (x.start + x.end) / 2, d = map(mid) - mid; return { ...x, start: r(x.start + d), end: r(x.end + d) }; }
-    return { ...x, start: r(map(x.start)), end: r(map(x.end)) };
+    const s = map(x.start), odS = (w) => r(map(x.start + w) - s);        // karaoke: każde słowo zostaje przy swoim dźwięku
+    return { ...x, start: r(s), end: r(map(x.end)), ...(x.words ? { words: x.words.map(([a, b, ...w]) => [odS(a), odS(b), ...w]) } : {}) };
   }).filter((x) => x.end - x.start >= 0.05);
   const typo = typoPrzesun(P1.typo, (b) => {
     if (!reorder) return typoNaOsi(b, map);
@@ -231,21 +270,21 @@ function remapTimes(P0, P1) {
   });
   const uzyte = new Set((P1.audio || []).map((m) => m.id));
   return { ...P1, texts,
-    audio: (P1.audio || []).flatMap((m) => m.linked ? przypiete(m, L0, L1, ids0, uzyte) : reorder ? [m] : [{ ...m, start: r(map(m.start)) }]),
+    audio: (P1.audio || []).flatMap((m) => m.linked ? przypiete(m, L0, L1, nowyZ, uzyte) : reorder ? [m] : [{ ...m, start: r(map(m.start)) }]),
     notes: (P1.notes || []).map((n) => ({ ...n, t: r(map(n.t)) })), ...(typo ? { typo } : {}) };
 }
 // Dźwięk przypięty do obrazu (linked: głos i efekty filmu z kodu) po zmianie klipów: każdy kawałek materiału, który został
 // na osi, gra dalej pod tym samym obrazem (wycięte ujęcie zabiera swój dźwięk, przestawione go przenosi, zduplikowane
 // powtarza). Kawałki stykające się na osi i w pliku łączą się w jeden element; pierwszy zostaje z id elementu, kolejne
 // dostają wolne id `<id>-k`. Tempo klipu nie zmienia tempa dźwięku. Ta sama reguła w edytor.py przypiete.
-function przypiete(m, L0, L1, ids0, uzyte) {
+function przypiete(m, L0, L1, nowyZ, uzyte) {
   const s0 = +m.start || 0, i0 = +m.in || 0, e0 = s0 + (+m.out || 0) - i0, kaw = [];
   for (const o of L0) {
     const x = Math.max(o.start, s0), y = Math.min(o.end, e0);         // część elementu pod starym klipem
     if (y - x < 1e-6) continue;
     const sp0 = o.c.speed || 1, in0 = +o.c.in || 0, u0 = in0 + (x - o.start) * sp0, u1 = in0 + (y - o.start) * sp0;
     for (const n of L1) {
-      if (n.c.src !== o.c.src || !(n.c.id === o.c.id || !ids0.has(n.c.id))) continue;
+      if (n.c.src !== o.c.src || !(n.c.id === o.c.id || nowyZ(n.c, o.c))) continue;
       const v0 = Math.max(u0, +n.c.in || 0), v1 = Math.min(u1, +n.c.out || 0);
       if (v1 - v0 < 1e-6) continue;
       kaw.push([n.start + (v0 - (+n.c.in || 0)) / (n.c.speed || 1), i0 + o.start + (v0 - in0) / sp0 - s0, i0 + o.start + (v1 - in0) / sp0 - s0]);
@@ -334,6 +373,25 @@ function mediaUrl(src) {
 const edOddaj = () => (typeof scheduler !== "undefined" && scheduler.yield
   ? scheduler.yield() : new Promise((ok) => setTimeout(ok, 0)));
 
+// Miniatury klipów i fale dźwięku: obrazy blob, które przeglądarka trzyma w pamięci do zwolnienia adresu, więc leżą
+// w edUrls (pod własnym adresem) i odchodzą razem z mediami. Zamówione przed zamknięciem edytora już nie powstają.
+let edOtwarcie = 0;
+function edPodglad(blob, otwarcie) {
+  if (!blob || otwarcie !== edOtwarcie) return null;
+  const u = URL.createObjectURL(blob);
+  edUrls.set(u, Promise.resolve(u));
+  return u;
+}
+// Zamknięty edytor oddaje wszystko, co trzymał w pamięci karty: media, miniatury, fale, odsłuchy i klatki koloru.
+function edZwolnij() {
+  edOtwarcie++;
+  releaseMedia();
+  for (const m of [audioUrls, kolorObrazy]) {
+    for (const u of m.values()) Promise.resolve(u).then((x) => URL.revokeObjectURL(x), () => {});
+    m.clear();
+  }
+}
+
 function releaseMedia() {
   const stare = Array.from(edUrls.values());
   edUrls.clear();
@@ -344,7 +402,9 @@ function releaseMedia() {
 const THUMB_H = 64;
 let thumbQueue = Promise.resolve();
 function filmstrip(src, meta) {
+  const otwarcie = edOtwarcie;
   const job = thumbQueue.then(async () => {
+    if (otwarcie !== edOtwarcie) return null;
     const url = await mediaUrl(src);
     if (meta.kind === "image") return { url, n: 1, w: 0 };
     const dur = meta.duration || 1;
@@ -357,13 +417,13 @@ function filmstrip(src, meta) {
     const c = document.createElement("canvas");
     c.width = tw * n; c.height = THUMB_H;
     const g = c.getContext("2d");
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < n && otwarcie === edOtwarcie; i++) {
       const at = Math.min(dur - 0.05, (i + 0.5) * dur / n);
       await new Promise((ok) => { const done = () => { v.removeEventListener("seeked", done); ok(); }; v.addEventListener("seeked", done); v.currentTime = at; setTimeout(done, 1500); });
       try { g.drawImage(v, i * tw, 0, tw, THUMB_H); } catch (_) { /* klatka niedostępna */ }
     }
     v.removeAttribute("src"); v.load();
-    return new Promise((ok) => c.toBlob((b) => ok({ url: b ? URL.createObjectURL(b) : null, n, w: tw, dur }), "image/jpeg", 0.72));
+    return new Promise((ok) => c.toBlob((b) => ok({ url: edPodglad(b, otwarcie), n, w: tw, dur }), "image/jpeg", 0.72));
   });
   thumbQueue = job.catch(() => {});
   return job;
@@ -393,8 +453,9 @@ async function decodeSmall(buf) {
   return null;
 }
 function waveform(src, meta) {
+  const otwarcie = edOtwarcie;
   const job = thumbQueue.then(async () => {
-    if (!meta || !(meta.duration > 0) || meta.duration > 1800 || !(window.OfflineAudioContext || window.webkitOfflineAudioContext)) return null;
+    if (otwarcie !== edOtwarcie || !meta || !(meta.duration > 0) || meta.duration > 1800 || !(window.OfflineAudioContext || window.webkitOfflineAudioContext)) return null;
     const buf = await (await fetch(await mediaUrl(src))).arrayBuffer();
     if (buf.byteLength > 150e6) return null;
     const a = await decodeSmall(buf);
@@ -415,7 +476,7 @@ function waveform(src, meta) {
       const h = Math.max(1, waveH(peaks[i]) * (WAVE_H - 4));
       g.fillRect(i, (WAVE_H - h) / 2, 1, h);
     }
-    return new Promise((ok) => c.toBlob((b) => ok({ url: b ? URL.createObjectURL(b) : null, dur: a.duration }), "image/png"));
+    return new Promise((ok) => c.toBlob((b) => ok({ url: edPodglad(b, otwarcie), dur: a.duration }), "image/png"));
   });
   thumbQueue = job.catch(() => {});
   return job;
@@ -830,7 +891,16 @@ function VideoEditor({ path, onClose }) {
   const [wyodrebnia, setWyodrebnia] = useState(false);  // wyodrębnianie dźwięku klipu w toku
   const zywyRef = useRef(true);
   useEffect(() => () => { zywyRef.current = false; }, []);
-  const glosAudio = useRef(null);
+  const glosAudio = useRef(null), glosProba = useRef(null);   // grające nagranie i odsłuch w toku (także czekający na próbkę)
+  function glosStop() {
+    glosProba.current = null;
+    const a = glosAudio.current;
+    if (!a) return;
+    glosAudio.current = null;
+    a.pause();
+    URL.revokeObjectURL(a.src);
+  }
+  useEffect(() => glosStop, []);
   const [meta, setMeta] = useState({});
   const [strips, setStrips] = useState({});
   const [waves, setWaves] = useState({});        // fala dźwięku każdego pliku audio na osi
@@ -882,7 +952,7 @@ function VideoEditor({ path, onClose }) {
   // okno na wierzchu stosu: Escape w podglądzie pod spodem nas nie zamyka
   useEffect(() => { MODAL_STACK.push(me.current); return () => { const i = MODAL_STACK.indexOf(me.current); if (i >= 0) MODAL_STACK.splice(i, 1); }; }, []);
   useOverDashboard();
-  useEffect(() => () => releaseMedia(), []);
+  useEffect(() => edZwolnij, []);
 
   const addMeta = useCallback((list) => {
     for (const x of list) if (x && !canPlayVideo(x)) edProxyNeed.add(x.path);   // zanim ktokolwiek poprosi o adres
@@ -905,7 +975,7 @@ function VideoEditor({ path, onClose }) {
     api.editInfo(path).then(async (d) => {
       if (!alive) return;
       const proj = await prepare(d);
-      baseRef.current = d.project_mtime || 0;
+      zapis.wczytany(proj, d.project_mtime || 0);
       H.reset(proj);
       setInfo(d);
     }).catch((e) => alive && setErr(e.message || String(e)));
@@ -944,8 +1014,7 @@ function VideoEditor({ path, onClose }) {
   async function reloadProject(who, msg) {
     const d = await api.editInfo(path);
     const proj = await prepare(d);
-    baseRef.current = d.project_mtime || 0;
-    dirtyRef.current = false;
+    zapis.wczytany(proj, d.project_mtime || 0);
     speechTried.current = new Set();
     H.apply(() => proj);
     setInfo(d);
@@ -1328,39 +1397,68 @@ function VideoEditor({ path, onClose }) {
 
   // autozapis projektu obok filmu
   useEffect(() => {
-    if (!p || !info) return undefined;
-    if (conflict) return undefined;
-    dirtyRef.current = true;
+    if (!p || !info || conflict) return undefined;
+    if (!zapis.zmiana(p)) { setSaved((s) => s && L("zapisano", "saved")); return undefined; }
     setSaved(L("zmiany…", "changes…"));
-    const id = setTimeout(() => {
-      api.editSave(path, p, baseRef.current).then((r) => {
-        if (r && r.mtime) baseRef.current = r.mtime;
-        dirtyRef.current = false;
-        setSaved(L("zapisano", "saved"));
-      }).catch((e) => {
-        if (e.conflict) {
-          setSaved("");
-          api.editStamp(path).then((st) => setConflict({ kto: st.kto, mtime: st.mtime })).catch(() => setConflict({}));
-          return;
+    let id = 0, zywy = true;
+    const za = (ms) => {
+      id = setTimeout(async () => {
+        try { await zapis.zalegly(); poZapisie(); } catch (e) {
+          bladZapisu(e);
+          // brak łącza, zajęta baza i pracujący agent mijają same: zmiana czeka na następną próbę
+          if (zywy && !e.conflict && (!e.status || e.status >= 500 || e.status === 423)) za(5000);
         }
-        setSaved(L(`nie zapisano: ${e.message}`, `not saved: ${e.message}`));
-      });
-    }, 1200);
-    return () => clearTimeout(id);
+      }, ms);
+    };
+    za(1200);
+    return () => { zywy = false; clearTimeout(id); };
   }, [p, conflict]);
+  const poZapisie = () => { if (!dirtyRef.current) setSaved(L("zapisano", "saved")); };
+  function bladZapisu(e) {
+    if (!e.conflict) { setSaved(L(`nie zapisano: ${e.message}`, `not saved: ${e.message}`)); return; }
+    setSaved("");
+    api.editStamp(path).then((st) => setConflict({ kto: st.kto, mtime: st.mtime })).catch(() => setConflict({}));
+  }
   // zapis „teraz” (np. przed prośbą do agenta) tą samą drogą co autozapis: edytor zna wersję, którą sam zapisał
-  async function saveNow() {
-    const r = await api.editSave(path, projRef.current, baseRef.current);
-    if (r && r.mtime) baseRef.current = r.mtime;
-    dirtyRef.current = false;
-    setSaved(L("zapisano", "saved"));
+  const zapis = useMemo(() => edZapis((tresc, baza, force) => api.editSave(path, tresc, baza, force), projRef, baseRef, dirtyRef), [path]);
+  async function saveNow(force) {
+    await zapis.teraz(force);
+    poZapisie();
   }
   async function keepMine() {
-    const r = await api.editSave(path, projRef.current, baseRef.current, true);
-    if (r && r.mtime) baseRef.current = r.mtime;
-    dirtyRef.current = false;
+    await saveNow(true);
     setConflict(null);
-    setSaved(L("zapisano", "saved"));
+  }
+  // schowana karta i odmontowany edytor nie czekają na autozapis; zamykana karta z niezapisaną zmianą najpierw pyta
+  useEffect(() => {
+    const wyslij = () => { const z = zapis.zalegly(); if (z) z.catch(() => {}); };
+    const schowana = () => { if (document.hidden) wyslij(); };
+    const zamykana = (e) => { if (dirtyRef.current) { wyslij(); e.preventDefault(); } };
+    document.addEventListener("visibilitychange", schowana);
+    window.addEventListener("beforeunload", zamykana);
+    return () => {
+      document.removeEventListener("visibilitychange", schowana);
+      window.removeEventListener("beforeunload", zamykana);
+      wyslij();
+    };
+  }, [zapis]);
+  // „Zamknij” czeka na zapis; gdy się nie uda albo trwa za długo, drugie kliknięcie zamyka bez niego
+  const porzucany = useRef(null);
+  async function zamknij(potem) {
+    player.stop();
+    if (dirtyRef.current && porzucany.current !== projRef.current) {
+      porzucany.current = projRef.current;
+      setSaved(L("zapisuję…", "saving…"));
+      try { await zapis.zalegly(); } catch (e) {
+        bladZapisu(e);
+        setSaved(L("nie zapisano; kliknij jeszcze raz, żeby zamknąć", "not saved; click again to close"));
+        return;
+      }
+      if (!zywyRef.current) return;
+    }
+    zywyRef.current = false;
+    onClose();
+    if (potem) potem();
   }
 
   const total = p ? projTotal(p) : 0;
@@ -1443,7 +1541,8 @@ function VideoEditor({ path, onClose }) {
     if (sel && sel.type === "text") {
       const x = selItem;
       if (x && now > x.start + ED_MIN && now < x.end - ED_MIN) {
-        H.apply((P) => ({ ...P, texts: P.texts.flatMap((y) => (y.id === x.id ? [{ ...y, end: now }, { ...y, id: edId("t"), start: now }] : [y])) }));
+        H.apply((P) => ({ ...P, texts: P.texts.flatMap((y) => (y.id === x.id ? [{ ...y, end: now },
+          { ...y, id: edId("t"), start: now, ...(y.words ? { words: edSlowaOd(y.words, now - y.start) } : {}) }] : [y])) }));
         return;
       }
       return setCutHint(true);
@@ -1791,7 +1890,7 @@ function VideoEditor({ path, onClose }) {
     drag(e, (d) => {
       if (edge === "l") {
         const ns = clamp(snap(a + d, [a]), 0, b - ED_MIN);
-        upd("text", x.id, { start: ns, ...(x.words ? { words: x.words.map((w) => [+(w[0] - (ns - a)).toFixed(3), +(w[1] - (ns - a)).toFixed(3), w[2]]) } : {}) }, true);
+        upd("text", x.id, { start: ns, ...(x.words ? { words: edSlowaOd(x.words, ns - a) } : {}) }, true);
       }
       else if (edge === "r") upd("text", x.id, { end: clamp(snap(b + d, [b]), a + ED_MIN, total) }, true);
       else { const len = b - a; const s = clamp(snap(a + d, [a, b]), 0, Math.max(0, total - len)); upd("text", x.id, { start: s, end: s + len }, true); }
@@ -2017,25 +2116,23 @@ function VideoEditor({ path, onClose }) {
   function speechBars() {
     return groupLines(timelineWords()).map((k) => ({ t0: k.start, t1: k.end, text: k.text }));
   }
-  // wycięcie przedziałów osi: klipy dzielą się jak przy zwykłym cięciu, napisy i muzyka przesuwają się w lewo
+  // wycięcie przedziałów osi: klipy dzielą się jak przy zwykłym cięciu, a reszta osi idzie za nimi (remapTimes)
   function cutTimeline(ranges) {
     const rs = ranges.filter((r) => r[1] - r[0] > 0.02).sort((x, y) => x[0] - y[0])
       .reduce((acc, r) => { const l = acc[acc.length - 1]; if (l && r[0] <= l[1]) l[1] = Math.max(l[1], r[1]); else acc.push([...r]); return acc; }, []);
     if (!rs.length) return 0;
-    const clips = [];
+    const clips = [], rodzic = {};
     for (const s of layoutClips(projRef.current.clips)) {
       let pieces = [[s.start, s.end]];
       for (const [a, b] of rs) pieces = pieces.flatMap(([x, y]) => (b <= x || a >= y ? [[x, y]] : [[x, Math.min(a, y)], [Math.max(b, x), y]]).filter(([u, v]) => v - u >= 0.04));
-      pieces.forEach(([x, y], k) => clips.push({ ...s.c, id: k ? edId("c") : s.c.id, in: s.c.in + (x - s.start) * s.c.speed, out: s.c.in + (y - s.start) * s.c.speed,
-        transition: k === pieces.length - 1 ? s.c.transition : undefined }));
+      pieces.forEach(([x, y], k) => {
+        const id = k ? edId("c") : s.c.id;
+        if (k) rodzic[id] = s.c.id;
+        clips.push({ ...s.c, id, in: s.c.in + (x - s.start) * s.c.speed, out: s.c.in + (y - s.start) * s.c.speed, transition: k === pieces.length - 1 ? s.c.transition : undefined });
+      });
     }
     if (!clips.length) return 0;
-    const shift = (t) => { let d = 0; for (const [a, b] of rs) { if (t >= b) d += b - a; else if (t > a) d += t - a; } return t - d; };
-    H.apply((P) => ({ ...P, clips,
-      texts: P.texts.map((x) => ({ ...x, start: shift(x.start), end: shift(x.end) })).filter((x) => x.end - x.start >= 0.05),
-      audio: P.audio.map((m) => ({ ...m, start: shift(m.start) })),
-      notes: (P.notes || []).map((n) => ({ ...n, t: shift(n.t) })),
-      ...(P.typo ? { typo: typoPrzesun(P.typo, (b) => typoNaOsi(b, shift)) } : {}) }));
+    H.apply((P) => remapTimes(P, { ...P, clips }, rodzic));
     return rs.reduce((a, [x, y]) => a + y - x, 0);
   }
   // cięcie przez tekst: decyzje w czasie źródła (plan z mowa.json albo zakres słów, krawędzie z edytor.py) → klipy osi
@@ -2242,17 +2339,25 @@ function VideoEditor({ path, onClose }) {
     finally { setGlosBusy(""); }
   }
   async function glosOdsluch(type, x) {
-    if (glosAudio.current) { glosAudio.current.pause(); glosAudio.current = null; setGlosBusy(""); return; }
+    if (glosProba.current) { glosStop(); setGlosBusy(""); return; }
+    const proba = glosProba.current = {};
     const s = type === "clip" ? segs.find((y) => y.c.id === x.id) : null;
     const od = s ? (t >= s.start && t < s.end ? s.c.in + (t - s.start) * (s.c.speed || 1) : x.in)
       : (t >= x.start && t < x.start + audioDur(x) ? x.in + (t - x.start) : x.in);
     setGlosBusy("gra");
     try {
-      const a = new Audio(URL.createObjectURL(await api.editGlosProbka(x.src, x.in, x.out, x.voice, od)));
+      const probka = await api.editGlosProbka(x.src, x.in, x.out, x.voice, od);
+      if (glosProba.current !== proba) return;           // zatrzymany albo edytor zamknięty, zanim próbka przyszła
+      const a = new Audio(URL.createObjectURL(probka));
       glosAudio.current = a;
-      a.onended = () => { if (glosAudio.current === a) { glosAudio.current = null; setGlosBusy(""); } URL.revokeObjectURL(a.src); };
+      a.onended = () => { glosStop(); setGlosBusy(""); };
       await a.play();
-    } catch (e) { glosAudio.current = null; setGlosBusy(""); alert(e.message || String(e)); }
+    } catch (e) {
+      if (glosProba.current !== proba) return;            // zatrzymany, zanim zaczął grać
+      glosStop();
+      setGlosBusy("");
+      alert(e.message || String(e));
+    }
   }
   const glosTools = (type, x) => html`<div class="thq-ed-field"><span>${L("Czysty głos", "Clean voice")}</span>
       ${seg(ED_GLOS.map(([k, pl, en]) => [k, L(pl, en)]), x.voice || null, (v) => upd(type, x.id, { voice: v || undefined }))}
@@ -2808,9 +2913,9 @@ function VideoEditor({ path, onClose }) {
     : toast ? html`<div class="thq-ed-banner is-ok" role="status">${ED_ICON.check}<span>${toast}</span></div>` : null;
   // menu „Do programu montażowego” leży w tym samym miejscu: prośba czeka pod nim (bez utraty treści), Agent je zamyka
   const askBox = ask && !shot && !nleOn && html`<${AskAgent} ask=${ask} setAsk=${setAsk} path=${path} saveNow=${saveNow} time=${tRef.current} sel=${sel && selItem ? { ...sel, item: selItem } : null}
-    onOpen=${(f) => { onClose(); openFile && openFile(f); }} notes=${notes} addNote=${addNote} removeNote=${removeNote} noteHi=${noteHi}
+    onOpen=${(f) => zamknij(() => openFile && openFile(f))} notes=${notes} addNote=${addNote} removeNote=${removeNote} noteHi=${noteHi}
     onSeek=${(x) => player.seek(x)} startShot=${startShot} urls=${shotUrls}/>`;
-  const exportBox = job && html`<${ExportBox} job=${job} onClose=${() => setJob(null)} onOpen=${(f) => { onClose(); openFile && openFile(f); }}/>`;
+  const exportBox = job && html`<${ExportBox} job=${job} onClose=${() => setJob(null)} onOpen=${(f) => zamknij(() => openFile && openFile(f))}/>`;
   const nleBox = nleOn && html`<${NleMenu} path=${path} project=${p} onClose=${() => setNleOn(false)}/>`;
   const agentToggle = () => {
     if (nleOn) { setNleOn(false); setAsk((x) => x || { text: "", reply: "", busy: false }); } else setAsk(ask ? null : { text: "", reply: "", busy: false });
@@ -2905,7 +3010,7 @@ function VideoEditor({ path, onClose }) {
     else if (tool === "media") { sheet = html`<div class="thq-ed-form">${mediaList(["video", "image"])}${uploadBtn("video/*,image/png,image/jpeg,image/webp")}</div>`; title = L("Dodaj klip", "Add clip"); }
     return html`<div class=${cx("thq-ed is-mobile", sheet && "has-sheet")} role="dialog" aria-modal="true" aria-label=${L("Edytor filmu", "Video editor")}>
       <header class="thq-ed-top">
-        <button type="button" class="thq-ed-ico" onClick=${() => { zywyRef.current = false; player.stop(); onClose(); }} aria-label=${L("Zamknij edytor", "Close the editor")}>${ED_ICON.close}</button>
+        <button type="button" class="thq-ed-ico" onClick=${() => zamknij()} aria-label=${L("Zamknij edytor", "Close the editor")}>${ED_ICON.close}</button>
         <span class="thq-ed-saved">${saved}</span>
         <span class="thq-ed-grow"></span>
         <button type="button" class=${cx("thq-ed-pill", ask && !nleOn && "is-on")} onClick=${agentToggle} aria-label=${L("Poproś agenta", "Ask the agent")}>${ED_ICON.spark}<span>${L("Agent", "Agent")}</span></button>
@@ -2955,7 +3060,7 @@ function VideoEditor({ path, onClose }) {
   };
   return html`<div class="thq-ed" role="dialog" aria-modal="true" aria-label=${L("Edytor filmu", "Video editor")}>
     <header class="thq-ed-top">
-      <button type="button" class="thq-ed-ico" onClick=${() => { zywyRef.current = false; player.stop(); onClose(); }} title=${L("Zamknij edytor (projekt jest zapisany)", "Close the editor (the project is saved)")} aria-label=${L("Wróć", "Back")}>${ED_ICON.back}</button>
+      <button type="button" class="thq-ed-ico" onClick=${() => zamknij()} title=${L("Zamknij edytor (projekt jest zapisany)", "Close the editor (the project is saved)")} aria-label=${L("Wróć", "Back")}>${ED_ICON.back}</button>
       <strong class="thq-ed-title" title=${path}>${path.split("/").pop()}</strong>
       <span class="thq-ed-saved">${saved}</span>
       <span class="thq-ed-grow"></span>
@@ -3081,6 +3186,7 @@ function EdAudio({ m, audios }) {
 }
 
 function ExportBox({ job, onClose, onOpen }) {
+  const [uwaga, setUwaga] = useState("");
   const pct = Math.round((job.progress || 0) * 100);
   const done = job.state === "done", bad = job.state === "error" || job.state === "cancelled";
   const file = done ? { ...fileFromPath(job.out), size: job.size } : null;
@@ -3090,9 +3196,10 @@ function ExportBox({ job, onClose, onOpen }) {
       ${job.id && html`<button type="button" class="thq-ed-btn" onClick=${() => api.editCancel(job.id).catch(() => {})}>${L("Przerwij", "Cancel")}</button>`}`}
     ${done && html`<p class="thq-ed-subi">${ED_ICON.check}<span><strong>${L("Gotowe", "Done")}</strong> · ${file.name} · ${bytes(job.size)}</span></p>
       <div class="thq-ed-row"><button type="button" class="thq-ed-btn is-main" onClick=${() => onOpen(file)}>${L("Obejrzyj", "Watch")}</button>
-        <button type="button" class="thq-ed-btn" onClick=${() => downloadFile(file)}>${L("Pobierz", "Download")}</button>
-        <button type="button" class="thq-ed-btn is-ghost" onClick=${onClose}>${L("Edytuj dalej", "Keep editing")}</button></div>`}
-    ${bad && html`<p class="thq-ed-bad">${job.state === "cancelled" ? L("Przerwano eksport.", "Export cancelled.") : `${L("Eksport nie wyszedł", "Export failed")}: ${job.error || ""}`}</p>
+        <button type="button" class="thq-ed-btn" onClick=${() => downloadFile(file, true).then(setUwaga, (e) => setUwaga(e.message))}>${L("Pobierz", "Download")}</button>
+        <button type="button" class="thq-ed-btn is-ghost" onClick=${onClose}>${L("Edytuj dalej", "Keep editing")}</button></div>
+      ${uwaga && html`<p class="thq-ed-note">${uwaga}</p>`}`}
+    ${bad && html`<p class="thq-ed-bad">${job.state === "cancelled" ? L("Przerwano eksport.", "Export cancelled.") : `${L("Eksport nie wyszedł", "Export failed")}: ${edBlad(job.error)}`}</p>
       <button type="button" class="thq-ed-btn" onClick=${onClose}>OK</button>`}
   </div>`;
 }

@@ -48,7 +48,7 @@ function useSzkicPamieci(tekst, agent, watek) {
   useEffect(() => wyczysc, [agent, watek]);
   useEffect(() => {
     const t = tekst.trim();
-    if (!agent || t.startsWith("/") || t.length > 4096 || !/\S+\s+\S+\s+\S+/.test(t)) {
+    if (!agent || t.startsWith("/") || t.length > 4096 || !/\S+\s+\S+\s+\S+/.test(t) || poufnySzkic(t)) {
       wyczysc();
       return undefined;
     }

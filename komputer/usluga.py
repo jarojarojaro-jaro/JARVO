@@ -331,7 +331,7 @@ class Usluga:
                 "strona_testowa": self.strona_testowa is not None, "postoj": self.postoj}
 
     def _zapisz_stan(self) -> None:
-        dane = {**self.stan(), "cua": kanal.adres(self.u.root, "cua"), "ster": kanal.adres(self.u.root, "ster"),
+        dane = {**self.stan(), **{s.nazwa: s.adres for s in self.serwery},
                 "zapisano": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         przenosne.zapisz_atomowo(self.k["usluga"], json.dumps(dane, ensure_ascii=False, indent=2) + "\n")
 
@@ -414,9 +414,9 @@ class Usluga:
         self.wejscie = wejscie_natywne.WejscieNatywne(self.k["dane"], token, self.polecenie, kanban=self.u.dane)
         self.wejscie.sterownik = self.sterownik
         for nazwa, obsluga in (("ster", self.wejscie.obsluz_ster), ("cua", self.wejscie.obsluz_cua)):
-            self.serwery.append(kanal.Serwer(kanal.adres(self.u.root, nazwa), obsluga, nazwa).start())
+            self.serwery.append(kanal.Serwer(kanal.adres_uslugi(self.u.root, nazwa), obsluga, nazwa).start())
         self._zapisz_stan()
-        log(f"gotowe: kanały {kanal.adres(self.u.root, 'cua')} i {kanal.adres(self.u.root, 'ster')}, pauza "
+        log(f"gotowe: kanały {' i '.join(s.adres for s in self.serwery)}, pauza "
             f"{'tak' if self.wejscie.ekran.wstrzymane else 'nie'}")
         karty = self._karty_sprzed_restartu()
         if karty:

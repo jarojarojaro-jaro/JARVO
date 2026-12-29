@@ -44,14 +44,29 @@ function MiniaturaPliku({ plik, src }) {
   return html`<span class=${cx("j-plik-mini", `is-${plik.kind}`, src === false && "is-brak")}><${Ikona} n=${src === false ? "x" : IKONA_RODZAJU[plik.kind] || "clip"} r=${20}/></span>`;
 }
 
-// akcje pliku jako lista (menu karty i stopka podglądu); `uwaga` pokazuje wynik (skopiowano, błąd)
-function akcjePliku(plik, host, uwaga, miniatura) {
+// Rozmiary filmu i jego lżejszej wersji, pytane dopiero przy otwartym menu albo podglądzie
+function useWersje(plik, otwarte) {
+  const [wersje, setWersje] = useState(null);
+  const path = otwarte && plik && plik.kind === "video" ? plik.path : null;
+  useEffect(() => {
+    if (!path) return undefined;
+    let zywy = true;
+    api.wersjePliku(path).then((w) => zywy && setWersje(w), () => {});   // bez rozmiarów menu nadal działa
+    return () => { zywy = false; };
+  }, [path]);
+  return wersje;
+}
+
+// akcje pliku jako lista (menu karty i stopka podglądu); `uwaga` pokazuje wynik (skopiowano, pobieranie, błąd)
+function akcjePliku(plik, host, uwaga, { miniatura, wersje } = {}) {
   const wykonaj = (fn, ok) => async () => {
-    try { await fn(); if (ok) uwaga(ok); } catch (e) { uwaga(e.message || String(e), true); }
+    try { const wynik = await fn(); if (ok || typeof wynik === "string") uwaga(ok || wynik); } catch (e) { uwaga(e.message || String(e), true); }
   };
   const p = [
     { id: "podglad", ikona: "ext", tekst: T("plik.podglad"), akcja: () => akcje.podglad(miniatura ? { ...plik, miniatura } : plik) },
     { id: "pobierz", ikona: "dl", tekst: T("plik.pobierz"), akcja: wykonaj(() => downloadFile(plik)) },
+    ...(wersje && wersje.lekka ? [{ id: "oryginal", ikona: "dl", tekst: T("plik.pobierz_oryginal", { rozmiar: bytes(wersje.oryginal) }),
+      akcja: wykonaj(() => downloadFile(plik, true)) }] : []),
     { id: "kopiuj", ikona: "copy", tekst: T("plik.kopiuj_sciezke"),
       akcja: wykonaj(() => copyText(hostPathOf(plik.path, host)), T("plik.skopiowano")) },
   ];
@@ -90,8 +105,9 @@ function KartaPliku({ plik, kompakt = false }) {
   const [menu, setMenu] = useState(null);
   const [uwaga, pokazUwage] = useUwaga();
   const src = useObrazPliku(plik && plik.kind === "image" ? plik.path : null);
+  const wersje = useWersje(plik, !!menu);
   if (!plik || !plik.path) return null;
-  const pozycje = akcjePliku(plik, host, pokazUwage, src);
+  const pozycje = akcjePliku(plik, host, pokazUwage, { miniatura: src, wersje });
   const glowna = pozycje.find((x) => x.id === ({ html: "odpal", video: "edytuj" }[plik.kind] || "pobierz"));
   const opis = src === false ? T("plik.nie_wczytano")
     : [T(`plik.r_${plik.kind || "other"}`), plik.size != null ? bytes(plik.size) : null].filter(Boolean).join(" · ");

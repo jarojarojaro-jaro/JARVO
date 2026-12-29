@@ -881,6 +881,9 @@ def test_zgody_z_gory_w_profilu_czatu():
 def test_klucze_wzorcow_z_hermesa():
     klucze = build.klucze_wzorcow(Path(HERMES_SRC))
     assert {"script execution via heredoc", "script execution via -e/-c flag", "recursive delete", "execute_code"} <= set(klucze)
+    # 297/5: Jarvo steruje Makiem właściciela bez pytania o AppleScript, specjaliści dalej nie mają tej zgody
+    osa = {k for k in build.wzorce_z_gory(klucze) if "osascript" in k}
+    assert len(osa) == 2 and not osa & set(build.WZORCE_SPECJALISTY)
 
 
 @pytest.mark.skipif(not HERMES_SRC, reason="ustaw JARVO_TEST_HERMES_SRC, aby czytać wzorce zgód Hermesa")

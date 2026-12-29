@@ -196,6 +196,36 @@ def test_trasa_ujecia_renderuje_tylko_klip_z_postepem(film, tmp_path, monkeypatc
         assert e.value.status_code == kod
 
 
+def test_render_ujecia_nie_cofa_zmian_z_edytora(film, tmp_path, monkeypatch):
+    """Render trwa minuty: napis dopisany w tym czasie w edytorze zostaje, a przycięty klip nie dostaje obrazu ze
+    starego zakresu."""
+    api = _api(tmp_path, monkeypatch)
+    monkeypatch.setenv("JARVO_TOOLS_PYTHON", __import__("sys").executable)
+    monkeypatch.setenv("JARVO_NARZEDZIA", str(tmp_path / "bez-earshot"))
+    d = _skrypty(tmp_path)
+    monkeypatch.setattr(api, "_wideo_skrypt", lambda n: d / n)
+    pp = ed.project_path(film)
+
+    def w_trakcie(zmiana: str) -> None:
+        (d / "html_wideo.py").write_text(ATRAPA + f"\nimport json, pathlib\npp = pathlib.Path({str(pp)!r})\np = json.loads(pp.read_text('utf-8'))\n"
+                                         f"{zmiana}\npp.write_text(json.dumps(p), 'utf-8')\n", encoding="utf-8")
+
+    async def zastosuj(id_):
+        job = await api.edit_ujecie(Req({"path": str(film), "id": id_}))
+        await api._edit.jobs[job["id"]]["task"]
+        return api._edit.jobs[job["id"]]
+    c2 = pr.load(film)["clips"][1]
+    w_trakcie("p['texts'] = [{'id': 't1', 'start': 0, 'end': 1, 'text': 'Nowy napis'}]")
+    job = asyncio.run(zastosuj(c2["id"]))
+    assert job["state"] == "done", job.get("error")
+    po = pr.load(film)
+    assert [t["text"] for t in po["texts"]] == ["Nowy napis"] and po["clips"][1]["src"] != c2["src"]
+    w_trakcie("p['clips'][1]['out'] -= 0.5")
+    job = asyncio.run(zastosuj(c2["id"]))
+    assert job["state"] == "error" and "zmienił się w czasie renderu" in job["error"] and " / " in job["error"], job
+    assert pr.load(film)["clips"][1] == {**po["clips"][1], "out": po["clips"][1]["out"] - 0.5}
+
+
 def test_front_liczy_zakres_i_pola_jak_serwer():
     if not shutil.which("node"):
         pytest.skip("brak node")

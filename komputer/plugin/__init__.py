@@ -4,18 +4,20 @@ Rozmawia z wejściem Komputera przez gniazdo sterowania (`ster.sock`, docs/KOMPU
   stan       czy Komputer działa, pauza i jej powód, ile sesji, czy działa drzewo dostępności (AT-SPI),
   dziennik   ostatnie decyzje twardych zasad (bez treści: narzędzie, decyzja, zasada, cel),
   oddaj      prośba do właściciela: pauza z powodem („kliknij Zapłać w oknie Komputera”). Komputer stoi, dopóki
-             właściciel go nie wznowi (`jarvo komputer wznow`); krok robi w oknie Komputera na pulpicie serwera
-             (VNC do pulpitu serwera, Tailscale).
+             właściciel go nie wznowi (`jarvo komputer wznow`); krok robi w oknie Komputera, a z daleka przyciskiem
+             „Przejmij” w podglądzie Komputera w panelu.
 Wznowić agent nie może: wejście przepuszcza `wznow` tylko od właściciela (token właściciela, którego narzędzie
 nie zna i nie wysyła).
 
 Strony jak telefon (natywnie, sterownik CDP; docs/KOMPUTER.md §7): wtyczka rozmawia MCP z tym samym wejściem co
 computer_use, przez tę samą bramkę (`$HERMES_CUA_DRIVER_CMD mcp`), więc każde wywołanie oceniają te same twarde
 zasady:
-  idz        navigate: karta pod adres http(s) (zasady jak adres w pasku, potem proxy filtrujące),
+  idz        navigate: karta pod adres http(s) (zasady jak adres w pasku, potem proxy filtrujące) i od razu ten sam
+             widok strony co `patrz`,
   patrz      get_window_state bez zrzutu: drzewo z numerami (najpierw okna i banery), wartości pól,
   kroki      run_steps: do 20 działań w jednym wywołaniu (cel numerem z ostatniego `patrz` albo napisem);
-             zasady oceniają każdy krok przed nim, paczka staje na pierwszej odmowie albo kroku właściciela;
+             zasady oceniają każdy krok przed nim, paczka staje na pierwszej odmowie, kroku właściciela albo polu,
+             które po wpisie ma inną treść niż wpisana; krok mówi, co potwierdził odczyt pola albo strony;
              `obserwuj` dokłada migawkę po ostatnim kroku (z `*` przy nowych elementach),
   czekaj     wait_for: tekst, jego zniknięcie albo adres, do 30 s, liczone w sterowniku.
 Ścieżki (cache przepływów, `sciezki.py` obok): każdy udany krok rozmowy (`idz`, krok `kroki`, `czekaj`) wtyczka
@@ -53,13 +55,14 @@ import os
 import re
 import secrets
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 NAZWA = "jarvo-komputer"
 GRUPA_ENV = "JARVO_KOMPUTER_GRUPA"        # grupa ekranu procesu (komputer/jarvo_cua.py, infra/komputer/wejscie.py)
@@ -88,11 +91,12 @@ CZASY = {"patrz": 60.0, "idz": 60.0, "czekaj": 45.0, "kroki": 150.0, "odtworz": 
 MAKS_POKAZ_NAGRANIA = 20                  # wpisów nagrania rozmowy w akcja=sciezki
 DOMYSLNIE_ELEMENTOW = 150
 MAKS_ELEMENTOW = 400
-STANY = ("offscreen", "checked", "expanded", "selected", "disabled", "focused", "required")
+STANY = ("offscreen", "checked", "pressed", "expanded", "selected", "disabled", "focused", "required")
 
 
 def adres_natywny(root: str) -> str:
-    """Kanał `ster` usługi Komputera dla korzenia `root` (ten sam przepis co komputer/kanal.py `adres`)."""
+    """Kanał `ster` usługi Komputera dla korzenia `root` (ten sam przepis co komputer/kanal.py `adres`): gniazdo
+    w katalogu tymczasowym jest tam, gdzie zapisała je usługa, nawet gdy ten proces ma inny TMPDIR."""
     norm = os.path.normcase(str(Path(root).expanduser().resolve(strict=False)))
     skrot = hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]
     if os.name == "nt":
@@ -100,6 +104,14 @@ def adres_natywny(root: str) -> str:
     p = Path(root) / "stan" / "komputer" / "ster.sock"
     if len(os.fsencode(str(p))) <= 100:
         return str(p)
+    try:
+        zapisany = Path(str(json.loads((p.parent / "usluga.json").read_text(encoding="utf-8")).get("ster") or ""))
+        if zapisany.is_absolute() and zapisany.parts[-2:] == (f"jarvo-{os.getuid()}-{skrot}-k", "ster.sock"):
+            st = os.lstat(zapisany)
+            if stat.S_ISSOCK(st.st_mode) and st.st_uid == os.getuid():
+                return str(zapisany)
+    except (OSError, ValueError, AttributeError):
+        pass
     for baza in (tempfile.gettempdir(), "/tmp"):
         p = Path(baza) / f"jarvo-{os.getuid()}-{skrot}-k" / "ster.sock"
         if len(os.fsencode(str(p))) <= 100:
@@ -150,11 +162,13 @@ DALEJ = {"ask_owner": "Dalej: to krok właściciela. `komputer` akcja=oddaj z do
 SCHEMAT: Dict[str, Any] = {
     "name": "komputer",
     "description": (
-        "Komputer Jarva (przeglądarka Jarva z twardymi zasadami). Strony robisz tym narzędziem: akcja=idz (adres) → "
-        "akcja=patrz (drzewo z numerami: najpierw okna i banery, potem to, co widać) → akcja=kroki (do 20 działań "
-        "w jednym wywołaniu: klik, pisanie, klawisz, przewijanie, przejście, czekanie; cel numerem z ostatniego "
-        "patrz albo napisem; zasady sprawdzają każdy krok, paczka staje na pierwszym, który robi właściciel) → "
-        "odczyt z `obserwuj: true` albo patrz. akcja=czekaj: tekst, jego zniknięcie albo adres (do 30 s). "
+        "Komputer Jarva (przeglądarka Jarva z twardymi zasadami). Strony robisz tym narzędziem: akcja=idz (adres; "
+        "oddaje od razu widok strony, więc po idz nie trzeba patrz: drzewo z numerami, najpierw okna i banery, potem "
+        "to, co widać) → akcja=kroki (do 20 działań w jednym wywołaniu: klik, pisanie, klawisz, przewijanie, "
+        "przejście, czekanie; cel numerem z ostatniego widoku albo napisem; zasady sprawdzają każdy krok, paczka staje "
+        "na pierwszym, który robi właściciel, i na polu, które po wpisie ma inną treść; każdy krok mówi, co jest "
+        "potwierdzone, a co nie) → odczyt z `obserwuj: true` albo patrz. akcja=czekaj: tekst, jego zniknięcie albo "
+        "adres (do 30 s). "
         "3D Secure SolCard: akcja=autoryzacja (okno banku) wybiera e-mail, czeka na nową wiadomość i zwraca "
         "numery pól banku bez zrzutów. Użyj raz przy wyborze metody, nie klikaj ponownie Zapłać. "
         "computer_use tylko do zrzutu (canvas, wygląd, dowód kroku). "
@@ -173,8 +187,8 @@ SCHEMAT: Dict[str, Any] = {
             "akcja": {"type": "string", "enum": ["stan", "dziennik", "oddaj", "idz", "patrz", "kroki", "czekaj",
                                                  "sciezki", "zapisz_sciezke", "odtworz", "autoryzacja"]},
             "prosba": {"type": "string", "description": (
-                "Dla akcja=oddaj: co właściciel ma zrobić w oknie Komputera (VNC do pulpitu serwera, Tailscale), "
-                "jednym zdaniem (gdzie i co kliknąć). "
+                "Dla akcja=oddaj: co właściciel ma zrobić w oknie Komputera (z daleka: „Przejmij” w podglądzie "
+                "Komputera w panelu), jednym zdaniem (gdzie i co kliknąć). "
                 "Bez haseł, kodów i danych osobowych.")},
             "n": {"type": "integer", "description": f"Dla akcja=dziennik: ile ostatnich wpisów (1–{MAKS_WPISOW}, domyślnie 20)."},
             "adres": {"type": "string", "description": (
@@ -183,7 +197,7 @@ SCHEMAT: Dict[str, Any] = {
             "okno": {"type": "integer", "description": "Numer karty (window_id) z Twoich okien; bez niego Twoja "
                                                        "aktywna karta (każda rozmowa i karta kanbana ma własne okno)."},
             "maks": {"type": "integer", "description": (
-                f"Dla patrz i obserwuj: ile elementów (domyślnie {DOMYSLNIE_ELEMENTOW}, najwyżej {MAKS_ELEMENTOW}).")},
+                f"Dla idz, patrz i obserwuj: ile elementów (domyślnie {DOMYSLNIE_ELEMENTOW}, najwyżej {MAKS_ELEMENTOW}).")},
             "kroki": {"type": "array", "maxItems": 20, "items": KROK_SCHEMAT, "description": (
                 "Dla akcja=kroki, po kolei: {\"click\": {\"element_index\": 12}}, {\"click\": {\"text\": \"Odrzuć "
                 "wszystkie\"}} (cel napisem: napis elementu z patrz; dokładny wygrywa z fragmentem, kilka pasujących "
@@ -202,9 +216,10 @@ SCHEMAT: Dict[str, Any] = {
             "obserwuj": {"type": "boolean", "description": (
                 "Dla akcja=kroki: po ostatnim kroku migawka strony (jak patrz, z * przy nowych elementach). Ustaw, "
                 "gdy po krokach chcesz czytać stronę albo działać dalej numerami.")},
-            "stop_on": {"type": "string", "enum": ["error", "refusal"], "description": (
-                "Dla akcja=kroki: error (domyślnie) – każdy nieudany krok kończy paczkę; refusal – tylko odmowa "
-                "zasad (np. krok „zamknij baner, jeśli jest”). Krok właściciela kończy paczkę zawsze.")},
+            "stop_on": {"type": "string", "enum": ["error", "unconfirmed", "refusal"], "description": (
+                "Dla akcja=kroki: error (domyślnie) – każdy nieudany krok kończy paczkę; unconfirmed – także krok bez "
+                "potwierdzonego skutku; refusal – tylko odmowa zasad (np. krok „zamknij baner, jeśli jest”). Krok "
+                "właściciela i pole z inną treścią niż wpisana kończą paczkę zawsze.")},
             "tekst": {"type": "string", "description": "Dla akcja=czekaj: tekst, na który czekasz na stronie."},
             "zniknie": {"type": "boolean", "description": "Dla akcja=czekaj z tekstem: czekaj, aż tekst zniknie."},
             "sekundy": {"type": "number", "description": "Dla akcja=czekaj: najdłużej ile sekund (domyślnie 10, najwyżej 30)."},
@@ -588,14 +603,19 @@ def _drzewo(elementy: list) -> List[str]:
         if not isinstance(e, dict):
             continue
         napis = " ".join(str(e.get("label") or "").split())[:160]
+        obok = " ".join(str(e.get("near") or "").split())
         w = f"{' ' * min(int(e.get('depth') or 0), 12)}{'*' if e.get('new') else ''}[{e.get('element_index')}] " \
             f"{e.get('role')}"
         if napis:
-            w += f" „{napis}”"
+            w += f" „{napis}”" + (f" ({obok})" if obok else "")
+        elif obok:
+            w += f" (bez nazwy: {obok})"
         wartosc = " ".join(str(e.get("value") or "").split())
         if wartosc and wartosc != napis:
             w += " = „•••• (wpisane)”" if POLE_KARTY.search(napis) else f" = „{wartosc[:80]}”"
         stany = [s for s in e.get("states") or [] if s in STANY]
+        if e.get("role") in ("check box", "toggle button") and not {"checked", "pressed"} & set(stany):
+            stany.append("unchecked")                 # brak stanu nie mówi, że pole jest odznaczone
         if stany:
             w += f" ({', '.join(stany)})"
         linie.append(w)
@@ -710,7 +730,7 @@ def _nagraj_paczke(c: _Klient, kroki: list, sc: Dict[str, Any], przed: Dict[int,
     S = _sciezki()
     for r in sc.get("steps") or []:
         i = r.get("index") if isinstance(r, dict) else None
-        if not r.get("ok") or not isinstance(i, int) or not 0 <= i < len(kroki):
+        if not r.get("ok") or not isinstance(i, int) or not 0 <= i < len(kroki) or i == sc.get("failed_step"):
             continue
         cel = r.get("target") if isinstance(r.get("target"), dict) else None
         if cel is None:
@@ -993,6 +1013,17 @@ def _autoryzacja(c: _Klient, okno: Optional[int], *, po_kliku=False) -> str:
             f"Sprawdź okna {gmail} i {okno} przez patrz. Nie ponawiaj płatności ani wysyłki kodu.")
 
 
+def _widok(args: Dict[str, Any], c: _Klient, cel: Dict[str, Any]) -> Tuple[List[str], str]:
+    """Drzewo strony z numerami do `kroki` albo powód, dla którego go nie ma: (wiersze, błąd)."""
+    w = c.narzedzie("get_window_state", {**cel, "include_screenshot": False, "max_elements": _maks(args)},
+                    CZASY["patrz"])
+    sc = w.get("structuredContent") if isinstance(w.get("structuredContent"), dict) else {}
+    if w.get("isError") or not sc.get("snapshot_id"):
+        return [], _blad(w)
+    _zapamietaj_migawke(c, sc)
+    return _opis_migawki(sc), ""
+
+
 def _strona(akcja: str, args: Dict[str, Any], c: _Klient) -> str:
     """idz, patrz, kroki, czekaj, odtworz: wywołania wejścia i tekst dla modelu; udane kroki do nagrania rozmowy."""
     okno = args.get("okno") if isinstance(args.get("okno"), int) and not isinstance(args.get("okno"), bool) else None
@@ -1000,13 +1031,8 @@ def _strona(akcja: str, args: Dict[str, Any], c: _Klient) -> str:
     if akcja == "autoryzacja":
         return _autoryzacja(c, okno)
     if akcja == "patrz":
-        w = c.narzedzie("get_window_state", {**cel, "include_screenshot": False, "max_elements": _maks(args)},
-                        CZASY[akcja])
-        sc = w.get("structuredContent") if isinstance(w.get("structuredContent"), dict) else {}
-        if w.get("isError") or not sc.get("snapshot_id"):
-            return _blad(w)
-        _zapamietaj_migawke(c, sc)
-        return "\n".join(_opis_migawki(sc))
+        linie, powod = _widok(args, c, cel)
+        return powod or "\n".join(linie)
     if akcja == "idz":
         adres = str(args.get("adres") or "").strip()
         if not adres:
@@ -1017,8 +1043,11 @@ def _strona(akcja: str, args: Dict[str, Any], c: _Klient) -> str:
         sc = w.get("structuredContent") or {}
         _nagraj_krok(c, {"navigate": {"url": adres}}, None, str(sc.get("url") or ""))
         c.adres = str(sc.get("url") or adres)
+        linie, powod = _widok(args, c, {"window_id": sc["window_id"]} if sc.get("window_id") is not None else cel)
+        # pierwszy wiersz widoku powtarza okno, tytuł i adres
+        widok = "widok strony (jak z patrz):\n" + "\n".join(linie[1:]) if linie else f"widok strony: {powod}"
         return (f"ok: okno {sc.get('window_id', okno or '')} „{sc.get('title') or ''}” {sc.get('url') or ''}\n"
-                f"{sc.get('message') or _tekst(w)}")
+                f"{sc.get('message') or _tekst(w)}\n{widok}")
     if akcja == "czekaj":
         a: Dict[str, Any] = dict(cel)
         if args.get("tekst"):
@@ -1049,7 +1078,7 @@ def _strona(akcja: str, args: Dict[str, Any], c: _Klient) -> str:
         a["snapshot_id"] = c.migawka                  # numery z ostatniego patrz albo obserwacji
     if args.get("obserwuj") is True:
         a["observe"] = {"max_elements": _maks(args)}
-    if args.get("stop_on") in ("error", "refusal"):
+    if args.get("stop_on") in ("error", "unconfirmed", "refusal"):
         a["stop_on"] = args["stop_on"]
     przed = c.elementy                                # rola i napis celów numerem (do nagrania)
     w = c.narzedzie("run_steps", a, CZASY[akcja])
@@ -1084,8 +1113,19 @@ def _strona(akcja: str, args: Dict[str, Any], c: _Klient) -> str:
     return "\n".join(linie)
 
 
+def _nieznane_pole(args: Dict[str, Any]) -> str:
+    """Literówka w nazwie pola („acja”) bez tego zmieniałaby działanie w pytanie o stan albo gubiła adres."""
+    pola = SCHEMAT["parameters"]["properties"]
+    zle = [str(k) for k in args if k not in pola]
+    return "" if not zle else (f"BŁĄD pole: nie ma pola {', '.join(f'`{k[:40]}`' for k in zle)}; nic nie zrobione. "
+                               f"Pola: {', '.join(pola)}")
+
+
 def obsluz(args: Dict[str, Any], **kontekst: Any) -> str:
     args = args or {}
+    zle = _nieznane_pole(args)
+    if zle:
+        return zle
     akcja = str(args.get("akcja") or "stan")
     if akcja in ("sciezki", "zapisz_sciezke"):        # bez wejścia: plik ścieżek i nagranie tej rozmowy
         klucz = str(kontekst.get("session_id") or kontekst.get("task_id") or "")

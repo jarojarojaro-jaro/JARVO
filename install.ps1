@@ -21,7 +21,8 @@
   try {
     $skrypt = Invoke-RestMethod -Uri $adres -Headers $naglowki -UseBasicParsing -TimeoutSec 120
   } catch {
-    if ($env:JARVO_JEZYK -eq 'pl' -or ($env:JARVO_JEZYK -ne 'en' -and [Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq 'pl')) {
+    $jezyk = ([string]$env:JARVO_JEZYK).Trim()
+    if ($jezyk -eq 'pl' -or ($jezyk -ne 'en' -and [Globalization.CultureInfo]::CurrentUICulture.TwoLetterISOLanguageName -eq 'pl')) {
       throw "JARVO: nie pobralem instalatora z $adres ($($_.Exception.Message)). Sprawdz siec i uruchom polecenie ponownie."
     }
     throw "JARVO: couldn't download the installer from $adres ($($_.Exception.Message)). Check the network and run the command again."

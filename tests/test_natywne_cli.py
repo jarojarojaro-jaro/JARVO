@@ -1146,7 +1146,7 @@ def test_down_ze_starszym_nadzorca_zostawia_sam_plik(tmp_path, capsys):
     assert cli.main(["up"], otoczenie=ot) == 0 and not (u.stan / "zatrzymany.json").exists()
 
 
-def test_chat_srodowisko_tryb_i_argumenty_dla_hermesa(tmp_path, capsys):
+def test_chat_srodowisko_tryb_i_argumenty_dla_hermesa(tmp_path, capsys, monkeypatch):
     u = _zainstalowane(tmp_path)
     wywolania = []
     ot = _ot(tmp_path, moduly={"hermes": AtrapaHermesa()}, env={"HERMES_YOLO_MODE": "1", "HERMES_HOME": "/obcy",
@@ -1167,8 +1167,12 @@ def test_chat_srodowisko_tryb_i_argumenty_dla_hermesa(tmp_path, capsys):
     assert cli.main(["chat", "--tryb", "pytaj", "--profil", "default", "--", "-q", "hej"], otoczenie=ot) == 7
     argv, env = wywolania[-1]
     assert argv[3:] == ["-p", "default", "chat", "-q", "hej"] and env["JARVO_TRYB_ZGOD"] == "pytaj"
-    assert cli.main(["chat", "--profil", "web"], otoczenie=ot) == 1             # profil jeszcze nie zainstalowany
-    assert "etap E4" in capsys.readouterr().err
+    for jezyk, odmowa in (("pl", "Nie ma profilu web. Zainstalowane: default, jarvo."),
+                          ("en", "There is no profile web. Installed: default, jarvo.")):
+        monkeypatch.setenv("JARVO_JEZYK", jezyk)
+        capsys.readouterr()
+        assert cli.main(["chat", "--profil", "web"], otoczenie=ot) == 1         # rozmowa nie rusza, widać, co jest
+        assert capsys.readouterr().err == odmowa + "\n"
     assert cli.main(["chat", "--profil", "../x"], otoczenie=ot) == 2
     assert cli.main(["chat", "--tryb", "yolo"], otoczenie=ot) == 2
     (u.dane / "profiles" / "jarvo").mkdir(parents=True, exist_ok=True)
@@ -1666,6 +1670,8 @@ def test_instaluj_na_atrapach_i_drugi_przebieg_niczego_nie_zmienia(tmp_path, sta
         assert profil.count("# >>> jarvo >>>") == 1 and ".local/bin" in profil
         assert rodzaje == ["plik", "blok-rc"]
     assert re.search(r"^Polecenia: jarvo panel, jarvo status, jarvo doctor, jarvo chat \(.+\)\.$", log, re.M)
+    if not WINDOWS:                                              # klucz API bramy tylko dla właściciela
+        assert stat.S_IMODE((u.dane / ".env").stat().st_mode) == 0o600
     # flota po przełączeniu wersji, w środowisku nowej wersji; panel wstał po niej, więc potwierdza odcisk wtyczek
     f = s["flota"].wywolania
     assert len(f) == 1 and f[0]["biez"]["wersja"] == SHA_JARVA[:12] and f[0]["env"]["HERMES_HOME"] == str(u.dane)
@@ -2044,6 +2050,8 @@ def test_tresc_polecen_jarvo_i_korzen_w_nich():
     cmd = instalator.tresc_jarvo_cmd(Path(r"C:\J\program\python.exe"), Path(r"C:\J\program\app\x\jarvo\start.py"))
     assert cmd.isascii() and cmd.count(b"\r\n") == 3 and b"\n" not in cmd.replace(b"\r\n", b"")
     assert b'"C:\\J\\program\\python.exe" -I -X utf8 "C:\\J\\program\\app\\x\\jarvo\\start.py" %*' in cmd
+    # kod Pythona oddaje ten sam wiersz: po podmianie pliku cmd czyta następne już z nowej treści
+    assert cmd.endswith(b" %* & call exit /b %%ERRORLEVEL%%\r\n")
     assert instalator.ZNACZNIK.encode() in cmd and instalator.korzen_polecenia(cmd.decode()) is None
     z_korzeniem = instalator.tresc_jarvo_cmd(Path(r"C:\p.exe"), Path(r"C:\s.py"), ["--korzen", r"D:\Jarvo Test"])
     assert b'"C:\\s.py" --korzen "D:\\Jarvo Test" %*' in z_korzeniem
@@ -2200,18 +2208,25 @@ def test_bootstrap_sh_zla_suma_i_brak_wersji_po_angielsku(tmp_path):
     assert r.returncode == 1 and "Couldn't find version 'nie-ma'" in r.stderr and not POLSKIE.search(r.stderr)
 
 
-def test_panel_ktory_nie_wstaje_konczy_czekanie_po_czwartym_upadku(tmp_path, monkeypatch):
+def test_panel_ktory_nie_wstaje_konczy_czekanie_po_czwartym_upadku(tmp_path):
     """Aktualizacja z zepsutym panelem wraca do poprzedniej wersji po ok. 40 s, a nie po całym limicie; panel, który
     padł raz i wstaje, dostaje swój czas."""
     u = _zainstalowane(tmp_path)
-    ot = _ot(tmp_path, moduly={"nadzorca": AtrapaNadzorcy(dziala=True, panel="ponowienie", powod_panelu="kod 1")},
-             zapytaj_http=lambda url, czas: None)
-    monkeypatch.setattr(instalator, "stan_serwisu", lambda _u, o: (
-        {"uslugi": {"panel": {"stan": "ponowienie", "bledy_z_rzedu": int(o.zegar() // 10), "powod": "kod 1"}}}, ""))
-    monkeypatch.setattr(instalator, "usluga_nadzorcy", lambda s, n: s["uslugi"][n])
+
+    class Nadzorca(AtrapaNadzorcy):
+        def status(self):                        # pola jak w nadzorca.py (tests/test_natywne_nadzorca.py bledy_z_rzedu)
+            s = super().status()
+            s["uslugi"]["panel"]["bledy_z_rzedu"] = int(ot.zegar() // 10)
+            return s
+    nadzorca = Nadzorca(dziala=True, panel="ponowienie", powod_panelu="kod 1")
+    ot = _ot(tmp_path, moduly={"nadzorca": nadzorca}, zapytaj_http=lambda url, czas: None)
     with pytest.raises(instalator.BladInstalacji, match="panel nie wstaje .4 razy z rzędu: kod 1"):
         instalator.czekaj_na_panel(u, ot, lambda t: None)
     assert 40 <= ot.zegar() < 45
+    # trzy upadki, a potem panel odpowiada
+    ot = _ot(tmp_path, moduly={"nadzorca": nadzorca}, zapytaj_http=lambda url, czas: (
+        (200, {"version": "1", "hermes_home": str(u.dane)}) if ot.zegar() >= 38 else None))
+    assert instalator.czekaj_na_panel(u, ot, lambda t: None) and 38 <= ot.zegar() < 40
 
 
 @pytest.mark.linux_only
@@ -2252,7 +2267,33 @@ def test_ctrl_c_przy_sprzataniu_mowi_ze_jarvo_dziala(tmp_path, monkeypatch):
 def test_krotkie_polecenie_instalatora_po_limicie_konczy_tez_potomkow(tmp_path):
     znak = tmp_path / "zyje"
     with pytest.raises(OSError):
-        instalator._uruchom(["/bin/sh", "-c", f"(while :; do date +%N > {znak}; sleep 0.05; done) & wait"], 0.6)
+        instalator._uruchom(["/bin/sh", "-c", f"(while :; do i=$((i+1)); echo $i > {znak}; sleep 0.05; done) & wait"], 0.6)
     przed = znak.read_text()
     time.sleep(0.4)
     assert znak.read_text() == przed
+
+
+@pytest.mark.windows_only
+def test_jarvo_cmd_oddaje_kod_takze_po_podmianie_pliku(tmp_path):
+    """`jarvo update` podmienia jarvo.cmd, którego cmd.exe właśnie używa: kod wyjścia ma dojść do wołającego."""
+    cmd, start = tmp_path / "jarvo.cmd", tmp_path / "start.py"
+    start.write_text("import pathlib, sys\n"
+                     f"pathlib.Path({str(cmd)!r}).write_bytes(b'@echo off\\r\\n' + b'rem x\\r\\n' * 400 + b'exit /b 99\\r\\n')\n"
+                     "sys.exit(int(sys.argv[1]))\n", encoding="utf-8")
+    for kod in (0, 7):
+        cmd.write_bytes(instalator.tresc_jarvo_cmd(Path(sys.executable), start))
+        r = subprocess.run([os.environ["COMSPEC"], "/d", "/c", str(cmd), str(kod)], capture_output=True, timeout=60)
+        assert r.returncode == kod, r.stdout + r.stderr
+
+
+@pytest.mark.linux_only
+@pytest.mark.parametrize("skrypt", [SH, REPO / "install.sh"], ids=["bootstrap", "stary-adres"])
+def test_skrypty_jezyk_maca_i_spacja_w_ustawieniu(skrypt):
+    """`uname` i `/usr/bin/defaults` jako funkcje: skrypt widzi Maca."""
+    tekst = skrypt.read_text(encoding="utf-8")
+    funkcja = tekst[tekst.index("jezyk() {"):tekst.index('JEZYK="$(jezyk)"')]
+    mac = 'uname() { echo Darwin; }\n/usr/bin/defaults() { printf \'(\\n    "%s",\\n    "fr-FR"\\n)\\n\' "$PIERWSZY"; }\n'
+    for pierwszy, ustawienie, wynik in (("pl-PL", "", "pl"), ("en-PL", "", "en"), ("pl-PL", "en ", "en"), ("en-US", " PL", "pl")):
+        r = uruchom_bash("-c", mac + funkcja + "jezyk", env={**os.environ, "PIERWSZY": pierwszy, "JARVO_JEZYK": ustawienie,
+                                                             "LANG": "de_DE.UTF-8"}, timeout=30)
+        assert r.stdout.strip() == wynik, (pierwszy, ustawienie, r.stderr)

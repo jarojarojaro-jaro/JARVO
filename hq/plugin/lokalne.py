@@ -42,6 +42,7 @@ PORTY = ((8080, "llama-server"), (8091, "MLX"), (9931, "llama-server"), (11434, 
          (8000, "vLLM"), (18080, "llama-swap"))
 DOSTAWCA = "local-ai"                    # = jarvo/local_ai.KLUCZ (dostawca Hermesa w providers: profili)
 CZAS_WYKRYCIA_S = 0.5
+STOI_S = 10.0                   # tyle sekund bez nowych bajtów: pobieranie stoi, prędkość 0 i bez czasu do końca
 PAMIEC_S = 45.0
 CZAS_SPRAWDZENIA_S = 5.0
 MODELE_MAKS = 200
@@ -668,6 +669,7 @@ class Lokalne:
         self._inst_zamek = threading.Lock()
         self._praca = threading.Lock()                  # jedna zmiana serwera naraz: podlacz, uruchom, samonapraw
         self._naprawa_trwa = False
+        self._inst_ruch = 0.0                           # kiedy przybyło bajtów (time.monotonic)
         # zmierzone czytanie promptu (REACTOR) dla (model, adres serwera), t/s; None, gdy pomiar jest innego modelu
         self.prefill_fn: Callable[[str, str], float | None] | None = None
         self._instalacja: dict[str, Any] = {"trwa": False, "etap": "", "opis": "", "opis_en": "",
@@ -1007,7 +1009,10 @@ class Lokalne:
     # ------------------------------------------------------------------------------------------- instalacja jednym kliknięciem
     def stan_instalacji(self) -> dict[str, Any]:
         with self._inst_zamek:
-            return dict(self._instalacja)
+            s = dict(self._instalacja)
+            stoi = time.monotonic() - self._inst_ruch >= STOI_S
+        # łącze stoi: instalator milczy (do minuty), więc ostatnia prędkość i czas do końca już nie są prawdą
+        return {**s, "predkosc_bps": 0, "eta_s": None} if s["trwa"] and stoi else s
 
     def plan(self, *, odswiez: bool = False) -> dict[str, Any]:
         """`GET /app/lokalne/plan`: dobrany model do sprzętu, rozmiar, jedno zdanie i bieżący postęp instalacji."""
@@ -1128,10 +1133,13 @@ class Lokalne:
             elif pob > tempo["b"] and dt >= 0.4:
                 chwilowa = (pob - tempo["b"]) / dt
                 tempo.update(t=teraz, b=pob, v=0.35 * chwilowa + 0.65 * tempo["v"] if tempo["v"] > 0 else chwilowa)
-            predkosc = int(dane.get("predkosc_bps") or round(tempo["v"]))
-            eta_s = dane.get("eta_s") or (max(1, int(round((raz - pob) / predkosc)))
-                                          if predkosc > 1000 and raz > pob else None)
+            predkosc = int(round(tempo["v"]) if dane.get("predkosc_bps") is None else dane["predkosc_bps"])
+            eta_s = dane.get("eta_s")
+            if eta_s is None and predkosc > 1000 and raz > pob:
+                eta_s = max(1, int(round((raz - pob) / predkosc)))
             with self._inst_zamek:
+                if pob != self._instalacja["pobrano"]:
+                    self._inst_ruch = teraz
                 self._instalacja.update({
                     "trwa": True, "etap": etap,
                     "opis": dane.get("opis", ""), "opis_en": dane.get("opis_en", ""),

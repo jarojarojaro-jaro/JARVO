@@ -53,6 +53,8 @@ PLUGIN_FILES = ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "e
                 "aplikacje_agentow.py",
                 # rozmowa próbna (docs/HQ.md „Rozmowa próbna”): znacznik `wp_…` i usunięcie razem ze śladami
                 "proba.py",
+                # film, dźwięk i pobranie bez klucza sesji w adresie oraz lżejsze wersje oddanych filmów
+                "bilety.py", "lekka.py",
                 # panel w sieci Tailscale: drugi nasłuch z logowaniem kluczem jednorazowym (docs/HQ.md „Panel w sieci”)
                 "siec.py",
                 # sesje omp jako rozmówcy (centrum 1d): skrzynka, stan, ogon tury; oś z pliku sesji bez wyników narzędzi;

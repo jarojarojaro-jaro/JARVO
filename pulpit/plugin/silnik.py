@@ -141,17 +141,17 @@ def sprawdz_pisanie(tekst: str, pole: Optional[dict]) -> None:
 
 
 def pisz_czesciami(tekst: str, fokus: Callable[[], Optional[dict]], znaki: Callable[[str], None],
-                   klawisz: Callable[[str], None]) -> None:
-    """Pisze `tekst` kawałkami: zwykłe znaki przez `znaki`, a Enter i Tab przez `klawisz`. Enter przechodzi tę samą
-    kontrolę co osobny klawisz, a znaki po Enterze albo Tabie kontrolę pola, w którym naprawdę wylądują: pole
-    sprawdzone przed pisaniem to już nie to samo pole."""
+                   klawisz: Callable[[str, int], None]) -> None:
+    """Pisze `tekst` kawałkami: zwykłe znaki przez `znaki`, a Enter i Tab przez `klawisz` (nazwa, ile znaków tekstu to
+    zajmuje). Enter przechodzi tę samą kontrolę co osobny klawisz, a znaki po Enterze albo Tabie kontrolę pola,
+    w którym naprawdę wylądują: pole sprawdzone przed pisaniem to już nie to samo pole."""
     po_klawiszu = False
     for m in re.finditer(r"\r\n|[\n\r\t]|[^\n\r\t]+", tekst):         # koniec linii Windows to jeden Enter
         kawalek = m[0]
         if kawalek[0] in "\n\r\t":
             if kawalek != "\t":
                 sprawdz_klik(fokus())
-            klawisz("Tab" if kawalek == "\t" else "Return")
+            klawisz("Tab" if kawalek == "\t" else "Return", len(kawalek))
             po_klawiszu = True
         else:
             if po_klawiszu:
@@ -161,10 +161,12 @@ def pisz_czesciami(tekst: str, fokus: Callable[[], Optional[dict]], znaki: Calla
 
 
 def _dopisany(mapa: Sequence[int]) -> int:
-    """Znak spoza ASCII, który `Pisanie` (także w poprzednim procesie silnika) dopisało do wolnego klawisza: ten sam
-    na obu pierwszych poziomach; 0 = zwykły klawisz układu."""
+    """Znak, który `Pisanie` (także w poprzednim procesie silnika) dopisało do wolnego klawisza: ten sam na obu
+    pierwszych poziomach; 0 = zwykły klawisz układu. Spacja ma tak w wielu układach, a znaki powyżej Unicode to klawisze
+    specjalne (głośność, jasność), więc ich nie bierzemy."""
     ks = mapa[0] if len(mapa) > 1 and mapa[0] == mapa[1] else 0
-    return ks if (0xA0 <= ks <= 0xFF or ks > 0x01000000) and all(k in (0, ks) for k in mapa) else 0
+    znak = 0x21 <= ks <= 0x7E or 0xA0 <= ks <= 0xFF or 0x01000000 < ks <= 0x0110FFFF
+    return ks if znak and all(k in (0, ks) for k in mapa) else 0
 
 
 def plan_pisania(znaki: Sequence[int], mapa: Sequence[Sequence[int]], kmin: int
@@ -186,14 +188,18 @@ def plan_pisania(znaki: Sequence[int], mapa: Sequence[Sequence[int]], kmin: int
                     break
                 potrzebne[ks] = None
             ile += 1
-        przypisz, kody = [], {}
+        kody: Dict[int, int] = {}
+        for kod, z in stan.items():
+            if z in potrzebne:
+                kody.setdefault(z, kod)
+        zajete = set(kody.values())
+        wolne = iter(sorted((k for k in stan if k not in zajete), key=lambda k: stan[k] != 0))   # najpierw puste
+        przypisz = []
         for ks in potrzebne:
-            kod = next((k for k, z in stan.items() if z == ks), None) or next(
-                (k for k, z in stan.items() if not z), None) or next(k for k, z in stan.items() if z not in potrzebne)
-            if stan[kod] != ks:
+            if ks not in kody:
+                kody[ks] = kod = next(wolne)
                 stan[kod] = ks
                 przypisz.append((kod, ks))
-            kody[ks] = kod
         porcje.append((ile, przypisz, kody))
         od += ile
     return porcje
@@ -211,11 +217,12 @@ class Pisanie:
         spoza = [0 if self.uklad.get(z, (0,))[0] else _keysym(z) for z in zwykle]
         self._dalsze = iter(plan_pisania(spoza, mapa, kmin))
         self._zostalo, self._kody = 0, {}
-        self.wyszlo, self.razem, self.koniec = 0, len(tekst) - tekst.count("\r\n"), koniec
+        self.wyszlo, self.razem, self.koniec = 0, len(tekst), koniec
 
     def znak(self, z: str, zmien: Callable[[List[Tuple[int, int]], bool], None]) -> Tuple[int, bool]:
         """(kod klawisza, czy z Shiftem) następnego znaku; `zmien` dostaje nowe znaczenia klawiszy i to, czy coś już
         wyszło."""
+        self._czas()
         if not self._zostalo:
             self._zostalo, przypisz, self._kody = next(self._dalsze)
             if przypisz:
@@ -225,14 +232,17 @@ class Pisanie:
         kod = self._kody.get(_keysym(z))
         return (kod, False) if kod else self.uklad[z]
 
-    def krok(self) -> None:
-        """Następny znak albo klawisz wychodzi, o ile jest na niego czas."""
+    def _czas(self) -> None:
         if time.monotonic() >= self.koniec:
             raise Przerwane(f"zabrakło czasu, {self.ile()}: zrób zobacz i dopisz samą resztę")
-        self.wyszlo += 1
+
+    def krok(self, znakow: int = 1) -> None:
+        """Następny znak albo klawisz wychodzi, o ile jest na niego czas; `znakow` = ile znaków tekstu to zajmuje."""
+        self._czas()
+        self.wyszlo += znakow
 
     def ile(self) -> str:
-        return f"wpisane {self.wyszlo} z {self.razem} znaków (Enter i Tab to po jednym)"
+        return f"wpisane {self.wyszlo} z {self.razem} znaków"
 
 
 def skrot(kombinacja: str) -> Tuple[List[str], List[str]]:
@@ -390,7 +400,7 @@ class X:
         low = _keysym(nazwa.lower())
         return (kod, nazwa != nazwa.lower()) if mapa and mapa[0] == low else (0, False)
 
-    def klawisz(self, mody: List[str], klawisz: List[str], razy: int = 1) -> None:
+    def klawisz(self, mody: List[str], klawisz: List[str]) -> None:
         kody = []
         for m in mody:
             kody.append(self._kod(m)[0])
@@ -403,13 +413,12 @@ class X:
             kody.append(k)
         if not all(kody):
             raise Odmowa("nieznany modyfikator")
-        for _ in range(razy):
-            for k in kody:
-                self.xt.XTestFakeKeyEvent(self.d, k, 1, 0)
-            for k in reversed(kody):
-                self.xt.XTestFakeKeyEvent(self.d, k, 0, 0)
-            self.sync()
-            time.sleep(0.03)
+        for k in kody:
+            self.xt.XTestFakeKeyEvent(self.d, k, 1, 0)
+        for k in reversed(kody):
+            self.xt.XTestFakeKeyEvent(self.d, k, 0, 0)
+        self.sync()
+        time.sleep(0.03)
 
     @contextlib.contextmanager
     def pisanie(self, tekst: str, koniec: float) -> Iterator[Pisanie]:
@@ -973,6 +982,7 @@ class Silnik:
             sprawdz_pisanie(tekst, self.p.opis_dla_zasad(acc) if acc is not None else None)
             self.p.x.klik(sx, sy)
             time.sleep(0.15)
+            self._sprawdz_po_kliku(tekst)
         else:
             self._pilnuj_okna()
             acc = self.p.fokus()
@@ -982,12 +992,13 @@ class Silnik:
             time.sleep(0.05)
 
         def fokus() -> Optional[dict]:
-            el = self.p.fokus()
-            return self.p.opis_dla_zasad(el) if el is not None else None
+            self._pilnuj_okna()                        # Enter mógł zamknąć okno i odsłonić terminal
+            return self._fokus()
 
         with self.p.x.pisanie(tekst, self.koniec) as plan:
-            def klawisz(k: str) -> None:
-                plan.krok()
+            def klawisz(k: str, znakow: int) -> None:
+                self._pilnuj_okna()
+                plan.krok(znakow)
                 self.p.x.klawisz([], [k])
                 time.sleep(0.15)                       # fokus po Enterze i Tabie ustala się chwilę
 
@@ -999,17 +1010,43 @@ class Silnik:
                 raise
         return {"ok": True, "tekst": self._paragon(przed, f"wpisane {len(tekst)} znaków")}
 
+    def _fokus(self) -> Optional[dict]:
+        """Opis elementu z fokusem klawiatury dla zasad; None, gdy nieznany."""
+        el = self.p.fokus()
+        return self.p.opis_dla_zasad(el) if el is not None else None
+
+    def _sprawdz_po_kliku(self, tekst: str) -> None:
+        """Klik w tło albo napis zostawia fokus tam, gdzie był, a tekst idzie do pola z fokusem, nie do klikniętego."""
+        for ostatni in (False, True):
+            self._pilnuj_okna()
+            try:
+                return sprawdz_pisanie(tekst, self._fokus())
+            except Odmowa as e:
+                if ostatni:
+                    raise Odmowa(f"{str(e).rstrip('.')}. To pole ma fokus po kliknięciu, tekst nie wyszedł") from None
+                time.sleep(0.4)                        # AT-SPI bywa spóźnione: fokus sprzed kliknięcia
+
     def klawisz(self, a: dict) -> dict:
         mody, k = skrot(str(a.get("klawisz") or ""))
         razy = a.get("razy", 1)
         razy = razy if isinstance(razy, int) and not isinstance(razy, bool) and 1 <= razy <= 50 else 1
-        self._pilnuj_okna()
-        if k and k[0] in ("Return", "KP_Enter", "space"):
-            acc = self.p.fokus()
-            if acc is not None:
-                sprawdz_klik(self.p.opis_dla_zasad(acc))
-        przed = self._przed()
-        self.p.x.klawisz(mody, k, razy)
+        naciska = bool(k) and k[0] in ("Return", "KP_Enter", "space")
+        przed, wyszlo = self._przed(), 0
+        try:
+            while wyszlo < razy:                       # każde naciśnięcie mogło zmienić okno i fokus następnego
+                if time.monotonic() >= self.koniec:
+                    raise Przerwane("zabrakło czasu")
+                self._pilnuj_okna()
+                if naciska:
+                    sprawdz_klik(self._fokus())
+                self.p.x.klawisz(mody, k)
+                wyszlo += 1
+                if wyszlo < razy and (naciska or mody or k == ["Escape"]):
+                    time.sleep(0.15)
+        except (Odmowa, Przerwane) as e:
+            if wyszlo:
+                raise type(e)(f"{str(e).rstrip('.')}. Klawisz poszedł {wyszlo} z {razy} razy") from None
+            raise
         return {"ok": True, "tekst": self._paragon(przed, f"klawisz {a.get('klawisz')}" + (f" ×{razy}" if razy > 1 else ""))}
 
     def przewin(self, a: dict) -> dict:

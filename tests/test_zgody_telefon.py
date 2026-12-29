@@ -172,7 +172,8 @@ def test_uszkodzony_plik_nie_oddaje_telefonu_ani_pulpitu(straz, tresc):
 
 
 @pytest.mark.parametrize("wpis", ["sesja:s1", None, {"klucz": "sesja:s1"}, {"t": 5}, {"klucz": 7, "t": 5},
-                                  {"klucz": "sesja:s1", "t": "przed chwilą"}, {"klucz": "sesja:s1", "t": float("nan")}])
+                                  {"klucz": "sesja:s1", "t": "przed chwilą"}, {"klucz": "sesja:s1", "t": float("nan")},
+                                  {"klucz": "sesja:s1", "t": True}, {"klucz": "sesja:s1", "t": float("-inf")}])
 def test_uszkodzony_wpis_blokuje_tylko_swoj_telefon(straz, wpis):
     plik = rezerwacje(straz)
     plik.write_text(json.dumps({"first": wpis, "third": {"klucz": "sesja:s9", "t": time.time()}}), encoding="utf-8")
@@ -213,6 +214,62 @@ def test_cofniety_zegar_nie_oddaje_telefonu_i_nie_blokuje_go_na_zawsze(straz, mo
     assert zablokowane(hak("mcp__phone__act", sesja="s2", phone="first", cmd="tap"))
     zegar[0] += 301
     assert hak("mcp__phone__act", sesja="s2", phone="first", cmd="tap") is None
+
+
+def test_uszkodzony_plik_po_cofnieciu_zegara_blokuje_dziesiec_minut_od_teraz(straz, monkeypatch):
+    plik = rezerwacje(straz)
+    plik.write_text("{", encoding="utf-8")                                    # zapis z „przyszłości” (teraz systemu)
+    zegar = [5000.0]
+    monkeypatch.setattr(z.time, "time", lambda: zegar[0])
+    assert zablokowane(hak("mcp__phone__act", phone="first", cmd="tap"))
+    zegar[0] += z._ZAJETY_S - 1
+    assert zablokowane(hak("mcp__phone__act", phone="first", cmd="tap"))
+    zegar[0] += 2
+    assert hak("mcp__phone__act", phone="first", cmd="tap") is None
+
+
+def test_watki_jednego_procesu_nie_biora_tego_samego_telefonu(straz):
+    """Hermes woła narzędzia sesji z puli wątków jednego procesu."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    razem = threading.Barrier(8)
+
+    def zadanie(nr):
+        moje = 0
+        for i in range(20):
+            razem.wait(timeout=30)
+            moje += hak("mcp__phone__act", sesja=f"s{nr}", phone=f"telefon{i}", cmd="tap") is None
+        return moje
+
+    with ThreadPoolExecutor(8) as pula:
+        assert sum(pula.map(zadanie, range(8))) == 20
+
+
+@pytest.mark.parametrize("stan,profil,telefon", [
+    ({}, "jarvo", "first"), ({"telefon": "second"}, "jarvo", "second"),
+    ({"telefon": "second", "profile": {"jarvo-sklep": "third"}}, "jarvo", "second"),
+    ({"telefon": "second", "profile": {"jarvo-sklep": "third"}}, "jarvo-sklep", "third")])
+def test_bez_nazwy_zajmuje_telefon_ktory_wezmie_serwer(straz, monkeypatch, stan, profil, telefon):
+    """PHONEUSE bez `phone` bierze PHONEUSE_ONLY albo PHONEUSE_PHONE ze swojego wpisu; Hermes tych zmiennych nie ma."""
+    plik = rezerwacje(straz).with_name("telefon.json")
+    plik.write_text(json.dumps({"wlaczony": True, "adresy": {n: f"{ip}:5555" for n, ip in IP.items()}, **stan}),
+                    encoding="utf-8")
+    monkeypatch.setattr(z, "_MAPA", {"t": 0.0, "ip": {}})
+    monkeypatch.setattr(z, "_hermes_home", lambda: straz.parent / profil)
+    assert hak("mcp__phone__act", cmd="tap") is None
+    for inny in IP:
+        assert zablokowane(hak("mcp__phone__act", sesja="s2", phone=inny, cmd="tap")) is (inny == telefon), inny
+
+
+@pytest.mark.parametrize("polecenie,blokada", [
+    ("adb shell input tap 1 2", True), ("adb -s $S shell input tap 1 2", True),          # nie wiadomo który: każdy
+    ("adb -s pixel-dom:5555 shell input tap 1 2", True), ("adb -s emulator-5554 shell input tap 1 2", False),
+    ("adb -s 100.99.0.1:5555 shell input tap 1 2", False), ("adb -s moj-pixel-dom:5555 shell input tap 1 2", False),
+])
+def test_adb_bez_adresu_ip_tez_rezerwuje(straz, monkeypatch, polecenie, blokada):
+    monkeypatch.setattr(z, "_mapa_ip", lambda: {IP["first"]: "first", "pixel-dom": "second"})
+    assert hak("mcp__phone__act", sesja="s9", phone="second", cmd="tap") is None
+    assert zablokowane(hak("terminal", command=polecenie)) is blokada
 
 
 def test_przewijanie_listy_nie_wchodzi_w_cudza_prace(straz):

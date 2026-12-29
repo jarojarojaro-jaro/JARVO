@@ -147,7 +147,9 @@ LEKKI_LINKI = re.compile(r'[ \t]*<link\s+(?:rel="modulepreload"|rel="stylesheet"
 LEKKI_JS = """(function () {
   var w = window, d = document, b = (w.__HERMES_BASE_PATH__ || "").replace(/\\/+$/, "");
   var jarvo = location.pathname.replace(/\\/+$/, "") === b + "/jarvo", q = /[?&]pelny=1(&|$)/.test(location.search);
-  if (!jarvo || q || w.top !== w.self) {
+  // Bez logowania zakładkę wpuszcza token sesji; gdy strona go nie ma, zdobywa go (albo mówi, jak wejść) sam Hermes.
+  // Nazwa w dwóch częściach: serwer (siec.z_kluczem_sesji) uznaje stronę z całą nazwą za już zaopatrzoną w token.
+  if (!jarvo || q || w.top !== w.self || !(w.__HERMES_AUTH_REQUIRED__ || w["__HERMES_SESSION_" + "TOKEN__"])) {
     d.write(@@PELNY@@.replace(/ (href|src)="\\/assets\\//g, ' $1="' + b + "/assets/"));
     return;
   }

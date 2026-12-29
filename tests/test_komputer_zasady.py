@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 
 import pytest
@@ -619,7 +620,7 @@ def test_wynik_odmowy_mowi_co_dalej():
     r = zasady.wynik_odmowy(w)
     sc, tekst = r["structuredContent"], r["content"][0]["text"]
     assert r["isError"] is True and sc["code"] == "wymaga_czlowieka" and sc["consent_category"] == "platnosc"
-    assert sc["next_step"] == "ask_owner" and "VNC do pulpitu serwera (Tailscale)" in tekst
+    assert sc["next_step"] == "ask_owner" and "„Przejmij” w podglądzie Komputera w panelu" in tekst
     assert "[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]" in tekst and "needs_input" in tekst
     assert "ZGODA WŁAŚCICIELA" not in tekst and "Ekranie HQ" not in tekst     # 8.12: strażnik nie podaje przepisu na linię
     # krok właściciela bez kategorii zgody (plik z dysku) nie podsuwa linii zgody
@@ -695,3 +696,15 @@ def test_sekret_z_etykiety_nie_trafia_do_powodu_ani_celu(nazwa, args, ctx):
 def test_pokaz_ukrywa_przed_przycieciem():
     tekst = "x" * 50 + " " + KLUCZ
     assert "A1b2" in tekst[:70] and "A1b2" not in zasady._pokaz(tekst, 70)
+
+
+def test_rady_dla_wlasciciela_pasuja_do_kazdej_instalacji_i_sa_te_same_po_angielsku():
+    """313/150 i 151: krok właściciela prowadzi do okna Komputera i „Przejmij” w panelu, a nie do programów, których może
+    nie mieć; po angielsku zgodę na płatność daje to samo kliknięcie w panelu, a nie linia w karcie."""
+    pl, en = zasady.INSTRUKCJE.split("Jarvo Computer hard rules")
+    for tekst in (pl, en):
+        assert "[[zgoda-platnosc: <" in tekst and "panel" in tekst
+    assert "kanban card" not in en and "Przejmij" in pl and "Take over" in en
+    odmowa = json.dumps(zasady.wynik_odmowy(zasady._czlowiek("karta", "numer karty", "", "platnosc")), ensure_ascii=False)
+    for tekst in (zasady.INSTRUKCJE, odmowa):
+        assert not any(obce in tekst for obce in ("VNC", "Tailscale", "pulpicie serwera"))

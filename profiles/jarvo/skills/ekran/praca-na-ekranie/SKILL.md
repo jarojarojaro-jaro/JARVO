@@ -1,6 +1,6 @@
 ---
 name: praca-na-ekranie
-description: "Pętla pracy na ekranie: idź, patrz, kroki paczką, czytaj"
+description: "Pętla pracy na ekranie: idź, kroki paczką, czytaj"
 version: 1.7.0
 author: Jarvo
 license: MIT
@@ -16,9 +16,9 @@ metadata:
 
 # Praca na ekranie
 
-Każde zadanie na stronie w Komputerze Jarva robisz sam (Ty, Jarvo) i idzie jak na telefonie: **idź → patrz → kroki
-(paczką) → czytaj**. Ekran to ostatnia droga: zanim klikniesz, sprawdź, czy nie wystarczy `web_extract` (sama treść
-strony), plik od właściciela albo specjalista na karcie. Zadanie na ekranie dłuższe niż kilka minut zakładasz jako
+Każde zadanie na stronie w Komputerze Jarva robisz sam (Ty, Jarvo) i idzie jak na telefonie: **idź → kroki
+(paczką) → czytaj**, bo `idz` oddaje od razu widok strony i po nim nie trzeba `patrz`. Ekran to ostatnia droga: zanim
+klikniesz, sprawdź, czy nie wystarczy `web_extract` (sama treść strony), plik od właściciela albo specjalista na karcie. Zadanie na ekranie dłuższe niż kilka minut zakładasz jako
 kartę dla siebie (assignee `jarvo`), żeby rozmowa była wolna.
 
 ## Start
@@ -31,20 +31,20 @@ kartę dla siebie (assignee `jarvo`), żeby rozmowa była wolna.
    i przejdź ją `odtworz` z parametrami, a po udanej nowej ścieżce zapisz ją `zapisz_sciezke` z nazwą celu i parametrami,
    które się zmieniają (krok, który przy odtworzeniu nie pasuje, robisz sam przez `kroki` i dajesz `odtworz` z `od`).
 
-## Wzorzec: 3 wartości ze strony z banerem w 4 wywołaniach
-1. `komputer` `{"akcja": "idz", "adres": "https://sklep-przyklad.pl/produkt/42"}` → paragon z tytułem i adresem.
-2. `komputer` `{"akcja": "patrz"}` → drzewo z numerami; baner zgody, okno, czat są na górze (zaraz po pasku 0).
-3. `komputer` `{"akcja": "kroki", "obserwuj": true, "kroki": [{"click": {"text": "Odrzuć wszystkie"}},
+## Wzorzec: 3 wartości ze strony z banerem w 2 wywołaniach
+1. `komputer` `{"akcja": "idz", "adres": "https://sklep-przyklad.pl/produkt/42"}` → paragon z tytułem i adresem
+   i drzewo z numerami; baner zgody, okno, czat są na górze (zaraz po pasku 0).
+2. `komputer` `{"akcja": "kroki", "obserwuj": true, "kroki": [{"click": {"text": "Odrzuć wszystkie"}},
    {"click": {"text": "Dane techniczne"}}, {"wait_for": {"text": "Pojemność"}}]}` → paragon każdego kroku
    i migawka po nich (`*` = nowe elementy). Wartości czytasz z tej migawki.
-4. Wynik: wartości z adresem strony i godziną; zrzut na dowód tylko, gdy zadanie go wymaga (`computer_use`
+3. Wynik: wartości z adresem strony i godziną; zrzut na dowód tylko, gdy zadanie go wymaga (`computer_use`
    `capture` `som`).
-Drugie `patrz` tylko wtedy, gdy paragon pokazał zmianę, którą musisz przeczytać, a nie wzięła jej obserwacja.
+`patrz` tylko wtedy, gdy paragon pokazał zmianę, którą musisz przeczytać, a nie wzięła jej obserwacja.
 
 ## Patrzenie (od najtańszego)
 | Narzędzie | Kiedy | Koszt |
 |---|---|---|
-| `komputer` `patrz` (i `obserwuj: true` w `kroki`) | zawsze najpierw: role, napisy, wartości pól i numery elementów; najpierw okna i banery, potem to, co widać, na końcu `(offscreen)` | sam tekst |
+| widok z `idz` i `komputer` `patrz` (i `obserwuj: true` w `kroki`) | zawsze najpierw: role, napisy, wartości pól i numery elementów; najpierw okna i banery, potem to, co widać, na końcu `(offscreen)` | sam tekst |
 | `computer_use` `capture` `mode: som` | drzewo nie wystarcza (canvas, ikony bez napisu, układ ma znaczenie), dowód kroku (`screenshot_path`) | zrzut z numerami |
 | `computer_use` `capture` `mode: vision` | ocena wyglądu (czy baner zasłania przycisk, czy wykres ma dane) | zrzut |
 
@@ -67,6 +67,11 @@ Drugie `patrz` tylko wtedy, gdy paragon pokazał zmianę, którą musisz przeczy
   `"wait_for"` w kroku z działaniem (sprawdzane przed nim). Do 30 s, liczone w sterowniku, nie pętla `patrz`.
   Poza paczką: `komputer` akcja `czekaj` (`tekst`, `zniknie`, `adres`, `sekundy`).
 - Adres: `komputer` akcja `idz` albo krok `navigate` (tylko http i https). Pasek adresu niepotrzebny.
+- Każdy krok ma ocenę: „potwierdzone” (odczyt pola albo strony), „NIEPOTWIERDZONE” z powodem albo „bez dowodu”.
+  Kroku bez potwierdzenia nie podajesz jako zrobiony: sprawdź go na stronie. Pole, które po wpisie ma inną treść niż
+  wpisana (np. kwota `125000` zamiast `1250.00`), zatrzymuje paczkę zawsze: popraw je przed następnym krokiem.
+  `stop_on: unconfirmed` kończy paczkę na każdym kroku bez potwierdzonego skutku.
+- Kilka takich samych przycisków i przycisk bez nazwy mają w widoku położenie („w wierszu „Kubek””, „na prawo od …”).
 - `stop_on: refusal`, gdy krok może się nie udać i to nic (np. „zamknij baner, jeśli jest”); domyślnie każdy
   nieudany krok kończy paczkę. Krok właściciela (`wymaga_czlowieka`) kończy ją zawsze: kroki po nim nie poszły.
 - Odmowa `element_przesloniety`: `zasloniety_przez` mówi, co leży na wierzchu (rola, napis, numer). Zamknij to

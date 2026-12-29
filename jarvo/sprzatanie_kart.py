@@ -157,24 +157,33 @@ def zatrzymaj_karte(karta: str, *, czekaj: float = CZAS_NA_KONIEC, uruchom: Call
     for n in zostaly or cele:
         polecenie("kill", "--kill-whom=all", "--signal=SIGKILL", n)
     if zostaly is None:
-        for g in grupy_karty(karta):                 # systemd milczy: jądro kończy całą grupę bez niego
-            widziane.add(g.name)
+        widziane |= _dobij(karta, scope)
+    koniec = zywe()
+    if koniec is None and zostaly is not None:       # systemd zamilkł dopiero teraz, więc SIGKILL mógł nie dojść
+        _dobij(karta, scope)
+        koniec = zywe()
+    return (scope if scope is not None else sorted(widziane)), koniec
+
+
+def _dobij(karta: str, tylko: list[str] | None = None) -> set[str]:
+    """Jądro kończy całe grupy zadania bez systemd (`cgroup.kill`); `tylko` = nazwy, o które chodzi. Zwraca nazwy grup."""
+    nazwy = set()
+    for g in grupy_karty(karta):
+        if tylko is None or g.name in tylko:
+            nazwy.add(g.name)
             with contextlib.suppress(OSError):
                 (g / "cgroup.kill").write_text("1")
-    return (scope if scope is not None else sorted(widziane)), zywe()
+    return nazwy
 
 
 def _zabij_grupy(karta: str, czekaj: float, spij: Callable, zegar: Callable) -> tuple[list[str], list[str]]:
     """Bez systemctl pyta samo jądro: kończy grupy zadania (`cgroup.kill`) i mówi, które jeszcze żyją. Bez grup
     systemowych (macOS, Windows, kontener bez systemd) pracownik nie ma scope, więc nie ma czego kończyć."""
-    grupy = grupy_karty(karta)
-    for g in grupy:
-        with contextlib.suppress(OSError):
-            (g / "cgroup.kill").write_text("1")
+    grupy = sorted(_dobij(karta))
     koniec = zegar() + czekaj
     while (zywe := [g.name for g in grupy_karty(karta)] if grupy else []) and zegar() < koniec:
         spij(0.5)
-    return [g.name for g in grupy], zywe
+    return grupy, zywe
 
 
 def sprzataj(dane: Path, *, teraz: float | None = None, zapas: float = ZAPAS,

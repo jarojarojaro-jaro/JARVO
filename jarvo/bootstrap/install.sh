@@ -37,7 +37,8 @@ ZNACZNIK="Jarvo natywnie (jarvo instaluj)"      # ten sam co w jarvo/instalator.
 # Każdy tekst dla człowieka to para: po polsku, po angielsku.
 jezyk() {
   local l
-  case "${JARVO_JEZYK:-}" in
+  l="${JARVO_JEZYK:-}"
+  case "${l//[[:space:]]/}" in
     [pP][lL]) echo pl; return 0 ;;
     [eE][nN]) echo en; return 0 ;;
   esac

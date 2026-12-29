@@ -17,9 +17,12 @@ który stawia zasiew przy wdrożeniu). Przed przebiegiem i po nim lint (docs/WIE
 i state/wiedza-lint.json pokazują stan po kompilacji, a raport przebiegu ma liczby z obu. Limity na przebieg: 40 szkiców,
 60 dotkniętych notatek. Błąd samego wywołania modelu (czas, dostawca, sieć) przerywa przebieg i nie zabiera nikomu próby
 (Hermes po przekroczeniu czasu wyłącza dostawcę na 10 min, więc reszta partii padłaby od razu): szkic, przy którym padło,
-dostaje licznik `awarie` i idzie na koniec kolejki, a po 10 awariach do `skrzynka/odrzucone/`. Zła odpowiedź na jeden szkic
-(bez JSON) liczy się tylko jemu: po 3 próbach `skrzynka/odrzucone/`. Odrzucone szkice zostają na dysku. Model aktualizuje
-tylko notatki z białej listy (`cel_kompilacji`); nieczytelny szkic nie zatrzymuje kolejki.
+dostaje licznik `awarie` i idzie na koniec kolejki, a po 10 awariach do `skrzynka/odrzucone/`. Limit konta i dostawca
+nieosiągalny (brak sieci, odrzucony klucz) nie liczą się szkicowi wcale. Zła odpowiedź na jeden szkic (bez JSON) liczy się
+tylko jemu: po 3 próbach `skrzynka/odrzucone/`. Tam trafia też szkic, który model odrzucił, a żadnego jego faktu nie ma w
+notatkach (`bez_sladu`). Odrzucone szkice zostają na dysku. Model aktualizuje tylko notatki z białej listy
+(`cel_kompilacji`); nieczytelny szkic nie zatrzymuje kolejki, a szkic zmieniony albo zabrany w czasie pracy modelu zostaje,
+jaki jest. Właściciel z Jarvem po angielsku dostaje notatki po angielsku (SYSTEM_PO_ANGIELSKU).
 Szkic agenta biznesowego (pole `marka` szkicu albo jego agenta w wiedza-agenci.json, docs/WIEDZA.md §4a): kandydaci
 i linki tylko z zakresu marki, notatki tylko w `brands/<marka>/` albo `agenci/<agent>/`. Pliki własnego formatu w
 `brands/` i `inspiracje/` (brand kit bez `typ`) nie są nadpisywane ani scalane.
@@ -61,6 +64,18 @@ def _lib():
     return mod
 
 
+def _angielski(sk) -> bool:
+    """Język właściciela z jedynego miejsca, które go rozpoznaje (plugin/tematy.py; w zbudowanej wtyczce leży obok)."""
+    mod = sys.modules.get("jarvo_tematy")
+    if mod is None:
+        plik = next(p for p in (_HERE / "tematy.py", _HERE / "plugin" / "tematy.py") if p.is_file())
+        spec = importlib.util.spec_from_file_location("jarvo_tematy", plik)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sys.modules["jarvo_tematy"] = mod
+    return mod.angielski(sk)
+
+
 DECYZJE = ("nowa", "aktualizacja", "sprzecznosc", "odrzuc")
 LIMIT_SZKICOW = 40
 LIMIT_NOTATEK = 60
@@ -68,7 +83,7 @@ LIMIT_TRESCI = 6000                 # znaków na wywołanie poza wyciągiem z ro
 LIMIT_PROB = 3                      # złe odpowiedzi modelu na szkic, potem szkic idzie do skrzynka/odrzucone/ z wpisem w LOG
 LIMIT_AWARII = 10                   # nieudane wywołania modelu (czas, sieć, dostawca) przy tym szkicu, potem odrzucone/
 ODRZUCONE = "odrzucone"             # skrzynka/odrzucone/: szkice, których kompilacja nie przyjęła; zostają do ręcznego wglądu
-LIMIT_KONTA = re.compile(r"RateLimit|\b429\b|usage limit", re.I)   # awaria = limit konta modelu: próba się nie liczy
+TOKENY_WYNIKU = 8000                # rozmowa daje kilka notatek z kluczami; ucięty JSON odrzucał szkic po trzech próbach
 ZROBIONE_DNI = 30                  # szkice po kompilacji zostają tyle dni (źródła są w zrodla/, decyzje w LOG.md)
 KANDYDATOW = 6
 ROWNOLEGLE = 3                     # wywołań modelu naraz (szkice jednej fali); zapis i tak po kolei, pod jedną blokadą
@@ -93,7 +108,8 @@ notatki-kandydatów. Zasady skarbca:
   notatki i niczego z niej nie usuwa; zanim dasz "nowa", sprawdź kandydatów: notatka o tym samym albo prawie tym samym
   tytule/temacie w tym samym folderze = "aktualizacja" (szkic wnosi coś nowego) albo "odrzuc" (nie wnosi);
 - "koryguje": true tylko przy "aktualizacja", gdy szkic zmienia stan opisany w streszczeniu kandydata (nowsza decyzja, nowa
-  wartość tej samej rzeczy): "streszczenie" mówi wtedy nowy stan z datą; bez korekty powtarzasz streszczenie kandydata;
+  wartość tej samej rzeczy, przyszło albo skończyło się to, na co streszczenie czeka): "streszczenie" mówi wtedy nowy stan
+  z datą, bez starej wartości; bez korekty powtarzasz streszczenie kandydata;
 - decyzja właściciela (szkic z rozmowy z nim, wpis jego pamięci, orzeczenie) nowsza niż notatka-kandydat (pole "zmieniono"),
   która mówi co innego = "aktualizacja" z "koryguje": true, a NIE "sprzecznosc"; to samo, gdy szkic powtarza orzeczenie
   z listy ORZECZENIA;
@@ -102,6 +118,8 @@ notatki-kandydatów. Zasady skarbca:
 - orzeczenia właściciela są wiążące: szkic sprzeczny z orzeczeniem nowszym niż szkic = "odrzuc" (albo zapis zgodny z orzeczeniem);
 - szkic z lustra pamięci (wpisy `memory` agenta, plik pamiec-*): zapisz tylko fakty, których nie ma w kandydatach; wpis już
   opisany w notatce pomiń, a bez nowych faktów cały szkic = "odrzuc"; samo powtórzenie to nigdy "sprzecznosc";
+- prośba do agenta („napisz maila, że zamówienie będzie jutro”) to nie fakt ani decyzja: treści tekstu, o który ktoś poprosił,
+  nie zapisuj jako ustalenia; linia z dopiskiem „(operator)” albo „(bez potwierdzonego cytatu…)” to nie słowa właściciela;
 - szum, duplikat bez nowych informacji, wynik pracy zamiast wiedzy, brak źródła = "odrzuc";
 - typ "temat" to aktualna karta właściciela, nie cel aktualizacji. Nie powtarzaj jej ustaleń ani cofniętych decyzji
   w innych notatkach. Nowe niezależne fakty połącz linkiem do odpowiedniego tematu. Nigdy nie przypisuj właścicielowi
@@ -136,6 +154,15 @@ Odpowiadasz WYŁĄCZNIE JSON bez komentarzy:
   "wazne_do": "RRRR-MM-DD albo null", "aliasy": ["…"],
   "o_wlascicielu": false, "o_agencie": false, "sygnatury": ["tylko typ blad"], "pytania": ["…"], "slowa": ["…"],
   "powod": "jedno zdanie"}]}"""
+# dopisek do polecenia, gdy właściciel ma Jarva po angielsku
+SYSTEM_PO_ANGIELSKU = """
+
+JĘZYK WŁAŚCICIELA: ANGIELSKI. Wszystkie teksty wyniku pisz po angielsku: "tytul", "streszczenie", "tresc", "powod", "pytania",
+"slowa", "aliasy", "tagi" i nazwę nowej notatki w "sciezka". Cytaty zostają dosłowne, bez tłumaczenia. Nazwy pól, folderów,
+typów i decyzji zostają takie, jak wyżej. Zasady o polszczyźnie czytaj tu jako zasady o angielskim. Szkic może mieć sekcje
+„Owner's rules” i „Decisions” zamiast „Zasady właściciela” i „Decyzje”, a dopiski „(no confirmed quote…)” zamiast „(bez
+potwierdzonego cytatu…)”. Akapity błędu to „Symptom:”, „Cause:” i „The right way:”. Notatkę po polsku aktualizujesz pod jej
+ścieżką, a nowe zdania dopisujesz po angielsku."""
 # nadrabianie kluczy istniejących notatek (`wiedza.py klucze`, wiedza.nadrob_klucze): tytuł, folder i początek treści
 SYSTEM_KLUCZE = ("Dostajesz jedną notatkę ze skarbca wiedzy floty agentów Jarvo: tytuł, folder i początek treści. Napisz jej "
                  "klucze: " + OBJASNIENIE_KLUCZY + " Pytania o różne sytuacje: pytanie o fakt, polecenie do wykonania, "
@@ -205,6 +232,33 @@ def bez_ramy(t: str) -> str:
 
 
 
+def grupy_cyfr(t: str) -> set:
+    """Liczby tekstu bez zer z przodu: `23.12.2026` i `2026-12-23` mają te same."""
+    return {g.lstrip("0") or "0" for g in re.findall(r"[0-9]+", t)}
+
+
+_POLE_CYTATU_RE = re.compile(r"\s*\|\s*(?:cytat|quote):.*?(\s\([^()]*\))?\s*$", re.I)
+
+
+def fakty_szkicu(tresc: str, rdzenie: Callable[[str], set]) -> List[tuple]:
+    """[(liczby, rdzenie słów)] zdań szkicu, które coś mówią (co najmniej cztery słowa, a z liczbą dwa), bez nagłówków,
+    pól cytatu i sekcji z listą plików."""
+    out: List[tuple] = []
+    pomin = False
+    for linia in tresc.splitlines():
+        l = linia.strip()
+        if l.startswith("#"):
+            pomin = l.lstrip("#").strip(" :").lower() in ("pliki", "files")
+            continue
+        if pomin or not l:
+            continue
+        for z in Kompilacja._zdania(_POLE_CYTATU_RE.sub(r"\1", l.lstrip("-*•").strip().replace("**", ""))):
+            cyfry, slowa = grupy_cyfr(z), rdzenie(z)
+            if len(slowa) >= (2 if cyfry else 4):
+                out.append((cyfry, slowa))
+    return out
+
+
 def _liczba(x) -> int:
     """Licznik z frontmatteru szkicu; zły zapis (np. `proby: x`) to zero, nie wyjątek zatrzymujący kolejkę."""
     try:
@@ -233,13 +287,20 @@ class Kompilacja:
         self._czasy: List[float] = []           # czasy wywołań modelu w tym przebiegu (s), także nieudanych
         self.wektory = None                     # KlientWektorow przy przebiegu (kandydaci po znaczeniu) albo None
         self._agenci = self.lib.meta_agentow(self.sk.stan)
+        self.en = _angielski(self.sk)
+
+    def _t(self, pl: str, en: str) -> str:
+        return en if self.en else pl
 
     def szkice(self) -> List[Path]:
         """Szkice w kolejności zapisu; przy równym mtime (zegar NTFS tyka co ok. 16 ms) po nazwie, a nie w kolejności dysku."""
         kat = self.sk.root / "skrzynka"
-        if not kat.is_dir():
-            return []
-        return sorted((p for p in kat.glob("*.md") if p.is_file()), key=lambda p: (p.stat().st_mtime, p.name))
+        out = []
+        for p in kat.glob("*.md") if kat.is_dir() else ():
+            with contextlib.suppress(OSError):          # szkic zabrany między listą a odczytem
+                if p.is_file():
+                    out.append((p.stat().st_mtime, p.name, p))
+        return [p for _t, _n, p in sorted(out)]
 
     def _blokada(self) -> bool:
         """Jeden piszący: blokada systemu i znacznik (wiedza.Blokada). Zajęta = ten przebieg nic nie robi."""
@@ -363,17 +424,22 @@ class Kompilacja:
                 try:
                     n = self.sk.wczytaj(k["sciezka"])
                     linie.append("  treść: " + self.lib.GEN_RE.sub("", n.tresc).strip()[:1500].replace("\n", "\n  "))
-                except (ValueError, FileNotFoundError):
+                except (ValueError, OSError):
                     pass
         linie += ["", "DOSTĘPNE ŚCIEŻKI DO LINKÓW (tylko te i kandydaci):"] + [f"- {h}" for h in self._huby(self.zakres(szkic))]
         return "\n".join(linie)
 
     def _zapytaj(self, szkic: dict, kandydaci: List[dict]) -> tuple:
-        user = self.prompt(szkic, kandydaci)
+        try:
+            user = self.prompt(szkic, kandydaci)
+        except Exception as e:                      # nieczytelne orzeczenia albo kandydat: próba tylko temu szkicowi
+            return None, f"{szkic['plik']}: pytanie do modelu: {type(e).__name__}", ""
+        system = SYSTEM + SYSTEM_PO_ANGIELSKU if self.en else SYSTEM
+        odp = ""
         for proba in range(2):
             start = time.monotonic()
             try:
-                odp = self.model(SYSTEM, user if proba == 0 else user + "\n\nOdpowiedz wyłącznie poprawnym JSON według schematu.")
+                odp = self.model(system, user if proba == 0 else user + "\n\nOdpowiedz wyłącznie poprawnym JSON według schematu.")
             except Exception as e:
                 trwalo = time.monotonic() - start
                 self._czasy.append(trwalo)          # list.append jest bezpieczne między wątkami fali
@@ -386,6 +452,8 @@ class Kompilacja:
                 if not d["wyniki"] or any(not isinstance(w, dict) or w.get("decyzja") not in DECYZJE for w in d["wyniki"]):
                     return None, f"{szkic['plik']}: niepoprawny wynik kompilacji", ""
                 return d["wyniki"], "", ""
+        if not (odp or "").strip():                 # dwa razy cisza to stan dostawcy, a nie zła odpowiedź na szkic
+            return None, f"{szkic['plik']}: pusta odpowiedź modelu", "pusta odpowiedź modelu"
         return None, f"{szkic['plik']}: odpowiedź modelu bez JSON", ""
 
     def zapytaj_model(self, szkic: dict, kandydaci: List[dict]) -> tuple:
@@ -598,19 +666,21 @@ class Kompilacja:
         """Starsze szkice, które nowszy szkic tego samego autora zastępuje (`_klucz_wersji`): {plik: nazwa nowszego}.
         15.11 (karta t_279a537b): wersja przed recenzją i poprawka po niej szły w jednej fali, starsza aktualizowała
         notatkę, a poprawkę model odrzucał jako „duplikat bez nowych informacji”. Liczy się tylko ostatnia wersja.
-        Szkice bez agenta (ręczne, lustro pamięci) i różne źródła albo sesje idą jak dotąd, każdy osobno."""
-        ostatni: Dict[tuple, Path] = {}
+        Szkice bez agenta (ręczne, lustro pamięci) i różne źródła albo sesje idą jak dotąd, każdy osobno. O kolejności
+        wersji mówi chwila zapisu przez autora (`zapisano`), bo nieudana próba przestawia szkic na koniec kolejki."""
+        ostatni: Dict[tuple, tuple] = {}
         klucze: Dict[Path, tuple] = {}
-        for p in szkice:                         # od najstarszego: na końcu w `ostatni` zostaje najnowszy
+        for nr, p in enumerate(szkice):
             try:
                 s = self._wczytaj_szkic(p)
+                kiedy = (float(s["fm"].get("zapisano") or p.stat().st_mtime), nr, p)
             except Exception:           # nieczytelny szkic: przebieg przeniesie go do odrzucone/
                 continue
             if not s.get("agent") or self.lustro_pamieci(s) or s["typ"] == "temat":
                 continue
-            klucze[p] = self._klucz_wersji(s)
-            ostatni[klucze[p]] = p
-        return {p: ostatni[k].name for p, k in klucze.items() if ostatni[k] != p}
+            klucze[p] = k = self._klucz_wersji(s)
+            ostatni[k] = max(kiedy, ostatni.get(k, kiedy))
+        return {p: ostatni[k][2].name for p, k in klucze.items() if ostatni[k][2] != p}
 
     def wlasna_notatka(self, szkic: dict) -> Optional[str]:
         """Notatka, którą ten sam agent napisał wcześniej z tego samego źródła pod tym samym tytułem, albo None. Szkic
@@ -628,7 +698,10 @@ class Kompilacja:
                 continue
             if wlasne and not any(rel.startswith(f + "/") for f in wlasne):
                 continue
-            n = self.sk.wczytaj(rel)
+            try:
+                n = self.sk.wczytaj(rel)
+            except (OSError, ValueError):
+                continue
             zrodla = [z.strip() for z in str(n.fm.get("zrodlo") or "").split(";")]
             if str(n.fm.get("agent") or "") == agent and zrodlo in zrodla:
                 return rel
@@ -662,7 +735,7 @@ class Kompilacja:
         """Oprócz rdzeni porównaj liczby, przeczenia i jednoliterowe oznaczenia pomijane przez _rdzenie."""
         def szczegoly(z):
             return [m.lower() for m in re.findall(
-                r"[+-]?\d+(?:[.,:/-]\d+)*%?|\b(?i:nie|nigdy|bez|brak)\b|\b[A-Z]\b", z)]
+                r"[+-]?\d+(?:[.,:/-]\d+)*%?|\b(?i:nie|nigdy|bez|brak|not|never|no|without)\b|n['’]t\b|\b[A-Z]\b", z)]
 
         # Datę dopisku dodaje kompilator, nie jest częścią faktu o podmiocie.
         body = "" if tylko_biezace else re.sub(r"^\d{4}-\d{2}-\d{2}: ", "", self.tresc_wlasciwa(n), flags=re.M)
@@ -704,7 +777,7 @@ class Kompilacja:
         if dawny or not opis:
             opis = stary
         elif stary and stary not in tresc:
-            tresc = "Wcześniej: " + stary + "\n\n" + tresc
+            tresc = self._t("Wcześniej: ", "Previously: ") + stary + "\n\n" + tresc
         dopisek = " ".join(nowe)
         if re.match(r"\d{4}-\d{2}-\d{2}: ", dopisek):                # model sam zaczął od daty
             data = ""
@@ -736,7 +809,10 @@ class Kompilacja:
             return
         if not nowa:
             klucze = lib.scal_klucze(klucze, lib.czytaj_klucze(self.sk).get(rel))
-        lib.zapisz_klucze(self.sk, {rel: klucze})
+        try:
+            lib.zapisz_klucze(self.sk, {rel: klucze})
+        except OSError as e:                 # notatka jest zapisana; bez kluczy dalej znajdą ją jej własne słowa
+            self.raport.setdefault("bledy_opis", []).append(f"klucze notatki {rel} niezapisane: {type(e).__name__}")
 
     def zastosuj(self, szkic: dict, wynik: dict, kandydaci: List[dict]) -> str:
         lib = self.lib
@@ -794,7 +870,7 @@ class Kompilacja:
         if decyzja == "nowa":
             sciezka = self.sciezka_nowej(wynik, szkic)
             if self.wlasny_format(sciezka):                          # tytuł jak plik brand kitu („BRAND”): obok, nie w miejsce
-                sciezka += " (notatka)"
+                sciezka += self._t(" (notatka)", " (note)")
             if self.sk.istnieje(sciezka):
                 decyzja, cel = "aktualizacja", sciezka
             elif (typ in ("fakt", "podmiot") and not wlasne and wynik.get("o_agencie") is not True
@@ -884,8 +960,9 @@ class Kompilacja:
             return f"aktualizacja [[{cel}]] ({powod})"
         # sprzeczność: obie wersje zostają
         fm["status"] = "sprzeczna"
-        dodatek = (f"\n## Sprzeczność ({lib.dzis()})\n**Inne źródło twierdzi:** {' '.join(streszczenie.split()).rstrip('.')}.\n{tresc}\n"
-                   f"(źródło: {szkic['zrodlo']})\n")
+        dodatek = (f"\n## {self._t('Sprzeczność', 'Contradiction')} ({lib.dzis()})\n"
+                   f"**{self._t('Inne źródło twierdzi', 'Another source says')}:** {' '.join(streszczenie.split()).rstrip('.')}.\n{tresc}\n"
+                   f"({self._t('źródło', 'source')}: {szkic['zrodlo']})\n")
         m = re.search(r"^## Powiązane\s*$", stara.tresc, re.M)
         body = (stara.tresc[:m.start()].rstrip("\n") + "\n" + dodatek + "\n" + stara.tresc[m.start():]) if m else stara.tresc.rstrip("\n") + "\n" + dodatek
         if not self.na_sucho:
@@ -909,7 +986,8 @@ class Kompilacja:
             return cel
 
     def _wczytaj_szkic(self, p: Path) -> dict:
-        fm, body = self.lib.podziel(p.read_text(encoding="utf-8", errors="replace"))
+        surowy = p.read_text(encoding="utf-8", errors="replace")
+        fm, body = self.lib.podziel(surowy)
         self.marka(fm)  # przed deduplikacją i pobraniem jakichkolwiek kandydatów
         tresc = re.sub(r"^# .*\n", "", body, count=1).strip()
         return {"plik": p.name, "typ": str(fm.get("typ") or "fakt"), "tytul": str(fm.get("tytul") or p.stem), "tresc": tresc,
@@ -918,7 +996,8 @@ class Kompilacja:
                 "pamiec": str(fm.get("pamiec") or ""),
                 "sygnatury": self.lib.sygnatury(fm),
                 "tagi": list(fm.get("tagi") or []) if isinstance(fm.get("tagi"), list) else [],
-                "proby": _liczba(fm.get("proby")), "awarie": _liczba(fm.get("awarie")), "fm": fm, "body": body}
+                "proby": _liczba(fm.get("proby")), "awarie": _liczba(fm.get("awarie")), "fm": fm, "body": body,
+                "surowy": surowy}
 
     def _potwierdz_temat(self, szkic: dict) -> str:
         """Temat już istnieje przed kompilacją. Nie odtwarzaj jego stanu ze starszej wersji w kolejce."""
@@ -938,10 +1017,47 @@ class Kompilacja:
             raise OdrzuconyZapis("brak potwierdzonego wpisu w temacie")
         return cel
 
-    def _zrobione(self, p: Path) -> None:
-        cel = p.parent / "zrobione" / p.name
+    def _bez_zmian(self, p: Path, szkic: dict) -> bool:
+        """Plik szkicu jest taki, jaki dostał model. Zmieniony czeka na następny przebieg, a zabranego nie odtwarzamy."""
+        try:
+            return p.read_text(encoding="utf-8", errors="replace") == szkic["surowy"]
+        except OSError:
+            return False
+
+    def _przenies(self, p: Path, folder: str) -> None:
+        """Szkic do `skrzynka/<folder>/` z czasem przeniesienia; inny plik o tej nazwie, który już tam leży, zostaje.
+        Szkic zabrany w tym czasie przez kogoś innego nie zatrzymuje przebiegu."""
+        cel = p.parent / folder / p.name
         cel.parent.mkdir(parents=True, exist_ok=True)
-        self.lib.zamien_plik(p, cel)
+        with contextlib.suppress(FileNotFoundError):
+            if cel.is_file() and cel.read_bytes() != p.read_bytes():
+                cel = cel.with_name(f"{p.stem}-{time.time_ns()}.md")
+            self.lib.zamien_plik(p, cel)
+            os.utime(cel)                                # ZROBIONE_DNI liczą się od kompilacji, nie od zapisu szkicu
+
+    def _zrobione(self, p: Path) -> None:
+        self._przenies(p, "zrobione")
+
+    def bez_sladu(self, szkic: dict, notatki: List[str]) -> bool:
+        """Żadnego faktu szkicu nie ma w `notatki`, które go dotyczą, ani w głównych tematach (jego marki). Zdanie jest
+        w notatce, gdy jedna jej linia ma jego liczby i większość słów. Lustro pamięci ma własną notatkę."""
+        if self.lustro_pamieci(szkic):
+            return False
+        fakty = fakty_szkicu(szkic["tresc"], self._rdzenie)
+        if not fakty:
+            return False
+        marka = self.marka(szkic)
+        tematy = (self.sk.root / (f"brands/{marka}/tematy" if marka else "tematy")).glob("*.md")
+        for rel in dict.fromkeys([*notatki, *map(self.sk.rel, tematy)]):
+            try:
+                linie = self.sk.wczytaj(rel).tresc.splitlines()
+            except (OSError, ValueError):
+                continue
+            for linia in linie:
+                cyfry, slowa = grupy_cyfr(linia), self._rdzenie(linia)
+                if any(c <= cyfry and 10 * len(s & slowa) >= 7 * len(s) for c, s in fakty):
+                    return False
+        return True
 
     def sprzatnij_zrobione(self) -> int:
         """Szkice po kompilacji starsze niż ZROBIONE_DNI znikają (ich treść jest w notatkach i LOG.md, źródła w zrodla/)."""
@@ -961,18 +1077,23 @@ class Kompilacja:
     def _odrzuc(self, p: Path) -> None:
         """Szkic, którego kompilacja nie przyjęła, do `skrzynka/odrzucone/`: zostaje na dysku (sprzątanie rusza tylko
         `zrobione/`), bo 9.12 awaria dostawcy modelu odrzucała szkice do `zrobione/`, skąd znikały po 30 dniach."""
-        cel = p.parent / ODRZUCONE / p.name
-        cel.parent.mkdir(parents=True, exist_ok=True)
-        self.lib.zamien_plik(p, cel)
+        self._przenies(p, ODRZUCONE)
 
     def _oznacz_probe(self, p: Path, szkic: dict, pole: str = "proby") -> None:
         """Licznik `proby` (zła odpowiedź modelu) albo `awarie` (wywołanie padło) w szkicu; zapis daje nowy mtime,
-        więc szkic idzie na koniec kolejki."""
+        więc szkic idzie na koniec kolejki. Puste `pole` = sam koniec kolejki. `zapisano` pamięta chwilę zapisu przez
+        autora (kolejność wersji). Szkic zmieniony w trakcie pracy zostaje, jaki jest."""
+        if not self._bez_zmian(p, szkic):
+            return
         fm = dict(szkic["fm"])
-        fm[pole] = szkic[pole] + 1
+        fm.setdefault("zapisano", f"{p.stat().st_mtime:.3f}")
+        if pole:
+            fm[pole] = szkic[pole] + 1
         self.sk.zapisz_plik(self.sk.rel(p), self.lib.sklej(fm, szkic["body"]))
 
     def _nieudana_proba(self, p: Path, szkic: dict) -> str:
+        if not self._bez_zmian(p, szkic):
+            return "szkic zmieniony w trakcie pracy, czeka na następny przebieg"
         if szkic["proby"] + 1 >= LIMIT_PROB:
             self._odrzuc(p)
             return f"odrzucony po {LIMIT_PROB} nieudanych próbach modelu (zostaje w skrzynka/{ODRZUCONE}/)"
@@ -989,9 +1110,10 @@ class Kompilacja:
         if not self.na_sucho and not self._blokada():
             self.raport["zablokowana"] = True
             return self.raport
-        ix = lib.Indeks(self.sk)
+        ix = None
         wpisy: List[str] = []
         try:
+            ix = lib.Indeks(self.sk)
             ix.odswiez()
             if not self.na_sucho:
                 self.raport["lint_przed"] = self._lint(ix)      # docs/WIEDZA.md §6: lint przed każdą kompilacją
@@ -1015,6 +1137,14 @@ class Kompilacja:
                             continue
                     try:
                         szkic = self._wczytaj_szkic(p)
+                    except FileNotFoundError:       # autor albo właściciel właśnie go zabrał
+                        self.raport["pominiete"] += 1
+                        continue
+                    except OSError as e:            # plik zajęty albo bez dostępu: to nie wina treści, szkic czeka
+                        self.raport["bledy"] += 1
+                        self.raport["przerwana"] = f"szkic niedostępny: {type(e).__name__}"      # następna próba za kwadrans
+                        wpisy.append(f"{p.name}: nie da się go teraz przeczytać ({type(e).__name__}), szkic czeka")
+                        continue
                     except Exception as e:          # zepsuty plik szkicu nie zatrzymuje kolejki
                         if not self.na_sucho:
                             self._odrzuc(p)
@@ -1048,7 +1178,13 @@ class Kompilacja:
                                 self._dotkniete += 1
                             wpisy.append(f"{p.name}: potwierdzony wpis w [[{cel}]]")
                         continue
-                    kand = self.kandydaci(ix, szkic)
+                    try:
+                        kand = self.kandydaci(ix, szkic)
+                    except Exception as e:          # błąd przy jednym szkicu nie zatrzymuje kolejki
+                        self.raport["bledy"] += 1
+                        stan = "do sprawdzenia" if self.na_sucho else self._nieudana_proba(p, szkic)
+                        wpisy.append(f"{p.name}: szukanie kandydatów: {type(e).__name__}, {stan}")
+                        continue
                     if self.na_sucho:
                         wpisy.append(f"{p.name}: kandydaci: " + (", ".join(k["sciezka"] for k in kand) or "brak"))
                         continue
@@ -1058,6 +1194,10 @@ class Kompilacja:
                 for j, ((p, szkic, kand), odp) in enumerate(zip(fala, odpowiedzi)):
                     if przerwany or self._dotkniete >= self.limit_notatek:
                         self.raport["pominiete"] += 1         # czeka bez zmiany licznika prób
+                        continue
+                    if not self._bez_zmian(p, szkic):
+                        self.raport["pominiete"] += 1
+                        wpisy.append(f"{p.name}: szkic zmieniony albo zabrany w trakcie pracy modelu, odpowiedź pominięta")
                         continue
                     if odp[0] is not None and zapisane_w_fali:
                         # strażnik tematu: model tego szkicu odpowiadał na stan sprzed zapisów tej fali. Gdy którakolwiek
@@ -1078,9 +1218,13 @@ class Kompilacja:
                         wyniki = [self.nowa_wersja(szkic, wyniki, wlasna)]
                     if wyniki is None:
                         self.raport["bledy"] += 1
-                        if LIMIT_KONTA.search(self._awaria or ""):   # limit konta (429): nie wina szkicu, próba się nie
+                        powod = re.sub(r" po \d+ s$", "", self._awaria)      # czas wywołania to nie kod błędu
+                        if lib.limit_konta(powod):   # limit konta (429): nie wina szkicu, próba się nie
                             # liczy (2.12: dwa przebiegi w limicie Command Code odrzuciły szkic Hackera o portfelu)
                             wpisy.append(f"{p.name}: limit konta modelu, szkic czeka bez zmiany licznika prób")
+                        elif lib.dostawca_nieosiagalny(powod):     # komputer bez sieci albo odrzucony klucz
+                            self._oznacz_probe(p, szkic, "")
+                            wpisy.append(f"{p.name}: dostawca modelu nieosiągalny, szkic czeka bez zmiany licznika prób")
                         elif self._awaria:           # wywołanie padło (czas, sieć, dostawca): nie zła odpowiedź na
                             # szkic, więc licznik prób stoi; osobny licznik awarii chroni kolejkę przed szkicem, przy
                             # którym model pada za każdym razem
@@ -1111,12 +1255,24 @@ class Kompilacja:
                             powod = str(e) if isinstance(e, OdrzuconyZapis) else type(e).__name__
                             bledy.append(f"błąd zapisu wyniku {nr}: {powod}")
                     zapisane_w_fali.update(self.raport["notatki"][przed:])
-                    if bledy:
-                        self.raport["bledy"] += len(bledy)
-                        bledy.append(self._nieudana_proba(p, szkic))
-                        self.raport.setdefault("bledy_opis", []).append(f"{p.name}: " + "; ".join(bledy))
-                    else:
-                        self._zrobione(p)
+                    try:
+                        if bledy:
+                            self.raport["bledy"] += len(bledy)
+                            bledy.append(self._nieudana_proba(p, szkic))
+                            self.raport.setdefault("bledy_opis", []).append(f"{p.name}: " + "; ".join(bledy))
+                        elif not self._bez_zmian(p, szkic):
+                            opisy.append("szkic zmieniony w trakcie pracy, nowa treść czeka na następny przebieg")
+                        elif len(self.raport["notatki"]) == przed and self.bez_sladu(
+                                szkic, [*(k["sciezka"] for k in kand), *re.findall(r"\[\[([^\]]+)\]\]", " ".join(opisy))]):
+                            self._odrzuc(p)
+                            self.raport["odlozone"] = self.raport.get("odlozone", 0) + 1
+                            opisy.append(f"żadnego faktu z niego nie ma w notatkach, zostaje w skrzynka/{ODRZUCONE}/")
+                        else:
+                            self._zrobione(p)
+                    except OSError as e:            # wyniki są w notatkach, a szkic wróci w następnym przebiegu
+                        self.raport["bledy"] += 1
+                        self.raport["przerwana"] = f"szkic nieprzeniesiony: {type(e).__name__}"
+                        bledy.append(self.raport["przerwana"])
                     wpisy.append(f"{p.name}: " + "; ".join(opisy + bledy))
                     ix.odswiez()                     # kolejne szkice widzą nowe notatki
             self.raport["pominiete"] += max(0, len(szkice) - self.limit_szkicow)
@@ -1131,19 +1287,31 @@ class Kompilacja:
                 self.raport["wektory"] = ix.odswiez_wektory(lib.KlientWektorow(self.sk.stan, lib.WEKTORY_CZAS_ZAPISU_S))
                 self.raport["lint"] = self._lint(ix)            # LINT.md i doctor widzą stan po kompilacji
                 self._zapisz_wynik(len(szkice), wpisy)          # LOG, punkt zapisu git i stan: jeszcze pod blokadą
+        except Exception as e:                   # co powstało, zostaje w LOG i punkcie zapisu, a następna próba czeka
+            self.raport["bledy"] += 1            # jak po awarii modelu, zamiast ruszać co minutę
+            self.raport["przerwana"] = f"błąd przebiegu: {type(e).__name__}"
+            if not self.na_sucho:
+                with contextlib.suppress(Exception):
+                    self._zapisz_wynik(len(szkice), [*wpisy, self.raport["przerwana"]])
+            raise
         finally:
-            ix.zamknij()
+            if ix is not None:
+                ix.zamknij()
             if not self.na_sucho:
                 self._odblokuj()
         return self.raport
 
     def _zapisz_wynik(self, ile: int, wpisy: List[str]) -> None:
         lib, r = self.lib, self.raport
-        self.sk.dopisz_log("kompilacja", f"szkice: {ile} · nowe: {r['nowe']} · aktualizacje: {r['aktualizacje']} · "
-                                         f"sprzeczne: {r['sprzeczne']} · odrzucone: {r['odrzucone']} · błędy: {r['bledy']}" +
-                                         (f" · pominięte (limit): {r['pominiete']}" if r["pominiete"] else "") +
-                                         (f" · model najdłużej: {max(self._czasy):.0f} s" if self._czasy else "") + "\n" +
-                                         "\n".join(f"- {w}" for w in wpisy))
+        try:
+            self.sk.dopisz_log("kompilacja", f"szkice: {ile} · nowe: {r['nowe']} · aktualizacje: {r['aktualizacje']} · "
+                                             f"sprzeczne: {r['sprzeczne']} · odrzucone: {r['odrzucone']} · błędy: {r['bledy']}" +
+                                             (f" · pominięte (limit): {r['pominiete']}" if r["pominiete"] else "") +
+                                             (f" · model najdłużej: {max(self._czasy):.0f} s" if self._czasy else "") + "\n" +
+                                             "\n".join(f"- {w}" for w in wpisy))
+        except OSError as e:                          # stan przebiegu i punkt zapisu powstają także bez dziennika
+            r["bledy"] += 1
+            r.setdefault("bledy_opis", []).append(f"LOG.md niezapisany: {type(e).__name__}")
         r["git"] = self.sk.punkt_zapisu(f"kompilacja: {r['nowe']} nowych, {r['aktualizacje']} aktualizacji, {r['sprzeczne']} sprzecznych")
         cel = self.sk.stan / "wiedza-kompilacja.json"
         tmp = cel.with_name(f"{cel.name}.{os.getpid()}.tmp")
@@ -1159,7 +1327,7 @@ class Kompilacja:
                 pass
 
 
-def model_hermes(max_tokens: int = 2000) -> Callable[[str, str], str]:
+def model_hermes(max_tokens: int = TOKENY_WYNIKU) -> Callable[[str, str], str]:
     """Główny model przez zadanie pomocnicze Hermesa `jarvo_wiedza` (wymaga środowiska Hermesa: HERMES_HOME profilu, HERMES_SRC).
     Wywołanie idzie z hakiem postępu Hermesa, więc odpowiedź przychodzi strumieniem, a limit czasu zadania liczy ciszę
     dostawcy (zawieszone połączenie), nie czas całej odpowiedzi: odpowiedź, która się pisze, nie jest ucinana."""
@@ -1180,7 +1348,7 @@ def model_hermes(max_tokens: int = 2000) -> Callable[[str, str], str]:
     return f
 
 
-def model_profilu(profil: str, max_tokens: int = 2000) -> Callable[[str, str], str]:
+def model_profilu(profil: str, max_tokens: int = TOKENY_WYNIKU) -> Callable[[str, str], str]:
     """model_hermes w środowisku profilu `profil` (kompilacja, `wiedza.py klucze`): HERMES_HOME profilu, gdy wskazuje
     katalog danych (home_profilu; przed importem Hermesa, bo config profilu ma auxiliary.jarvo_wiedza), kod Hermesa
     z HERMES_SRC w sys.path, gdy zmienna jest ustawiona. Bez Hermesa w tym Pythonie: wyjątek importu."""
@@ -1250,7 +1418,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"✗ brak dostępu do modelu Hermesa ({e}); uruchom `jarvo wiedza kompiluj` (Python z venvu Hermesa, "
                   "HERMES_HOME profilu jarvo) albo użyj --na-sucho", file=sys.stderr)
             return 2
-    r = Kompilacja(sk, model, limit_szkicow=a.limit, na_sucho=a.na_sucho).uruchom()
+    try:
+        r = Kompilacja(sk, model, limit_szkicow=a.limit, na_sucho=a.na_sucho).uruchom()
+    except Exception as e:            # kod 1 znaczy „skarbiec zajęty” (nadzorca), więc błąd przebiegu ma własny
+        print(f"✗ kompilacja przerwana: {type(e).__name__}: {str(e)[:300]}", file=sys.stderr)
+        return 3
     if a.json:
         print(json.dumps(r, ensure_ascii=False, indent=1))
     else:

@@ -748,9 +748,8 @@ def _ocen(nazwa: str, args: dict, ctx: Kontekst, z: Zgody) -> Werdykt:
     return _odmowa("narzedzie", f"narzędzie {nazwa} nie ma zasady w Komputerze Jarva")
 
 
-# Ekran HQ jeszcze nie działa: krok właściciela robi on sam w oknie Komputera na pulpicie serwera.
-GDZIE_WLASCICIEL = ("Okno Komputera Jarva (przeglądarka) jest na pulpicie serwera: właściciel łączy się przez VNC do "
-                    "pulpitu serwera (Tailscale), robi ten krok sam w tym oknie i oddaje ekran")
+GDZIE_WLASCICIEL = ("Okno Komputera Jarva (przeglądarka) jest na komputerze, na którym działa Jarvo: właściciel robi ten "
+                    "krok sam w tym oknie (z daleka: „Przejmij” w podglądzie Komputera w panelu) i oddaje ekran")
 
 
 def wynik_odmowy(w: Werdykt) -> dict:
@@ -795,13 +794,15 @@ INSTRUKCJE = (
     "i BLIK (platnosc) idą po zgodzie, którą właściciel klika w panelu pod prośbą ze znacznikiem "
     "[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]. Bez zgody "
     "wywołanie wraca z code=wymaga_czlowieka (decision=czlowiek, consent_category): powiedz, czego brakuje; właściciel "
-    "robi krok przez VNC do pulpitu serwera (Tailscale) albo klika zgodę. Sekretów (kluczy API, tokenów) nie "
-    "wpisujesz, a w drzewie i tekście są ukryte. Narzędzia page, browser_*, clipboard_*, mouse_button_*, nagrywanie "
-    "i aktualizacje są wyłączone; uruchamiasz tylko Chromium z adresami http i https. "
+    "robi krok w oknie Komputera (z daleka: „Przejmij” w podglądzie Komputera w panelu) albo klika zgodę. Sekretów "
+    "(kluczy API, tokenów) nie wpisujesz, a w drzewie i tekście są ukryte. Narzędzia page, browser_*, clipboard_*, "
+    "mouse_button_*, nagrywanie i aktualizacje są wyłączone; uruchamiasz tylko Chromium z adresami http i https. "
     "Tab naciskasz osobno (nie w type_text), nową linię w polu wieloliniowym robisz Shift+Enter, skrótów Alt+litera "
     "(accesskey) nie ma. Klikasz elementem; klik w punkt tylko z delivery_mode foreground w aktywnym oknie, gdy to "
     "okno, a nie okienko podręczne, leży w tym punkcie na wierzchu.\n"
     "Jarvo Computer hard rules: sign-in, sign-up, OAuth, passwords, one-time codes, sending, publishing and account "
-    "deletion are allowed; only payments and purchases need the owner's consent line in the kanban card "
-    "(decision=czlowiek without it)."
+    "deletion are allowed; only payments, purchases, subscriptions, cards and BLIK need the owner's consent "
+    "(decision=czlowiek without it): the owner clicks it in the panel under your message with the marker "
+    "[[zgoda-platnosc: <amount with currency> | <shop domain>]]. The owner can also do the step in the Computer window "
+    "(remotely: \"Take over\" in the Computer preview in the panel)."
 )

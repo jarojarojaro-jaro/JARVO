@@ -264,8 +264,9 @@ MAX_NOTATEK_ALIASU = 2            # alias wpisany w więcej notatek to słowo og
 # w niej nie ma; pisze je model (kompilacja, `wiedza.py klucze`), a indeks słów liczy je w BM25 (kolumna `klucze` notatki
 # i jej sekcji). Plik z kropką w korzeniu skarbca: przegląd notatek go pomija, kopia i git skarbca go biorą
 PLIK_KLUCZY = ".klucze.json"
-MAX_PYTAN_KLUCZY, MAX_ZNAKOW_PYTANIA = 6, 200
-MAX_SLOW_KLUCZY, MAX_ZNAKOW_SLOWA = 10, 60      # słowo albo krótka fraza
+# notatka firmy, która zaczęła się od innego tematu, musi mieć miejsce na pytania o fakty dopisane później
+MAX_PYTAN_KLUCZY, MAX_ZNAKOW_PYTANIA = 12, 200
+MAX_SLOW_KLUCZY, MAX_ZNAKOW_SLOWA = 20, 60      # słowo albo krótka fraza
 # waga kolumny `klucze` w bm25 (Indeks._bm25; tytuł 3, streszczenie 2, treść 1, tagi 1,5): start od wagi treści, bo pomiar
 # 14.12 (żywy skarbiec, 955 notatek, 143 pytania; pytania modelu w treści, słowa w tagach) dał w pierwszej piątce 72 → 91
 WAGA_KLUCZY = 1.0
@@ -290,7 +291,12 @@ SEKRETY = [
     ("klucz prywatny", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     # wartość z cyfrą albo znakiem, albo długa (2.12: „blokada: hasło: sejf niedostępny” to opis, nie hasło)
     ("hasło w tekście", re.compile(r"(?i)\b(has[łl]o|password|passwd)\s*[:=]\s*(?:(?=\S*?(?:\d|[^\w\s]))\S{4,}|\S{10,})")),
-    ("klucz API w tekście", re.compile(r"(?i)\b(api[_ -]?key|secret|token)\s*[:=]\s*[A-Za-z0-9_\-]{16,}")),
+    # „**Hasło:** `Kot12345`”, „hasło do panelu: Kot12345”, „password is Kot12345”, komórka tabeli; wartość z cyfrą, nie
+    # data, adres ani ścieżka
+    ("hasło w tekście", re.compile(r"(?i)\b(?:has[łl]o|password|passwd|passphrase)\b(?:(?:[ \t]+[^\s:=|,.;]+){0,4}[ \t*_`\"'”)]*[:=]|"
+                                   r"[ \t]+(?:is|jest|to)[ \t])[ \t*_`\"'„“(]*(?!https?:|[/~\[]|\d+[-–.]\w)(?=[^\s|]*\d)[^\s|*`]{6,}")),
+    ("hasło w tekście", re.compile(r"(?i)\|[ \t*`]*(?:has[łl]o|password)\b[^|\n]{0,30}\|[ \t*`]*(?=[^\s|]*\d)[^\s|]{6,}")),
+    ("klucz API w tekście", re.compile(r"(?i)\b(api[_ -]?key|klucz api|secret|token)[*_`\"' \t]*[:=][*_`\"'\s]*[A-Za-z0-9_\-]{16,}")),
 ]
 GIT_TOZSAMOSC = ["-c", "user.name=Jarvo", "-c", "user.email=jarvo@localhost", "-c", "commit.gpgsign=false"]
 # pliki w historii bajt w bajt jak na dysku (bez CRLF z core.autocrlf=true Git for Windows), długie ścieżki na Windows;
@@ -325,8 +331,8 @@ LICZNIK_BLEDOW = "bledy-licznik.json"     # state/: notatka → {"przypomnien", 
 ZASIANE_BLEDY = "bledy-zasiane.json"      # state/: notatki z zasiewu repo (`wiedza/bledy/`): usunięta nie wraca
 MAX_SYGNATUR = 12
 MAX_ZNAKOW_SYGNATURY = 200
-JAK_POPRAWNIE_RE = re.compile(r"^\W*jak poprawnie\W*?:\**[ \t]*(.+?)\s*(?=\n\s*\n|\n\W*(?:objaw|przyczyna)\W*?:|\n#|\Z)",
-                              re.I | re.M | re.S)
+JAK_POPRAWNIE_RE = re.compile(r"^\W*(?:jak poprawnie|the right way)\W*?:\**[ \t]*(.+?)\s*"
+                              r"(?=\n\s*\n|\n\W*(?:objaw|przyczyna|symptom|cause)\W*?:|\n#|\Z)", re.I | re.M | re.S)
 
 
 def dzis() -> str:
@@ -344,30 +350,80 @@ def brak_kredytow(blad: BaseException) -> bool:
     return getattr(blad, "status_code", None) == 402 or any(z in tekst for z in ZNAKI_BRAKU_KREDYTOW)
 
 
+# limit konta (429, wyczerpany plan albo kredyty) i nieosiągalny dostawca (brak sieci, odrzucony klucz) nie mówią nic
+# o szkicu ani o rozmowie: praca czeka, a jej liczniki prób stoją
+_LIMIT_KONTA_RE = re.compile(r"rate ?limit|\b(?:402|429)\b|(?:usage|weekly|session|monthly) limit|quota|too many requests|"
+                             + "|".join(map(re.escape, ZNAKI_BRAKU_KREDYTOW)), re.I)
+_NIEOSIAGALNY_RE = re.compile(r"\b401\b|authentication ?error|connect(?:ion)? ?(?:error|refused)|name resolution|getaddrinfo|"
+                              r"name or service not known|network is unreachable|no route to host", re.I)
+
+
+def limit_konta(blad: BaseException | str) -> bool:
+    return (getattr(blad, "status_code", None) in (402, 429)
+            or bool(_LIMIT_KONTA_RE.search(blad if isinstance(blad, str) else f"{type(blad).__name__}: {blad}")))
+
+
+def dostawca_nieosiagalny(blad: str) -> bool:
+    return bool(_NIEOSIAGALNY_RE.search(blad))
+
+
+CISZA_DOSTAWCY_S = 45.0            # tyle ciszy (odpowiedź idzie strumieniem) i pytanie idzie do następnego dostawcy
+ZLA_PROSBA = (400, 413, 422)       # wina zapytania, nie dostawcy: następny odpowie tak samo
+
+
+def _pusta_odpowiedz(odp: Any) -> bool:
+    """Odpowiedź bez treści (model tylko „myślał” albo urwał), nie nieznany kształt odpowiedzi."""
+    try:
+        wybor = (odp["choices"] if isinstance(odp, dict) else odp.choices)[0]
+        wiadomosc = wybor["message"] if isinstance(wybor, dict) else wybor.message
+        tresc = wiadomosc["content"] if isinstance(wiadomosc, dict) else wiadomosc.content
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return False
+    return not tresc or isinstance(tresc, str) and not tresc.strip()
+
+
 def zadanie_z_zapasem(task: str, **kw) -> Any:
-    """call_llm Hermesa dla zadania pomocniczego `task`; przy braku kredytów u jego dostawcy po kolei modele zapasowe
-    profilu (`fallback_providers` config.yaml, ten sam łańcuch co rozmowa) z limitem czasu tego zadania."""
+    """call_llm Hermesa dla zadania w tle `task`, bez myślenia modelu, a gdy dostawca zamilknie (CISZA_DOSTAWCY_S), padnie,
+    ma limit konta albo odda pustą odpowiedź, po kolei modele zapasowe profilu (`fallback_providers` config.yaml, ten sam
+    łańcuch co rozmowa). Konfiguracja czytana przy każdym wywołaniu, więc zmiana modelu działa bez restartu. Wysiłek
+    ustawiony przez właściciela przy zadaniu (`reasoning_effort`, `extra_body`) zostaje. Ostatni dostawca i model na tym
+    komputerze mają czas zadania z configu: nie ma kogo pytać zamiast nich, a lokalny model długo czyta prompt.
+    Gdy nikt nie odpowie, wychodzi błąd limitu konta (na niego się czeka), a bez niego błąd głównego dostawcy."""
     from agent.auxiliary_client import call_llm
     try:
+        from hermes_cli.config import load_config_readonly
+    except ImportError:                                    # sam klient bez konfiguracji: nie wiadomo, kogo jeszcze pytać
         return call_llm(task=task, **kw)
-    except Exception as e:                                 # noqa: BLE001  klasę błędu daje dostawca
-        if not brak_kredytow(e):
-            raise
-        ostatni = e
-    from hermes_cli.config import load_config_readonly
-    cfg = load_config_readonly()
-    glowny = str(((cfg.get("auxiliary") or {}).get(task) or {}).get("provider") or "")
+    cfg = load_config_readonly() or {}
+    zadanie = (cfg.get("auxiliary") or {}).get(task) or {}
+    glowny = str(zadanie.get("provider") or "")
+    proby: list[tuple[str, dict]] = [(glowny, {})]
     for wpis in cfg.get("fallback_providers") or []:
         dostawca, model = str((wpis or {}).get("provider") or ""), str((wpis or {}).get("model") or "")
-        if not dostawca or not model or dostawca == glowny:
-            continue
+        if dostawca and model and dostawca != glowny:
+            proby.append((dostawca, {"provider": dostawca, "model": model}))
+    wlasny_wysilek = bool(zadanie.get("reasoning_effort")) or any("reasoning" in k for k in zadanie.get("extra_body") or {})
+    bledy: list[Exception] = []
+    pusta = None
+    for i, (dostawca, wybor) in enumerate(proby):
+        ustawienia: dict[str, Any] = {}
+        if not wlasny_wysilek:                             # Command Code myśli mimo „none”; „off” zna tylko on
+            ustawienia["extra_body"] = {"reasoning_effort": "off" if dostawca.startswith("commandcode") else "none"}
+        if i < len(proby) - 1 and dostawca != "local-ai":
+            ustawienia["timeout"] = CISZA_DOSTAWCY_S
         try:
-            return call_llm(task=task, provider=dostawca, model=model, **kw)
-        except Exception as e:                             # noqa: BLE001
-            if not brak_kredytow(e):
+            odp = call_llm(task=task, **{**ustawienia, **wybor, **kw})
+        except Exception as e:                             # noqa: BLE001  klasę błędu daje dostawca
+            if not i and getattr(e, "status_code", None) in ZLA_PROSBA and not brak_kredytow(e):
                 raise
-            ostatni = e
-    raise ostatni
+            bledy.append(e)
+            continue
+        if not _pusta_odpowiedz(odp):
+            return odp
+        pusta = odp
+    if bledy:
+        raise next((e for e in bledy if limit_konta(e)), bledy[0])
+    return pusta
 
 
 def zamien_plik(zrodlo: str | Path, cel: str | Path) -> None:
@@ -472,7 +528,11 @@ def pora_kompilacji(skarbiec: str | Path, stan: str | Path, teraz: float) -> boo
     KOMPILACJA_NOC; komputer uśpiony o 03:10 nadrabia go raz po wybudzeniu, docs/NATYWNIE.md K03). Po przebiegu
     przerwanym błędem wywołania modelu czeka KOMPILACJA_PO_AWARII_S. Bez szkiców nigdy (0 wywołań modelu)."""
     skrzynka = Path(skarbiec) / "skrzynka"
-    czasy = [p.stat().st_mtime for p in skrzynka.glob("*.md") if p.is_file()] if skrzynka.is_dir() else []
+    czasy = []
+    for p in skrzynka.glob("*.md") if skrzynka.is_dir() else ():
+        with contextlib.suppress(OSError):           # szkic właśnie przenosi kompilacja
+            if p.is_file():
+                czasy.append(p.stat().st_mtime)
     if not czasy:
         return False
     ostatnia, przerwana = stan_kompilacji(stan)
@@ -601,6 +661,7 @@ def utf8_wyjscie() -> None:
 
 def podziel(text: str) -> tuple[dict, str]:
     """Frontmatter (proste `klucz: wartość`, listy `[a, b]`, cudzysłowy) i treść. Bez YAML-a, bo schemat go nie potrzebuje."""
+    text = text.removeprefix("\ufeff")               # Notatnik Windows zapisuje UTF-8 ze znacznikiem na początku
     if not text.startswith("---\n"):
         return {}, text
     koniec = text.find("\n---", 4)
@@ -950,6 +1011,10 @@ def _zwykly_cel(cel: str) -> bool:
 
 
 class Skarbiec:
+    # Ścieżki z ostatniego przeglądu (katalog z `/` na końcu, sam skarbiec to ""), których system nie pozwolił przejrzeć:
+    # są, tylko nie da się ich teraz odczytać.
+    niedostepne: list[str] = []
+
     def __init__(self, root: str | Path, stan: str | Path | None = None):
         self.root = Path(root).resolve()
         self.stan = Path(stan).resolve() if stan else Path(os.environ.get("JARVO_STATE_DIR") or (self.root.parent / "state")).resolve()
@@ -976,10 +1041,17 @@ class Skarbiec:
     def pliki_ze_stanem(self) -> dict[str, tuple[float, int]]:
         """Notatki (ścieżka bez `.md`) → (mtime, rozmiar) jednym przejściem os.walk: bez katalogów z kropką i szablonów
         (brands/_szablon), bez plików specjalnych w korzeniu. Odświeżenie indeksu przed turą: rglob ze stat-em
-        osobno to ok. 55 ms na 1 200 plików, os.walk ok. 7 ms (pomiar 20.11)."""
+        osobno to ok. 55 ms na 1 200 plików, os.walk ok. 7 ms (pomiar 20.11). Odmowę dostępu zapisuje w `niedostepne`."""
         out: dict[str, tuple[float, int]] = {}
         korzen = str(self.root)
-        for katalog, podkatalogi, nazwy in os.walk(korzen):
+        self.niedostepne = niedostepne = []
+
+        def odmowa(e: OSError, koncowka: str = "/") -> None:
+            if not isinstance(e, (FileNotFoundError, NotADirectoryError)) and e.filename:
+                rel = _nfc(os.path.relpath(e.filename, korzen).replace(os.sep, "/"))
+                niedostepne.append("" if rel == "." else rel + "/" if koncowka else rel[:-3])
+
+        for katalog, podkatalogi, nazwy in os.walk(korzen, onerror=odmowa):
             podkatalogi[:] = [d for d in podkatalogi if not d.startswith(".") and d != "_szablon"]
             rel_kat = os.path.relpath(katalog, korzen).replace(os.sep, "/")
             for nazwa in nazwy:
@@ -990,7 +1062,8 @@ class Skarbiec:
                     continue                                                                  # Win32 go nie otworzy (K07)
                 try:
                     st = os.stat(os.path.join(katalog, nazwa))
-                except OSError:
+                except OSError as e:
+                    odmowa(e, "")
                     continue
                 out[_nfc(rel)] = (st.st_mtime, st.st_size)
         return dict(sorted(out.items()))
@@ -1215,7 +1288,10 @@ def zapisz_klucze(sk: "Skarbiec", zmiany: dict[str, dict | None]) -> list[str]:
     """Wpisy pliku kluczy (ścieżka notatki → klucze albo None = bez wpisu), zawsze pod blokadą jednego piszącego (Blokadę
     trzyma wołający: kompilacja, nadrabianie). Wpis w limitach (klucze_wpisu); wpis z sekretem odrzucony (dotychczasowy
     zostaje); wpisy notatek, których nie ma w skarbcu, znikają. Plik posortowany po ścieżce, UTF-8, zapis atomowy.
-    Zwraca ścieżki, których wpis odrzucił sekret."""
+    Zwraca ścieżki, których wpis odrzucił sekret. OSError, gdy pliku nie da się teraz przeczytać: zapis od nowa
+    skasowałby klucze całego skarbca."""
+    with contextlib.suppress(FileNotFoundError):
+        (sk.root / PLIK_KLUCZY).read_bytes()
     dane = czytaj_klucze(sk)
     odrzucone = []
     for rel, v in zmiany.items():
@@ -1266,6 +1342,9 @@ def nadrob_klucze(sk: "Skarbiec", model, system: str, limit: int = 0, watki: int
             return
         try:
             odrzucone = zapisz_klucze(sk, czeka)
+        except OSError as e:
+            wypisz(f"  … plik kluczy niedostępny ({type(e).__name__}): {len(czeka)} notatek z kluczami czeka na następny zapis")
+            return
         finally:
             blok.zwolnij()
         wynik["odrzucone"] += odrzucone
@@ -1336,6 +1415,9 @@ def _plaskie(*teksty: str) -> str:
                             for s in re.findall(r"[^\W_]+", t) if "ł" in s or "Ł" in s}))
 
 
+_ZGLOSZONE_NIECZYTELNE: set[tuple[str, str]] = set()      # (skarbiec, notatka): ostrzeżenie raz na proces, nie co odświeżenie
+
+
 class Indeks:
     """SQLite poza skarbcem (state/wiedza.db): FTS5 z `remove_diacritics 2` (ogonki bez znaczenia), linki, metadane,
     aliasy notatek (frontmatter `aliasy:`), wektory notatek (`wektory`: ścieżka, hash tekstu, id modelu, float32)
@@ -1383,17 +1465,22 @@ class Indeks:
         Wektorów nie liczy (to robi odswiez_wektory przy indeksuj, kompilacji i zasiewie, poza turą rozmowy).
         Klucze notatek (plik kluczy, czytaj_klucze) stoją w kolumnie `klucze` wierszy notatki i jej sekcji: nowa
         i zmieniona notatka dostaje je przy wstawieniu, a zmieniony sam plik kluczy (podpis: mtime i rozmiar, w meta)
-        zmienia tylko wiersze notatek, których klucze są inne (_odswiez_klucze), bez czytania notatek i bez wektorów."""
+        zmienia tylko wiersze notatek, których klucze są inne (_odswiez_klucze), bez czytania notatek i bez wektorów.
+        Plik albo katalog, którego nie da się teraz przeczytać, nie zatrzymuje reszty: jego dotychczasowy wpis zostaje
+        (po pełnej przebudowie wraca, gdy plik znowu da się czytać)."""
         pelny = pelny or self._przebuduj
         with self.db:
             # Skan i zapis muszą widzieć ten sam stan. Inaczej przebudowa może skasować nowy wpis FTS innego procesu.
             if not self.db.in_transaction:
                 self.db.execute("BEGIN IMMEDIATE")
             stan_plikow = self.sk.pliki_ze_stanem()
-            pliki = list(stan_plikow)
+            niedostepne = self.sk.niedostepne
+            stare = {r["sciezka"]: (r["mtime"], r["rozmiar"]) for r in self.db.execute("SELECT sciezka, mtime, rozmiar FROM pliki")}
+            nieczytelne = {s for s in stare if s not in stan_plikow
+                           and any(s == n or n.endswith("/") and s.startswith(n) or not n for n in niedostepne)}
+            pliki = sorted([*stan_plikow, *nieczytelne]) if nieczytelne else list(stan_plikow)
             zbior = set(pliki)
             specjalne = ",".join(sorted(n for n in PLIKI_SPECJALNE if (self.sk.root / n).is_file()))
-            stare = {r["sciezka"]: (r["mtime"], r["rozmiar"]) for r in self.db.execute("SELECT sciezka, mtime, rozmiar FROM pliki")}
             podpis = self._podpis_kluczy()
             podpis_indeksu = self.db.execute("SELECT wartosc FROM meta WHERE klucz = 'klucze'").fetchone()
             nowe = zmienione = 0
@@ -1403,10 +1490,21 @@ class Indeks:
                 self.db.execute("DELETE FROM klucze")    # razem z całą przebudową, a inne procesy do końca widzą starą
                 self.db.execute("DROP TABLE IF EXISTS fts")
                 self.db.execute(TABELA_FTS)
+
+            def usun_rekordy(s: str) -> None:
+                self._usun_sekcje(s)
+                self.db.execute("DELETE FROM fts WHERE sciezka = ?", (s,))
+                self.db.execute("DELETE FROM pliki WHERE sciezka = ?", (s,))
+                self.db.execute("DELETE FROM aliasy WHERE sciezka = ?", (s,))
+                self.db.execute("DELETE FROM wektory WHERE sciezka = ?", (s,))
+                self.db.execute("DELETE FROM klucze WHERE sciezka = ?", (s,))
+
             for rel in list(pliki):
-                if not pelny and rel in stare and stare[rel] == stan_plikow[rel]:
+                if not pelny and rel in stare and (rel in nieczytelne or stare[rel] == stan_plikow[rel]):
                     continue
                 try:
+                    if rel in nieczytelne:
+                        raise PermissionError(rel)
                     n = self.sk.wczytaj(rel)
                     if n.sciezka != rel:                 # przekierowanie (archiwum) albo dopasowanie bez ogonków = zniknęła
                         raise FileNotFoundError(rel)
@@ -1414,6 +1512,15 @@ class Indeks:
                     pliki.remove(rel)                    # przeniesienie): 13.12 Mózg po wgraniu dostał 404 i pusty ekran
                     zbior.discard(rel)
                     continue
+                except (OSError, ValueError) as e:       # brak dostępu, dowiązanie poza skarbiec
+                    nieczytelne.add(rel)
+                    if (str(self.sk.root), rel) not in _ZGLOSZONE_NIECZYTELNE:
+                        _ZGLOSZONE_NIECZYTELNE.add((str(self.sk.root), rel))
+                        print(f"wiedza: pomijam nieczytelną notatkę {rel} ({type(e).__name__})", file=sys.stderr)
+                    if pelny:                            # tabela FTS jest już nowa: bez wiersza w `pliki` następne
+                        usun_rekordy(rel)                # odświeżenie weźmie notatkę znowu
+                    continue
+                _ZGLOSZONE_NIECZYTELNE.discard((str(self.sk.root), rel))
                 notatki[rel] = n
                 nowe += rel not in stare
                 zmienione += rel in stare
@@ -1436,13 +1543,6 @@ class Indeks:
                     self.db.execute("DELETE FROM aliasy WHERE sciezka = ?", (rel,))
                 for alias in aliasy_notatki(n):
                     self.db.execute("INSERT INTO aliasy VALUES (?,?,?)", (rel, alias, n.tytul))
-            def usun_rekordy(s: str) -> None:
-                self._usun_sekcje(s)
-                self.db.execute("DELETE FROM fts WHERE sciezka = ?", (s,))
-                self.db.execute("DELETE FROM pliki WHERE sciezka = ?", (s,))
-                self.db.execute("DELETE FROM aliasy WHERE sciezka = ?", (s,))
-                self.db.execute("DELETE FROM wektory WHERE sciezka = ?", (s,))
-                self.db.execute("DELETE FROM klucze WHERE sciezka = ?", (s,))
 
             usuniete = [s for s in stare if s not in zbior]
             for s in usuniete:
@@ -1460,7 +1560,7 @@ class Indeks:
             elif linki and (zmiana or stan_linkow is None or stan_linkow[0] != specjalne):
                 znikniete: list[str] = []
                 for rel in list(pliki):
-                    if rel in notatki:
+                    if rel in notatki or rel in nieczytelne:
                         continue
                     try:
                         n = self.sk.wczytaj(rel)
@@ -1471,6 +1571,8 @@ class Indeks:
                         pliki.remove(rel)
                         zbior.discard(rel)
                         znikniete.append(rel)
+                    except (OSError, ValueError):
+                        nieczytelne.add(rel)
                 for s in znikniete:
                     usun_rekordy(s)
                     if s in stare:
@@ -1478,9 +1580,11 @@ class Indeks:
                 znane: dict[str, str] = {}
                 for rel in pliki:
                     znane.setdefault(rel.rsplit("/", 1)[-1], rel)
+                dawne = {rel: [tuple(r) for r in self.db.execute("SELECT do_, etykieta, auto FROM linki WHERE z = ?", (rel,))]
+                         for rel in nieczytelne}                  # nieczytelna notatka zachowuje linki z ostatniego odczytu
                 self.db.execute("DELETE FROM linki")
                 for rel in pliki:
-                    for cel, etykieta, auto in notatki[rel].linki:
+                    for cel, etykieta, auto in dawne[rel] if rel in dawne else notatki[rel].linki:
                         cel_r = self.sk.rozwiaz(cel, znane, zbior)
                         self.db.execute("INSERT INTO linki VALUES (?,?,?,?,?)", (rel, cel_r or cel, etykieta, int(auto), int(cel_r is not None)))
                 self.db.execute("INSERT OR REPLACE INTO meta VALUES ('linki', ?)", (specjalne,))
@@ -1726,10 +1830,16 @@ class Indeks:
                 return False
             return not (agent and r["agent"] and r["agent"] != agent)
 
-        bm = []                                          # (wpis, bm25) w kolejności BM25: LIMIT przed filtrem dopuszczona
+        bm = []                                          # (wpis, bm25) w kolejności BM25
         zap = self.zapytanie(self.slowa_informacyjne(self.rozszerz(q, zakres)))
-        if zap:
-            bm = [(r, w) for r, w in self._bm25(zap, limit * 6, zakres, kolumny) if dopuszczona(r)]
+        ile = limit * 6
+        while zap:
+            wiersze = self._bm25(zap, ile, zakres, kolumny)
+            bm = [(r, w) for r, w in wiersze if dopuszczona(r)]
+            # źródła, szkice i cudze notatki z czołówki nie zabierają miejsca notatkom, które stoją za nimi
+            if len(wiersze) < ile or len({r["sciezka"].split("#", 1)[0] for r, _w in bm}) >= limit:
+                break
+            ile *= 8
         if wek is None:
             ranking = [(r, round(-w, 3)) for r, w in bm]
         else:
@@ -1787,11 +1897,12 @@ class Indeks:
             if len(top) >= ile and w != top[ile - 1][1]:
                 break
             top.append((i, w))
-        if not top:
-            return []
-        wiersze = {r["id"]: r for r in self.db.execute(
-            f"SELECT f.rowid AS id, {kolumny} FROM fts f JOIN wpisy p ON p.sciezka = f.sciezka "
-            f"WHERE f.rowid IN ({','.join('?' * len(top))})", [i for i, _w in top])}
+        wiersze = {}
+        for i in range(0, len(top), 500):                # limit zmiennych jednego zapytania SQLite
+            czesc = [rowid for rowid, _w in top[i:i + 500]]
+            wiersze.update((r["id"], r) for r in self.db.execute(
+                f"SELECT f.rowid AS id, {kolumny} FROM fts f JOIN wpisy p ON p.sciezka = f.sciezka "
+                f"WHERE f.rowid IN ({','.join('?' * len(czesc))})", czesc))
         kolejnosc = sorted((w, "#" in wiersze[i]["sciezka"], i) for i, w in top if i in wiersze)[:ile]
         return [(wiersze[i], w) for w, _sekcja, i in kolejnosc]
 
@@ -2515,8 +2626,11 @@ def odswiez_listy_hubow(sk: Skarbiec, ix: Indeks) -> int:
 def _wpisz_liste(sk: Skarbiec, rel: str, wiersze: list[str]) -> int:
     """Blok `lista` huba; zmieniona lista = `zmieniono: dziś` huba (20.11: hub „Ty” pokazywał 7.11, choć jego notatki się
     zmieniały)."""
-    p = sk.plik(rel)
-    stary = p.read_text(encoding="utf-8")
+    try:
+        stary = sk.plik(rel).read_text(encoding="utf-8")
+    except (OSError, ValueError) as e:
+        print(f"wiedza: hub {rel} nieczytelny ({type(e).__name__}), lista bez zmian", file=sys.stderr)
+        return 0
     tresc = "## Notatki (lista automatyczna)\n" + ("\n".join(wiersze) if wiersze else "_jeszcze pusto_")
     nowy = zastap_blok(stary, "lista", tresc)
     if nowy != stary:
@@ -3935,7 +4049,8 @@ def zapisz_szkic(sk: Skarbiec, typ: str, tytul: str, tresc: str, zrodlo: str, ag
                              "„Jak poprawnie: …” (konkretny następny krok)")
     elif syg:
         raise ValueError("`sygnatury` ma tylko szkic błędu (typ blad)")
-    tozsamosc = (tytul, tresc, dzis(), agent, skad, marka, temat)
+    # ten sam szkic zapisany ponownie to ten sam plik, a inne źródło albo typ to osobny szkic, nie nadpisanie
+    tozsamosc = (typ, tytul, tresc, zrodlo, syg, dzis(), agent, skad, marka, temat)
     skrot = hashlib.sha256(json.dumps(tozsamosc, ensure_ascii=False).encode()).hexdigest()[:12]
     rel = f"skrzynka/{dzis()}-{slug_ascii(agent or 'agent', 16)}-{slug_ascii(tytul)}-{skrot}"
     fm = {"szkic": True, "typ": typ, "tytul": tytul.strip(), "agent": agent or "", "zrodlo": zrodlo.strip(), "utworzono": dzis(),
@@ -4148,11 +4263,16 @@ def lint(sk: Skarbiec, ix: Indeks) -> dict:
         zle = sorted(set(nazwa) & ZAKAZANE_W_NAZWIE)
         if zle:
             bledy.append(f"nazwa pliku z zakazanymi znakami {''.join(zle)}: [[{rel}]]")
-        n = sk.wczytaj(rel)
+        try:
+            n = sk.wczytaj(rel)
+            surowa = sk.plik(rel).read_text(encoding="utf-8", errors="replace") if sk.plik(rel).exists() else ""
+        except (OSError, ValueError) as e:
+            bledy.append(f"nieczytelny plik ({type(e).__name__}): [[{rel}]]")
+            continue
         sekret = zawiera_sekret(n.tresc)
         if sekret:
             bledy.append(f"sekret w treści ({sekret}): [[{rel}]]")
-        zly = zly_naglowek(sk.plik(rel).read_text(encoding="utf-8", errors="replace")) if sk.plik(rel).exists() else ""
+        zly = zly_naglowek(surowa)
         if zly:
             bledy.append(f"frontmatter nie jest poprawnym YAML (wartość w cudzysłów): `{zly[:80]}` w [[{rel}]]")
         if rel.startswith(ARCHIWUM + "/") or n.typ == "tozsamosc":

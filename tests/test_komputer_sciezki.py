@@ -206,6 +206,49 @@ def test_tajny_parametr_bez_wartosci_oddaje_krok_agentowi():
     assert w["ok"] and w["wartosci"] == {}                           # hasło nie wraca w wyniku
 
 
+@pytest.mark.parametrize("uszkodzony", [b'{"sciezki": {"a": {', b"[1]", b'{"sciezki": [1]}', b"\xff\xfe"])
+def test_uszkodzony_plik_zostaje_w_kopii_obok(tmp_path, uszkodzony):
+    p, kopia = tmp_path / S.PLIK, tmp_path / (S.PLIK + ".uszkodzony")
+    p.write_bytes(uszkodzony)
+    S.zapisz({"nazwa": "x", "kroki": []}, p)
+    assert kopia.read_bytes() == uszkodzony and S.wczytaj(p).keys() == {"x"}
+    kopia.unlink()
+    S.zapisz({"nazwa": "y", "kroki": []}, p)                         # dobry plik: bez kopii i bez strat
+    assert not kopia.exists() and S.wczytaj(p).keys() == {"x", "y"}
+
+
+def test_chwilowy_blad_odczytu_nie_kasuje_sciezek(tmp_path, monkeypatch):
+    p = tmp_path / S.PLIK
+    S.zapisz({"nazwa": "x", "kroki": []}, p)
+    przed = p.read_bytes()
+    with monkeypatch.context() as m:
+        m.setattr(Path, "read_text", lambda *a, **k: (_ for _ in ()).throw(PermissionError(13, "zajęty")))
+        for proba in (lambda: S.zapisz({"nazwa": "y", "kroki": []}, p), lambda: S.wczytaj(p)):
+            with pytest.raises(S.BladSciezki, match="spróbuj jeszcze raz"):
+                proba()
+    assert p.read_bytes() == przed and S.wczytaj(p).keys() == {"x"} and list(tmp_path.iterdir()) == [p]
+
+
+def test_odtworzenie_staje_na_polu_z_inna_trescia_niz_wpisana():
+    """Paczka zatrzymana wpisem, po którym pole ma inną kwotę, ma krok `ok`: odtworzenie nie może iść do „Zapłać”."""
+    wywolania = []
+
+    def run_steps(args):
+        wywolania.append(args)
+        return {"structuredContent": {"failed_step": 1, "steps": [
+            {"index": 0, "ok": True, "message": "ok"},
+            {"index": 1, "ok": True, "message": "wpisano", "proof": {
+                "confirmed": False, "exact": False, "text": "pole ma „125000”, a nie to, co miało być wpisane"}}]},
+                "isError": True}
+    sc = S.nowa_sciezka("kwota", [{"krok": {"navigate": {"url": "https://x.pl/"}}},
+                                  {"krok": {"type_text": {"name": "Kwota", "text": "1250.00"}}},
+                                  {"krok": {"click": {"text": "Akceptuję"}}, "opcjonalny": True},
+                                  {"krok": {"click": {"text": "Dalej"}}}], {})
+    w = S.odtworz(sc, {}, 1, run_steps, None)
+    assert not w["ok"] and (w["stop"], w["rodzaj"], w["wykonane"]) == (1, "cel", [0]) and "125000" in w["powod"], w
+    assert len(wywolania) == 1
+
+
 # ---------------------------------------------------------------------- na prawdziwej przeglądarce
 
 PROGRAM = os.environ.get("JARVO_KOMPUTER_CHROME_PROBA") or ""
@@ -272,7 +315,7 @@ def test_zapis_odtworzenie_i_samonaprawa_na_stronie_testowej(wtyczka):
         {"type_text": {"name": "Cena do", "text": "80"}},
         {"click": {"text": "Szukaj", "role": "button"}},
         {"wait_for": {"text": "Znaleziono"}}], obserwuj=True)
-    assert "run_steps: 6/6 kroków ok" in odp and "Znaleziono 2 ogłoszeń od 60 do 80 zł" in odp, odp
+    assert "run_steps: 6/6 kroków wykonanych" in odp and "Znaleziono 2 ogłoszeń od 60 do 80 zł" in odp, odp
     odp = k(akcja="sciezki")
     assert "ścieżki: 0" in odp and "8. czekaj na „Znaleziono”" in odp, odp            # dwa razy idz: jedno w zapisie
     odp = k(akcja="zapisz_sciezke", nazwa="ogloszenia szukaj", opis="wyszukanie z ceną",
@@ -300,7 +343,7 @@ def test_zapis_odtworzenie_i_samonaprawa_na_stronie_testowej(wtyczka):
     assert "krok 6 z 7 (klik „Szukaj” (button)) nie pasuje do strony: BŁĄD brak_celu" in odp, odp
     assert "Samonaprawa" in odp and "\"od\": 7" in odp and "„Pokaż ogłoszenia”" in odp, odp
     odp = k(akcja="kroki", kroki=[{"click": {"text": "Pokaż ogłoszenia"}}])
-    assert "1/1 kroków ok" in odp, odp
+    assert "1/1 kroków wykonanych" in odp, odp
     odp = k(akcja="odtworz", nazwa="ogloszenia szukaj", od=7)
     assert odp.startswith("ok:") and "samonaprawa: ścieżka poprawiona i zapisana" in odp, odp
     zapis = json.loads(plik.read_text(encoding="utf-8"))["sciezki"]["ogloszenia szukaj"]
@@ -322,7 +365,7 @@ def test_haslo_poza_plikiem_i_platnosc_przy_odtworzeniu_staje(wtyczka):
     odp = k(akcja="kroki", kroki=[{"type_text": {"name": "E-mail", "text": "jan@example.com"}},
                                   {"type_text": {"name": "Hasło do konta", "text": "Tajne-Haslo-123"}},
                                   {"click": {"text": "Sprawdź dane"}}, {"wait_for": {"text": "Dane sprawdzone"}}])
-    assert "4/4 kroków ok" in odp, odp
+    assert "4/4 kroków wykonanych" in odp, odp
     odp = k(akcja="zapisz_sciezke", nazwa="formularz konto", parametry={"email": "jan@example.com"})
     assert odp.startswith("ok:") and "haslo (tajny)" in odp, odp
     tekst = plik.read_text(encoding="utf-8")

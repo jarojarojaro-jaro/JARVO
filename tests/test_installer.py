@@ -159,3 +159,25 @@ def test_mowi_po_angielsku_takze_w_bledach(tmp_path):
     r = _run(tmp_path, JARVO_JEZYK="", LANG="en_US.UTF-8", arch="mips")
     assert r.returncode == 1 and "Unsupported processor: mips" in r.stderr
     assert _run(tmp_path, JARVO_JEZYK="", LANG="pl_PL.UTF-8", arch="mips").stderr.count("Nieobsługiwany procesor")
+
+
+@pytest.mark.linux_only
+def test_serwer_ktory_zamilkl_nie_wstrzymuje(tmp_path):
+    """Serwer przyjmuje połączenie i nic nie wysyła; atrapa curla kieruje na niego i skraca minutę ciszy do 2 s."""
+    import socket
+    import time
+    prawdziwy = shutil.which("curl")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen(5)
+        (tmp_path / "shims").mkdir()
+        _shim(tmp_path / "shims", "curl", f"""n=$#
+while [ "$n" -gt 0 ]; do
+  case "$1" in https://*) a=http://127.0.0.1:{s.getsockname()[1]}/ ;; 60) a=2 ;; 3) a=0 ;; *) a=$1 ;; esac
+  shift; set -- "$@" "$a"; n=$((n - 1))
+done
+exec timeout 20 {prawdziwy} "$@"
+""")
+        start = time.monotonic()
+        r = _run(tmp_path, JARVO_DRY_RUN="0")
+        assert r.returncode == 1 and "Nie pobrałem instalacji natywnej" in r.stderr and time.monotonic() - start < 15

@@ -21,7 +21,8 @@ else R=; W=; D=; N=; fi
 # język komputera, jak w jarvo/bootstrap/install.sh; każdy tekst to para: po polsku, po angielsku
 jezyk() {
   local l
-  case "${JARVO_JEZYK:-}" in
+  l="${JARVO_JEZYK:-}"
+  case "${l//[[:space:]]/}" in
     [pP][lL]) echo pl; return 0 ;;
     [eE][nN]) echo en; return 0 ;;
   esac
