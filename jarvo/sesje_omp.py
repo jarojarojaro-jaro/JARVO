@@ -43,7 +43,8 @@ Sesja zajęta (terminal albo dzierżawa omp): tura nie startuje, wiadomości cze
 `panel.zamykaj_bezczynna_min` zamyka terminal bez ruchu tak długo (SIGTERM tylko dla omp z
 `--session-dir` wpisu). Wiadomość z panelu (`zrodlo: panel`) ma w prompcie nagłówek `[Panel · …]`, starsze
 wiadomości bez `zrodlo` dostają `[Telegram · …]`.
-Proces omp padł: tura `blad` z powodem, następna wiadomość startuje nowy. Restart skrzynki (SIGTERM) w trakcie tury:
+Proces omp padł w trakcie tury: jej wiadomości ruszają raz jeszcze w nowym (PONOWIENIE), drugi upadek to `blad`
+z powodem. Restart skrzynki (SIGTERM) w trakcie tury:
 wiadomości zostają w `nowe/`, nowa skrzynka zamyka osierocony proces omp i każe je dokończyć (PONOWIENIE); dopiski,
 które doszły do tamtej tury dawniej niż DOPISEK_WRACA_S, sesja ma w historii, więc idą do `zrobione/`.
 Sygnały: każdy sygnał dla omp sesji z naszego kodu idzie przez omp_sesje.sygnal, czyli najpierw linia `sygnał … dla
@@ -96,6 +97,11 @@ PRZERWANIA_PONOW = 1
 DOPISEK_WRACA_S = 600.0      # dopisek, który doszedł do przerwanej tury dawniej, jest już w historii sesji
 PONOWIENIE = ("(System: poprzednia tura z tą wiadomością została przerwana w trakcie pracy: proces omp skończył się "
               "przed odpowiedzią. Sprawdź w rozmowie i plikach, co już zrobiłeś, i dokończ, zamiast zaczynać od nowa.)")
+# Zdarzenia sesji omp, które czyta skrzynka (Sesja.obsluz, Tura.zdarzenie); odpowiedzi, `prompt_result`, `session_settled`
+# i prośby rozszerzeń omp wysyła zawsze
+ZDARZENIA_OMP = ("agent_start", "auto_compaction_end", "message_end", "message_update", "model_changed",
+                 "tool_execution_end", "tool_execution_start", "tool_execution_update")
+WYJSCIE_RE = re.compile(rb'\{"type":"tool_execution_update","toolCallId":"([^"\\]*)"')
 OBRAZ_MAKS = 700_000         # większy obraz idzie tylko ścieżką w tekście (ramka RPC ≤ 1 MiB po base64)
 MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 DIALOGI = ("select", "confirm", "input", "editor", "ask")   # pytania rozszerzeń: skrzynka nie ma kogo zapytać
@@ -790,20 +796,29 @@ class Rpc:
                                           ZMIENNA_ODDANIA: str(w.skrzynka)})
         self.pid, self.od = self.proc.pid, time.time()
         self.zdarzenia: queue.Queue = queue.Queue()
+        self._wyjscia: dict[bytes, bytes] = {}     # id narzędzia → jego najnowsza ramka (`_dodaj`)
+        self._wyjscia_zamek = threading.Lock()
         self._stderr: collections.deque[str] = collections.deque(maxlen=40)
         self._n = 0
         # protokół 2: ramka ponad 1 MiB przychodzi w kawałkach `rpc_chunk`; w protokole 1 omp podmienia taką odpowiedź
         # na błąd „RPC response exceeded the transport limit”, choć komenda (np. compact) się wykonała
         self.ramka({"id": "j0", "type": "negotiate_protocol", "protocolVersion": 2})
+        # Tylko czytane zdarzenia i same przyrosty tekstu. 22.12: pełna wiadomość przy każdym kawałku i zdarzenia, których
+        # nikt nie czyta, zapełniły bufor wyjścia omp (128 MB) i omp skończył się w środku tury. Starszy omp (przed 18.12)
+        # odpowiada „Unknown command” i wysyła wszystko jak dotąd
+        self.ramka({"id": "j00", "type": "set_event_filter", "events": ZDARZENIA_OMP, "messageUpdates": "delta"})
         threading.Thread(target=self._czytaj, daemon=True).start()
         self._watek_bledow = threading.Thread(target=self._czytaj_bledy, daemon=True)
         self._watek_bledow.start()
 
     def _czytaj(self) -> None:
         kawalki: list[bytes] = []                   # ramka w częściach: omp wysyła je kolejno, bez przeplatania
-        for linia in self.proc.stdout:
+        for linia in self.proc.stdout.buffer:
+            if self._odloz(linia):
+                kawalki = []
+                continue
             try:
-                e = json.loads(linia)
+                e = json.loads(linia.decode("utf-8", "replace"))
                 if isinstance(e, dict) and e.get("type") == "rpc_chunk":
                     if e["index"] != len(kawalki):
                         kawalki = []
@@ -812,6 +827,8 @@ class Rpc:
                     if len(kawalki) < e["count"]:
                         continue
                     calosc, kawalki = b"".join(kawalki), []
+                    if self._odloz(calosc):
+                        continue
                     e = json.loads(calosc)
             except (ValueError, KeyError, TypeError):
                 kawalki = []
@@ -819,6 +836,19 @@ class Rpc:
             if isinstance(e, dict):
                 self.zdarzenia.put(e)
         self.zdarzenia.put({"type": "koniec_procesu"})
+
+    def _odloz(self, ramka: bytes) -> bool:
+        """Wyjście narzędzia w trakcie. omp przy każdej nowej linii wysyła CAŁE dotychczasowe wyjście (0,6 MB tekstu to
+        137 MB zdarzeń w 20 s), więc w kolejce stoi samo id, a czeka tylko najnowsza ramka, bez czytania JSON-a."""
+        m = WYJSCIE_RE.match(ramka)
+        if m is None:
+            return False
+        with self._wyjscia_zamek:
+            nowe = m[1] not in self._wyjscia
+            self._wyjscia[m[1]] = ramka
+        if nowe:
+            self.zdarzenia.put(m[1])
+        return True
 
     def _czytaj_bledy(self) -> None:
         for linia in self.proc.stderr:
@@ -840,8 +870,16 @@ class Rpc:
 
     def nastepne(self, czas: float) -> dict | None:
         try:
-            return self.zdarzenia.get(timeout=czas)
+            e = self.zdarzenia.get(timeout=czas)
         except queue.Empty:
+            return None
+        if isinstance(e, dict):
+            return e
+        with self._wyjscia_zamek:
+            ramka = self._wyjscia.pop(e)
+        try:
+            return json.loads(ramka.decode("utf-8", "replace"))
+        except ValueError:
             return None
 
     def bledy(self) -> str:
@@ -1404,19 +1442,22 @@ class Sesja:
 
     def obsluz(self, e: dict) -> None:
         typ = e.get("type")
+        if typ == "response" and not e.get("id"):
+            return                                 # starszy omp odmawia nieznanej komendy bez `id`: to nie nasza odpowiedź
         if typ == "koniec_procesu":
             rpc = self.rpc
             kod, bledy = rpc.kod(), rpc.bledy()
             self._bez_procesu()
-            # omp, który w środku tury wyszedł bez błędu, dostał sygnał razem ze skrzynką (stop usługi, restart serwera)
-            przerwanie = "omp skończył się sam" if kod == 0 else None
+            # Także z kodem błędu: 22.12 omp skończył się sam (kod 1) i 5 wiadomości właściciela poszło do bledy/. Jedno
+            # ponowienie (PRZERWANIA_PONOW), a drugi upadek to błąd z powodem
+            przerwanie = "omp skończył się sam"
             sygnal = rdzen.sygnal_konca(kod)
             if sygnal:          # kto: linia omp_sesje.sygnal w sesja.log; bez niej nikt z naszego kodu go nie wysłał
                 od = rdzen.nadawca_sygnalu(self.w, rpc.pid, rpc.od)
                 przerwanie = od or (f"sygnał z zewnątrz ({sygnal}): nie wysłała go skrzynka ani kod Jarva, który "
                                     "zapisuje sygnały w tym logu")
             log(self.w, f"proces omp rpc {rpc.pid} skończył się, kod {kod}"
-                        + (f": {przerwanie}" if przerwanie else ""))
+                        + f": {przerwanie}")
             for k in list(self.komendy.values()):
                 self.komenda_koniec(k, blad=f"proces omp skończył się (kod {kod})")
             self.komendy.clear()

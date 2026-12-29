@@ -1041,15 +1041,25 @@ def test_skrzynka_nie_kasuje_prosby_terminalu_w_trakcie_zapisu(w, at):
 
 
 def test_proces_padl(w, at):
+    """22.12: omp Kernela skończył się sam (kod 1) i 5 wiadomości właściciela poszło do bledy/. Wiadomość rusza raz
+    jeszcze z PONOWIENIEM, a dopiero drugi upadek to błąd z powodem."""
+    (at / "tryb").write_text("padnij")
+    om.wyslij(w, "x", "k0")
+    so.skrzynka(w)
+    assert om.przebieg(w, "k0")["stan"] == "gotowe" and not list(w.bledy.iterdir())
+    pierwsza, druga = tury(at)
+    assert so.PONOWIENIE not in pierwsza["message"] and so.PONOWIENIE in druga["message"]
     (at / "tryb").write_text("padnij")
     om.wyslij(w, "x", "k1")
+    p = w.nowe / "panel-k1.json"
+    om.zapisz_atomowo(p, {**json.loads(p.read_text()), "przerwania": 1})
     so.skrzynka(w)
     p = om.przebieg(w, "k1")
     assert p["stan"] == "blad" and "omp padł" in p["blad"] and "kod 3" in p["blad"]
     (at / "tryb").write_text("ok")
     om.wyslij(w, "y", "k2")
     so.skrzynka(w)
-    assert om.przebieg(w, "k2")["stan"] == "gotowe" and len(procesy(at)) == 2
+    assert om.przebieg(w, "k2")["stan"] == "gotowe" and len(procesy(at)) == 4
 
 
 @pytest.mark.parametrize("po_zapisie_tury,stop", [(0.0, False), (1.0, False), (1.0, True)])

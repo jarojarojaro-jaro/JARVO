@@ -17,8 +17,9 @@ Tryby: ok | blad (prompt_result z błędem modelu) | spi (tura czeka na abort do
 czeka na steer do 30 s, plik `czeka`, potem go dostarcza) | nie_dostarczaj (jak czekaj, ale steer zostaje
 w kolejce) | wyjdz (proces kończy się w trakcie tury bez błędu) | padnij (proces kończy się w trakcie tury kodem 3) | limit (prompt_result z 429 i retry-after-ms=1500) |
 oddaj (przed narzędziem wiadomość asystenta „[[oddaj]] Pierwsza sprawa gotowa.” z wywołaniem narzędzia) |
+duzo (narzędzie z wyjściem 0,6 MB, przy każdej linii w całości) |
 kompresja (zdarzenie `auto_compaction_end` z wynikiem po narzędziu, potem jak czekaj).
-Tryby poza ok i blad działają na jedną turę (plik
+Plik `stary_omp`: omp bez `set_event_filter` i protokołu 2 (odmowa bez `id`). Tryby poza ok i blad działają na jedną turę (plik
 `tryb` znika), następna tura jest zwykła.
 """
 from __future__ import annotations
@@ -49,7 +50,9 @@ stan = {"kolejka": [], "abort": threading.Event(), "tura": None, "odpowiedzi": 0
 def e(**z):
     """Ramka jak w omp: ponad 1 MiB idzie w kawałkach `rpc_chunk` (protokół 2), a w protokole 1 odpowiedź zamienia
     się na błąd transportu."""
-    linia = json.dumps(z)
+    if stan.get("filtr") is not None and z["type"] in SESYJNE and z["type"] not in stan["filtr"]:
+        return
+    linia = json.dumps(z, separators=(",", ":"))
     with zamek:
         if len(linia) <= 1024 * 1024:
             print(linia, flush=True)
@@ -62,6 +65,12 @@ def e(**z):
         else:
             print(json.dumps(dict(id=z.get("id"), type="response", command=z.get("command"), success=False,
                                   error="RPC response exceeded the transport limit")), flush=True)
+
+
+# zdarzenia sesji: tylko te obejmuje `set_event_filter` (odpowiedzi, prompt_result i session_settled idą zawsze)
+SESYJNE = {"agent_start", "agent_end", "turn_start", "message_update", "message_end", "tool_execution_start",
+           "tool_execution_update", "tool_stream_update", "tool_execution_end", "queue_update", "auto_compaction_end",
+           "manual_compaction_start", "manual_compaction_end", "model_changed"}
 
 
 def tryb():
@@ -149,6 +158,18 @@ def tura(id_, prompt):
           result={"content": [{"type": "text", "text": "oddane właścicielowi (23 znaków)"}]})
     e(type="tool_execution_start", toolCallId="c1", toolName="bash", intent="Sprawdzam GPU", args={"command": "cat SEKRET"})
     e(type="tool_execution_end", toolCallId="c1", toolName="bash", isError=False, result={"content": [{"type": "text", "text": "SEKRET"}]})
+    if t == "duzo":                               # omp przy każdej linii wysyła całe dotychczasowe wyjście narzędzia
+        e(type="tool_execution_start", toolCallId="d1", toolName="bash", intent="Buduję", args={"command": "make"})
+        wyjscie = ""
+        for i in range(400):
+            wyjscie += "x" * 1500 + f" linia {i}\n"
+            e(type="tool_stream_update", toolCallId="d1", toolName="bash", update={"tekst": wyjscie})
+            e(type="tool_execution_update", toolCallId="d1", toolName="bash", args={"command": "make"},
+              partialResult={"content": [{"type": "text", "text": wyjscie}]})
+        (k / "czeka").write_text("")
+        time.sleep(0.5)
+        e(type="tool_execution_end", toolCallId="d1", toolName="bash", isError=False,
+          result={"content": [{"type": "text", "text": wyjscie + "KONIEC BUDOWY"}]})
     if t == "spi":
         # atomowo: test czeka na istnienie pliku i od razu czyta pid (21.12: pusty plik pod obciążeniem, int(''))
         (k / "spi.tmp").write_text(str(os.getpid()))
@@ -253,6 +274,11 @@ for linia in sys.stdin:
                      "tokensBefore": 5000, "details": {}}
             e(type="manual_compaction_end", aborted=False, result=wynik)
             odpowiedz(c, data=wynik)
+    elif typ == "set_event_filter" and not (k / "stary_omp").exists():
+        stan["filtr"] = c.get("events")
+        odpowiedz(c, data={"events": c.get("events"), "messageUpdates": c.get("messageUpdates", "full")})
+    elif (k / "stary_omp").exists() and typ in ("set_event_filter", "negotiate_protocol"):
+        e(type="response", command=typ, success=False, error=f"Unknown command: {typ}")   # przed 18.12 bez `id`
     elif typ == "negotiate_protocol":
         stan["protokol"] = c.get("protocolVersion")
         odpowiedz(c, data={"protocolVersion": 2})
