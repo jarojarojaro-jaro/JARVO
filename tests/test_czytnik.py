@@ -82,6 +82,33 @@ def test_wynik_dotyczy_jednej_tury(baza):
     assert cz.odpowiedz_po(baza, ["s-pusta"], drugie)
 
 
+def test_dopisek_w_zwyklym_wierszu_i_niepelny_rodowod(baza):
+    znak = "[Panel: dopisek p_0123456789abcdef01234]"
+    with sqlite3.connect(baza) as db:
+        db.execute("INSERT INTO messages (session_id,role,content,timestamp) VALUES ('s-pusta','user',?,101)",
+                   ("Add blue\n" + znak,))
+    assert cz.steery_po(baza, ["s-pusta"], 102) == []
+    assert cz.steery_po(baza, ["s-pusta", "utracona"], 102) is None
+    tekst, = cz.steery_po(baza, ["s-pusta"], 100)
+    assert znak in tekst and cz.tekst_steera(tekst) == "Add blue"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="sprawdzenie istnienia PID sygnałem 0")
+def test_martwy_proces_nie_blokuje_nowej_tury(baza, monkeypatch):
+    def sygnal(pid, numer):
+        assert numer == 0
+        if pid == 11:
+            raise ProcessLookupError
+        raise PermissionError
+
+    with sqlite3.connect(baza) as db:
+        for i, sid in enumerate(("s-pusta", "s-indeks"), 11):
+            db.execute("INSERT INTO session_turn_leases (conversation_id,holder,acquired_at,expires_at) "
+                       "VALUES (?,?,1,200)", (sid, f"pid={i}:turn=x:platform=api_server"))
+    monkeypatch.setattr(cz.os, "kill", sygnal)
+    assert [d["sesja_id"] for d in cz.dzierzawy(baza, ["s-pusta", "s-indeks"], 100)] == ["s-indeks"]
+
+
 def test_sesja_z_indeksem_wyswietlania(baza):
     wiersze = cz.czytaj_zapasowo(baza, "s-indeks")
     assert _skrot(wiersze) == OCZEKIWANE_INDEKS

@@ -303,7 +303,8 @@ class Silnik:
         # podagenci sesji omp rozmówców (podagenci_omp.py): tik w czujniku omp, zmiana = zdarzenie `rozmowca.podagenci`
         if getattr(m, "podagenci_omp", None) is not None and omp is not None:
             self.rozmowcy.podagenci = m.podagenci_omp.Czujnik(self.hub, self.rozmowcy.wpisy_omp, omp.plik_sesji,
-                                                              log=self.log, pomocnicy=omp.pomocnicy)
+                                                              log=self.log, pomocnicy=omp.pomocnicy, db=self.db,
+                                                              utajnij=m.ochrona.utajnij_krok, poufny=m.ochrona.poufny_krok)
         try:
             self.rozmowcy.synchronizuj()
         except Exception as exc:                    # zła konfiguracja nie zatrzymuje silnika; pętla spróbuje znowu

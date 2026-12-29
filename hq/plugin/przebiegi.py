@@ -39,14 +39,9 @@ Stany (nazwy dokładnie jak w `przebiegi.stan`): `kolejka` (powód `start` | `za
   w bramie nie zostaje bez właściciela; najwyżej godzinę); drugi Stop właściciela wysyła go od razu; po restarcie
   dashboardu raz od razu. Tura bez `run_id` (tylko z osi czasu): stopu nie ma dokąd wysłać, `zatrzymywanie` kończy
   kontrola z osi czasu (`gotowe` z odpowiedzią), turę bez odpowiedzi strażnik (`zgubione`).
-- **Dopisz**: wiersz `dopisany` zapisany PRZED steerem (koniec tamtej tury w trakcie steera go widzi; steer odrzucony
-  = wiersz usunięty, a z kolejki: powrót do kolejki, po Stopie celu jako `wstrzymane`); przebieg `dopisany` czeka na
-  koniec tamtej. `pending_steer` z końca (Hermes skleja niedostarczone steery `\n`) dzielimy na całe teksty
-  dopisków tego celu: jedyny podział → te w nim wróciły (`kolejka(zajety_agent)`, po Stopie właściciela
-  `kolejka(wstrzymane)`), reszta `wlaczony`. Brak albo kilka podziałów, koniec bez statusu bramy (`zgubione`,
-  konflikt, tura z osi czasu), restart (także dopisek sprzed restartu: steer mógł nie dojść do bramy), a przy `zatrzymane`/`przerwane` każdy niezwrócony (Hermes przy twardym
-  przerwaniu gubi niedostarczony steer) = kontrola szuka wiersza `steer` w state.db: jest → `wlaczony`, nie ma →
-  `kolejka(wstrzymane)`.
+- **Dopisz**: przed steerem zapisujemy `dopisany` i niepowtarzalny znak przebiegu. Odbiór potwierdza historia
+  sesji lub brama, nie sam brak `pending_steer`. Po wycofaniu z bufora albo po restarcie bramy i pewnym odczycie
+  historii dopisek wraca jako osobna tura. Po Stopie lub przy niepewności pozostaje w `kolejka(wstrzymane)`.
   Panel wysyła każdą wiadomość z `tryb_kolejki: "dopisz"` (Enter w trakcie pracy = dopisek, jak w terminalu):
   `do_dopisania` wskazuje trwający przebieg członka albo powód, czemu wiadomość czeka w kolejce (`zgoda`: brama
   przyjmuje steer tylko od przebiegu `running`; `zatrzymywanie`; `wysylanie`; `terminal`; `stara_skrzynka`: tura omp
@@ -86,6 +81,7 @@ import json
 import os
 import random
 import re
+import sqlite3
 import time
 import traceback
 import unicodedata
@@ -691,7 +687,7 @@ class Dziennik:
         self.zapisane_at = 0.0
         self.koniec_at: float | None = None
         self.zaplanowana: asyncio.TimerHandle | None = None
-        self.dopisane: dict[str, str] = {}        # dopiski tego celu po końcu tury: id → wrocil | wlaczony | sprawdz
+        self.zwrocone: set[str] = set()           # id dopisków oddanych przez pending_steer tej tury
         self.ciecia: list[dict] = []               # dopiski właściciela w trakcie tury: {wpis, tekst (długość), ts}
         # granice tekst/narzędzie: [indeks w tekście, ts kroku] przy starcie narzędzia, gdy od poprzedniej przybył tekst
         self.granice: list[list] = []
@@ -788,10 +784,10 @@ class Rejestr:
         self._wygasle: dict[str, float] = {}          # request_id → kiedy wygasła
         self._odpowiadane: set[str] = set()            # request_id, na które odpowiedź właśnie idzie do bramy
         self._w_locie: set[str] = set()                # przebiegi `dopisany`, których steer właśnie idzie do bramy
-        self._sprzed_startu: set[str] = set()          # `dopisany` sprzed restartu: nie wiadomo, czy steer doszedł
+        self._proby_odbioru: dict[str, int] = {}
+        self._sprawdzona_kolejka: set[str] = set()
         self._konflikty: dict[str, float] = {}
         self._pierwszy_blad: dict[str, float] = {}
-        self._ponowione_wewn: set[str] = set()     # przebiegi po jednym ponowieniu wysyłki po nieoczekiwanym wyjątku
         self._pierwszy_429: dict[str, tuple[float, float]] = {}    # (pierwsza odmowa, kiedy miała być następna próba)
         self._stop_ponowiony: set[str] = set()         # stop w `wysylanie`: jedno ponowienie POST (mógł dotrzeć)
         self._stop_proby: dict[str, dict] = {}         # nieudany stop: n, at, od, agent, run_id, sierota
@@ -1000,10 +996,6 @@ class Rejestr:
             if p["stan"] == "dopisany":
                 if p.get("zaplecze") == "omp":         # dopisek omp rozstrzyga skrzynka: śledzimy go dalej
                     self._sledz_omp(p["id"])
-                    continue
-                # wiersz powstaje przed steerem: proces mógł paść, zanim steer doszedł do bramy, więc niezwrócony
-                # w `pending_steer` tekst nie znaczy, że agent go przeczytał (rozstrzyga wiersz `steer` w state.db)
-                self._sprzed_startu.add(p["id"])
                 continue
             if p["stan"] == "kolejka":
                 continue
@@ -1060,7 +1052,9 @@ class Rejestr:
         teraz = self.zegar()
         aktywne = self.db.przebiegi_aktywne()
         w_limicie = sum(1 for p in aktywne if p["stan"] in STANY_W_LIMICIE and p.get("zaplecze") != "omp")
-        zajete = {(p["watek_id"], p["agent"], p.get("rola") or "rozmowa") for p in aktywne if p["stan"] in STANY_W_LIMICIE}
+        # Następna wiadomość nie może wyprzedzić dopisku, który po końcu tury jeszcze rozliczamy z bramą.
+        zajete = {(p["watek_id"], p["agent"], p.get("rola") or "rozmowa") for p in aktywne
+                  if p["stan"] in STANY_W_LIMICIE or (p["stan"] == "dopisany" and p.get("zaplecze") != "omp")}
         widziane: set[tuple] = set()
         w_koszu: dict[str, bool] = {}
         kolejka = [p for p in aktywne if p["stan"] == "kolejka"]
@@ -1075,6 +1069,9 @@ class Rejestr:
             if p.get("powod") in TRZYMANE:
                 continue
             k = (p["watek_id"], p["agent"], p.get("rola") or "rozmowa")
+            if p.get("nastepna_proba_at") and float(p["nastepna_proba_at"]) > teraz:
+                widziane.add(k)
+                continue
             if k in zajete or k in widziane:
                 widziane.add(k)
                 if k in zajete and await self._auto_dopisz(p):
@@ -1082,8 +1079,6 @@ class Rejestr:
                 self._powod(p, "zajety_agent")
                 continue
             widziane.add(k)
-            if p.get("nastepna_proba_at") and float(p["nastepna_proba_at"]) > teraz:
-                continue
             if p.get("zaplecze") == "omp":              # skrzynka sesji: bez bramy i bez limitu, jeden naraz na wpis
                 biezacy = self._przejdz(p, "wysylanie", proby=int(p.get("proby") or 0) + 1, nastepna_proba_at=None)
                 if biezacy["stan"] == "wysylanie":
@@ -1671,10 +1666,21 @@ class Rejestr:
         p = self.db.przebieg(pid)
         if not p or p["stan"] != "wysylanie":
             return
+        if p.get("nastepna_proba_at"):
+            await asyncio.sleep(max(0, p["nastepna_proba_at"] - self.zegar()))
+            p = self.db.przebieg(pid)
+            if not p or p["stan"] != "wysylanie":
+                return
         try:
             # model i tryb (lekki / pełny) ustalane raz przed przygotowaniem bloku, sesją i cialo_sha:
             # ponowienie po restarcie wysyła to samo ciało, tym samym trybem i do tego samego profilu.
-            model = (p.get("payload") or {}).get("model")
+            payload = p.get("payload") or {}
+            if not (payload.get("tekst") or payload.get("prosba") or payload.get("obrazy")):
+                self._koniec(p, "blad", blad={"kod": "brak_tresci",
+                                              "komunikat": "Treść tej wiadomości już nie jest przechowywana.",
+                                              "komunikat_en": "This message's content is no longer stored."})
+                return
+            model = payload.get("model")
             if not p.get("cialo_sha"):
                 if (p.get("rola") or "rozmowa") == "rozmowa":
                     model = wybor_czlonka(self.db, p["watek_id"], p["agent"])
@@ -1751,8 +1757,6 @@ class Rejestr:
             if not (p.get("payload") or {}).get("tekst") and not p.get("cialo_sha"):
                 p = await self._przygotuj(p)
             payload = p.get("payload") or {}
-            if not payload.get("tekst") and payload.get("prosba") is None:
-                raise Blad(409, "brak_tresci", "Treść tej wiadomości już nie jest przechowywana.")
             tryb = str(payload.get("tryb") or "pelny")
             profil = self._profil_bramy(p)
             sesja = p.get("sesja_id") or await self._sesja(p)
@@ -1772,7 +1776,18 @@ class Rejestr:
                 return
             if not p.get("cialo_sha") or not p.get("sesja_id") or not p.get("wyslany_at"):
                 p = self.db.zmien_przebieg(pid, sesja_id=sesja, cialo_sha=sha, wyslany_at=p.get("wyslany_at") or self.zegar())
-            odp = await self.brama.start(profil, cialo_=c, idem=p["idem"])
+            try:
+                odp = await self.brama.start(profil, cialo_=c, idem=p["idem"])
+            except self.BladBramy as e:
+                if e.typ != "unknown_execution" or not await self._odblokuj_wczesniejsze(p):
+                    raise
+                p = self.db.przebieg(pid)
+                if not p or p["stan"] != "wysylanie":
+                    return
+                if p.get("stop_lokalny"):
+                    self._koniec(p, "zatrzymane")
+                    return
+                odp = await self.brama.start(profil, cialo_=c, idem=p["idem"])
         except self.BladBramy as e:
             self._blad_wysylki(pid, e)
             return
@@ -1788,20 +1803,15 @@ class Rejestr:
             ramka = traceback.extract_tb(exc.__traceback__)[-1] if exc.__traceback__ else None
             gdzie = f" @ {Path(ramka.filename).name}:{ramka.lineno} {ramka.name}" if ramka else ""
             self.log(f"jarvo-hq: przebieg {pid}: wysyłka {type(exc).__name__}: {str(exc)[:200]}{gdzie}")
-            if pid not in self._ponowione_wewn:
-                self._ponowione_wewn.add(pid)
-                self._zadanie(self._ponow_wysylke(pid))
+            if not p.get("nastepna_proba_at"):
+                self.db.zmien_przebieg(pid, nastepna_proba_at=self.zegar() + PONOW_WEWN_S)
+                self._zadanie(self._wyslij(pid))
                 return
             self._koniec(self.db.przebieg(pid), "blad", blad={"kod": "wewnetrzny", "komunikat": "Wewnętrzny błąd aplikacji."})
             return
-        self._ponowione_wewn.discard(pid)
         self._pierwszy_blad.pop(pid, None)
         self._pierwszy_429.pop(pid, None)
         await self._przyjety(pid, odp, agent=profil)
-
-    async def _ponow_wysylke(self, pid: str) -> None:
-        await asyncio.sleep(PONOW_WEWN_S)
-        await self._wyslij(pid)
 
     async def _przyjety(self, pid: str, odp: Mapping, *, agent: str | None = None) -> None:
         p = self.db.przebieg(pid)
@@ -1813,20 +1823,29 @@ class Rejestr:
                 self.log(f"jarvo-hq: przebieg {pid}: przyjęty po usunięciu, zatrzymuję w bramie")
                 await self._stop_w_bramie(pid, agent or p["agent"], run_id, sierota=True)
             return
-        p = self._przejdz(p, "przyjety", run_id=run_id, przyjety_at=self.zegar(), nastepna_proba_at=None)
+        if not run_id:
+            self._koniec(p, "blad", blad={"kod": "brak_id", "komunikat": "Brama nie potwierdziła numeru pracy.",
+                                          "komunikat_en": "The gateway did not confirm the run ID."})
+            return
+        # Po przyjęciu przez bramę ponawiamy jedynie zapis, nigdy POST na nowym kluczu.
+        while True:
+            try:
+                p = self._przejdz(p, "przyjety", run_id=run_id, przyjety_at=self.zegar(), nastepna_proba_at=None)
+                break
+            except sqlite3.OperationalError as exc:
+                self.log(f"jarvo-hq: przebieg {pid}: zapis przyjęcia: {exc}")
+                await asyncio.sleep(ODPYTANIE_S)
+                p = self.db.przebieg(pid)
+                if not p or p["stan"] in STANY_KONCOWE:
+                    if status not in BRAMA_KONCOWE:
+                        await self._stop_w_bramie(pid, agent, run_id, sierota=True)
+                    return
         if odp.get("replayed"):
             self.log(f"jarvo-hq: przebieg {pid}: brama zwróciła istniejący przebieg ({status})")
-        if status in BRAMA_KONCOWE:
-            try:
-                st = await self.brama.stan(self._profil_bramy(p), run_id)
-            except self.BladBramy:
-                st = {"status": status}
-            await self._koniec_ze_statusu_async(p, st)
-            return
-        if p.get("stop_lokalny"):
+        if p.get("stop_lokalny") and status not in BRAMA_KONCOWE:
             await self._stop_bramy(p)
             self._przerwij_lokalny(p)
-        if odp.get("replayed") and status not in ("started", "queued"):
+        if odp.get("replayed") or status in BRAMA_KONCOWE or status == "unknown":
             self._zmien(p, odlaczony=True)        # strumień tego przebiegu mógł już mieć słuchacza: odpytujemy
             self._odpytuj_start(pid)
             return
@@ -1872,6 +1891,9 @@ class Rejestr:
             else:
                 odstep = ODSTEPY_BRAMY[min(max(int(p.get("proby") or 1) - 1, 0), len(ODSTEPY_BRAMY) - 1)]
                 self._przejdz(p, "kolejka", powod="brama", nastepna_proba_at=teraz + odstep)
+            return
+        if e.typ == "unknown_execution":
+            self._blokada(p)
             return
         if e.kod == "klucz":
             self._koniec(p, "blad", blad={"kod": "klucz", "komunikat": "Brakuje klucza profilu tego agenta albo jest zły."})
@@ -2106,6 +2128,13 @@ class Rejestr:
             self._nadaj(p, "przebieg.narzedzie", {"faza": "start", "krok": dict(krok)})
         elif typ == "run.steered":
             self._nadaj(p, "przebieg.komentarz", {"tekst": "", "typ": "dopisano", "przyjete": bool(ev.get("accepted", True))})
+        elif typ == "run.unknown" or (typ in ("error", "run.failed") and
+                                     str(ev.get("error") or ev.get("message") or "").startswith("unknown_execution")):
+            # Zdarzenie failed nie rozstrzyga wykonania: Hermes mógł zachować tę wiadomość w swojej kolejce.
+            self._zmien(p, odlaczony=True, powod="unknown_execution")
+            self._sprawdzona_kolejka.discard(pid)
+            self._odpytuj_start(pid)
+            return True
         elif typ == "error":
             self._koniec_ze_statusu(p, {"status": "failed", "error": ev.get("message") or ev.get("error") or ""})
             return True
@@ -2392,7 +2421,9 @@ class Rejestr:
                     st = await self.brama.stan(agent, run_id)
                 except self.BladBramy:
                     return
-                if st.get("status") in BRAMA_KONCOWE:
+                if st.get("status") == "unknown":
+                    self._odpytuj_start(pid)
+                elif st.get("status") in BRAMA_KONCOWE:
                     await self._koniec_ze_statusu_async(self.db.przebieg(pid), st)
                 return
             teraz = self.zegar()
@@ -2438,7 +2469,7 @@ class Rejestr:
         albo odrzucona przez steer, bo tura dopiero ruszała) idzie do tej tury, gdy tylko przyjmuje ona dopiski
         (Hermes: `pracuje` z `run_id`; omp: tura procesu RPC skrzynki). Jedna próba na parę (wiadomość, tura);
         `wstrzymane` i `misja` tu nie trafiają (tylko właściciel). True = wiadomość opuściła kolejkę."""
-        if not self.auto_dopisek or (p.get("zrodlo") or "wlasciciel") != "wlasciciel" \
+        if not self.auto_dopisek or p.get("wyslany_at") or (p.get("zrodlo") or "wlasciciel") != "wlasciciel" \
                 or (p.get("rola") or "rozmowa") != "rozmowa":
             return False
         cel, _powod = await self.do_dopisania(p["watek_id"], p["agent"], auto=True)
@@ -2483,8 +2514,13 @@ class Rejestr:
             raise Blad(409, "nieaktywny", "Wiadomość wstrzymana.", "Message on hold.")
         payload = dict(q.get("payload") or {})
         tekst = payload.get("prosba") or ""
-        q = self._przejdz(q, "dopisany", dopisany_do=akt["id"],
-                          **({"payload": {**payload, "klucz_dopisz": klucz}} if klucz else {}))
+        nowy = dict(payload)
+        if klucz:
+            nowy["klucz_dopisz"] = klucz
+        if akt.get("zaplecze") != "omp":
+            nowy["znak_dopisku"] = f"[Panel: dopisek {pid}]"
+            tekst = f"{tekst.strip()}\n{nowy['znak_dopisku']}"
+        q = self._przejdz(q, "dopisany", dopisany_do=akt["id"], payload=nowy)
         if q["stan"] != "dopisany":
             raise Blad(409, "nieaktywny", "Ta wiadomość już nie czeka w kolejce.", "This message is no longer queued.")
 
@@ -2492,7 +2528,7 @@ class Rejestr:
             cel = self.db.przebieg(akt["id"])
             p_ = "wstrzymane" if cel is not None and (cel.get("stop_lokalny") or cel["stan"] in ("zatrzymywanie", "zatrzymane")) \
                 else powod                          # Stop celu w trakcie steera: ta wiadomość też czeka na właściciela
-            self._przejdz(q, "kolejka", powod=p_, dopisany_do=None, **({"payload": payload} if klucz else {}))
+            self._przejdz(q, "kolejka", powod=p_, dopisany_do=None, payload=payload)
             self._budz()
 
         self._w_locie.add(pid)
@@ -2505,17 +2541,15 @@ class Rejestr:
                 tekst = payload.get("tekst") or tekst
                 wynik = await self._w_tle(lambda: self.omp.dopisz(w, tekst, pid, media))
             else:
-                await self.brama.dopisz(self._profil_bramy(akt), akt["run_id"], tekst)
+                odp = await self.brama.dopisz(self._profil_bramy(akt), akt["run_id"], tekst)
+                if odp.get("accepted") is False:
+                    raise self.BladBramy("nieaktywny")
         except BaseException as e:
             self._w_locie.discard(pid)
             niepewne = isinstance(e, self.BladBramy) and (
                 e.dotarlo or e.status in (200, 201, 202, 408) or (e.status or 0) >= 500)
             if akt.get("zaplecze") != "omp" and (isinstance(e, asyncio.CancelledError) or niepewne):
                 # Utrata odpowiedzi nie oznacza odmowy. Jak po restarcie, sprawdź ślad odbioru po końcu tury.
-                self._sprzed_startu.add(pid)
-                dz = self._dzienniki.get(akt["id"])
-                if dz and dz.dopisane.get(pid) == "wlaczony":
-                    dz.dopisane[pid] = "sprawdz"
                 wynik = self._po_steerze(q)
                 if isinstance(e, asyncio.CancelledError):
                     raise
@@ -2590,14 +2624,11 @@ class Rejestr:
             return self.db.przebieg(q["id"]) or q
 
     def _po_steerze(self, q: Mapping) -> dict:
-        """Steer przyjęty. Gdy tura celu skończyła się w trakcie (jej koniec pominął przebieg w locie), rozstrzyga od
-        razu z podziału `pending_steer` zapisanego przy końcu celu (nierozstrzygnięty czeka na kontrolę)."""
+        """Jeśli tura skończyła się w trakcie HTTP, dopiero teraz można rozliczyć jej dopisek."""
         q = self.db.przebieg(q["id"]) or dict(q)
         cel = self.db.przebieg(q.get("dopisany_do") or "")
         if q["stan"] == "dopisany" and (cel is None or cel["stan"] in STANY_KONCOWE):
-            q = self._dopisany_po_koncu(q, cel)
-            if q.get("stan") != "dopisany":
-                return q
+            self._rozlicz_dopisek(q, cel)
         self._nadaj_stan(q)
         self._status_watku(q["watek_id"])
         return q
@@ -2632,50 +2663,103 @@ class Rejestr:
                 i += len(t)
         return wrocily
 
-    def _rozdziel(self, kandydaci: list[dict], pending: Any, *, niepewne: bool) -> dict[str, str]:
-        """Dopiski celu po końcu jego tury: id → `wrocil` (tekst w `pending_steer`), `wlaczony` albo `sprawdz`
-        (kontrola szuka wiersza `steer` w state.db). `niepewne`: tura przerwana twardo, Hermes mógł zgubić
-        niedostarczony steer, więc niezwrócony tekst nie znaczy, że agent go przeczytał."""
-        if pending is _NIEZNANE:
-            return {q["id"]: "sprawdz" for q in kandydaci}
+    def _rozdziel(self, kandydaci: list[dict], pending: Any) -> set[str]:
+        """Jednoznacznie zwrócone dopiski; brak na liście nie jest pokwitowaniem."""
+        if pending is _NIEZNANE or not pending:
+            return set()
         if isinstance(pending, (list, tuple)):
             pending = "\n".join(str(x) for x in pending)
-        linie = str(pending).split("\n") if pending else []
-        wrocily = self._podzial(linie, [self._linie((q.get("payload") or {}).get("prosba")) for q in kandydaci])
-        if wrocily is None:
-            return {q["id"]: "sprawdz" for q in kandydaci}
-        zostal = "sprawdz" if niepewne else "wlaczony"
-        # dopisek sprzed restartu: steer mógł nie dojść do bramy, więc niezwrócony tekst też idzie do sprawdzenia
-        return {q["id"]: ("wrocil" if i in wrocily else "sprawdz" if q["id"] in self._sprzed_startu else zostal)
-                for i, q in enumerate(kandydaci)}
+        teksty = []
+        for q in kandydaci:
+            pay = q.get("payload") or {}
+            linie = self._linie(pay.get("prosba"))
+            if pay.get("znak_dopisku"):
+                linie.append(pay["znak_dopisku"])
+            teksty.append(linie)
+        wrocily = self._podzial(str(pending).split("\n"), teksty)
+        return {kandydaci[i]["id"] for i in wrocily or ()}
 
-    def _dopisany_po_koncu(self, q: Mapping, cel: Mapping | None) -> dict:
-        """`dopisany`, gdy tura celu już się skończyła, według rozstrzygnięcia z końca celu: tekst wrócił → kolejka
-        (`wstrzymane` po Stopie właściciela, inaczej `zajety_agent`), wszedł do tury → `wlaczony`; nieznane = zostaje
-        `dopisany`, kontrola sprawdza state.db (`_dopisany_z_osi`)."""
-        dz = self._dzienniki.get(cel["id"]) if cel else None
-        decyzja = dz.dopisane.get(q["id"]) if dz is not None else None
-        if decyzja == "wrocil":
-            return self._przejdz(q, "kolejka", powod="wstrzymane" if (cel or {}).get("stop_lokalny") else "zajety_agent")
-        if decyzja == "wlaczony":
-            self._koniec(q, "wlaczony")
-        return self.db.przebieg(q["id"]) or dict(q)
-
-    async def _dopisany_z_osi(self, q: Mapping) -> None:
-        """Kontrola: `dopisany` bez rozstrzygnięcia z `pending_steer` (koniec bez statusu, restart, niejasny podział,
-        twarde przerwanie). Wiersz `steer` z tym tekstem w rodowodzie członka (od zapisu dopisku) = agent go dostał
-        (`wlaczony`); inaczej `kolejka(wstrzymane)`: właściciel zdecyduje, tekst nie ginie i nie idzie sam drugi raz."""
-        tekst = str((q.get("payload") or {}).get("prosba") or "")
-        steery = await self._w_tle(self.czytnik.steery_po, self._profil_bramy(q), self._rodowod(q),
-                                   float(q.get("utworzony_at") or 0) - OKNO_SHA)
-        q = self.db.przebieg(q["id"])
-        if q is None or q["stan"] != "dopisany":
+    def _rozlicz_dopisek(self, q: Mapping, cel: Mapping | None) -> None:
+        """Odpytanie bramy jednego agenta nie wstrzymuje kontroli pozostałych rozmów."""
+        pid = q["id"]
+        if pid in self._w_locie or q.get("zaplecze") == "omp":
             return
-        self._sprzed_startu.discard(q["id"])
-        if tekst.strip() and any(self.czytnik.dopisek_w_steerze(t, tekst) for t in steery or []):
+        self._w_locie.add(pid)
+
+        async def rozlicz():
+            try:
+                await self._dopisany_z_osi(q, cel)
+            finally:
+                self._w_locie.discard(pid)
+
+        self._zadanie(rozlicz())
+
+    def _zwroc_dopisek(self, q: Mapping, cel: Mapping | None, *, niepewny: bool = False) -> dict:
+        powod = "wstrzymane" if niepewny or (cel or {}).get("stop_lokalny") else "zajety_agent"
+        wynik = self._przejdz(q, "kolejka", powod=powod, dopisany_do=None)
+        self._budz()
+        return wynik
+
+    def _brama_po_turze(self, cel: Mapping) -> bool:
+        if (cel.get("blad") or {}).get("kod") == "przerwana_restartem":
+            return True
+        if not cel.get("przyjety_at"):
+            return False
+        try:
+            return (self.czytnik.root.parent / "gateway.pid").stat().st_mtime > float(cel["przyjety_at"])
+        except OSError:
+            return False
+
+    async def _dopisany_z_osi(self, q: Mapping, cel: Mapping | None) -> None:
+        """Po końcu tury dopisek mógł trafić do historii albo wciąż czekać w buforze bramy."""
+        pid = q["id"]
+        pay = q.get("payload") or {}
+        znak = pay.get("znak_dopisku")
+        profil, sesje = self._profil_bramy(cel or q), self._rodowod(cel or q)
+        od = float(q.get("utworzony_at") or 0) - OKNO_SHA
+
+        async def w_historii():
+            steery = await self._w_tle(self.czytnik.steery_po, profil, sesje, od)
+            if steery is None:
+                return None
+            if znak:
+                return any(znak in t for t in steery)
+            return any(self.czytnik.dopisek_w_steerze(t, pay.get("prosba")) for t in steery)
+
+        jest = await w_historii()
+        dz = self._dzienniki.get(cel["id"]) if cel else None
+        zwrocony = bool(dz and pid in dz.zwrocone)
+        restart = bool(not jest and cel and self._brama_po_turze(cel))
+        if znak and not jest and not restart:
+            try:
+                if not dz and cel and cel.get("run_id"):
+                    # Awaria po zapisie końca celu, przed zapisaniem powrotu jego dopisku do kolejki.
+                    st = await self.brama.stan(profil, cel["run_id"])
+                    zwrocony = znak in str(st.get("pending_steer") or "")
+                los = await self.brama.odbierz_dopisek(znak)
+            except self.BladBramy as e:
+                # Stara brama bez obsługi odbioru: tylko jawny zwrot pending_steer rozstrzyga niewykonanie.
+                if e.kod not in ("brak", "klucz"):
+                    zwrocony = False
+            else:
+                if los == "weszla":
+                    jest = True
+                else:
+                    # Zapis mógł powstać podczas HTTP; odczyt dopiero po wyjęciu z bufora.
+                    zwrocony = los == "wycofany"
+                    jest = await w_historii()
+        q = self.db.przebieg(pid)
+        if not q or q["stan"] != "dopisany":
+            return
+        pewny = jest is False and (zwrocony or (znak and restart))
+        if not jest and not pewny and self._proby_odbioru.get(pid, 0) < 2:
+            self._proby_odbioru[pid] = self._proby_odbioru.get(pid, 0) + 1
+            return
+        self._proby_odbioru.pop(pid, None)
+        if jest:
             self._koniec(q, "wlaczony")
         else:
-            self._przejdz(q, "kolejka", powod="wstrzymane")
+            self._zwroc_dopisek(q, cel, niepewny=not pewny)
 
     def _model_przebiegu(self, p: Mapping | None) -> str:
         return str((((p or {}).get("payload") or {}).get("model") or {}).get("model") or "") if isinstance(p, Mapping) else ""
@@ -2858,6 +2942,9 @@ class Rejestr:
             return
         status = str(st.get("status") or "")
         blad = None
+        if status == "failed" and str(st.get("error") or "").startswith("unknown_execution"):
+            self._blokada(p)
+            return
         if status == "completed":
             stan = "gotowe"
         elif status == "failed":
@@ -2888,12 +2975,14 @@ class Rejestr:
                 blad = {"kod": "model", "komunikat": "Praca się nie udała", "komunikat_en": "The work failed",
                         "szczegoly": " · ".join(x for x in (str(powod or ""), surowy) if x)}
             blad["powod_hermesa"] = powod
-        elif status == "cancelled":
+        elif status in ("cancelled", "interrupted"):
             stan = "zatrzymane" if p.get("stop_lokalny") else "przerwane"
-        elif status == "interrupted":
-            stan = "przerwane"
         else:
             return
+        if stan == "przerwane" and p.get("powod") == "przerwana_restartem":
+            blad = {"kod": "przerwana_restartem",
+                    "komunikat": "Restart Jarva przerwał pracę. Nie powtarzam jej automatycznie.",
+                    "komunikat_en": "A Jarvo restart interrupted this work. It was not run again automatically."}
         dz = self.dziennik(p["id"])
         wynik = st.get("output")
         odpowiedz = dz.tekst[dz.od_znaku:].strip()
@@ -3016,8 +3105,9 @@ class Rejestr:
                         self._sonda_stanu):
             slownik.pop(pid, None)
         self._stop_ponowiony.discard(pid)
+        self._sprawdzona_kolejka.discard(pid)
         self._auto_proby.pop(pid, None)
-        self._dopisane_po(p, stan, pending)
+        self._dopisane_po(p, pending)
         if stan == "gotowe" and dz is not None and not zatrzymywany and not (p.get("payload") or {}).get("czat"):
             self._dokoncz_zapowiedz(p, dz.tekst) or self._dokoncz_liste(p, dz.tekst)
         if p.get("zrodlo") != "nadzor" and stan not in ("anulowane", "wlaczony") and self._liczy_aktywnosc(p):
@@ -3086,7 +3176,7 @@ class Rejestr:
         self.log(f"jarvo-hq: przebieg {n['id']}: dokończenie listy z {p['id']} („{cytat[:80]}”)")
         return True
 
-    def _dopisane_po(self, p: Mapping, stan: str, pending: Any) -> None:
+    def _dopisane_po(self, p: Mapping, pending: Any) -> None:
         """Koniec tury `p`: wszystkie jej `dopisany` (także te, których steer jest jeszcze w drodze: podział liczy je
         razem, a rozstrzyga je potem `_po_steerze`) wg `pending_steer`. Rozstrzygnięcie zostaje w dzienniku celu."""
         dz = self.dziennik(p["id"])
@@ -3096,11 +3186,9 @@ class Rejestr:
                      if q["stan"] == "dopisany" and q.get("dopisany_do") == p["id"]]
         if not kandydaci:
             return
-        dz.dopisane = self._rozdziel(kandydaci, pending, niepewne=stan in ("zatrzymane", "przerwane"))
-        self._sprzed_startu.difference_update(q["id"] for q in kandydaci)
+        dz.zwrocone = self._rozdziel(kandydaci, pending)
         for q in kandydaci:
-            if q["id"] not in self._w_locie:
-                self._dopisany_po_koncu(q, p)
+            self._rozlicz_dopisek(q, p)
 
     def _liczy_aktywnosc(self, p: Mapping) -> bool:
         """Koniec przebiegu podbija aktywność i nieprzeczytane wątku. Turę bez wiadomości z panelu liczy plik sesji
@@ -3133,6 +3221,84 @@ class Rejestr:
             self.hub.nadaj("watek.zmiana", {"watek": watek_krotki(w)})
 
     # =========================================================================================== odpytywanie
+    def _blokada(self, p: Mapping) -> None:
+        self._koniec(p, "blad", blad={
+            "kod": "rozmowa_zablokowana",
+            "komunikat": "Poprzednia praca przerwana restartem blokuje rozmowę. Spróbuj ponownie za chwilę.",
+            "komunikat_en": "Earlier work interrupted by a restart is blocking this conversation. Try again shortly.",
+        })
+
+    async def _odblokuj_wczesniejsze(self, p: Mapping) -> bool:
+        """Stare zakończone przebiegi tej sesji mogą nadal blokować Hermesa. Przed potwierdzeniem zdejmij
+        z jego kolejki osierocone wiadomości, żeby nie ruszyły wbrew temu, co widzi właściciel."""
+        profil = self._profil_bramy(p)
+        sesje = set(self._rodowod(p))
+        przerwane = []
+        for q in reversed(self.db.przebiegi_watku(p["watek_id"])):
+            if (not q.get("run_id") or q["stan"] not in STANY_KONCOWE or q.get("sesja_id") not in sesje
+                    or self._profil_bramy(q) != profil or q["utworzony_at"] >= p["utworzony_at"]):
+                continue
+            if q["stan"] == "gotowe":
+                break
+            try:
+                st = await self.brama.stan(profil, q["run_id"])
+            except self.BladBramy as e:
+                if e.kod == "brak":
+                    continue
+                raise
+            if st.get("status") == "queued":
+                if (await self.brama.stop(profil, q["run_id"])).get("status") != "cancelled":
+                    return False
+            elif st.get("status") == "unknown":
+                przerwane.append((q["run_id"], st))
+        for run_id, st in przerwane:
+            await self.brama.potwierdz_przerwana(profil, run_id, st)
+        return bool(przerwane)
+
+    async def _po_restarcie(self, p: dict, st: Mapping) -> None:
+        """Tylko pętla odpytania potwierdza przerwanie. Po utracie odpowiedzi następny GET rozstrzyga stan.
+        Nie ponawiamy POST wiadomości przyjętej do kolejki Hermesa: po odblokowaniu ruszy sama."""
+        pid, profil, run_id = p["id"], self._profil_bramy(p), p["run_id"]
+        stan = st.get("status")
+        if stan == "unknown":
+            if p.get("powod") != "przerwana_restartem":
+                self._zmien(p, powod="przerwana_restartem", odlaczony=True)
+            try:
+                await self.brama.potwierdz_przerwana(profil, run_id, st)
+            except self.BladBramy as e:
+                if e.kod != "konflikt":
+                    raise
+            st = await self.brama.stan(profil, run_id)
+            stan = st.get("status")
+            if stan == "unknown":
+                # Stara tura już nie pracuje. Nawet przy odmowie jej zamknięcia nie odtwarzaj polecenia;
+                # kolejna wiadomość zweryfikuje blokadę jeszcze raz przed wykonaniem.
+                st, stan = {"status": "interrupted"}, "interrupted"
+        elif stan == "queued" and pid not in self._sprawdzona_kolejka:
+            blokada = p.get("powod") == "unknown_execution" or str(st.get("error") or "").startswith("unknown_execution")
+            try:
+                odblokowana = await self._odblokuj_wczesniejsze(p)
+            except self.BladBramy as e:
+                if e.kod != "konflikt":
+                    raise
+                odblokowana = False
+            if not odblokowana and blokada and not p.get("stop_lokalny"):
+                # Bez potwierdzenia anulowania nie wolno pokazać błędu z przyciskiem Ponów.
+                if (await self.brama.stop(profil, run_id)).get("status") == "cancelled":
+                    p = self.db.przebieg(pid)
+                    if p and p["stan"] not in STANY_KONCOWE:
+                        if p.get("stop_lokalny"):
+                            self._koniec(p, "zatrzymane")
+                        else:
+                            self._blokada(p)
+                return
+            self._sprawdzona_kolejka.add(pid)
+            return
+        if stan in BRAMA_KONCOWE:
+            await self._koniec_ze_statusu_async(p, st)
+        else:
+            self._ze_statusu(p, st)
+
     def _odpytuj_start(self, pid: str) -> None:
         if pid in self._odpytywane and not self._odpytywane[pid].done():
             return
@@ -3155,10 +3321,10 @@ class Rejestr:
             p = self.db.przebieg(pid)
             if not p or p["stan"] in STANY_KONCOWE:
                 break
-            if str(st.get("status") or "") in BRAMA_KONCOWE:
-                await self._koniec_ze_statusu_async(p, st)
-            else:
-                self._ze_statusu(p, st)
+            try:
+                await self._po_restarcie(p, st)
+            except (self.BladBramy, sqlite3.OperationalError) as exc:
+                self.log(f"jarvo-hq: przebieg {pid}: rozliczenie po restarcie: {type(exc).__name__}")
             p = self.db.przebieg(pid)
             if p is None or p["stan"] in STANY_KONCOWE:
                 break
@@ -3202,9 +3368,7 @@ class Rejestr:
                 if pid not in self._w_locie:
                     cel = self.db.przebieg(p.get("dopisany_do") or "")
                     if cel is None or cel["stan"] in STANY_KONCOWE:
-                        p = self._dopisany_po_koncu(p, cel)
-                        if p.get("stan") == "dopisany" and pid not in self._w_locie:
-                            await self._dopisany_z_osi(p)
+                        self._rozlicz_dopisek(p, cel)
                 continue
             if p["stan"] == "zatrzymywanie" and p.get("stop_lokalny") and pid in self._stop_proby:
                 continue                            # stop ponawia `_ponow_stopy` (w tle)
@@ -3249,6 +3413,8 @@ class Rejestr:
                             st = await self.brama.stan(profil, p["run_id"])
                         except self.BladBramy:
                             st = None
+                        if isinstance(st, Mapping) and st.get("status") in ("unknown", "queued"):
+                            self._odpytuj_start(pid)
                         if isinstance(st, Mapping) and str(st.get("status") or "") in BRAMA_KONCOWE:
                             await self._koniec_ze_statusu_async(self.db.przebieg(pid) or p, st)
                             continue
@@ -3329,10 +3495,13 @@ class Rejestr:
                 brak, st = True, {}
                 self._brak_404.setdefault(pid, teraz)
             s = str(st.get("status") or "")
+            if s in ("unknown", "queued"):
+                self._odpytuj_start(pid)
+                continue
             if s in BRAMA_KONCOWE:
                 await self._koniec_ze_statusu_async(self.db.przebieg(pid), st)
                 continue
-            if s in ("running", "queued", "stopping", "waiting_for_approval"):
+            if s in ("running", "stopping", "waiting_for_approval"):
                 continue
             rodowod = self._rodowod(p)
             if await self._w_tle(self.czytnik.dzierzawa, profil, rodowod, teraz):

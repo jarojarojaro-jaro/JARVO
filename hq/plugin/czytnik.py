@@ -977,8 +977,9 @@ class Czytnik:
     def dzieci_kompresji(self, profil: str, sesje: Iterable[str]) -> list[tuple[str, str]]:
         return self._sonda(profil, dzieci_kompresji, list(sesje), domyslna=[])
 
-    def steery_po(self, profil: str, sesje: Iterable[str], od_ts: float) -> list[str]:
-        return self._sonda(profil, steery_po, list(sesje), od_ts, domyslna=[])
+    def steery_po(self, profil: str, sesje: Iterable[str], od_ts: float) -> list[str] | None:
+        """None oznacza, że nie można potwierdzić braku dopisku (także po utracie historii)."""
+        return self._sonda(profil, steery_po, list(sesje), od_ts)
 
     def zuzycie(self, profil: str, sesje: Iterable[str]) -> dict:
         sesje = list(sesje)
@@ -1035,7 +1036,21 @@ def dzierzawy(state_db: Path | str, sesje: list[str], teraz: float) -> list[dict
         rows = conn.execute(f"SELECT conversation_id, holder, acquired_at, expires_at FROM session_turn_leases "
                             f"WHERE conversation_id IN ({_w(sesje)}) AND expires_at > ?", (*sesje, teraz)).fetchall()
     return [{"sesja_id": r["conversation_id"], "platforma": platforma(r["holder"]), "od": float(r["acquired_at"]),
-             "do": float(r["expires_at"])} for r in rows]
+             "do": float(r["expires_at"])} for r in rows if _zywy_posiadacz(r["holder"])]
+
+
+def _zywy_posiadacz(holder: str) -> bool:
+    """Po zabiciu bramy w bazie może pozostać jeszcze ważna dzierżawa nieistniejącego procesu."""
+    m = re.match(r"pid=(\d+):", holder or "")
+    if not m or os.name != "posix":
+        return True
+    try:
+        os.kill(int(m[1]), 0)
+    except ProcessLookupError:
+        return False
+    except (PermissionError, OverflowError):
+        pass
+    return True
 
 
 def dzierzawy_profilu(state_db: Path | str, teraz: float) -> list[dict]:
@@ -1045,7 +1060,7 @@ def dzierzawy_profilu(state_db: Path | str, teraz: float) -> list[dict]:
         rows = conn.execute("SELECT conversation_id, holder, acquired_at, expires_at FROM session_turn_leases "
                             "WHERE expires_at > ?", (teraz,)).fetchall()
     return [{"sesja_id": r["conversation_id"], "platforma": platforma(r["holder"]), "od": float(r["acquired_at"] or 0),
-             "do": float(r["expires_at"])} for r in rows]
+             "do": float(r["expires_at"])} for r in rows if _zywy_posiadacz(r["holder"])]
 
 
 def bez_kontekstu_tury(tekst: str) -> str:
@@ -1225,18 +1240,23 @@ STEER_OTWARCIE = "[OUT-OF-BAND USER MESSAGE"          # agent/prompt_builder.py 
 STEER_ZAMKNIECIE = "[/OUT-OF-BAND USER MESSAGE]"
 
 
-def steery_po(state_db: Path | str, sesje: list[str], od_ts: float) -> list[str]:
-    """Treści wierszy `steer` rodowodu od `od_ts` (dopiski, które Hermes dostarczył do tury; silnik sprawdza nimi
-    dopisek, którego `pending_steer` nie rozstrzygnął)."""
+_ZNAK_DOPISKU = re.compile(r"(?m)^\[Panel: dopisek p_[0-9a-f]{21}\]$")
+
+
+def steery_po(state_db: Path | str, sesje: list[str], od_ts: float) -> list[str] | None:
+    """Hermes może zapisać dopisek także jako zwykłą wiadomość użytkownika."""
     if not sesje:
-        return []
+        return None
     with _odczyt(state_db) as conn:
+        ile = conn.execute(f"SELECT COUNT(*) FROM sessions WHERE id IN ({_w(sesje)})", sesje).fetchone()[0]
+        if ile != len(sesje):
+            return None
         rows = conn.execute(f"SELECT content, display_kind FROM messages WHERE session_id IN ({_w(sesje)}) "
                             f"AND role = 'user' AND timestamp >= ? ORDER BY id", (*sesje, od_ts)).fetchall()
     out = []
     for r in rows:
         tresc = _tresc_wiersza(r["content"], True)
-        if str(r["display_kind"] or "") == "steer" or tresc.strip().startswith(STEER_OTWARCIE):
+        if r["display_kind"] == "steer" or tresc.strip().startswith(STEER_OTWARCIE) or _ZNAK_DOPISKU.search(tresc):
             out.append(tresc)
     return out
 
@@ -1247,7 +1267,9 @@ def tekst_steera(tresc: str) -> str:
     t = str(tresc or "").strip()
     if t.startswith(STEER_OTWARCIE) and t.endswith(STEER_ZAMKNIECIE):
         _glowa, _, reszta = t.partition("\n")
-        return reszta[:-len(STEER_ZAMKNIECIE)].strip("\n")
+        t = reszta[:-len(STEER_ZAMKNIECIE)].strip("\n")
+    if "[Panel: dopisek " in t:
+        t = _ZNAK_DOPISKU.sub("", t).strip("\n")
     return t
 
 

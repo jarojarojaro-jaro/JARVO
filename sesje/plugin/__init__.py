@@ -618,6 +618,9 @@ def hak_po_narzedziu(tool_name: str = "", args: Any = None, result: Any = None, 
 def register(ctx) -> None:
     """Zwykła wtyczka hosta bramy: rejestrowana przy starcie bramy."""
     ctx.register_hook("post_tool_call", hak_po_narzedziu)
+    if hasattr(ctx, "register_platform_handler"):
+        from .dopiski import trasa_dopisku
+        ctx.register_platform_handler("api_server", trasa_dopisku)
     if wycisz_budzenia_panelu():
         logger.info("jarvo-sesje: budzenia kanbana sesji panelu (api_server) oddane panelowi HQ")
     if wlacz_strumien_panelu():

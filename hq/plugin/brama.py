@@ -30,7 +30,7 @@ import re
 import secrets
 import time
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable
+from typing import Any, AsyncIterator, Callable, Mapping
 
 import httpx
 
@@ -293,6 +293,15 @@ class KlientBramy:
 
     async def stan(self, agent: str, run_id: str) -> dict:
         return self._json(await self._zadanie("GET", agent, f"/v1/runs/{_przebieg(run_id)}"))
+
+    async def potwierdz_przerwana(self, agent: str, run_id: str, stan: Mapping) -> None:
+        """Hermes odblokowuje sesję bez powtórki tury. Potwierdzenie dotyczy tylko odczytanego pokolenia."""
+        await self._zadanie("POST", agent, f"/v1/runs/{_przebieg(run_id)}/resolve-unknown",
+                            json_={k: stan.get(k) for k in ("admission_id", "execution_generation")})
+
+    async def odbierz_dopisek(self, znak: str) -> str:
+        r = await self._zadanie("POST", "default", "/jarvo/dopisek/odbierz", json_={"znak": znak})
+        return self._json(r).get("los", "")
 
     async def stop(self, agent: str, run_id: str) -> dict:
         return self._json(await self._zadanie("POST", agent, f"/v1/runs/{_przebieg(run_id)}/stop", json_={}))
