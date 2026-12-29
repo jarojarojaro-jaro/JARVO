@@ -59,13 +59,28 @@ def _sesja(dom: Path, klucz: str, sid: str, t: float, podagenci=("PrzegladRaport
 
 
 @pytest.fixture(scope="module")
-def prace(panel, tmp_path_factory):  # noqa: F811
+def prace(panel, tmp_path_factory, request):  # noqa: F811
     tmp = tmp_path_factory.mktemp("prace")
-    t, dom = time.time(), Path.home()
-    os.environ.update(JARVO_OMP=str(atrapa_omp.zrob(tmp / "atrapa")), ATRAPA_OMP=str(tmp / "atrapa"))
+    t, dom = time.time(), tmp / "dom"
+    env = pytest.MonkeyPatch()
+    request.addfinalizer(env.undo)
+    env.setenv("HOME", str(dom))
+    env.setenv("USERPROFILE", str(dom))
+    env.setenv("JARVO_OMP", str(atrapa_omp.zrob(tmp / "atrapa")))
+    env.setenv("ATRAPA_OMP", str(tmp / "atrapa"))
+
+    def proces_tla(*args, **kwargs):
+        p = subprocess.Popen(*args, **kwargs)
+        def zatrzymaj():
+            if p.stdin:
+                p.stdin.close()
+            p.terminate()
+            p.wait(timeout=10)
+        request.addfinalizer(zatrzymaj)
+        return p
     log = tmp / "budowa.log"
     log.write_text("".join(f"{i}% gotowe\n" for i in range(1, 60)))
-    proces = subprocess.Popen(["sleep", "600"])
+    proces = proces_tla(["sleep", "600"])
     pliki, wpisy = {}, {}
     for kol, (klucz, sid) in enumerate(SESJE.items()):
         pliki[klucz] = _sesja(dom, klucz, sid, t)
@@ -81,8 +96,8 @@ def prace(panel, tmp_path_factory):  # noqa: F811
     (k / "bin" / "agy").chmod(0o700)
     (k / "dlugie.txt").write_text(DLUGIE)
     (k / "kolejka.log").write_text(time.strftime("%H:%M start kolejki\n%H:%M pomocnik sprawdza raport\n"))
-    kolejka = subprocess.Popen(["bash", "-c", "bin/agy --model gemini-4-neon --effort high -p 'Sprawdź raport o pamięci w kodzie panelu.' > odp.txt; true"],
-                               stdin=subprocess.PIPE, cwd=k)
+    kolejka = proces_tla(["bash", "-c", "bin/agy --model gemini-4-neon --effort high -p 'Sprawdź raport o pamięci w kodzie panelu.' > odp.txt; true"],
+                         stdin=subprocess.PIPE, cwd=k)
     klucz = "op-pom"
     pliki[klucz] = _sesja(dom, klucz, "0a0b0c0d-pom", t, podagenci=())
     zgloszenia = dom / klucz / "skrzynka" / "w-tle"
@@ -98,15 +113,20 @@ def prace(panel, tmp_path_factory):  # noqa: F811
     konfig.mkdir(exist_ok=True)
     (konfig / "sesje.json").write_text(json.dumps(wpisy), encoding="utf-8")
     panel.api._silnik().rozmowcy.synchronizuj()
-    yield type("Prace", (), dict(panel=panel, pliki=pliki, dom=dom, kolejka=kolejka))
-    for x in (proces, kolejka):
-        x.terminate()
-        x.wait()
+    return type("Prace", (), dict(panel=panel, pliki=pliki, dom=dom, kolejka=kolejka))
 
 
 def _pole(loc):
     b = loc.bounding_box()
     return b["y"], b["y"] + b["height"], b["x"] + b["width"] / 2
+
+
+def _kontekst(pw, prace, jezyk, szer, wys):
+    telefon = szer < 600
+    pamiec = [{"name": "hermes-locale", "value": jezyk}, {"name": "jarvo.poznanie.pominiete.v1", "value": "true"}]
+    return pw.chromium.launch(executable_path=os.environ.get("CHROME") or None).new_context(
+        viewport={"width": szer, "height": wys}, has_touch=telefon, is_mobile=telefon, locale=jezyk,
+        storage_state={"cookies": [], "origins": [{"origin": prace.panel.adres, "localStorage": pamiec}]})
 
 
 @pytest.mark.parametrize("jezyk,szer,wys", [("pl", 390, 844), ("en", 1280, 850)])
@@ -115,10 +135,7 @@ def test_podagenci_w_rozmowie(prace, jezyk, szer, wys):
     telefon, plik = szer < 600, prace.pliki[klucz]
     katalog = Path(os.environ["JARVO_ZRZUT"]) if os.environ.get("JARVO_ZRZUT") else None
     with sync_playwright() as pw:
-        k = pw.chromium.launch(executable_path=os.environ.get("CHROME") or None).new_context(
-            viewport={"width": szer, "height": wys}, has_touch=telefon, is_mobile=telefon, locale=jezyk)
-        k.add_init_script(f"localStorage.setItem('hermes-locale', '{jezyk}');"
-                          "localStorage.setItem('jarvo.poznanie.pominiete.v1', 'true');")
+        k = _kontekst(pw, prace, jezyk, szer, wys)
         s = k.new_page()
         s.set_default_timeout(15000)
         bledy, budzenia = [], []
@@ -229,15 +246,23 @@ def test_podagenci_w_rozmowie(prace, jezyk, szer, wys):
         s.reload()
         expect(s.locator(".j-kp")).to_have_count(1)           # koniec jest zapisany w rozmowie
         expect(belka).to_contain_text(t["dwa"])
+        # Dwie sesje omp, ten sam katalog roboczy. Wynik może należeć tylko do pierwszej.
+        s.goto(f"{prace.panel.adres}/jarvo#/o/s:op-pom")
+        expect(belka).to_contain_text("1 subagent")
+        belka.click()
+        expect(lista).to_contain_text("Neon")
+        expect(lista).not_to_contain_text("PrzegladRaportu")
+        expect(koniec).to_have_count(0)
+        s.go_back()
+        expect(belka).to_contain_text(t["dwa"])
+        expect(koniec).to_contain_text(t["odp"])
         assert not bledy, bledy
         k.browser.close()
 
 
 def test_kolejka_z_pomocnikiem_wyglada_jak_podagent(prace):
     with sync_playwright() as pw:
-        k = pw.chromium.launch(executable_path=os.environ.get("CHROME") or None).new_context(viewport={"width": 390, "height": 844},
-                                                                                             has_touch=True, is_mobile=True, locale="pl")
-        k.add_init_script("localStorage.setItem('hermes-locale', 'pl'); localStorage.setItem('jarvo.poznanie.pominiete.v1', 'true');")
+        k = _kontekst(pw, prace, 'pl', 390, 844)
         s = k.new_page()
         s.set_default_timeout(15000)
         s.goto(f"{prace.panel.adres}/jarvo#/o/s:op-pom")
@@ -269,8 +294,7 @@ def test_kolejka_z_pomocnikiem_wyglada_jak_podagent(prace):
 def test_pisanie_po_przerwie_budzi_sesje(prace):
     """Rozmowa otwarta od godziny, sesja zdążyła zasnąć: pierwsza litera ją budzi, następne już nie."""
     with sync_playwright() as pw:
-        k = pw.chromium.launch(executable_path=os.environ.get("CHROME") or None).new_context(viewport={"width": 1280, "height": 850}, locale="pl")
-        k.add_init_script("localStorage.setItem('hermes-locale', 'pl'); localStorage.setItem('jarvo.poznanie.pominiete.v1', 'true');")
+        k = _kontekst(pw, prace, 'pl', 1280, 850)
         s = k.new_page()
         s.set_default_timeout(15000)
         budzenia = []
@@ -298,8 +322,8 @@ def test_konce_z_kilku_sekund_to_jedno_powiadomienie(prace):
     a stuknięcie otwiera ekran rozmówcy."""
     katalog = prace.pliki["op-en"].with_suffix("")
     with sync_playwright() as pw:
-        k = pw.chromium.launch(executable_path=os.environ.get("CHROME") or None).new_context(viewport={"width": 1280, "height": 850}, locale="en")
-        k.add_init_script("""localStorage.setItem('hermes-locale', 'en'); localStorage.setItem('jarvo.poznanie.pominiete.v1', 'true');
+        k = _kontekst(pw, prace, 'en', 1280, 850)
+        k.add_init_script("""
           window.__pow = []; window.Notification = class { constructor(tytul, o) { Object.assign(this, { tytul, ...o }); __pow.push(this); } close() {} };
           Notification.permission = "granted"; Notification.requestPermission = async () => "granted";""")
         s = k.new_page()
