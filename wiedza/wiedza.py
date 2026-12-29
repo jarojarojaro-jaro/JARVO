@@ -163,6 +163,7 @@ BEZ_FRONTMATTERU = ("brands/", "inspiracje/", "user/", "zrodla/", "skrzynka/", "
 TYPY = {"hub", "agent", "projekt", "podmiot", "pojecie", "fakt", "decyzja", "lekcja", "zrodlo", "rozmowa", "orzeczenia", "skill",
         "blad", "tozsamosc", "temat"}
 STATUSY = {"aktualna", "do-sprawdzenia", "sprzeczna", "przestarzala", "generowane", "wycofana"}
+NIEPOTWIERDZONE = {"do-sprawdzenia", "sprzeczna", "przestarzala", "wycofana"}
 WYMAGANE = ("typ", "utworzono", "zmieniono", "status")
 BEZ_ZRODLA = {"hub", "agent", "orzeczenia", "skill"}         # generowane z repo i floty (linki robi zasiew)
 SKILLE = "fleet/skille"                                       # skill floty = węzeł grafu (zasiew z fleet.json)
@@ -2199,7 +2200,17 @@ def notatki_przypomnienia(ix: Indeks, q: str, limit: int = 5, wektory=None, siln
     wyniki = ix.szukaj(q, limit=limit + 16, wektory=wektory, silnik=silnik, zakres=zakres)
     if ix.silnik == "hybryda":
         _ustaw_przypomnienia(ix, q, wyniki)
+    diagnostyka = bool(re.search(r"\b(?:blad|bled\w*|awari\w*|napraw\w*|nie dziala\w*|nie udalo|odmow\w*|"
+                                r"errors?|fail\w*|crash\w*|debug\w*|broken|exception|timeout|not working)\b",
+                                bez_ogonkow(q).lower()))
     for t in wyniki:
+        rel = t["sciezka"]
+        if t["status"] in NIEPOTWIERDZONE or rel.startswith(("tematy/dziennik/", "fleet/arsenal#")) or rel == "fleet/arsenal":
+            continue
+        if t["typ"] == "temat" and rel.partition("#")[2] in ("Dziennik", "Log", "History"):
+            continue
+        if (t["typ"] == "blad" or rel.startswith("bledy/")) and not diagnostyka:
+            continue
         if t["typ"] == "orzeczenia" or (agent and t["typ"] == "tozsamosc" and tozsamosc_w_prompcie(t["sciezka"], agent)):
             continue
         if t["sciezka"].startswith("briefy/"):          # archiwum porannych briefów: dziennik dnia, nie wiedza do tury

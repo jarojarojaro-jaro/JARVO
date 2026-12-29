@@ -932,10 +932,7 @@ ARSENAL = "fleet/arsenal.md"
 MAX_ARSENAL = 1_600                   # cała sekcja Arsenału w prompcie: nagłówek + jedna linia na zasób
 _EMAIL_RE = re.compile(r"`?[\w.+-]+@[\w-]+(?:\.[\w-]+)+`?(?:\s*\([^)]*\))?")
 _POLA_ARSENALU = ("kiedy:", "jak:", "limity:", "konta:")
-_NAGLOWEK_ARSENALU = (
-    "# Arsenał floty (z czego korzystam)\n"
-    "Zanim powiem, że coś potrwa albo się nie da (procesor zajęty, kilka rzeczy naraz, brak sprzętu), biorę pasujący "
-    "zasób z tej listy, a w raporcie piszę, czego użyłem. Pełny wpis (jak, limity, konta): wiedza_czytaj `fleet/arsenal`.\n")
+_NAGLOWEK_ARSENALU = "# Arsenał floty · wiedza_czytaj `fleet/arsenal`\n"
 
 
 def _przytnij(tekst: str, limit: int) -> str:
@@ -969,19 +966,29 @@ def _zasob_arsenalu(wpis: str) -> tuple[str, str]:
     return nazwa, "; ".join(c for c in (co, kiedy.rstrip(" .")) if c)
 
 
-def _arsenal(sk) -> str:
-    """Arsenał floty (`fleet/arsenal.md`, sekcja „## Zasoby”) w stałym bloku promptu każdego agenta: indeks, jedna linia
-    na zasób (nazwa: co; kiedy), cała sekcja ≤ MAX_ARSENAL. Decyzja właściciela 14.11: darmową maszynę InstaBox znał
-    tylko Jarvo, a Wideograf i sesja Kernel nie wiedzieli, że jest. Do 20.11 sekcja szła w całości ucięta na 2400
-    znakach w pół słowa, więc z 7 zasobów model widział 2,5 (bez Serwera, Komputera Jarva, Telefonów i GPU); teraz
-    każdy zasób ma linię, a długie skraca się na granicy słowa (cięcie po równo od najdłuższych)."""
+def _arsenal(sk, pytanie: str = "") -> str:
+    """W stałej części tylko odsyłacz. Skróty usług w odpowiedniej turze, szczegóły na żądanie."""
     try:
         p = sk.plik(ARSENAL)
-        tekst = p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+        if not p.is_file():
+            return ""
+        if not pytanie:
+            return ("\n\nBefore choosing a tool or service, check the fleet catalog: wiedza_czytaj `fleet/arsenal`."
+                    if _tematy().angielski(sk) else
+                    "\n\nPrzed wyborem narzędzia lub usługi sprawdzam katalog floty: wiedza_czytaj `fleet/arsenal`.")
+        tekst = p.read_text(encoding="utf-8", errors="replace")
     except (OSError, ValueError):
         return ""
-    m = re.search(r"^## Zasoby\s*\n(.*?)(?=^## |\Z)", tekst, re.M | re.S)
+    m = re.search(r"^## (?:Zasoby|Resources)\s*\n(.*?)(?=^## |\Z)", tekst, re.M | re.S)
     zasoby = [_zasob_arsenalu(l.rstrip()) for l in (m.group(1) if m else "").splitlines() if l.startswith("- ")]
+    lib = _lib()
+    slowa = set(lib.Indeks.slowa(lib.bez_ogonkow(pytanie)))
+    calosc = "arsenal" in slowa or (slowa.intersection({"floty", "fleet"}) and
+                                   slowa.intersection({"katalog", "catalog", "zasoby", "resources"}))
+    if not calosc:
+        slowa = {s for s in slowa if len(s) >= 3 and not s.isdigit()} - {
+            "jarvo", "jak", "the", "our", "dla", "with", "and", "floty", "fleet", "konta", "konto", "free"}
+        zasoby = [(n, o) for n, o in zasoby if slowa.intersection(lib.Indeks.slowa(lib.bez_ogonkow(n)))]
     if not zasoby:
         return ""
     pelne = [f"- {n}: {o}" if o else f"- {n}" for n, o in zasoby]
@@ -996,7 +1003,8 @@ def _arsenal(sk) -> str:
             linia = (przed + _przytnij(opis, sufit - len(przed)) if len(przed) + 12 <= sufit
                      else "- " + _przytnij(nazwa, sufit - 2))
         linie.append(linia)
-    return "\n\n" + _NAGLOWEK_ARSENALU + "\n".join(linie)
+    naglowek = "# Fleet catalog · wiedza_czytaj `fleet/arsenal`\n" if _tematy().angielski(sk) else _NAGLOWEK_ARSENALU
+    return "\n\n" + naglowek + "\n".join(linie)
 
 
 PROFIL_WLASCICIELA = "user/USER.md"
@@ -1370,12 +1378,10 @@ class SkarbiecProvider(MemoryProvider):
             nowe.extend(l for l in orzeczenia if l in uchylone or _odcisk(l) not in w_prompcie)
             czesci = ["## New rules (binding now)" if en else "## Nowe orzeczenia (wiążące od tej tury)"] + nowe if nowe else []
         # Notatki: całe linie do MAX_PRZYPOMNIENIA (bez cięcia w pół słowa), bez tytułu, gdy powtarza ścieżkę, bez
-        # Arsenału (indeks stoi w prompcie).
+        # Arsenału (ma osobny dobór zasobów).
         notatki_linie = ["## Knowledge: latest decision takes precedence" if en else "## Skarbiec wiedzy: obowiązuje nowsza decyzja"]
         for t in notatki:
             rel = t["sciezka"]
-            if rel == ARSENAL.removesuffix(".md"):
-                continue
             if len(notatki_linie) > 2 * LIMIT_NOTATEK:
                 break
             linia = f"- `{rel}`"
@@ -1406,6 +1412,8 @@ class SkarbiecProvider(MemoryProvider):
                 if len("\n".join(notatki_linie + [cytat])) <= MAX_PRZYPOMNIENIA:
                     notatki_linie.insert(1, cytat)
         tekst = "\n".join(czesci + (notatki_linie if len(notatki_linie) > 1 else []))
+        if not self._moja_marka() and query.strip():
+            tekst += _arsenal(sk, query)
         return tekst, silnik
 
     # ---- narzędzia

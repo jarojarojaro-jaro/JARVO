@@ -103,6 +103,9 @@ def _sekcje(n):
     sekcje = {k: [] for k in SEKCJE}
     if n:
         nazwy = {nazwa: k for k, nazwy in SEKCJE.items() for nazwa in nazwy}
+        nazwy.update({"Now": "stan", "Czego się nauczyliśmy": "lekcja", "What we learned": "lekcja",
+                      "Linki i badania": "linki", "Links": "linki", "Log": "dziennik",
+                      "Decyzje właściciela": "decyzja"})
         cel = None
         for linia in n.tresc.splitlines():
             if linia.startswith('## '):
@@ -159,6 +162,9 @@ def zapisz(lib, sk, marka, agent, sid, czas, tytul, tekst, *, sekcja='decyzja', 
         if historia not in sekcje['dziennik']:
             sekcje['dziennik'].insert(0, historia)
             if decyzja and czas >= str(fm.get('czas_decyzji', '')):
+                # Starszy format łączył kilka decyzji w sekcji, bez osobnego źródła na wpis.
+                if not fm.get('czas_decyzji') and sekcje['decyzja']:
+                    sekcje['dziennik'].extend(sekcje['decyzja'])
                 fm.update(czas_decyzji=czas, cytat_wlasciciela=cytat, propozycja=propozycja, wycofana=cofniecie, zrodlo=zrodlo)
                 sekcje['decyzja'] = [f'- {czas} · {wpis}']
             elif not decyzja:
@@ -203,7 +209,8 @@ def w_pamieci(lib, sk, marka, pytanie, wyniki, folder=None):
             n = sk.wczytaj(rel)
         except (ValueError, OSError):
             continue
-        if n.typ != 'temat' or (marka and (n.fm.get('marka') != marka or not n.sciezka.startswith(katalog(marka) + '/'))):
+        if n.typ != 'temat' or n.fm.get('status') in lib.NIEPOTWIERDZONE or (marka and (
+                n.fm.get('marka') != marka or not n.sciezka.startswith(katalog(marka) + '/'))):
             continue
         dane = dict(sciezka=rel, tytul=n.tytul, typ=n.typ, streszczenie=n.streszczenie, zmieniono=n.fm.get('zmieniono'))
         nowe.append(dane)
@@ -227,7 +234,7 @@ def opis(lib, n, pytanie):
     data = max(daty, default=str(n.fm.get('utworzono') or '')[:10])
     if n.typ == 'temat':
         sekcje = _sekcje(n)
-        aktualna = sekcje['decyzja']
+        aktualna = sekcje['decyzja'] if n.fm.get('czas_decyzji') else sekcje['stan']
         tekst = aktualna[0].removeprefix('- ') if aktualna else n.streszczenie
         for klucz in ('plan', 'lekcja', 'otwarte', 'stan'):
             if sekcje[klucz] and rdzenie(lib, pytanie) & rdzenie(lib, ' '.join(SEKCJE[klucz])):

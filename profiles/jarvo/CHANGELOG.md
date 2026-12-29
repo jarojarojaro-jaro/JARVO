@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
++- Classic: katalog usług jest dostępny na żądanie, a dawne błędy i niepotwierdzone ustalenia nie wchodzą do zwykłych przypomnień.
 +- Classic: wcześniejsze odpowiedzi z briefu widać w dniu odpowiedzi bez powtarzania zleceń, a na telefonie suwak wysiłku otwiera się od razu na swoim miejscu.
 +- Classic: Mózg pokazuje aktualną decyzję z datą i cytatem, a w porannym briefie można wrócić do dnia i historii odpowiedzi.
 +- Classic: w rozmowie widać postęp i wynik jej własnych prac, a po przerwaniu wysyłki kolejka sprawdza, czy agent już przyjął wiadomość.

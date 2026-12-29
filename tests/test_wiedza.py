@@ -230,6 +230,24 @@ def test_folder_i_marka_przed_limitem_oraz_link_po_przypomnieniu(skarbiec, pytan
         ix.zamknij()
 
 
+@pytest.mark.parametrize("pytanie, awaria", [("Jaki kolor atlasu?", "Błąd atlasu"), ("What color is atlas?", "Atlas failed")])
+def test_przypomnienie_nie_odzywa_wycofanych_faktow_ani_dziennika(skarbiec, pytanie, awaria):
+    sk = skarbiec
+    ix = w.Indeks(sk)
+    try:
+        for i, status in enumerate(("sprzeczna", "do-sprawdzenia", "wycofana", "przestarzala")):
+            notatka(sk, f"pojecia/atlas{i}", "Atlas", "Atlas v1", status=status)
+        notatka(sk, "tematy/dziennik/atlas", "Atlas", "Atlas v0")
+        notatka(sk, "bledy/atlas", "Atlas", "Atlas failed", typ="blad")
+        notatka(sk, "user/atlas", "Atlas", "Atlas v2")
+        ix.odswiez()
+        assert [r["sciezka"] for r in w.notatki_przypomnienia(ix, pytanie)] == ["user/atlas"]
+        assert "bledy/atlas" in {r["sciezka"] for r in w.notatki_przypomnienia(ix, awaria)}
+        assert "pojecia/atlas0" in {r["sciezka"] for r in ix.szukaj("Atlas", limit=20)}
+    finally:
+        ix.zamknij()
+
+
 def test_rownolegle_odswiezenie_nie_gubi_nowej_notatki(skarbiec, monkeypatch):
     pierwszy, drugi = w.Indeks(skarbiec), w.Indeks(skarbiec)
     skan = skarbiec.pliki_ze_stanem

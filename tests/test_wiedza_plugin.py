@@ -254,9 +254,7 @@ def test_ostatni_blok_critical_z_soul_na_koncu(srodowisko):
     assert blok.endswith("\n\n<critical>\n- Zgoda JARO.\n- Po polsku.\n</critical>") and "Pierwszy" not in blok
 
 
-def test_arsenal_w_bloku_promptu_kazdego_agenta(srodowisko):
-    """14.11: darmową maszynę InstaBox znał tylko Jarvo; Wideograf, Web i reszta nie wiedzieli, że mogą jej użyć.
-    Arsenał (`fleet/arsenal.md`, sekcja „## Zasoby”) jest w stałym bloku promptu każdego agenta."""
+def test_katalog_na_zadanie_bez_uslug_w_zwyklej_rozmowie(srodowisko):
     root, home, sk, p = srodowisko
     assert "Arsenał floty" not in p.system_prompt_block()                            # bez pliku: bez sekcji
     sk.plik("fleet/arsenal.md").parent.mkdir(parents=True, exist_ok=True)
@@ -264,8 +262,10 @@ def test_arsenal_w_bloku_promptu_kazdego_agenta(srodowisko):
         "# Arsenał floty\n\n**Lista.**\n\n## Zasoby\n- **Zapas mocy** · 4 vCPU · `zapas-mocy uruchom -- 'x'`\n"
         "- **Serwer** · CPU 80%\n\n## Powiązane\n- hub: [[_hub-skarbiec]]\n", encoding="utf-8")
     blok = p.system_prompt_block()                                                   # profil jarvo-web, nie Jarvo
-    assert "# Arsenał floty" in blok and "- Zapas mocy: 4 vCPU; `zapas-mocy uruchom -- 'x'`" in blok and "- Serwer: CPU 80%" in blok
-    assert "_hub-skarbiec" not in blok.split("# Arsenał floty")[1]                   # tylko sekcja Zasoby
+    assert "wiedza_czytaj `fleet/arsenal`" in blok and "4 vCPU" not in blok
+    assert "4 vCPU" not in p.prefetch("Kto zatwierdza projekt wizytówki?")
+    assert "- Zapas mocy: 4 vCPU" in p.prefetch("Jak działa zapas mocy?")
+    assert "- Serwer: CPU 80%" not in p.prefetch("Jak działa zapas mocy?")
     assert pl._zapis_w_skarbcu({"path": str(sk.plik("fleet/arsenal.md"))}) is None   # Jarvo dopisuje wprost
 
 
@@ -328,14 +328,49 @@ ARSENAL_DLUGI = """## Zasoby
 """
 
 
+@pytest.mark.parametrize("lang,ogolne,szczegolowe", [
+    ("polski", "Co ma zawierać katalog projektu?", "Które TTS czyta po polsku?"),
+    ("English", "What's in the design catalog?", "Which TTS reads Polish?"),
+])
+def test_uslugi_tylko_w_pytaniu_o_nie(srodowisko, lang, ogolne, szczegolowe):
+    _, _, sk, p = srodowisko
+    sk.zapisz_plik("user/USER", f"# USER\n\n- Language: {lang}\n")
+    sk.zapisz_plik("fleet/arsenal", "## Resources\n- **Vocal TTS** · Audio\n- **Fonts** · Typography\n")
+    assert "Vocal" not in p.system_prompt_block() and "Vocal" not in p.prefetch(ogolne)
+    blok = p.prefetch(szczegolowe)
+    assert "Vocal TTS" in blok and "Typography" not in blok
+    assert ("Fleet catalog" if lang == "English" else "Arsenał floty") in blok
+
+
+@pytest.mark.parametrize("tytul,stan,decyzje,zmiana,pytanie", [
+    ("Dostawa paczek", "Stan teraz", "Decyzje właściciela", "Dostawa paczek od teraz trwa 5 dni.", "Dostawa paczek?"),
+    ("Package delivery", "Now", "Decisions", "From now on package delivery takes 5 days.", "Package delivery?"),
+])
+def test_stary_temat_nie_nadaje_staremu_cytatowi_rangi_nowej_decyzji(srodowisko, tytul, stan, decyzje, zmiana, pytanie):
+    _, home, sk, p = srodowisko
+    rel = "tematy/" + tytul.lower()
+    fm = {"typ": "temat", "status": "aktualna", "sekcje": True, "utworzono": "2026-09-11"}
+    tresc = f"# {tytul}\n\n**Info**\n\n## {stan}\n- STAN1\n\n## {decyzje}\n- CYTAT1\n- CYTAT2\n\n## Plan\n- PLAN1\n"
+    sk.zapisz_plik(rel, w.sklej(fm, tresc))
+    assert "CYTAT1" not in p.prefetch(pytanie)
+    p.on_turn_start(1, zmiana)
+    r = json.loads(p.handle_tool_call("wiedza_zapisz", {"typ": "decyzja", "tytul": tytul,
+                                                       "tresc": zmiana, "zrodlo": "rozmowa"}))
+    assert r["temat"] == rel
+    n = sk.wczytaj(rel)
+    assert all(x in n.tresc for x in ("CYTAT1", "CYTAT2", "PLAN1", "STAN1"))
+    blok = _dostawca(home, "kolejna").prefetch(pytanie)
+    assert zmiana in blok and "CYTAT1" not in blok and "CYTAT2" not in blok
+    sk.zapisz_plik(rel, w.sklej({**n.fm, "status": "sprzeczna"}, n.tresc))
+    assert zmiana not in _dostawca(home, "po-oznaczeniu").prefetch(pytanie)
+
+
 def test_arsenal_indeks_bez_ciecia_w_pol_wpisu(srodowisko):
-    """20.11: Arsenał szedł w całości ucięty na 2400 znakach w pół słowa („…testy API mowy, tes”), więc Serwer,
-    Komputer Jarva, Telefony i GPU wypadały z promptu. Teraz indeks: jedna linia na każdy zasób (nazwa: co; kiedy),
-    całość ≤ MAX_ARSENAL, cięcie tylko na granicy słowa, bez adresów e-mail kont; pełny wpis przez wiedza_czytaj."""
+    """Pełna lista na pytanie o zasoby, bez danych kont."""
     root, home, sk, p = srodowisko
     sk.plik("fleet/arsenal.md").parent.mkdir(parents=True, exist_ok=True)
     sk.plik("fleet/arsenal.md").write_text("# Arsenał floty\n\n" + ARSENAL_DLUGI, encoding="utf-8")
-    sekcja = "# Arsenał floty" + p.system_prompt_block().split("\n\n# Arsenał floty")[1]
+    sekcja = p.prefetch("Pokaż arsenał floty.").split("\n\n# Arsenał floty")[-1]
     assert len(sekcja) <= pl.MAX_ARSENAL and "wiedza_czytaj `fleet/arsenal`" in sekcja
     linie = [l for l in sekcja.splitlines() if l.startswith("- ")]
     nazwy = ["Zapas mocy: InstaBox × 3", "Modern Web Guidance 1.0", "AssemblyAI — 3 konta floty", "Serwer:", "Komputer Jarva:",
