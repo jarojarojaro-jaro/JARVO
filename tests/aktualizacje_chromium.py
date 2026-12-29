@@ -253,3 +253,27 @@ def test_lista_odpowiedz_po_zamknieciu_karty_i_gest(p, adres):  # noqa: F811
             raise
         finally:
             b.close()
+
+
+def test_historia_szeroko_ma_pelne_zdania(p, adres):  # noqa: F811
+    """Punkt streszczenia jest skrócony do kilku słów; wybrany wpis po prawej mówi całe zdanie. Historia stoi tam, gdzie lista."""
+    zdanie = "sklep Piekarni działa od rana, a zamówienia na święta przyjmuje do dwudziestej drugiej godziny włącznie"
+    p.raport(f"SEDNO: Sklep działa.\n• stan: {zdanie}\n\nReszta bez zmian.", "jarvo-web")
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=os.environ.get("CHROME") or shutil.which("chromium"))
+        try:
+            st, bledy = otworz(b, adres, p, "pl", 1500)
+            st.locator("[data-historia]").wait_for()
+            st.wait_for_timeout(700)                                  # wejście widoku jest animowane
+            gora = st.locator(".j-gora").bounding_box()
+            st.locator("[data-historia]").click()
+            st.locator(".j-rap-pelny").wait_for()
+            assert zdanie in st.inner_text(".j-rap-pelny")
+            st.wait_for_timeout(700)
+            assert st.locator(".j-gora").bounding_box() == pytest.approx(gora, abs=0.5)
+            assert st.evaluate("document.documentElement.scrollWidth <= innerWidth") and not bledy
+        except Exception:
+            print(st.inner_text("body")[:2500], bledy)
+            raise
+        finally:
+            b.close()

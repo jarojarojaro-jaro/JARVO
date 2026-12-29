@@ -405,6 +405,14 @@ def test_odpuszczony_temat_schodzi_z_karty_o_kilku_a_podany_fakt_idzie_do_agenta
     assert [p["pl"] for p in k["pytania"]] == ["Czy przejdziesz test na stronie Fireworks?"] and len(k["zdania"]) == 1
 
 
+def test_podany_fakt_po_angielsku_odpowiada_tylko_na_swoje_pytanie():
+    k = karta(pyt("Czy podasz, jakie masz wykształcenie?"), pyt("W jakim mieście mieszkasz?"))
+    d = [dopisek("I have no degree")]
+    assert len(red.znane_fakty(k, d)) == 1 and [x["pl"] for x in red.bez_odpuszczonych(k, d, [])["pytania"]] == ["W jakim mieście mieszkasz?"]
+    for slowa in ("I'm 23 years old, no degree, fluent English", "i graduated in 2019 and i live in London"):
+        assert red.znane_fakty(k, [dopisek(slowa)]), slowa
+
+
 def test_zamyka_tylko_slowo_wlasciciela_o_tej_sprawie():
     s = sprawa(karta(tytul="Konkurs OOBE: potrzebny portfel"), 3)
     d = [dopisek("oobe zrobimy w styczniu"), dopisek("Narazie takie sprawy odpuszczamy totalne")]

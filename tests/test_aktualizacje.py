@@ -495,7 +495,95 @@ def test_dwa_kroki_jednego_polecenia_maja_osobne_przyciski(p):
     assert [k["rodzaj"] for k in p.lista()["wierzch"]] == ["zepsute"]
 
 
+def oddane(p, pytanie, wynik, at=None):
+    """Polecenie wysłane do Hackera, na które już odpisał."""
+    at = p.teraz if at is None else at
+    with p.a._lock, p.a._baza() as db:
+        nr = db.execute("INSERT INTO zlecenia (profil, pytanie, zasada, at, klucz, wyslane) VALUES ('jarvo-hacker', ?, 'Robisz sam.', ?, '', ?)",
+                        (pytanie, at, at)).lastrowid
+        db.execute("UPDATE zlecenia SET klucz = ? WHERE id = ?", (f"akt-{nr}", nr))
+        db.execute("INSERT INTO prace (klucz, stan) VALUES (?, ?)", (f"akt-{nr}", json.dumps(
+            {"stan": "gotowe", "kto": "jarvo-hacker", "od": at, "do": at, "wynik": wynik})))
+
+
+def test_pilny_krok_wraca_choc_sprawe_o_tej_nazwie_juz_zamknal(p):
+    oddane(p, "Czy zapisać nas na OOBE?", "WYNIK 1: czeka na właściciela | potwierdź mail od OOBE | 2026-12-26 18:00")
+    p.a.karty_z_wynikow()
+    k, = p.lista()["wierzch"]
+    p.zmien(k["id"], akcja="zalatwione").raise_for_status()
+    p.teraz += GODZ
+    p.a.karty_z_wynikow()
+    assert not p.lista()["wierzch"]                                  # ta sama odpowiedź nie otwiera jej drugi raz
+    oddane(p, "Czy wysłać projekt do OOBE?", "WYNIK 1: czeka na właściciela | podpisz regulamin OOBE | 2026-12-27 18:00")
+    p.a.karty_z_wynikow()
+    nowa, = p.lista()["wierzch"]
+    assert nowa["zdania"][0]["pl"] == "podpisz regulamin OOBE" and nowa["id"] != k["id"]
+
+
+def test_agenci_rozstrzygaja_sami_od_najnowszego_z_tym_co_nie_wyszlo(p):
+    oddane(p, "Czy zapisać nas na Sarvam?", "WYNIK 1: zrobione", p.teraz - 30 * GODZ)
+    oddane(p, "Czy wysłać raport do Dmitrii?", "WYNIK 1: nie udało się | skrzynka pełna", p.teraz - 5 * GODZ)
+    oddane(p, "Czy opublikować wpis o Fireworks?", "WYNIK 1: zrobione", p.teraz - 60 * GODZ)      # sprzed ponad dwóch dni
+    assert [(z["pytanie"], z["los"]["stan"], z["at"]) for z in p.lista()["zlecone"]] == [
+        ("Czy wysłać raport do Dmitrii?", "nie_wyszlo", p.teraz - 5 * GODZ), ("Czy zapisać nas na Sarvam?", "zamkniete", p.teraz - 30 * GODZ)]
+
+
+def test_udana_kolejna_proba_zamyka_sprawe_takze_w_briefie_z_historii(p):
+    pytanie = "Czy zapisać nas na Sarvam?"
+    p.raport(f"Do decyzji:\n1. {pytanie}")
+    p.redaguj(PUSTO)
+    oddane(p, pytanie, "WYNIK 1: nie udało się | formularz padł | 2026-12-28 12:00")
+    p.teraz = czas(8.5)
+    p.a.zapisz_brief()
+    p.krok(0, koniec=True).raise_for_status()
+
+    def stan():
+        b = p.brief()
+        q, = [q for e in b["ekrany"] + b["cisi"] for r in e["raporty"] for q in r["pytania"]]
+        return q["stan"], q["los"]["stan"]
+    assert stan() == ("otwarte", "nie_wyszlo")
+    p.teraz = czas(10, 25)
+    oddane(p, "Czy ponowić zapis na Sarvam?", "WYNIK 1: zrobione")
+    assert stan() == ("agent", "zamkniete")
+
+
 # ------------------------------------------------------------------------------------------------- poranny brief
+def test_brief_ma_tylko_to_co_istnialo_a_odpowiedz_zostaje_po_nowym_pytaniu(p):
+    k = z_faktura(p)
+    p.teraz = czas(8.5)
+    p.a.zapisz_brief()
+    p.krok(0).raise_for_status()
+    p.odpowiedz(k).raise_for_status()
+    p.teraz = czas(12)
+    pozny = p.raport("Hosting znowu podrożał.\n\nDo decyzji:\n1. Zapłacić fakturę hostingu 490 zł?", "jarvo-web")
+    p.redaguj(decyzja("Zapłacić fakturę hostingu 490 zł?", sprawa=k["id"]))
+    assert [x["pl"] for x in p.lista()["wierzch"][0]["pytania"]] == ["Zapłacić fakturę hostingu 490 zł?"]
+    # brief zapisany starszą wersją, która dopisywała do niego późniejsze raporty i zdania
+    with p.a._lock, p.a._baza() as db:
+        ekrany = json.loads(db.execute("SELECT ekrany FROM briefy").fetchone()[0])
+        ekrany[0]["raporty"].append(pozny)
+        ekrany[0]["karty"][0]["zdania"].append({"pl": "Hosting znowu podrożał.", "en": "x", "z": [pozny]})
+        db.execute("UPDATE briefy SET ekrany = ?", (json.dumps(ekrany),))
+    b = p.brief()
+    assert "podrożał" not in json.dumps(b, ensure_ascii=False)
+    assert [(o["pytanie"]["pl"], o["odp"]) for o in b["odpowiedzi"]] == [(HOSTING, "tak")]
+
+
+def test_skonczone_zadanie_pokazuje_wynik_a_nie_tytul(p):
+    kanban = sqlite3.connect(p.tmp / "kanban.db")
+    kanban.executescript("""CREATE TABLE tasks (id TEXT, title TEXT, assignee TEXT, status TEXT, result TEXT, created_at REAL, completed_at REAL);
+        CREATE TABLE task_runs (id INTEGER, task_id TEXT, summary TEXT); CREATE TABLE task_attachments (task_id TEXT, stored_path TEXT);""")
+    kanban.execute("INSERT INTO tasks VALUES ('t_1', 'Logo dla Piekarni', 'jarvo-web', 'done', '', ?, ?)", (p.teraz - 900, p.teraz - 60))
+    kanban.execute("INSERT INTO task_runs VALUES (1, 't_1', 'Logo ma trzy wersje (logo-a.png, logo-b.png). Wybrałem zieloną.')")
+    kanban.commit()
+    kanban.close()
+    for _ in range(2):
+        p.a.zbierz_prace()
+    r, = p.c.get("/raporty").json()["raporty"]
+    assert (r["sedno"], r["rodzaj"], r["profil"]) == ("Logo ma trzy wersje. Wybrałem zieloną.", "karta", "jarvo-web")
+    assert not p.a.dla_rozmow_od(0) and p.a.czeka()                  # w rozmowie wynik już stoi, redaktor go widzi
+
+
 def test_brief_od_osmej_do_historii(p):
     k = z_faktura(p)
     p.raport("SEDNO: Trzy strony odświeżone.\n\nPiekarnia ma nowy cennik.", "jarvo-hacker")
