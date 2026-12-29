@@ -2189,7 +2189,7 @@ listę spraw ułożoną przez **redaktora**, a nie raporty agentów. Wszystkie w
 - **Dane** w `<jarvo>/state/raporty.db`: `raporty` (wpisy), `sprawy` (karty z odpowiedziami), `losy` (co stało się
   z każdym wpisem: `sprawa`, `powtorka`, `zlecenie`, `reszta`), `zlecenia`, `wyciszone`, `briefy`, `briefy_odpowiedzi`, `pytania_kart`, `prace`. Trasy: `GET /aktualizacje` (`{w_toku, wierzch, dawno,
   odlozone, zalatwione, zlecone, ulozone_at, dzis, brief, nieprzejrzane, na_rano}`), `GET /aktualizacje/{id}/wpisy`, `POST /aktualizacje/{id}` (`{akcja: odpowiedz | odloz |
-  zalatwione | przywroc | wycisz, …}`; `odpowiedz` podaje treść pytań, a gdy karta ich już nie ma, jest 409; `wiadomosc: {watek, tekst}` z `klucz` idzie najpierw do agenta), `POST /aktualizacje/obejrzane`. Licznik `nieprzeczytane` = nowe karty na wierzchu.
+  zalatwione | przywroc | wycisz, …}`; `odpowiedz` podaje treść pytań, a gdy karta ich już nie ma, jest 409; `wiadomosc: {watek, tekst}` z `klucz` idzie najpierw do agenta), `POST /aktualizacje/obejrzane` z `karty: [[id, zmieniona], …]` potwierdza tylko pokazane wersje. Licznik `nieprzeczytane` = nowe karty na wierzchu.
 - **Historia** (`#/aktualizacje/historia[/<RRRR-MM-DD>][/<id zadania>]`, bez dnia ostatni dzień z briefem): na górze
   sekcja „Brief dnia” (niżej), pod nią wpisy dnia jako zwinięte streszczenia, najnowszy każdego zadania na wierzchu, reszta
   pod „+N wcześniejszych”, powtórki zwinięte na dole, nad nimi filtr agentów. Kalendarz miesiąca stoi z boku jak w Osi

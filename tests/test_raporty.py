@@ -4,6 +4,7 @@ rodzaju, strony, znacznik przeczytanych, kalendarz, streszczenia, trasy GET /rap
 /raporty/przeczytane, zdarzenia strumienia. Lista spraw i licznik kart: tests/test_aktualizacje.py."""
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 
@@ -127,7 +128,8 @@ def test_dzien_sasiedzi_i_kalendarz(arch):
                           {"ts": 5_000.0, "rodzaj": "jarvo", "nowy": False, "blad": False, "techniczny": False},
                           {"ts": 9_000.0, "rodzaj": "jarvo-daily-brief", "nowy": True, "blad": False, "techniczny": False}]
     assert {x["rodzaj"] for x in k["rodzaje"]} == {"jarvo-daily-brief", "jarvo"}
-    assert (k["briefy"], k["ostatni_brief"]) == ([{"dzien": "1970-01-01", "przejrzany": None}], "1970-01-01")
+    dni = sorted({dt.date.fromtimestamp(ts).isoformat() for ts in (1_000, 9_000)})
+    assert k["briefy"] == [{"dzien": dz, "przejrzany": None} for dz in dni] and k["ostatni_brief"] == dni[-1]
     assert a.kalendarz(9_400, 9_600)["wpisy"][0]["blad"] is True
 
 
@@ -235,6 +237,7 @@ def test_powtorka_zostaje_w_historii_bez_wiadomosci_a_powrot_awarii_to_zmiana(ar
 def test_nazwy_raportow():
     nazwy = [("jarvo-hacker", "hacker-terminy"), ("jarvo-bigshort", "b56a7a0ecfd5"), ("jarvo", "jarvo-daily-brief"), ("jarvo", "jarvo-patrol")]
     assert [R.nazwa_raportu(*n) for n in nazwy] == ["HACKER", "BIGSHORT", "PORANNY BRIEF", "JARVO"]
+    assert [R.nazwa_raportu(*n, jezyk="en") for n in nazwy] == ["HACKER", "BIGSHORT", "MORNING BRIEF", "JARVO"]
 
 
 # ------------------------------------------------------------------------------------------- streszczenie

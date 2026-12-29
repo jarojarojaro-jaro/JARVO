@@ -34,7 +34,8 @@ def adres(p):  # noqa: F811
                 for k, (n, en) in NAZWY.items()]
     js += f"""
 sklep.ustaw((s) => ({{ ...s, rozmowcy: {json.dumps(rozmowcy)}, agenci: {json.dumps({k: {"name": k, "nazwa": n} for k, (n, _) in NAZWY.items()})} }}));
-function Widok() {{ return React.createElement('div', {{className: 'j-glowna', style: {{height: '100vh'}}}}, React.createElement(Aktualizacje, {{trasa: useTrasa()}})); }}
+function Widok() {{ return React.createElement('div', {{className: 'j-glowna', style: {{height: '100vh'}}}},
+  React.createElement(Aktualizacje, {{trasa: useTrasa()}}), React.createElement(Toasty)); }}
 ReactDOM.createRoot(document.querySelector('main')).render(React.createElement(Widok));
 }})();"""
     app = FastAPI()
@@ -106,7 +107,7 @@ def otworz(b, adres, p, jezyk, szerokosc):  # noqa: F811
 
 def zrzut(st, nazwa):
     if katalog := os.environ.get("AKT_ZRZUTY"):
-        st.screenshot(path=str(Path(katalog) / f"{nazwa}.png"), full_page=True)
+        st.screenshot(path=str(Path(katalog) / f"{nazwa}.png"), full_page=True, animations="disabled")
 
 
 def sprawdz_uklad(st, szerokosc):
@@ -182,8 +183,18 @@ def test_brief_od_gazety_do_historii(p, adres, jezyk, szerokosc):  # noqa: F811
             st.get_by_role("heading", name="To wszystko na dziś" if pl else "That’s all for today").wait_for()
             assert slowa in st.inner_text(".j-brief-fin")
             sprawdz_uklad(st, szerokosc)
+            st.route("**/aktualizacje/brief", lambda r: r.fulfill(status=503, content_type="application/json", body=json.dumps(
+                {"blad": {"kod": "archiwum", "komunikat": "Nie zapisano postępu.", "komunikat_en": "Progress not saved."}})))
+            st.locator("[data-brief-dalej]").click()
+            odmowa = st.get_by_role("alert").get_by_text("Nie zapisano postępu." if pl else "Progress not saved.")
+            expect(odmowa).to_be_visible()
+            expect(st.locator(".j-brief-fin")).to_be_visible()
+            assert not p.brief()["koniec"]
+            zrzut(st, f"ponowienie-{jezyk}")
+            st.unroute("**/aktualizacje/brief")
             st.locator("[data-brief-dalej]").click()
             st.locator(".j-akt-zdanie").wait_for()
+            assert odmowa.count() == 0 and p.brief()["koniec"]
             lista = st.inner_text(".j-akt-lista")
             assert ("Web zaraz zacznie" if pl else "Web is about to start") in lista
             assert ("23.12" if pl else "23 Dec") in lista
@@ -301,6 +312,43 @@ def test_lista_odpowiedz_po_zamknieciu_karty_i_gest(p, adres):  # noqa: F811
         except Exception:
             print(st.inner_text("body")[:2500], bledy)
             raise
+        finally:
+            b.close()
+
+
+@pytest.mark.parametrize("jezyk", ["pl", "en"])
+def test_zamkniecie_karty_z_dwiema_odpowiedziami(p, adres, jezyk, monkeypatch):  # noqa: F811
+    pary = [("jarvo-web", FAKTURA), ("jarvo-hacker", APARAT)]
+    for profil, pytanie in pary:
+        p.raport(f"Do decyzji:\n1. {pytanie['pl']}", profil)
+        karta = decyzja(pytanie["pl"])["karty"][0]
+        karta["pytania"][0]["en"] = pytanie["en"]
+        p.redaguj({"karty": [karta]})
+    obie = threading.Event()
+    nadaj = p.hub.nadaj
+
+    def po_zapisie(typ, dane, *args, **kwargs):
+        wynik = nadaj(typ, dane, *args, **kwargs)
+        if typ == "raporty.licznik" and dane.get("lista") and len(p.a.aktualizacje()["w_toku"]) == 2:
+            obie.set()
+        return wynik
+
+    monkeypatch.setattr(p.hub, "nadaj", po_zapisie)
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=os.environ.get("CHROME") or shutil.which("chromium"))
+        try:
+            st, bledy = otworz(b, adres, p, jezyk, 390)
+            for k in p.lista()["wierzch"]:
+                karta = st.locator(f'[data-sprawa="{k["id"]}"]')
+                karta.get_by_role("button", name="Odpowiedz" if jezyk == "pl" else "Reply").click()
+                karta.locator("[data-odp=nie]").click()
+            assert all(not p.wpisy(profil) for profil, _ in pary)
+            st.close(run_before_unload=True)
+            assert obie.wait(5) and not bledy, bledy
+            for profil, pytanie in pary:
+                wpis, = p.wpisy(profil)
+                assert pytanie[jezyk] in wpis["tekst"] and len(p.przebiegi(profil)) == 1
+            assert [k["pytania"][0]["odp"] for k in p.lista()["w_toku"]] == ["nie", "nie"]
         finally:
             b.close()
 

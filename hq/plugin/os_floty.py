@@ -710,10 +710,23 @@ class Zbieracz:
         for t in tury.values():
             if t.ostatnia not in wiersze:
                 wiersze.update({r["id"]: r for r in conn.execute(sql + "p.id = ?", (t.ostatnia,)).fetchall()})
-        cele = {r["dopisany_do"] for r in wiersze.values() if r["dopisany_do"]} - set(wiersze)
-        stany_celow = {r[0]: r[1] for r in conn.execute(
-            f"SELECT id, stan FROM przebiegi WHERE id IN ({','.join('?' * len(cele))})", list(cele)).fetchall()} if cele else {}
-        stany_celow.update({k: r["stan"] for k, r in wiersze.items()})
+        # Po włączeniu dopisku powiązanie z turą może zostać tylko we wpisie właściciela.
+        dopisane = {}
+        for r in wiersze.values():
+            if r["stan"] != "wlaczony":
+                continue
+            cel = r["dopisany_do"]
+            if not cel:
+                dane = _json(r["wpis_dane"], {})
+                cel = dane.get("dopisane_do") if isinstance(dane, dict) else None
+            if isinstance(cel, str) and cel and cel != r["id"]:
+                dopisane[r["id"]] = cel
+        cele = list(set(dopisane.values()) - wiersze.keys())
+        rodzice = {}
+        for i in range(0, len(cele), 500):
+            ids = cele[i:i + 500]
+            rodzice.update((r["id"], r) for r in conn.execute(
+                f"SELECT id, stan, agent, watek_id, zakonczony_at FROM przebiegi WHERE id IN ({','.join('?' * len(ids))})", ids))
         przekazy = sorted({r["przekaz_z"] for r in wiersze.values() if r["przekaz_z"]})
         agenci_przekazu = {r[0]: r[1] for r in conn.execute(
             f"SELECT id, agent FROM przebiegi WHERE id IN ({','.join('?' * len(przekazy))})", przekazy).fetchall()} \
@@ -734,8 +747,15 @@ class Zbieracz:
             if stary is not None and stary["stan"] in STANY_KONCOWE and not (tura and tura.ostatnia == r["id"]):
                 continue                                  # skończony wpis zostaje, jak był
             stan_p = r["stan"]
-            if stan_p == "wlaczony" and r["dopisany_do"]:
-                stan_p = stany_celow.get(r["dopisany_do"], "gotowe")
+            cel = r["dopisany_do"]
+            rodzic = None
+            if stan_p == "wlaczony":
+                cel = dopisane.get(r["id"])
+                rodzic = wiersze.get(cel) or rodzice.get(cel)
+                if rodzic and rodzic["agent"] == r["agent"] and rodzic["watek_id"] == r["watek_id"]:
+                    stan_p = rodzic["stan"]
+                else:
+                    rodzic = cel = None
             stan = STAN_PRZEBIEGU.get(stan_p, "w_toku")
             agent = str(r["agent"] or "")
             omp = r["zaplecze"] == "omp" or agent.startswith("s:")
@@ -745,8 +765,13 @@ class Zbieracz:
                 stan, koniec_w_turze = tura.stan(r["id"], float(r["utworzony_at"] or 0), stan_p, stan)
             elif omp and stan_p == "przyjety" and r["powod"] in ("kolejka", "terminal"):
                 stan = "czeka"                            # leży w skrzynce sesji
-            if omp and koniec_w_turze is None and r["stan"] == "wlaczony" and stary and stary["stan"] in STANY_OTWARTE:
-                koniec_w_turze = teraz                    # tura skończyła się teraz, a nie wtedy, gdy doszła wiadomość
+            if omp and r["stan"] == "wlaczony" and koniec_w_turze is None:
+                if rodzic:
+                    koniec_w_turze = rodzic["zakonczony_at"]
+                elif stan == "gotowe":
+                    stan = "nieznany"  # sam odbiór wiadomości nie potwierdza sukcesu
+                if not koniec_w_turze and stary and stary["stan"] in STANY_OTWARTE:
+                    koniec_w_turze = teraz
             payload = _json(r["payload"], {}) or {}
             prompt = str(r["wpis_tekst"] or (payload.get("prosba") if isinstance(payload, dict) else "") or "")
             wlasne = slowa_wlasciciela(prompt, r["wpis_dane"])      # zlecenie; cytat zostaje w całej wiadomości
@@ -769,7 +794,7 @@ class Zbieracz:
                 start_at=r["utworzony_at"], koniec_at=koniec, wynik=wynik,
                 wywolania=sum(1 for k in kroki if isinstance(k, dict) and k.get("narzedzie"))
                 if isinstance(kroki, list) else None,
-                rodzic=f"p:{r['dopisany_do'] or r['przekaz_z']}" if (r["dopisany_do"] or r["przekaz_z"]) else None,
+                rodzic=f"p:{cel or r['przekaz_z']}" if (cel or r["przekaz_z"]) else None,
                 watek_id=r["watek_id"], klucz=None if omp or not (r["sesja_id"] or r["sesja_czlonka"])
                 else f"sesja:{r['sesja_id'] or r['sesja_czlonka']}"), stary, stary_znany=True)
         if nowy_znak != znak:

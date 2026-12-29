@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Po odmowie zapisu brief zostaje na ostatnim ekranie, a otwarcie starszej listy nie oznacza jako przeczytanych nowych spraw.
+
 - Każda rozmowa pokazuje własny wysiłek i tryb szybki także przy pierwszym otwarciu, a po restarcie nie uruchamia drugi raz trwającej kompresji.
 - Przywrócony model odzyskuje ostatnie ręczne ustawienia, a awaria odświeżenia po zapisie konta nie oznacza nieudanego zapisu.
 

@@ -620,10 +620,11 @@ class Aktualizacje(bd.BriefDnia):
                                   if not czeka(s) and red.miejsce(s, teraz) == "wierzch"], teraz)
         return sum(s["zmieniona"] > s["obejrzana"] for s in wierzch)
 
-    def obejrzane(self) -> dict:
-        """Właściciel zobaczył listę: licznik w pasku liczy odtąd tylko nowsze zmiany."""
+    def obejrzane(self, karty: list) -> dict:
+        """Potwierdzenie dotyczy tylko wersji kart wyświetlonych w przeglądarce, nawet po ponowieniu."""
         with self._lock, self._baza() as db:
-            db.execute("UPDATE sprawy SET obejrzana = ?", (self.zegar(),))
+            db.executemany("UPDATE sprawy SET obejrzana = zmieniona WHERE id = ? AND zmieniona = ? "
+                           "AND obejrzana < zmieniona", karty)
         return self.licznik()
 
     def wpisy_sprawy(self, id_: int) -> list[dict] | None:
@@ -914,7 +915,8 @@ def dolacz(router, *, archiwum: Aktualizacje, hub=None, log: Callable[[str], Non
         try:
             c = json.loads(await request.body())
             krok, koniec, dzien = c["krok"], c.get("koniec") is True, c.get("dzien")
-            if type(krok) is not int or not (dzien is None or isinstance(dzien, str)):
+            if (type(krok) is not int or not 0 <= krok < 2**63 or type(c.get("koniec", False)) is not bool
+                    or not (dzien is None or isinstance(dzien, str))):
                 raise ValueError
         except (ValueError, KeyError, TypeError, AttributeError):
             return blad(422, "zle_dane", "Niepoprawne dane (krok).", "Invalid data (krok).")
@@ -922,8 +924,17 @@ def dolacz(router, *, archiwum: Aktualizacje, hub=None, log: Callable[[str], Non
         return wynik if wynik is not None else blad(404, "brak", "Nie ma takiego briefu.", "There is no such brief.")
 
     @router.post("/aktualizacje/obejrzane")
-    async def obejrzane():
-        wynik = await w_tle(log, archiwum.obejrzane)
+    async def obejrzane(request: Request):
+        try:
+            karty = json.loads(await request.body())["karty"]
+            if not isinstance(karty, list) or not all(
+                isinstance(k, list) and len(k) == 2 and type(k[0]) is int and 0 < k[0] < 2**63
+                and type(k[1]) in (int, float) and 0 <= k[1] < 1e11 for k in karty
+            ):
+                raise ValueError
+        except (ValueError, KeyError, TypeError):
+            return blad(422, "zle_dane", "Niepoprawna lista kart.", "Invalid list of cards.")
+        wynik = await w_tle(log, archiwum.obejrzane, karty)
         if hub is not None and isinstance(wynik, dict):
             hub.nadaj("raporty.licznik", wynik)
         return wynik

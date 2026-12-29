@@ -135,6 +135,9 @@ class Panel:
     def lista(self):
         return self.c.get("/aktualizacje").raise_for_status().json()
 
+    def obejrzyj(self, karty):
+        return self.c.post("/aktualizacje/obejrzane", json={"karty": [[k["id"], k["zmieniona"]] for k in karty]})
+
     def karty(self, grupa="wierzch"):
         return [k["tytul"]["pl"] for k in self.lista()[grupa]]
 
@@ -467,7 +470,25 @@ def test_najwyzej_siedem_na_wierzchu_i_licznik_nowych(p):
     l = p.lista()
     assert (len(l["wierzch"]), len(l["dawno"])) == (7, 2)            # reszta nie ginie, stoi niżej
     assert p.c.get("/raporty").json()["nieprzeczytane"] == 7
-    assert p.c.post("/aktualizacje/obejrzane").json()["nieprzeczytane"] == 0 and not any(k["nowa"] for k in p.lista()["wierzch"])
+    assert p.obejrzyj(l["wierzch"]).json()["nieprzeczytane"] == 0 and not any(k["nowa"] for k in p.lista()["wierzch"])
+    assert all(k["nowa"] for k in p.lista()["dawno"])
+
+
+def test_spoznione_obejrzane_nie_wycisza_nowego_pytania(p):
+    k = z_faktura(p)
+    p.teraz += 60
+    drugie = "Czy wysłać ofertę do piekarni?"
+    p.raport(f"Do decyzji:\n1. {drugie}", "jarvo-hacker")
+    p.redaguj(decyzja(drugie))
+    assert p.c.get("/raporty").json()["nieprzeczytane"] == 2
+    for _ in range(2):
+        assert p.obejrzyj([k]).json()["nieprzeczytane"] == 1
+    nowa, = [s for s in p.lista()["wierzch"] if s["nowa"]]
+    assert nowa["pytania"][0]["pl"] == drugie
+    assert p.obejrzyj([{**nowa, "zmieniona": nowa["zmieniona"] - 1}]).json()["nieprzeczytane"] == 1
+    for bledne in (None, [[]], [[True, 1]], [[1, "wczoraj"]], [[2**75, 1]]):
+        assert p.c.post("/aktualizacje/obejrzane", json={"karty": bledne}).status_code == 422
+    assert p.obejrzyj([nowa]).json()["nieprzeczytane"] == 0
 
 
 # ------------------------------------------------------------------------------------------------- polecenia dla agentów
@@ -595,6 +616,23 @@ def test_udana_kolejna_proba_zamyka_sprawe_takze_w_briefie_z_historii(p):
 
 
 # ------------------------------------------------------------------------------------------------- poranny brief
+def test_druga_karta_nie_cofa_zakonczonego_briefu_i_odczyt_nie_zapisuje(p):
+    z_faktura(p)
+    p.teraz = czas(8.5)
+    p.a.zapisz_brief()
+    db = p.a._baza()
+    przed = db.total_changes
+    assert p.lista()["brief"]["krok"] is None and p.brief()["koniec"] is None
+    assert db.total_changes == przed
+    p.krok(1, koniec=True).raise_for_status()
+    koniec = p.brief()["koniec"]
+    p.teraz += 5
+    p.krok(0).raise_for_status()
+    assert p.brief()["krok"] == 1 and p.brief()["koniec"] == koniec == p.teraz - 5
+    for zle in ({"krok": 2**70}, {"krok": 1, "koniec": "false"}):
+        assert p.c.post("/aktualizacje/brief", json=zle).status_code == 422
+
+
 def test_brief_ma_tylko_to_co_istnialo_a_odpowiedz_zostaje_po_nowym_pytaniu(p):
     k = z_faktura(p)
     p.teraz = czas(8.5)
@@ -809,6 +847,8 @@ def test_brief_sprzed_archiwum_i_prace_pomocnikow(p):
     widac = lambda **f: [(r["profil"], r["rodzaj"]) for r in p.c.get("/raporty", params={"od": od, "przed": do, **f}).json()["raporty"]]    # noqa: E731
     assert widac() == [("jarvo-web", "praca")] and widac(rodzaj="operator") == [("operator", "praca")]
     assert {r["rodzaj"]: r["techniczny"] for r in p.c.get("/raporty").json()["rodzaje"]}["operator"]
+    dni = p.c.get("/raporty/kalendarz", params={"od": od, "do": do}).raise_for_status().json()
+    assert {r["rodzaj"]: r["techniczny"] for r in dni["wpisy"]} == {"operator": True, "jarvo-web": False}
     assert not p.a.dla_rozmow_od(od)                                 # w rozmowach te końce już stoją
 
 
@@ -1041,7 +1081,7 @@ def test_przypomnienie_zostaje_choc_model_je_pominie(p, po_briefie):
         p.teraz = czas(8.5)
         p.a.zapisz_brief()
         p.krok(1, koniec=True).raise_for_status()
-        p.c.post("/aktualizacje/obejrzane").raise_for_status()
+        p.obejrzyj(p.lista()["wierzch"]).raise_for_status()
         p.teraz = czas(14)
     p.raport("Sprawdź, czy Andre odpisał: nie odpisał.", "jarvo", zadanie="przyp", zbierz=False)
     (p.tmp / "profiles/jarvo/cron/jobs.json").write_text(json.dumps({"jobs": [

@@ -76,8 +76,10 @@ const Trasa = (() => {
     else if (t.widok === "watek" && t.watek) s += `r/${e(t.watek)}`;
     else if (t.widok === "mozg") return s + "mozg" + (t.mq ? "?" + t.mq : "");
     else if (t.widok === "os") s += "os" + (t.dzien ? `/${e(t.dzien)}` : "");
-    else if (t.widok === "aktualizacje") s += "aktualizacje" + (t.historia && !t.dzien ? "/historia" : "")
-      + (t.dzien ? `/${e(t.dzien)}` : "") + (t.rodzaj ? `/${e(t.rodzaj)}` : "");
+    else if (t.widok === "aktualizacje") {
+      const historia = t.dzien ? t.historia && t.rodzaj === "brief" : t.historia || ["historia", "przeglad"].includes(t.rodzaj);
+      s += "aktualizacje" + (historia ? "/historia" : "") + (t.dzien ? `/${e(t.dzien)}` : "") + (t.rodzaj ? `/${e(t.rodzaj)}` : "");
+    }
     else if (t.widok === "ustawienia") s += "ustawienia" + (t.sekcja ? `/${e(t.sekcja)}${t.pod ? "/" + e(t.pod) : ""}` : "");
     else if (t.widok === "app" && t.agent) s += `app/${e(t.agent)}` + (t.zakladka ? `/${e(t.zakladka)}` : "");
     const q = t.widok === "os" && t.q ? [`q=${e(t.q)}`] : t.widok === "nowa" && t.proba ? ["proba=1"] : [];

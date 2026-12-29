@@ -74,13 +74,30 @@ const odpowiedziAkt = () => {
   const czytaj = (f) => fs.readFileSync(path.join(SRC, f), "utf8");
   vm.runInContext(PRZED + ["10-api.js", ...PLIKI, "16-akcje.js"].filter((f) => ["04-i18n.js", "10-api.js", "14-czas.js", "13-markdown.js", "64-raporty.js"].includes(f)).map(czytaj).join("\n")
     + `\nlet nr = 0; const Pisanie = { klucz: () => "karta-000" + ++nr }, akcje = { wyslij: ({ watek, ...c }) => api.rozmowy.wyslij(watek, c).then(() => watek, () => null) };
-    ;Object.assign(globalThis, { Odpowiedzi, SzkiceAkt, kluczAkt, T });`, ctx);
+    ;Object.assign(globalThis, { Odpowiedzi, SzkiceAkt, kluczAkt, T, api });`, ctx);
   ctx.T.wymus = "pl";
   Object.assign(w, { ctx, schowaj: () => { dok.hidden = true; w.widocznosc(); }, chwila: () => new Promise((ok) => setTimeout(ok, 5)) });
   return w;
 };
 ASYNC_AKT.push(async () => {
   const k = { id: 7, tytul: { pl: "Faktura" }, pytania: [{ pl: "Zapłacić 49 zł?", powod: "platnosc" }, { pl: "Jakie miasto?", dane: true }] }, r = { watek_id: "w_1", cel: "jarvo-web" };
+  const postep = odpowiedziAkt();
+  await postep.ctx.api.aktualizacje.brief({ dzien: "2026-12-24", krok: 3, koniec: false });
+  await postep.ctx.api.aktualizacje.obejrzane([[7, 42]]);
+  assert.ok(postep.zadania.every((z) => z.keepalive && z.headers["X-Jarvo-Request"] === "1"));
+  eq(postep.zadania[1].cialo, { karty: [[7, 42]] });
+  const blokada = odpowiedziAkt(), normalna = blokada.odp;
+  blokada.odp = async () => ({ status: 429, json: async () => ({ blad: { ponow_za_s: 2 } }) });
+  const ponowienie = blokada.ctx.api.aktualizacje.brief({ dzien: "2026-12-24", krok: 4, koniec: true });
+  await blokada.chwila();
+  blokada.odp = normalna;
+  assert.strictEqual(blokada.timery[0].ms, 2000);
+  blokada.timery[0].fn();
+  await ponowienie;
+  eq(blokada.zadania.map((z) => z.cialo.krok), [4, 4]);
+  assert.strictEqual(blokada.zadania[1].body, blokada.zadania[0].body);
+  await postep.ctx.api.aktualizacje.briefDnia("a/b?c");
+  assert.ok(postep.zadania[2].url.endsWith("/brief/a%2Fb%3Fc"));
   // zamknięcie karty przeglądarki w trakcie 5 s: przeglądarka dokańcza jedno żądanie, w którym jest wszystko
   let w = odpowiedziAkt();
   w.odp = () => new Promise(() => {});

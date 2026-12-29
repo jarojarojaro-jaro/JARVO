@@ -271,12 +271,28 @@ function Brief({ b, d, karta, pytanie, powitanie, blad, onPonow, onLista, onKoni
   const powtorka = useRef(!!b.koniec).current, ekrany = ekranyBriefu(b, d), ile = ekrany.length, wczytany = !!b.sami;
   const miejsce = powtorka ? 0 : Math.min(b.krok || 0, ile - 1);
   const [krok, setKrok] = useState(powitanie && !powtorka && dniaBrief.otwarty !== b.dzien ? -1 : miejsce);
-  const tresc = useRef(null), dotyk = useRef(null);
-  const zapisz = (n, koniec) => (powtorka ? Promise.resolve() : api.aktualizacje.brief({ dzien: b.dzien, krok: n, koniec: !!koniec }).then(ustawListe, (e) => Komunikaty.pokaz(e.tekst ? e.tekst() : String(e), { rodzaj: "blad" })));
-  const idz = (n) => {
-    if (n < 0 || (krok >= 0 && !wczytany)) return;       // „Dalej” znaczy „przeczytane”, więc nie mija ekranu, którego nie widać
-    if (n >= ile) { zapisz(ile - 1, true).then(onKoniec); return; }
-    dniaBrief.otwarty = b.dzien; setKrok(n); zapisz(n);
+  const tresc = useRef(null), dotyk = useRef(null), zapis = useRef(false);
+  const [zapisuje, setZapisuje] = useState(false);
+  const bladZapisu = useRef(null);
+  const idz = async (n) => {
+    if (zapis.current || n < 0 || (krok >= 0 && !wczytany)) return;
+    if (!powtorka) {
+      zapis.current = true; setZapisuje(true);
+      if (bladZapisu.current !== null) {
+        Komunikaty.zamknij(bladZapisu.current);
+        bladZapisu.current = null;
+      }
+      try {
+        const nr = ++odczytAkt;
+        const lista = await api.aktualizacje.brief({ dzien: b.dzien, krok: Math.min(n, ile - 1), koniec: n >= ile });
+        if (nr === odczytAkt) ustawListe(lista);
+      } catch (e) {
+        bladZapisu.current = Komunikaty.pokaz(e.tekst ? e.tekst() : String(e), { rodzaj: "blad" });
+        return;
+      } finally { zapis.current = false; setZapisuje(false); }
+    }
+    if (n >= ile) { onKoniec(); return; }
+    dniaBrief.otwarty = b.dzien; setKrok(n);
   };
   const e = ekrany[krok];
   useEffect(() => {
@@ -309,7 +325,7 @@ function Brief({ b, d, karta, pytanie, powitanie, blad, onPonow, onLista, onKoni
       ${ekrany.map((_, i) => html`<i key=${i} class=${i <= krok ? "is-byl" : ""}></i>`)}</div>
     <div class="j-brief-tresc" ref=${tresc} key=${krok}>${!wczytany ? (blad ? html`<${BladAkt} blad=${blad} onPonow=${onPonow}/>` : html`<${LadujeAkt}/>`) : e.glowny ? html`<${GlownyBrief} b=${b} d=${d} ekran=${true} pytanie=${pytanie}/>`
       : html`<${EkranAgenta} e=${e} b=${b} d=${d} karta=${karta}/>`}</div>
-    <footer><${Przycisk} rodzaj="cichy" disabled=${krok === 0 || !wczytany} onClick=${() => idz(krok - 1)}>${T("brief.wstecz")}</${Przycisk}>
-      <${Przycisk} rodzaj="glowny" disabled=${!wczytany} data-brief-dalej="" onClick=${() => idz(krok + 1)}>${T(krok === ile - 1 ? "brief.koniec" : "brief.dalej")}</${Przycisk}></footer>
+    <footer><${Przycisk} rodzaj="cichy" disabled=${zapisuje || krok === 0 || !wczytany} onClick=${() => idz(krok - 1)}>${T("brief.wstecz")}</${Przycisk}>
+      <${Przycisk} rodzaj="glowny" disabled=${zapisuje || !wczytany} data-brief-dalej="" onClick=${() => idz(krok + 1)}>${T(krok === ile - 1 ? "brief.koniec" : "brief.dalej")}</${Przycisk}></footer>
   </div>`;
 }

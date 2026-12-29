@@ -910,6 +910,13 @@ test("Aktualizacje: trasa listy i Historii, dni kalendarza, kolory rodzajów, cy
   assert.strictEqual(Trasa.zbuduj({ widok: "aktualizacje" }), "#/aktualizacje");
   assert.strictEqual(Trasa.zbuduj({ widok: "aktualizacje", historia: true }), "#/aktualizacje/historia");
   assert.strictEqual(Trasa.zbuduj({ widok: "aktualizacje", rodzaj: "jarvo-daily-brief" }), "#/aktualizacje/jarvo-daily-brief");
+  for (const rodzaj of ["historia", "przeglad", "brief"]) {
+    const cel = { widok: "aktualizacje", historia: true, rodzaj };
+    eq(Trasa.parsuj(Trasa.zbuduj(cel)), cel);
+    eq(Trasa.parsuj(Trasa.zbuduj({ widok: "aktualizacje", rodzaj })).rodzaj, rodzaj);
+  }
+  const filtr = { widok: "aktualizacje", historia: true, dzien: "2026-11-18", rodzaj: "brief" };
+  eq(Trasa.parsuj(Trasa.zbuduj(filtr)), filtr);
   assert.strictEqual(Trasa.zbuduj({ widok: "aktualizacje", dzien: "2026-11-18", rodzaj: "jarvo-patrol" }), "#/aktualizacje/2026-11-18/jarvo-patrol");
   // dzień w strefie przeglądarki, także w dniu zmiany czasu (25 h): północ do północy
   assert.strictEqual(kluczDnia(ts("2026-11-18T23:59")), "2026-11-18");

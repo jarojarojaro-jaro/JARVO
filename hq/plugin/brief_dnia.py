@@ -839,6 +839,8 @@ class BriefDnia(raporty.Archiwum):
             b = brief_z_bazy(db, dzien or dzis, dzien is not None)
             if b is None:
                 return False
+            if b["koniec"] is not None:
+                return True  # spóźniona karta ani ponowienie zapisu nie przesuwają zamkniętego briefu
             # „od” dzisiejszego briefu oddziela to, co właściciel w nim widział, od spraw na jutro
             od = teraz if b["krok"] is None and b["dzien"] == dzis else b["od"]
             db.execute("UPDATE briefy SET krok = ?, od = ?, koniec = COALESCE(koniec, ?) WHERE dzien = ?",

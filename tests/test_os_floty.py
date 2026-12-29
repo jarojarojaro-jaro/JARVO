@@ -201,6 +201,39 @@ def test_zbieracz_wszystkie_zrodla(swiat):
     assert s.z.zbierz() == []                                            # nic nowego: brak zdarzenia
 
 
+@pytest.mark.parametrize("koniec, wynik", [("blad", "blad"), ("zatrzymane", "przerwane"), ("gotowe", "gotowe")])
+def test_dopisek_rozpoznaje_koniec_tury_po_wpisie_a_nie_po_samym_odbiorze(swiat, koniec, wynik):
+    s = swiat
+    with sqlite3.connect(s.state / "rozmowy.db") as c:
+        _przebieg(c, "cel", agent="s:op", zaplecze="omp", stan="pracuje", t=T0 + 500, wpis="e2")
+        c.execute("INSERT INTO wpisy (id, watek_id, seq, rodzaj, tekst, dane, utworzony_at) "
+                  "VALUES ('dop', 'w1', 17, 'wlasciciel', 'Sprawdź też jutro', ?, ?)",
+                  (json.dumps({"dopisane_do": "cel"}), T0 + 510))
+        _przebieg(c, "plus", agent="s:op", zaplecze="omp", stan="wlaczony", t=T0 + 510,
+                  wpis="dop", zakonczony_at=T0 + 511)
+    s.z.zbierz()
+    assert _w(s, "p:plus")["stan"] == "w_toku"
+    c.execute("UPDATE przebiegi SET stan=?, zakonczony_at=? WHERE id='cel'", (koniec, T0 + 560))
+    c.commit()
+    c.close()
+    s.z.zbierz()
+    wpis = _w(s, "p:plus")
+    assert (wpis["stan"], wpis["rodzic"], wpis["koniec_at"]) == (wynik, "p:cel", T0 + 560)
+
+
+def test_dopisek_nie_uznaje_obcej_tury_za_wlasna(swiat):
+    s = swiat
+    c = sqlite3.connect(s.state / "rozmowy.db")
+    c.execute("INSERT INTO wpisy (id, watek_id, seq, rodzaj, tekst, dane, utworzony_at) "
+              "VALUES ('dop', 'w2', 17, 'wlasciciel', 'Kiedy?', ?, ?)", (json.dumps({"dopisane_do": "p2"}), T0 + 510))
+    _przebieg(c, "plus", agent="s:op", watek_id="w2", zaplecze="omp", stan="wlaczony", t=T0 + 510, wpis="dop")
+    c.commit()
+    c.close()
+    s.z.zbierz()
+    wpis = _w(s, "p:plus")
+    assert (wpis["stan"], wpis["rodzic"]) == ("nieznany", None)
+
+
 def test_tura_zwyklej_rozmowy_poza_osia(swiat):
     """Tura zwykłej rozmowy panelu (`czat` w payloadzie albo we wpisie właściciela) nie jest zadaniem floty: nie trafia
     do osi ani do haka „Teraz we flocie” (z niej nic nie wraca); tura po wzmiance agenta w tym wątku trafia."""

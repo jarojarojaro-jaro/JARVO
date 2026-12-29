@@ -215,12 +215,12 @@ Object.assign(api, {
   // Aktualizacje (aktualizacje.py): lista spraw redaktora i Historia (wszystkie wpisy, znacznik przeczytanych)
   aktualizacje: {
     lista: () => zadanie("GET", "/aktualizacje"),
-    wpisy: (id) => zadanie("GET", `/aktualizacje/${id}/wpisy`),
+    wpisy: (id) => zadanie("GET", `/aktualizacje/${kodujUrl(id)}/wpisy`),
     // {akcja: odpowiedz | odloz | zalatwione | przywroc | wycisz, …}; z `wiadomosc` {watek, tekst} idzie też do agenta
-    zmien: (id, zmiana) => zadanie("POST", `/aktualizacje/${id}`, zmiana, { ponawiaj: true, przezZamkniecie: true }),
-    brief: (gdzie) => zadanie("POST", "/aktualizacje/brief", gdzie),            // {dzien, krok, koniec}
-    briefDnia: (dzien) => zadanie("GET", `/aktualizacje/brief/${dzien}`),       // brief z archiwum albo null
-    obejrzane: () => zadanie("POST", "/aktualizacje/obejrzane", {}),
+    zmien: (id, zmiana) => zadanie("POST", `/aktualizacje/${kodujUrl(id)}`, zmiana, { ponawiaj: true, przezZamkniecie: true }),
+    brief: (gdzie) => zadanie("POST", "/aktualizacje/brief", gdzie, { ponawiaj: true, przezZamkniecie: true }),
+    briefDnia: (dzien) => zadanie("GET", `/aktualizacje/brief/${kodujUrl(dzien)}`),
+    obejrzane: (karty) => zadanie("POST", "/aktualizacje/obejrzane", { karty }, { ponawiaj: true, przezZamkniecie: true }),
   },
   raporty: {
     lista: (p) => zadanie("GET", `/raporty${zapytanieUrl(p)}`),                // {rodzaj, od, przed, limit}

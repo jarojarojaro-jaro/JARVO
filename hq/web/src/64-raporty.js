@@ -776,7 +776,6 @@ function Lista({ dzienBriefu }) {
   const wczytaj = () => wczytajListe().then((n) => {
     if (!n) return;
     setBlad(null);
-    if (n.wierzch.some((k) => k.nowa)) api.aktualizacje.obejrzane().then((l) => sklep.zmien("raporty", { nieprzeczytane: l.nieprzeczytane || 0 }), () => {});
   }, (e) => setBlad(e.tekst ? e.tekst() : String(e)));
   // stan agenta zmienia się w trakcie pracy, którą zlecił z listy: karta ma to pokazać od razu
   const wToku = d && d.w_toku ? d.w_toku : [];
@@ -787,6 +786,20 @@ function Lista({ dzienBriefu }) {
   // lista zna z briefu tylko miejsce i pytania; raporty i losy pytań przychodzą z otwartym briefem, a potem tylko po zmianie
   const najnowszy = d && d.brief, zAdresu = dzienBriefu && !(najnowszy && najnowszy.dzien === dzienBriefu), czeka = !!najnowszy && !najnowszy.koniec && !najnowszy.archiwum;
   const otwarty = dzienBriefu || (czeka && dniaBrief.lista !== najnowszy.dzien ? najnowszy.dzien : null);
+  useEffect(() => {
+    if (!d || otwarty || !d.wierzch.some((k) => k.nowa)) return;
+    let zywa = true;
+    const potwierdz = () => {
+      if (document.hidden) return;
+      document.removeEventListener("visibilitychange", potwierdz);
+      api.aktualizacje.obejrzane(d.wierzch.filter((k) => k.nowa).map((k) => [k.id, k.zmieniona])).then((l) => {
+        if (zywa) sklep.zmien("raporty", { nieprzeczytane: l.nieprzeczytane });
+      }, () => {});
+    };
+    if (document.hidden) document.addEventListener("visibilitychange", potwierdz);
+    else potwierdz();
+    return () => { zywa = false; document.removeEventListener("visibilitychange", potwierdz); };
+  }, [d, otwarty]);
   // miejsce w briefie (`krok`, `koniec`) nic w nim nie zmienia; skład z pierwszego kroku poznaje się po nowym `od`
   const znak = d && otwarty ? JSON.stringify([najnowszy && { ...najnowszy, krok: null, koniec: null },
     praceKart.flatMap((lista) => lista.filter((k) => k.prace).map((k) => [k.id, k.prace]))]) : null;
@@ -950,7 +963,7 @@ function Historia({ trasa }) {
   useEffect(() => { wczytajDzien(); }, [dzien, rodzaj, wersja]);
   useEffect(() => { if (lista.current) lista.current.scrollTop = 0; }, [dzien, rodzaj]);
 
-  const idzDo = (k, zastap = false) => { setKalOtwarty(false); Trasa.idz({ widok: "aktualizacje", dzien: k, rodzaj: rodzaj || undefined }, { zastap }); };
+  const idzDo = (k, zastap = false) => { setKalOtwarty(false); Trasa.idz({ widok: "aktualizacje", historia: true, dzien: k, rodzaj: rodzaj || undefined }, { zastap }); };
   const poprzedni = st.dzien === dzien && st.poprzedni ? kluczDnia(st.poprzedni) : null;
   const nastepny = st.dzien === dzien && st.nastepny ? kluczDnia(st.nastepny) : null;
   // ←/→ poprzedni / następny dzień z raportami, gdy widok jest otwarty (na całym dokumencie: po wejściu fokus nie
@@ -1024,7 +1037,7 @@ function Historia({ trasa }) {
   </section>`;
 }
 
-const Aktualizacje = ({ trasa }) => (trasa.dzien && trasa.rodzaj === "brief" ? html`<${Lista} key="brief" dzienBriefu=${trasa.dzien}/>` : trasa.historia || trasa.dzien || trasa.rodzaj ? html`<${Historia} trasa=${trasa}/>` : html`<${Lista}/>`);
+const Aktualizacje = ({ trasa }) => (!trasa.historia && trasa.dzien && trasa.rodzaj === "brief" ? html`<${Lista} key="brief" dzienBriefu=${trasa.dzien}/>` : trasa.historia || trasa.dzien || trasa.rodzaj ? html`<${Historia} trasa=${trasa}/>` : html`<${Lista}/>`);
 
 // rdzeń montuje widok przez Zasoby.wez("Aktualizacje") po wczytaniu pakietu (docs/HQ.md „Pakiety”)
 if (typeof Zasoby !== "undefined" && Zasoby.daj) Zasoby.daj({ Aktualizacje, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, cytatRaportu });
