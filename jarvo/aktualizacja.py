@@ -1350,6 +1350,9 @@ class _Aktualizacja:
     def _doctor(self, app: Path, kiedy: str) -> dict | None:
         kod, tekst = self.z.przechwyc(self._argv(app, "doctor", "--json"), env=self._env(), cwd=app,
                                       czas=CZAS_DOCTORA)
+        if kod == 124:
+            self.podlog(f"jarvo doctor: brak końca po {proces.opis_czasu(CZAS_DOCTORA)}")
+            return None
         d = _json_z(tekst)
         if not wiarygodna_diagnoza(d, kod):
             self.podlog(f"doctor {kiedy}: brak wiarygodnego wyniku (kod {kod})")

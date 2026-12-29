@@ -2,6 +2,9 @@
 
 ## Niewydane
 
+- Instalator nie czeka na dalsze komunikaty uruchomionej usługi po zakończeniu programu i dokładnie podaje przekroczony czas.
+- Przy przerwaniu usuwania danych i pamięci podręcznej polecenie odinstalowania pozostaje dostępne, a kolejna próba ponownie wymaga decyzji o danych.
+
 - Brief uwzględnia strefę czasową przy terminie i nie przywraca spóźnionych pytań z kolejnego raportu.
 - Diagnoza telefonu wskazuje sposób naprawy ustawień, a lista dostawców obsługuje adresy IPv6.
 

@@ -55,7 +55,7 @@ class LimitCzasu(TimeoutError):
 
 
 def opis_czasu(sekundy: float) -> str:
-    return f"{int(sekundy // 60)} min" if sekundy >= 120 else f"{sekundy:g} s"
+    return f"{int(sekundy // 60)} min" if sekundy >= 120 and sekundy % 60 == 0 else f"{sekundy:g} s"
 
 
 # ---------------------------------------------------------------- sygnały
@@ -281,42 +281,52 @@ def strumien(argv: list, na_linie: Callable[[str], None], *, cwd=None, env: dict
     with _program(argv, cwd=cwd, env=env, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                   errors="replace") as proc:
         linie: queue.SimpleQueue = queue.SimpleQueue()
+        odbieraj = True
 
         def czytaj() -> None:
-            with contextlib.suppress(OSError, ValueError):
+            with contextlib.suppress(OSError, ValueError), proc.stdout:
                 for linia in proc.stdout:
-                    linie.put(linia.rstrip("\n"))
+                    if odbieraj:
+                        linie.put(linia.rstrip("\n"))
             linie.put(None)
 
         threading.Thread(target=czytaj, daemon=True).start()
-        skonczony: float | None = None
-        while True:
-            teraz = time.monotonic()
-            if limit is not None and teraz - start >= limit:
-                raise LimitCzasu(_nazwa(argv), limit)
-            czekaj = TAKT
-            if limit is not None:
-                czekaj = min(czekaj, start + limit - teraz)
-            if cisza is not None and na_cisze is not None:
-                czekaj = min(czekaj, ostatnia + cisza - teraz)
-            try:
-                linia = linie.get(timeout=max(czekaj, 0.01))
-            except queue.Empty:
+        koniec = start + limit if limit is not None else float("inf")
+        kontrola = min(start + TAKT, koniec)
+        resztki = None
+        try:
+            while True:
                 teraz = time.monotonic()
-                if cisza is not None and na_cisze is not None and teraz - ostatnia >= cisza:
-                    ostatnia = teraz
-                    na_cisze(int(teraz - start))
-                if proc.poll() is not None:
-                    skonczony = teraz if skonczony is None else skonczony
-                    if teraz - skonczony >= RESZTKI_S:
-                        break                   # potok trzyma proces w tle: czytelnik zostaje z nim, my idziemy dalej
-                continue
-            if linia is None:
-                proc.stdout.close()
-                break
-            ostatnia = time.monotonic()
-            na_linie(linia)
-        return _czekaj(proc, argv, start, limit)
+                # Potomek może pisać bez przerwy. Sprawdzaj lidera według zegara, nie tylko przy pustej kolejce.
+                if resztki is None and teraz >= kontrola:
+                    if proc.poll() is not None:
+                        resztki = teraz + RESZTKI_S
+                    elif teraz >= koniec:
+                        raise LimitCzasu(_nazwa(argv), limit)
+                    else:
+                        kontrola = min(teraz + TAKT, koniec)
+                if resztki is not None:
+                    if teraz >= resztki:
+                        break
+                    do = resztki
+                else:
+                    do = kontrola
+                    if cisza is not None and na_cisze is not None:
+                        if teraz - ostatnia >= cisza:
+                            ostatnia = teraz
+                            na_cisze(int(teraz - start))
+                        do = min(do, ostatnia + cisza)
+                try:
+                    linia = linie.get(timeout=max(do - teraz, 0.01))
+                except queue.Empty:
+                    continue
+                if linia is None:
+                    break
+                ostatnia = time.monotonic()
+                na_linie(linia)
+            return _czekaj(proc, argv, start, limit)
+        finally:
+            odbieraj = False  # usługa w tle może nadal pisać, ale po powrocie nikt już nie odbiera kolejki
 
 
 def przechwyc(argv: list, *, cwd=None, env: dict | None = None, limit: float) -> subprocess.CompletedProcess:
@@ -330,14 +340,19 @@ def przechwyc(argv: list, *, cwd=None, env: dict | None = None, limit: float) ->
             potok = getattr(proc, nazwa)
             with contextlib.suppress(OSError, ValueError), potok:
                 while kawalek := potok.read1(1 << 16):
-                    kawalki[nazwa].append(kawalek)
+                    if (bufor := kawalki.get(nazwa)) is not None:
+                        bufor.append(kawalek)
+                        del bufor
 
         watki = [threading.Thread(target=czytaj, args=(n,), daemon=True) for n in kawalki]
         for w in watki:
             w.start()
-        kod = _czekaj(proc, argv, start, limit)
-        koniec = time.monotonic() + RESZTKI_S
-        for w in watki:
-            w.join(max(koniec - time.monotonic(), 0.0))
-    tekst = {n: b"".join(k).decode("utf-8", "replace").replace("\r\n", "\n") for n, k in kawalki.items()}
+        try:
+            kod = _czekaj(proc, argv, start, limit)
+            koniec = time.monotonic() + RESZTKI_S
+            for w in watki:
+                w.join(max(koniec - time.monotonic(), 0.0))
+            tekst = {n: b"".join(k).decode("utf-8", "replace").replace("\r\n", "\n") for n, k in kawalki.items()}
+        finally:
+            kawalki.clear()
     return subprocess.CompletedProcess([str(a) for a in argv], kod, tekst["stdout"], tekst["stderr"])

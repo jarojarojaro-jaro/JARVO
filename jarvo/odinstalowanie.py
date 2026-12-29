@@ -13,8 +13,8 @@ Kolejność (c4):
      procesu, który ma korzeń tylko w wierszu polecenia (np. edytor z otwartym katalogiem), nie zamykamy: raport,
   3. autostart off (jarvo/autostart.wylacz: zadanie Harmonogramu, LaunchAgent, jednostka systemd --user, wpis HKCU
      Run),
-  4. cofnięcie dziennika zmian hosta od końca (jarvo/zmiany_hosta.cofnij): PATH użytkownika, blok w pliku startowym
-     powłoki, ~/.local/bin/jarvo, autostart i linger, tylko tam, gdzie dalej jest nasza wartość. Wpis pliku z korzenia
+  4. cofnięcie dziennika zmian hosta od końca (jarvo/zmiany_hosta.cofnij), tylko tam, gdzie dalej jest nasza wartość.
+     Polecenie i PATH zostają do końca usuwania danych i dużych katalogów, żeby dało się wznowić. Wpis pliku z korzenia
      (jarvo.cmd, `<root>/bin/jarvo`) zapominamy, a plik znika razem z korzeniem: cmd.exe czyta jarvo.cmd jeszcze po
      końcu tego polecenia (usunięty wcześniej daje „The batch file cannot be found.” i kod 1, sprawdzone na Windows 11).
      Wpis, którego nie dało się cofnąć: pytanie (z --yes dalej), opis w raporcie i kod 1,
@@ -675,7 +675,8 @@ def strumien(argv: list[str], *, env: dict, cwd: Path | str | None, log: Callabl
     (zatrzymany razem z potomkami, jarvo/proces.py)."""
     try:
         return proces.strumien(argv, lambda linia: log(linia.rstrip("\r")), env=env, cwd=cwd, limit=czas)
-    except proces.LimitCzasu:
+    except proces.LimitCzasu as e:
+        log(str(e))
         return 124
 
 
@@ -683,8 +684,8 @@ def przechwyc(argv: list[str], *, env: dict, cwd: Path | str | None, czas: float
     """Program z przechwyconym wyjściem (stdout; stderr osobno, pomijany): (kod, tekst); 124 po limicie czasu."""
     try:
         r = proces.przechwyc(argv, env=env, cwd=cwd, limit=czas)
-    except proces.LimitCzasu:
-        return 124, ""
+    except proces.LimitCzasu as e:
+        return 124, str(e)
     except OSError as e:
         return 126, str(e)
     return r.returncode, r.stdout
@@ -1071,6 +1072,7 @@ class _Odinstalowanie:
         self.u, self.ot, self.z, self.log = u, ot, z, log
         self.wszystko, self.tak = wszystko, tak
         self.usun_dane = False
+        self.rozpoczeto = False
         self.na_pozniej: list[Path] = []
         self.pliki_rc: list[str] = []
         self.bledy: list[str] = []
@@ -1099,6 +1101,7 @@ class _Odinstalowanie:
             return self._skan_i_koniec("brak instalacji")
         if not self._zgoda():
             return self._koniec("anulowane", "Anulowano: niczego nie zmieniłem.", kod=0)
+        self.rozpoczeto = True
         self.log(f"Jarvo: odinstalowanie z {u.root}" + (" razem z danymi" if self.usun_dane else
                                                          " (dane zostają)"))
         for nazwa, krok in (("Zatrzymanie serwisu", self.zatrzymaj), ("Procesy Jarva", self.procesy),
@@ -1197,10 +1200,8 @@ class _Odinstalowanie:
         if not wpisy:
             self.podlog("dziennik pusty: Jarvo niczego nie zmieniał poza swoim katalogiem")
             return True
-        raport = zmiany_hosta.cofnij(u, self.z.wykonaj, rejestr=self.ot.rejestr, log=self.podlog)
-        self.raport["cofniete"] = raport
-        bledy = [r["opis"] for r in raport if r["wynik"] == "blad"]
-        self.bledy_dziennika = bledy
+        inne = {w["rodzaj"] for w in wpisy} - {"plik", "blok-rc", "path-uzytkownika", "katalog"}
+        bledy = self._cofnij(inne)
         if not bledy:
             return True
         self.podlog(f"nie cofnąłem {len(bledy)} zmian (opis wyżej)")
@@ -1208,6 +1209,13 @@ class _Odinstalowanie:
             return True
         return _tak(self.z.pytaj("Usunąć mimo to pliki Jarva? Tych zmian nie da się wtedy cofnąć poleceniem jarvo, "
                                  "tylko ręcznie. [t/N] "))
+
+    def _cofnij(self, rodzaje: set[str]) -> list[str]:
+        raport = zmiany_hosta.cofnij(self.u, self.z.wykonaj, rodzaje=rodzaje, rejestr=self.ot.rejestr, log=self.podlog)
+        self.raport["cofniete"].extend(raport)
+        bledy = [r["opis"] for r in raport if r["wynik"] == "blad"]
+        self.bledy_dziennika.extend(bledy)
+        return bledy
 
     def aplikacje(self) -> None:
         wpis = self.z.aplikacje(NAZWA_APLIKACJI)
@@ -1250,12 +1258,16 @@ class _Odinstalowanie:
                 self.na_pozniej.append(python)
             if any(_klucz(p.program).endswith("\\cmd.exe") for p in self.lista if p.pid in self.pomin):
                 self.na_pozniej.append(u.root / "bin")     # cmd.exe dokończy jarvo.cmd po końcu tego procesu
-        cele = [u.program, u.stan, u.root / "bin", u.build, u.logi, u.cache]
+        cele = [u.build, u.cache, u.logi]
         if self.usun_dane:
-            cele += [u.dane]
+            cele.append(u.dane)
         with contextlib.suppress(OSError):
             cele += [Path(e.path) for e in os.scandir(u.root) if e.name.startswith(".doctor-")]
-        for cel in cele:
+        # Odłącz polecenie dopiero po dużych katalogach. Na wypadek Ctrl+C zachowaj dotąd również
+        # interpreter, kod, dziennik i znaczniki. Samo istnienie katalogu danych nigdy nie uprawnia do usuwania.
+        for cel in [*cele, u.program, u.root / "bin", u.stan]:
+            if cel == u.program:
+                self._cofnij({"plik", "blok-rc", "path-uzytkownika", "katalog"})
             if not os.path.lexists(cel):
                 continue
             bledy: list[str] = []
@@ -1359,7 +1371,12 @@ def odinstaluj(u: Uklad, ot: Otoczenie | None = None, *, wszystko: bool = False,
         try:
             kod = przebieg.uruchom()
         except KeyboardInterrupt:
-            przebieg.log("Odinstalowanie przerwano. Uruchom jarvo uninstall jeszcze raz, żeby dokończyć.")
+            if not przebieg.rozpoczeto:
+                przebieg.log("Anulowano: niczego nie zmieniłem.")
+            elif (u.program / "current.json").is_file():
+                przebieg.log("Odinstalowanie przerwano. Uruchom jarvo uninstall jeszcze raz, żeby dokończyć.")
+            else:
+                przebieg.log(f"Odinstalowanie przerwano podczas usuwania programu. Sprawdź pozostałe pliki w {u.root}.")
             raise
         except BladOdinstalowania as e:
             kod = przebieg._koniec("odmowa", f"BŁĄD: {e}", kod=1)

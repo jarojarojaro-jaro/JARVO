@@ -2309,7 +2309,7 @@ def test_ctrl_c_przy_sprzataniu_mowi_ze_jarvo_dziala(tmp_path, monkeypatch):
 @pytest.mark.skipif(WINDOWS, reason="POSIX: potomek programu")
 def test_krotkie_polecenie_instalatora_po_limicie_konczy_tez_potomkow(tmp_path):
     znak = tmp_path / "zyje"
-    with pytest.raises(OSError):
+    with pytest.raises(instalator.proces.LimitCzasu, match=r"sh: brak końca po 0\.6 s"):
         instalator._uruchom(["/bin/sh", "-c", f"(while :; do i=$((i+1)); echo $i > {znak}; sleep 0.05; done) & wait"], 0.6)
     przed = znak.read_text()
     time.sleep(0.4)

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from jarvo import proces
+from jarvo import angielski, odinstalowanie, proces
 
 REPO = Path(__file__).resolve().parents[1]
 POSIX = pytest.mark.skipif(os.name == "nt", reason="sygnały POSIX")
@@ -92,12 +92,15 @@ def test_uparty_program_ginie_po_czasie_z_zegara(drzewo, monkeypatch):
 
 
 @POSIX
-def test_uparty_potomek_po_koncu_programu_dostaje_pol_sekundy(drzewo):
-    """Program posłuchał SIGTERM, jego potomek nie: czekamy na niego pół sekundy, a nie cały CZAS_KONCA."""
+def test_uparty_potomek_po_koncu_programu_dostaje_pol_sekundy(drzewo, monkeypatch):
+    """Program posłuchał SIGTERM, jego potomek nie: liczy się zegar także przy wolniejszym budzeniu."""
+    drzemka = time.sleep
+    monkeypatch.setattr(proces.time, "sleep", lambda s: drzemka(s + 0.14))
     start = time.monotonic()
     with pytest.raises(proces.LimitCzasu):
         proces.strumien(_argv(drzewo, "uparty-potomek"), lambda _t: None, limit=1.0)
     assert time.monotonic() - start < 1.0 + proces.CZAS_KONCA - 1.0
+    monkeypatch.undo()
     assert _zywi(drzewo) == []
 
 
@@ -190,6 +193,29 @@ def test_proces_w_tle_trzymajacy_wyjscie_nie_wstrzymuje(monkeypatch):
     assert time.monotonic() - start < 15
 
 
+def test_piszacy_potomek_nie_przedluza_zakonczonej_instalacji(monkeypatch):
+    monkeypatch.setattr(proces, "TAKT", 0.2)
+    monkeypatch.setattr(proces, "RESZTKI_S", 0.2)
+    potomek = "import time\nfor _ in range(90):\n print('praca w tle', flush=True); time.sleep(.025)"
+    kod = ("import sys, subprocess; print('gotowe', flush=True); "
+           f"subprocess.Popen([sys.executable, '-c', {potomek!r}]); sys.exit(7)")
+    linie = []
+    assert proces.strumien([sys.executable, "-c", kod], linie.append, limit=1.8) == 7
+    assert linie[0] == "gotowe" and "praca w tle" in linie
+
+
+def test_program_w_opisie_limitu_i_dokladny_czas_w_obu_jezykach():
+    for sekundy, opis in ((120, "2 min"), (150, "150 s"), (179, "179 s")):
+        blad = str(proces.LimitCzasu("jarvo doctor", sekundy))
+        assert blad == f"jarvo doctor: brak końca po {opis}"
+        assert angielski.na_ekran(blad) == f"jarvo doctor didn't finish within {opis}"
+    argv = [sys.executable, "-c", "import time; time.sleep(20)"]
+    komunikaty = []
+    assert odinstalowanie.strumien(argv, log=komunikaty.append, env=os.environ, cwd=None, czas=0.25) == 124
+    kod, opis = odinstalowanie.przechwyc(argv, env=os.environ, cwd=None, czas=0.25)
+    assert kod == 124 and komunikaty == [opis] and Path(sys.executable).name in opis and "0.25 s" in opis
+
+
 def test_wyjscie_kod_cisza_i_brak_programu(tmp_path):
     linie, cisze = [], []
     kod = proces.strumien([sys.executable, "-c", "import time, sys; print('zażółć', flush=True); time.sleep(0.65); "
@@ -212,8 +238,9 @@ def test_duze_wyjscie_nie_blokuje_i_poza_glownym_watkiem():
     assert len(wynik[0].stdout) == len(wynik[0].stderr) == 300_000
 
 
-@pytest.mark.linux_only
-def test_czekanie_nie_zajmuje_procesora():
+@pytest.mark.parametrize("strumien", [False, True])
+def test_czekanie_nie_zajmuje_procesora(strumien):
+    argv = [sys.executable, "-c", "import time; time.sleep(2)"]
     start = time.process_time()
-    assert proces.strumien([sys.executable, "-c", "import time; time.sleep(2)"], lambda _t: None, limit=30) == 0
-    assert time.process_time() - start < 0.2
+    kod = proces.strumien(argv, lambda _t: None, limit=30) if strumien else proces.przechwyc(argv, limit=30).returncode
+    assert kod == 0 and time.process_time() - start < 0.2

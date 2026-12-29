@@ -2540,9 +2540,11 @@ def test_odinstalowanie_ctrl_c_przy_pytaniu_i_w_polowie(tmp_path, dom, monkeypat
     def ctrl_c(*_a, **_kw):
         raise KeyboardInterrupt
     przed = sorted(tmp_path.rglob("*"))
+    komunikaty = []
     with pytest.raises(KeyboardInterrupt):
-        _odinstaluj(u, ot, _zaplecze(terminal=lambda: True, pytaj=ctrl_c))
+        odinstalowanie.odinstaluj(u, ot, log=komunikaty.append, zaplecze=_zaplecze(terminal=lambda: True, pytaj=ctrl_c))
     assert sorted(tmp_path.rglob("*")) == przed
+    assert komunikaty[-1] == "Anulowano: niczego nie zmieniłem."
     prawdziwe, skasowane, log = odinstalowanie.usun_drzewo, [], []
 
     def usun(p, *a, **kw):
@@ -2558,6 +2560,43 @@ def test_odinstalowanie_ctrl_c_przy_pytaniu_i_w_polowie(tmp_path, dom, monkeypat
     assert "Uruchom jarvo uninstall jeszcze raz" in log[-1]
     kod, raport, log2 = _odinstaluj(u, ot, _zaplecze(), tak=True)
     assert kod == 0 and raport["wynik"] == "odinstalowane" and not u.program.exists(), log2
+
+
+@pytest.mark.parametrize("czesc", ["cache", "dane"])
+def test_przerwanie_odinstalowania_zostawia_polecenie_i_wymaga_nowej_zgody(tmp_path, dom, monkeypatch, czesc):
+    rejestr = Rejestr()
+    u = _do_odinstalowania(tmp_path, dom, rejestr)
+    ot = _ot(tmp_path, moduly={"nadzorca": Nadzorca(), "autostart": Autostart()}, rejestr=rejestr)
+    cel = getattr(u, czesc)
+    usun = odinstalowanie.usun_drzewo
+
+    def przerwij(p, *args, **kw):
+        if p == cel:
+            raise KeyboardInterrupt
+        return usun(p, *args, **kw)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(odinstalowanie, "usun_drzewo", przerwij)
+        with pytest.raises(KeyboardInterrupt):
+            _odinstaluj(u, ot, _zaplecze(), tak=True, wszystko=True)
+    assert (dom / ".local/bin/jarvo").is_file() and (u.root / "bin/jarvo.cmd").is_file()
+    assert odinstalowanie.zainstalowane(u) and (u.program / "current.json").is_file()
+    assert (u.dane / "config.yaml").is_file()
+    kod, raport, _ = _odinstaluj(u, ot, _zaplecze(terminal=lambda: True), wszystko=True)
+    assert kod == 0 and raport["wynik"] == "anulowane" and (u.dane / "config.yaml").is_file()
+    kod, raport, log = _odinstaluj(u, ot, _zaplecze(), tak=True, wszystko=czesc == "dane")
+    assert kod == 0 and not u.cache.exists() and not u.program.exists(), log
+    assert (u.dane / "config.yaml").is_file() == (czesc == "cache")
+
+
+def test_doctor_po_limicie_wskazuje_program_i_dokladny_czas(tmp_path, monkeypatch):
+    u, app = _instalacja(tmp_path)
+    log = []
+    monkeypatch.setattr(aktualizacja, "CZAS_DOCTORA", 150)
+    z = _zaplecze(przechwyc=lambda *_a, **_kw: (124, ""))
+    a = aktualizacja._Aktualizacja(u, _ot(tmp_path), z, log.append, ref=None, tylko_sprawdz=False, magazyn=lambda _u: None)
+    assert a._doctor(app, "po aktualizacji") is None
+    assert log[-1].strip() == "jarvo doctor: brak końca po 150 s"
 
 
 @pytest.mark.skipif(WINDOWS or getattr(os, "geteuid", lambda: 1)() == 0, reason="prawa pliku nie dotyczą roota i Windows")

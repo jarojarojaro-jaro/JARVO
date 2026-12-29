@@ -516,6 +516,8 @@ TEKSTY: tuple[tuple[str, str], ...] = (
     ("Jarvo: odinstalowanie z {} (dane zostają)", "Uninstalling Jarvo from {0} (the data stays)"),
     ("Odinstalowanie przerwano. Uruchom jarvo uninstall jeszcze raz, żeby dokończyć.",
      "The uninstallation was interrupted. Run jarvo uninstall again to finish it."),
+    ("Odinstalowanie przerwano podczas usuwania programu. Sprawdź pozostałe pliki w {}.",
+     "Uninstallation was interrupted while removing the program. Check the remaining files in {=0}."),
     ("[Zatrzymanie serwisu]", "[Stopping the service]"), ("[Procesy Jarva]", "[Jarvo's processes]"),
     ("[Dziennik zmian hosta]", "[Changes on this computer]"), ("[Wpis w „Aplikacje”]", "[Entry in Apps]"),
     ("[Klucz GitHuba]", "[GitHub key]"), ("[Pliki]", "[Files]"),
