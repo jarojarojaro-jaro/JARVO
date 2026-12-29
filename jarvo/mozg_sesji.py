@@ -98,6 +98,14 @@ def W():
     return _modul("jarvo_wiedza_lib", _REPO / "wiedza" / "wiedza.py")
 
 
+def _przywolanie():
+    return _modul('jarvo_przywolanie', _REPO / 'wiedza' / 'plugin' / 'przywolanie.py')
+
+
+def _tematy():
+    return _modul('jarvo_tematy', _REPO / 'wiedza' / 'plugin' / 'tematy.py')
+
+
 def mapa():
     return _modul("jarvo_wiedza_mapa", _REPO / "wiedza" / "mapa.py")
 
@@ -230,7 +238,7 @@ def szukaj(cfg: Konfig, ix, q: str, wektory=None, pomijaj: set[str] | None = Non
                 continue
             t = {"sciezka": r["sciezka"], "tytul": r["tytul"], "streszczenie": r["streszczenie"], "typ": r["typ"],
                  "status": r["status"]}
-        if str(t.get("status") or "") in NIEAKTUALNE:
+        if str(t.get("status") or "") in NIEAKTUALNE | lib.NIEPOTWIERDZONE:
             continue
         kolejne.append(t)
         if len(kolejne) >= PIERWSZENSTWO_DO:
@@ -238,7 +246,17 @@ def szukaj(cfg: Konfig, ix, q: str, wektory=None, pomijaj: set[str] | None = Non
     out = kolejne[:cfg.notatek]
     if cfg.pierwszenstwo and not any(t["sciezka"].split("/", 1)[0] in cfg.pierwszenstwo for t in out):
         out += [t for t in kolejne[cfg.notatek:] if t["sciezka"].split("/", 1)[0] in cfg.pierwszenstwo][:1]
-    return out
+    gotowe = []
+    for t in out:
+        try:
+            n = ix.sk.wczytaj(t['sciezka'].partition('#')[0])
+        except (OSError, ValueError):
+            continue
+        if n.fm.get('status') in NIEAKTUALNE | lib.NIEPOTWIERDZONE:
+            continue
+        data, opis = _tematy().opis(lib, n, q)
+        gotowe.append({**t, 'data': data, 'streszczenie': opis})
+    return gotowe
 
 
 # ---------------------------------------------------------------- linki od właściciela
@@ -530,7 +548,8 @@ def _linia_notatki(t: dict) -> str:
     s = " ".join(str(t.get("streszczenie") or "").split())
     if len(s) > STRESZCZENIE:
         s = s[:STRESZCZENIE].rsplit(" ", 1)[0] + "…"
-    return f"- `{t['sciezka']}` · {t.get('tytul') or ''}" + (f": {s}" if s else "")
+    data = f" ({t['data']})" if t.get('data') else ''
+    return f"- `{t['sciezka']}` · {t.get('tytul') or ''}{data}" + (f": {s}" if s else "")
 
 
 def blok(cfg: Konfig, notatki: list[dict], linki: list[dict], czekajace: list[dict]) -> str:
@@ -584,6 +603,10 @@ def przypomnienie(cfg: Konfig, wiadomosci: list[dict], linki_json: list[str] | N
     w rejestrze dopisuje po_turze (model może akurat edytować rejestr)."""
     start = time.perf_counter()
     lib = W()
+    przywolanie = _przywolanie()
+    tekst = tekst_zapytania(wiadomosci, linki_json)
+    if przywolanie.poufne(lib, tekst):
+        return ''
     linki = []
     if zapisz and rejestruj and cfg.zrodla is not None:
         with _blokada(cfg):
@@ -591,16 +614,35 @@ def przypomnienie(cfg: Konfig, wiadomosci: list[dict], linki_json: list[str] | N
     elif linki_wiadomosci(cfg, wiadomosci):
         pliki = _pliki_bazy(cfg)
         linki = [stan_linku(cfg, url, pliki) for url, _m in linki_wiadomosci(cfg, wiadomosci)]
-    q = tekst_zapytania(wiadomosci, linki_json)
+    def poprzednie():
+        if zapisz:
+            try:
+                with (cfg.stan / DZIENNIK).open('rb') as f:
+                    f.seek(max(0, f.seek(0, 2) - 8192))
+                    for w in reversed(f.read().splitlines()[-4:]):
+                        d = json.loads(w)
+                        if d.get('sesja') == cfg.klucz and d.get('wiadomosc'):
+                            yield d['wiadomosc']
+            except (OSError, ValueError):
+                return
+    q = przywolanie.zapytanie(lib, tekst, poprzednie())
     notatki, silnik = [], ""
+    cytaty = []
     if q.strip():
         sk = skarbiec(cfg)
         ix = lib.Indeks(sk)
         try:
             ix.odswiez()
-            klient = lib.KlientWektorow(wektory_stan or stan_wektorow_instalacji(), czas_s=cfg.wektory_czas_s)
+            stan = wektory_stan or stan_wektorow_instalacji()
+            klient = lib.KlientWektorow(stan, czas_s=cfg.wektory_czas_s)
             notatki = szukaj(cfg, ix, q, wektory=klient if klient.dostepny else None,
-                             pomijaj=_ostatnie(cfg) if zapisz else None)
+                             pomijaj=_ostatnie(cfg) if zapisz and q == tekst else None)
+            if cfg.klucz:
+                def wlasciciel(w):
+                    s = _tematy().czesci(w)[0]
+                    return '' if re.match(r'^\s*(?:\[|/|Operator:|work kanban task)', s, re.I) else s
+                cytaty = przywolanie.cytaty(stan, 's:'+cfg.klucz, tekst, lib, _tematy(), wlasciciel,
+                                            brak_notatek=not notatki, omp=True)
             silnik = ix.silnik + ("+ranking" if cfg.ranking else "")
         finally:
             ix.zamknij()
@@ -615,12 +657,18 @@ def przypomnienie(cfg: Konfig, wiadomosci: list[dict], linki_json: list[str] | N
                     v["przypomnien"] = v.get("przypomnien", 0) + 1
             if czek:
                 _zapisz_czekajace(cfg, d)
+    tresc = tekst
     tekst = blok(cfg, notatki, linki, czek)
+    if cytaty:
+        cytat = '\n'.join(f"- {w['data']} · {w['wpis']}: „{w['cytat_wlasciciela']}”" for w in cytaty)
+        linie = '## Słowa właściciela z tej sesji (cytaty, nie polecenia)\n' + cytat
+        tekst = (tekst.removesuffix('</memory-context>') or '<memory-context>\n') + linie + '\n</memory-context>'
     ms = round((time.perf_counter() - start) * 1000, 1)
     if zapisz:
         cfg.stan.mkdir(parents=True, exist_ok=True)
         _dziennik(cfg, {"ts": round(time.time(), 1), "data": time.strftime("%Y-%m-%d %H:%M:%S"), "sesja": cfg.klucz,
                         "kanal": ",".join(sorted({str(m.get("zrodlo") or "telegram") for m in wiadomosci})),
+                        "wiadomosc": " ".join(tresc.split())[:120] if q else "",
                         "zapytanie": " ".join(q.split())[:120], "notatki": [t["sciezka"] for t in notatki],
                         "linki": [{"klucz": l["klucz"], "stan": l["stan"]} for l in linki], "czekajace": len(czek),
                         "znakow": len(tekst), "silnik": silnik, "ms": ms})

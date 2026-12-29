@@ -100,6 +100,18 @@ def test_nieaktualna_nie_wraca(tmp_path, wiki):
     assert sciezki and "decyzje/2026-10-16-bez-lokalnego-gpu" not in sciezki
 
 
+def test_nawiazanie_uwzglednia_tylko_baze_wlasnej_sesji(tmp_path, wiki):
+    cfg = cfg_z(tmp_path, wiki)
+    notatka(wiki, 'tematy/dostawa', 'Dostawa', 'Termin nadania 3 dni.', typ='temat')
+    M.przypomnienie(cfg, [{'tekst': 'Jak wypada inkling MoE?'}])
+    assert 'llm/inkling-2-mini' in M.przypomnienie(cfg, [{'tekst':'Same as above'}])
+    assert not M.przypomnienie(cfg, [{'tekst':'Thanks!'}])
+    assert not M.przypomnienie(cfg, [{'tekst':'Hasło to fota193.'}])
+    assert 'fota193' not in (cfg.stan / M.DZIENNIK).read_text()
+    cfg.klucz = 'inna'
+    assert 'llm/inkling-2-mini' not in M.przypomnienie(cfg, [{'tekst':'To nadal nie działa'}])
+
+
 def test_klucz_linku():
     assert M.klucz_linku("https://x.com/HealthRanger/status/2123863744849580353?a=Rahe&s=52") == "status/2123863744849580353"
     assert M.klucz_linku("https://twitter.com/healthranger/status/2123863744849580353") == "status/2123863744849580353"

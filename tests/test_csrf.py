@@ -339,6 +339,9 @@ def test_szkic_przyspiesza_tylko_identyczne_pytanie_i_mozna_go_wycofac(tmp_path,
         assert zanotowane == [pytanie, pytanie + " jutro", pytanie]
         assert szkic(4, "x" * 4097).status_code == 400
         assert szkic(5, "/model text here").is_success and len(zanotowane) == 3
+        for i, prywatne in enumerate(("Password is 9myPass", "Moje hasło to 12test", "thanks very much", "Dzięki bardzo!"), 6):
+            assert szkic(i, prywatne).is_success
+        assert zanotowane == [pytanie, pytanie + " jutro", pytanie]
         assert not api.PANEL.sk.root.exists()
 
 

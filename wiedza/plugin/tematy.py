@@ -1,7 +1,9 @@
 """Główne tematy. Aktualny stan w Markdown, wcześniejsze wypowiedzi wyłącznie w źródłach."""
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
+import json
 import re
 
 
@@ -10,7 +12,7 @@ SEKCJE = {
     'plan': ('Plan', 'Plan'), 'lekcja': ('Lekcje', 'Lessons'), 'otwarte': ('Otwarte pytania', 'Open questions'),
     'linki': ('Powiązane', 'Related'), 'dziennik': ('Dziennik', 'History'),
 }
-COFNIECIE = re.compile(r"\b(cofam|wycofuję|wycofuje|odwołuję|odwoluje|anuluję|anuluje|revoke|retract|withdraw|cancel that|take (?:it|that) back|undo that)\b", re.I)
+COFNIECIE = re.compile(r"\b(cofam|wycofuję|wycofuje|odwołuję|odwoluje|anuluję|anuluje|jednak nie(?=[.! ]*$)|revoke|retract|withdraw|cancel that|take (?:it|that) back|undo that|on second thought,? no(?=[.! ]*$))\b", re.I)
 ZGODA = re.compile(r"(?:tak|zgadzam się|rób tak|działaj|yes|agreed|let['’]s do it|go ahead|ok go)[.! ]*", re.I)
 PROPOZYCJA = re.compile(r"\b(proponuję|proponuje|zgoda|może ustalimy|i (?:suggest|propose)|shall we|how about|agreed)\b", re.I)
 DECYZJA = re.compile(r"\b(ustalam[y]?|ustalmy|decyzja|postanawiam|od (?:teraz|dziś|dzisiaj)|jednak|zmieniam[y]?|"
@@ -22,6 +24,9 @@ WARUNEK = re.compile(r"\b(?:wcześniej|wyprzedzeni\w*|najpóźniej|minimum|co na
 PROSBA = re.compile(r"^(?:(?:proszę|please|can you|could you)[, ]+)?(?:napisz|wyślij|przetłumacz|zacytuj|sprawdź|powiedz|przygotuj|czy|"
                     r"write|send|draft|translate|quote|check|tell|what|when|how|do you|is it)\b", re.I)
 NAZWA = re.compile(r"^(?:(?:załóż|zróbmy|utwórz) (?:główny )?temat|(?:make|create|start) (?:a )?(?:main )?topic)[: ]+([^,.:;\n]+)", re.I)
+POLACZ = re.compile(r"^(?:połącz|polacz|merge|combine) (?:tematy? |topics? )?(.{1,70}?) (?:z|ze|with|into) (.{1,70}?)[.! ]*$", re.I)
+_POLA = ('czas_decyzji', 'cytat_wlasciciela', 'propozycja', 'wycofana', 'zrodlo', 'przedmiot')
+_ZRODLO = re.compile(r'zrodla/decyzje/\d{4}-\d\d-\d\d-[\da-f]{20}')
 
 
 def angielski(sk):
@@ -54,7 +59,8 @@ def czesci(tekst):
 
 def stwierdzenie(tekst):
     return bool(tekst and len(tekst) <= 1200 and '?' not in tekst and not PROSBA.match(tekst)
-                and not re.match(r'^(?:[„“"«>]|(?:agent|assistant|jarvo|operator)\s*:|(?:nie cofam|do not cancel|don’t cancel)\b)', tekst, re.I))
+                and not re.match(r'^(?:[„“"«>/]|(?:agent|assistant|jarvo|operator)\s*:)', tekst, re.I)
+                and not re.search(r"\b(?:nie (?:cofam|wycofuję|odwołuję|anuluję)|(?:do not|don['’]t) (?:cancel|withdraw|revoke|retract|undo))\b", tekst, re.I))
 
 
 def rdzenie(lib, tekst):
@@ -72,27 +78,49 @@ def sciezki(sk, marka):
             yield sk.rel(p)
 
 
+def _cel(sk, marka, rel):
+    """Przekierowanie zostaje przy starym pliku, razem z oryginalnym dziennikiem."""
+    widziane = set()
+    while rel not in widziane and rel.rpartition('/')[0] == katalog(marka) and sk.rel(sk.plik(rel)) == rel:
+        widziane.add(rel)
+        n = sk.wczytaj(rel)
+        if n.typ != 'temat' or n.fm.get('marka', '') != marka:
+            return ''
+        if not n.fm.get('polaczono_z'):
+            return rel
+        rel = n.fm['polaczono_z']
+    return ''
+
+
 def znajdz(lib, sk, marka, tekst):
     """Nie zgaduj przy dwóch pasujących nazwach ani na podstawie samej liczby."""
     slowa = rdzenie(lib, tekst)
     trafienia = []
     for rel in sciezki(sk, marka):
-        klucz = rdzenie(lib, rel.rsplit('/', 1)[1])
-        if klucz and klucz <= slowa:
-            trafienia.append((len(klucz), rel))
+        nazwa = rel.rsplit('/', 1)[1]
+        klucz = rdzenie(lib, nazwa)
+        if (klucz and klucz <= slowa) or (not klucz and nazwa.casefold() in tekst.casefold().split()):
+            try:
+                cel = _cel(sk, marka, rel)
+            except (OSError, ValueError):
+                continue
+            if cel:
+                trafienia.append((len(klucz), cel))
     trafienia.sort(reverse=True)
-    if trafienia and (len(trafienia) == 1 or trafienia[0][0] > trafienia[1][0]):
+    if trafienia and not any(w == trafienia[0][0] and cel != trafienia[0][1] for w, cel in trafienia[1:]):
         return trafienia[0][1]
     return ''
 
 
 def spis(sk, marka):
-    linie, ile = [], 0
+    linie = []
     for rel in sciezki(sk, marka):
-        ile += len(rel) + 5
-        if ile > 1850:
-            break
-        linie.append(f'- `{rel}`')
+        try:
+            n = sk.wczytaj(rel)
+        except (OSError, ValueError):
+            continue
+        if n.typ == 'temat' and n.fm.get('status') not in ('przestarzala', 'wycofana', 'sprzeczna', 'do-sprawdzenia'):
+            linie.append(f'- `{rel}`')
     if not linie:
         return ''
     tytul = 'Main topics (check current decisions before use)' if angielski(sk) else 'Główne tematy właściciela (sprawdź aktualne decyzje)'
@@ -120,7 +148,97 @@ def _sekcje(n):
     return sekcje
 
 
-def zapisz(lib, sk, marka, agent, sid, czas, tytul, tekst, *, sekcja='decyzja', propozycja='', powiazane=()):
+def _reguly(n):
+    """Jawnie potwierdzone wypowiedzi, nie dowolne wiersze z sekcji decyzji Native."""
+    if not n or not n.fm.get('czas_decyzji'):
+        return []
+    wynik = [{k: n.fm.get(k) for k in _POLA}]
+    for zapis in n.fm.get('inne_decyzje', ()):
+        czas, zrodlo, wycofana, cytat, propozycja, przedmiot = json.loads(zapis)
+        if not _ZRODLO.fullmatch(zrodlo) or not isinstance(wycofana, bool):
+            raise ValueError('Nieprawidłowe źródło decyzji')
+        wynik.append(dict(czas_decyzji=czas, cytat_wlasciciela=cytat, propozycja=propozycja,
+                          wycofana=wycofana, zrodlo=zrodlo, przedmiot=przedmiot))
+    return wynik
+
+
+def _wpis(r, en):
+    cytat = r['cytat_wlasciciela']
+    s = f'Owner: “{cytat}”' if en else f'Właściciel: „{cytat}”'
+    if r['propozycja']:
+        s += (' · Agent’s proposal: ' if en else ' · Propozycja agenta: ') + r['propozycja']
+    if r['wycofana']:
+        s = ('Withdrawn, no decision in force. ' if en else 'Wycofano, brak obowiązującej decyzji. ') + s
+    return s
+
+
+def _przedmiot(lib, tytul, tekst):
+    """Używaj słów właściciela, nie klucza wymyślonego przez model. Sama liczba nie identyfikuje reguły."""
+    tekst = NAZWA.sub('', tekst)
+    tekst = re.sub(rf'(?<!\w){re.escape(tytul)}(?!\w)', ' ', tekst, flags=re.I)
+    tekst = DECYZJA.sub('', COFNIECIE.sub('', tekst))
+    tekst = re.sub(r'\b(?:wcześniej|minimum|dni|dzień|zamawiamy|godzin\w*|tygodni\w*|days?|hours?|weeks?|'
+                   r'notice|in advance|earlier|takes?|orders?|needs?|proponuję|zgoda|suggest|agreed|obowiązuje|'
+                   r'jednak|zmień|zmieniam|poprzedni\w*|dotycząc\w*|teraz|reguł\w*|zasad\w*|rule|previous|that)\b', ' ', tekst, flags=re.I)
+    tekst = re.split(r'\s*[:=]\s*|\d+', tekst.strip(' ,.:;!'), maxsplit=1)[0]
+    return {w for w in re.findall(r'\w+', lib.bez_ogonkow(tekst.lower()))
+            if len(w) > 2 and w not in lib.STOPSLOWA and w not in {'the', 'our', 'from', 'this', 'that', 'about', 'ustalam', 'ciagu'}}
+
+
+def _cel_decyzji(lib, tytul, reguly, tresc, cofa, ostatnia):
+    klucz = _przedmiot(lib, tytul, tresc)
+    pasuja = []
+    for r in reguly:
+        stary = set(r['przedmiot'].split())
+        if stary == klucz:
+            pasuja.append(r)
+    if len(pasuja) == 1 and (klucz or not cofa):
+        return pasuja[0]
+    if cofa or (not klucz and re.match(r'^(?:jednak|zmieniam|make it|instead|change of plan)\b', tresc, re.I)):
+        if not klucz and ostatnia:
+            for r in reguly:
+                if r['zrodlo'] == ostatnia:
+                    return r
+        elif len(reguly) == 1 and not klucz:
+            return reguly[0]
+        raise ValueError('Wskaż jedną aktualną decyzję / Identify one current decision')
+    if pasuja:
+        raise ValueError('Niejednoznaczna zmiana / Ambiguous change')
+    return None
+
+
+def _ustaw_reguly(fm, sekcje, reguly, en):
+    if not reguly:
+        return
+    reguly.sort(key=lambda r: (r['czas_decyzji'], r['zrodlo']), reverse=True)
+    fm.update(reguly[0])
+    fm['inne_decyzje'] = [json.dumps([r['czas_decyzji'], r['zrodlo'], r['wycofana'], r['cytat_wlasciciela'],
+                                       r['propozycja'], r['przedmiot']], ensure_ascii=False) for r in reguly[1:]]
+    sekcje['decyzja'] = [f"- {r['czas_decyzji']} · {_wpis(r, en)} ([[{r['zrodlo']}|↗]])" for r in reguly]
+
+
+def _odswiez_stan(sekcje, dzis):
+    od = (dt.date.fromisoformat(dzis) - dt.timedelta(days=30)).isoformat()
+    stan = []
+    for w in sorted(sekcje['stan'], reverse=True):
+        if len(stan) < 5 and re.match(r'^- \d{4}-\d\d-\d\d\b', w) and od <= w[2:12] <= dzis:
+            stan.append(w)
+        elif w not in sekcje['dziennik']:
+            sekcje['dziennik'].append(w)
+    sekcje['stan'] = stan
+
+
+def _tresc(tytul, sekcje, en):
+    opis = (sekcje['stan'] or sekcje['decyzja'] or [tytul])[0].removeprefix('- ')
+    body = [f'# {tytul}', f'**{opis}**']
+    for k, nazwy in SEKCJE.items():
+        body.append('\n'.join([f'## {nazwy[en]}', *sekcje[k]]))
+    if 'inne' in sekcje:
+        body.append('\n'.join(sekcje['inne']))
+    return '\n\n'.join(body) + '\n'
+
+
+def zapisz(lib, sk, marka, agent, sid, czas, tytul, tekst, *, sekcja='decyzja', propozycja='', powiazane=(), ostatnia=''):
     """Jedna publikacja na turę. Blokada obejmuje odczyt i podmianę, nie wywołanie modelu."""
     tytul = ' '.join(tytul.split())[:70]
     tekst = tekst.strip()
@@ -131,11 +249,15 @@ def zapisz(lib, sk, marka, agent, sid, czas, tytul, tekst, *, sekcja='decyzja', 
         raise ValueError('Temat poza zakresem')
     en = angielski(sk)
     data = czas[:10]
-    klucz = hashlib.sha256(f'{rel}\n{agent}\n{sid}\n{czas}\n{sekcja}\n{tekst}\n{propozycja}'.encode()).hexdigest()[:20]
-    zrodlo = f'zrodla/decyzje/{data}-{klucz}'
     with lib.zamek_pliku(sk.stan / 'wiedza-tematy.lock') as wzieta:
         if not wzieta:
             raise TimeoutError('Trwa aktualizacja tematu')
+        if sk.istnieje(rel):
+            rel = _cel(sk, marka, rel)
+            if not rel:
+                raise ValueError('Nieprawidłowy temat / Invalid topic')
+        klucz = hashlib.sha256(f'{rel}\n{agent}\n{sid}\n{czas}\n{sekcja}\n{tekst}\n{propozycja}'.encode()).hexdigest()[:20]
+        zrodlo = f'zrodla/decyzje/{data}-{klucz}'
         n = sk.wczytaj(rel) if sk.istnieje(rel) else None
         if n and (n.typ != 'temat' or n.fm.get('marka', '') != marka):
             raise ValueError('Pod tą nazwą istnieje inny rodzaj notatki')
@@ -146,47 +268,86 @@ def zapisz(lib, sk, marka, agent, sid, czas, tytul, tekst, *, sekcja='decyzja', 
         cytat = tekst.replace('\n', ' ')
         decyzja = sekcja == 'decyzja'
         cofniecie = decyzja and bool(COFNIECIE.search(tekst))
-        kto = 'Owner' if en else 'Właściciel'
-        wpis = f'{kto}: “{cytat}”' if en else f'{kto}: „{cytat}”'
-        if propozycja:
-            wpis += (' · Agent’s proposal: ' if en else ' · Propozycja agenta: ') + propozycja.replace('\n', ' ')
-        if cofniecie:
-            wpis = ('Withdrawn, no decision in force. ' if en else 'Wycofano, brak obowiązującej decyzji. ') + wpis
+        reguly = _reguly(n)
+        for r in reguly:
+            if r.get('przedmiot') is None:
+                r['przedmiot'] = ' '.join(sorted(_przedmiot(lib, tytul, r['propozycja'] or r['cytat_wlasciciela'])))
+        nowa = dict(czas_decyzji=czas, cytat_wlasciciela=cytat, propozycja=propozycja.replace('\n', ' '),
+                    wycofana=cofniecie, zrodlo=zrodlo)
+        wpis = _wpis(nowa, en)
+        historia = f'- [[{zrodlo}|{czas}]]'
+        if historia in sekcje['dziennik']:
+            return {'temat': rel, 'zrodlo': zrodlo}
+        if decyzja:
+            cel = _cel_decyzji(lib, tytul, reguly, propozycja or tekst, cofniecie, ostatnia)
+            if not reguly and sekcje['decyzja']:
+                sekcje['dziennik'].extend(sekcje['decyzja'])
+            nowa['przedmiot'] = cel['przedmiot'] if cel else ' '.join(sorted(_przedmiot(lib, tytul, propozycja or tekst)))
+            if cel is None or (czas, zrodlo) > (cel['czas_decyzji'], cel['zrodlo']):
+                if cel:
+                    reguly.remove(cel)
+                reguly.append(nowa)
         if sk.rel(sk.plik(zrodlo)) != zrodlo:
             raise ValueError('Źródło poza zakresem')
         if not sk.istnieje(zrodlo):
             pola = {'typ': 'zrodlo', 'utworzono': data, 'zmieniono': data, 'status': 'aktualna', 'agent': agent,
                     'marka': marka, 'zrodlo': f'{sid} · {czas}', 'temat': rel, 'sekcja': sekcja}
             sk.zapisz_plik(zrodlo, lib.sklej(pola, f'# {tytul}\n\n{czas} · {wpis}\n\n[[{rel}]]\n'))
-        historia = f'- [[{zrodlo}|{czas}]]'
-        if historia not in sekcje['dziennik']:
-            sekcje['dziennik'].insert(0, historia)
-            if decyzja and czas >= str(fm.get('czas_decyzji', '')):
-                # Starszy format łączył kilka decyzji w sekcji, bez osobnego źródła na wpis.
-                if not fm.get('czas_decyzji') and sekcje['decyzja']:
-                    sekcje['dziennik'].extend(sekcje['decyzja'])
-                fm.update(czas_decyzji=czas, cytat_wlasciciela=cytat, propozycja=propozycja, wycofana=cofniecie, zrodlo=zrodlo)
-                sekcje['decyzja'] = [f'- {czas} · {wpis}']
-            elif not decyzja:
-                sekcje[sekcja].insert(0, f'- {czas} · {cytat}')
-                if sekcja == 'stan':
-                    del sekcje[sekcja][5:]
-            fm.setdefault('zrodlo', zrodlo)
-            fm['zmieniono'] = lib.dzis()
-            hub = lib.hub_marki(marka) if marka else 'tematy/_hub-tematy'
-            for cel in (hub, *powiazane):
-                link = f'- [[{cel}]]'
-                if cel != rel and link not in sekcje['linki'] and sk.istnieje(cel):
-                    sekcje['linki'].append(link)
-            opis = (sekcje['decyzja'] or sekcje['stan'] or [tytul])[0].removeprefix('- ')
-            body = [f'# {tytul}', f'**{opis}**']
-            for k, nazwy in SEKCJE.items():
-                body.append('\n'.join([f'## {nazwy[en]}', *sekcje[k]]))
-            if 'inne' in sekcje:
-                body.append('\n'.join(sekcje['inne']))
-            sk.zapisz_plik(rel, lib.sklej(fm, '\n\n'.join(body) + '\n'))
+        sekcje['dziennik'].insert(0, historia)
+        if not decyzja and sekcja != 'dziennik':
+            sekcje[sekcja].insert(0, f'- {czas} · {cytat}')
+        _ustaw_reguly(fm, sekcje, reguly, en)
+        _odswiez_stan(sekcje, lib.dzis())
+        fm.setdefault('zrodlo', zrodlo)
+        fm['zmieniono'] = lib.dzis()
+        hub = lib.hub_marki(marka) if marka else 'tematy/_hub-tematy'
+        for cel in (hub, *powiazane):
+            link = f'- [[{cel}]]'
+            if cel != rel and link not in sekcje['linki'] and sk.istnieje(cel):
+                sekcje['linki'].append(link)
+        sk.zapisz_plik(rel, lib.sklej(fm, _tresc(tytul, sekcje, en)))
         szkic = lib.zapisz_szkic(sk, 'temat', tytul, wpis, zrodlo, agent, skad=f'sesja {sid}, {czas}', marka=marka, temat=rel)
     return {'temat': rel, 'szkic': szkic, 'zrodlo': zrodlo}
+
+
+def polacz(lib, sk, marka, nazwy):
+    """Łączymy tylko tematy nazwane przez właściciela. Powtórzenie po przerwaniu jest bezpieczne."""
+    with lib.zamek_pliku(sk.stan / 'wiedza-tematy.lock') as wzieta:
+        if not wzieta:
+            raise TimeoutError('Trwa aktualizacja tematu')
+        a, b = [_cel(sk, marka, f'{katalog(marka)}/{lib.nazwa_pliku(s)}') for s in nazwy]
+        if not a or not b:
+            raise ValueError('Nie znaleziono obu tematów / Both topics are required')
+        if a == b:
+            return {'temat': b}
+        stary, cel = sk.wczytaj(a), sk.wczytaj(b)
+        if any(n.fm.get('status') in lib.NIEPOTWIERDZONE for n in (stary, cel)):
+            raise ValueError('Nieaktywny temat / Inactive topic')
+        sekcje = _sekcje(cel)
+        inne = _sekcje(stary)
+        for k, wiersze in inne.items():
+            dest = sekcje.setdefault(k, [])
+            dest.extend(x for x in wiersze if x not in dest)
+        link = f'- [[{a}]]'
+        if link not in sekcje['dziennik']:
+            sekcje['dziennik'].append(link)
+        fm = dict(cel.fm, zmieniono=lib.dzis())
+        reguly = {}
+        for n in (cel, stary):
+            if not n.fm.get('czas_decyzji'):
+                for x in _sekcje(n)['decyzja']:
+                    if x not in sekcje['dziennik']:
+                        sekcje['dziennik'].append(x)
+            for r in _reguly(n):
+                if r.get('przedmiot') is None:
+                    r['przedmiot'] = ' '.join(sorted(_przedmiot(lib, n.tytul, r['propozycja'] or r['cytat_wlasciciela'])))
+                reguly[r['zrodlo']] = r
+        en = angielski(sk)
+        _ustaw_reguly(fm, sekcje, list(reguly.values()), en)
+        _odswiez_stan(sekcje, lib.dzis())
+        sk.zapisz_plik(b, lib.sklej(fm, _tresc(cel.tytul, sekcje, en)))
+        sk.zapisz_plik(a, lib.sklej(dict(stary.fm, status='przestarzala', polaczono_z=b), stary.tresc))
+        return {'temat': b, 'polaczono': a}
 
 
 def w_pamieci(lib, sk, marka, pytanie, wyniki, folder=None):
@@ -212,11 +373,15 @@ def w_pamieci(lib, sk, marka, pytanie, wyniki, folder=None):
         if n.typ != 'temat' or n.fm.get('status') in lib.NIEPOTWIERDZONE or (marka and (
                 n.fm.get('marka') != marka or not n.sciezka.startswith(katalog(marka) + '/'))):
             continue
-        dane = dict(sciezka=rel, tytul=n.tytul, typ=n.typ, streszczenie=n.streszczenie, zmieniono=n.fm.get('zmieniono'))
+        try:
+            streszczenie = opis(lib, n, pytanie)[1]
+        except (ValueError, TypeError):
+            continue
+        dane = dict(sciezka=rel, tytul=n.tytul, typ=n.typ, streszczenie=streszczenie, zmieniono=n.fm.get('zmieniono'))
         nowe.append(dane)
         if n.fm.get('czas_decyzji'):
-            decyzje.append({**dane, 'tresc': opis(lib, n, pytanie)[1], **{k: n.fm.get(k) for k in
-                             ('czas_decyzji', 'cytat_wlasciciela', 'propozycja', 'wycofana', 'zrodlo')}})
+            for r in _wg_pytania(lib, n, pytanie):
+                decyzje.append({**dane, 'tresc': _wpis(r, angielski(sk)), **r})
             if klucz := rdzenie(lib, n.tytul):
                 klucze.append(klucz)
     if klucze:
@@ -228,14 +393,23 @@ def w_pamieci(lib, sk, marka, pytanie, wyniki, folder=None):
     return nowe + zwykle, decyzje
 
 
+def _wg_pytania(lib, n, pytanie):
+    slowa = rdzenie(lib, pytanie) - rdzenie(lib, n.tytul)
+    return sorted(_reguly(n), key=lambda r: len(slowa & rdzenie(lib, r['propozycja'] or r['cytat_wlasciciela'])),
+                  reverse=True)
+
+
 def opis(lib, n, pytanie):
     """Data źródła, nie edycji. Przy długiej notatce wybieramy zdanie z największą liczbą słów pytania."""
     daty = re.findall(r'\b\d{4}-\d{2}-\d{2}\b', str(n.fm.get('zrodlo') or ''))
     data = max(daty, default=str(n.fm.get('utworzono') or '')[:10])
     if n.typ == 'temat':
         sekcje = _sekcje(n)
-        aktualna = sekcje['decyzja'] if n.fm.get('czas_decyzji') else sekcje['stan']
-        tekst = aktualna[0].removeprefix('- ') if aktualna else n.streszczenie
+        reguly = _wg_pytania(lib, n, pytanie)
+        en = '## Decisions\n' in n.tresc
+        tekst = ' · '.join(f"{r['czas_decyzji']} · {_wpis(r, en)} [[{r['zrodlo']}]]" for r in reguly)
+        if not tekst:
+            tekst = sekcje['stan'][0].removeprefix('- ') if sekcje['stan'] else n.tytul
         for klucz in ('plan', 'lekcja', 'otwarte', 'stan'):
             if sekcje[klucz] and rdzenie(lib, pytanie) & rdzenie(lib, ' '.join(SEKCJE[klucz])):
                 tekst += ' · ' + sekcje[klucz][0].removeprefix('- ')

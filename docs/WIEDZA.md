@@ -14,9 +14,11 @@ Wszystko, co flota wie i robi, ląduje w **jednym folderze plików Markdown** (`
 i markach, o każdym agencie (co umie, jakie ma skille i narzędzia, czego się nauczył), o projektach i misjach, o firmach,
 ludziach i narzędziach, o metodach, a także **kluczowe ustalenia z każdej rozmowy i karty** oraz **każda Twoja korekta**
 (orzeczenie). Notatki linkują do siebie, więc całość jest grafem, a nie stertą plików. Każdy agent ma do skarbca stały dostęp:
-swoje orzeczenia ma w stałym bloku promptu, a przed każdą turą dostaje 3–5 najbardziej pasujących notatek, resztę doczytuje narzędziem; po rozmowie
+swoje orzeczenia ma w stałym bloku promptu, a przed turą dostaje do dziesięciu pasujących notatek, w tym do pięciu z opisem; po rozmowie
 i po karcie ustalenia wracają do skarbca jako szkice, które nocna kompilacja wpina w istniejące notatki. Notatki przeglądasz
 w **Mózgu** w panelu (albo w Obsidianie: to ten sam folder).
+
+W jednym temacie mogą obowiązywać różne decyzje. Najłatwiej odróżnić je stałą nazwą przed wartością, np. „Magazyn, wysyłka: 3 dni” i „Magazyn, zwroty: 14 dni”. Cofnięcie dotyczy wskazanej sprawy, a nie całej notatki. Przy niejednoznacznej korekcie wskaż, o którą decyzję chodzi. „Połącz Dostawa z Kurier” łączy tematy pod drugą nazwą; oryginalny plik pierwszego pozostaje jako historia. Same dawne streszczenia nie są potwierdzeniem słów właściciela.
 
 **Na przykładzie Weba.** W skarbcu jest gałąź `agenci/jarvo-web/`: hub „Web” (rola, 11 skilli z jednym zdaniem każdy, skrypty,
 narzędzia, uchwyt `@web` w rozmowie aplikacji, pokój w HQ; generowany z `fleet.yaml`), a pod nim notatki: „bramka jakości blokuje przy KRYTYCZNE/WYSOKIE”, „Lightpanda

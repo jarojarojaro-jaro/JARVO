@@ -743,7 +743,7 @@ def zawiera_sekret(text: str) -> str | None:
 def bez_markdown(s: str) -> str:
     s = LINK_RE.sub(lambda m: (m.group(3) or m.group(1)).strip(), s)
     s = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", s)
-    return re.sub(r"[*_`]+", "", s).strip()
+    return re.sub(r"[*`]+|(?<!\w)_+|_+(?!\w)", "", s).strip()
 
 
 def zastap_blok(text: str, nazwa: str, tresc: str) -> str:

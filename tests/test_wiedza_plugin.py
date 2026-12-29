@@ -579,6 +579,113 @@ def test_sekcje_tematu_zostaja_przy_zmianie_decyzji(srodowisko, jezyk, tytul, wp
     assert wpisy["plan"] in p.prefetch(f"{tytul} plan?")
 
 
+@pytest.mark.parametrize('tytul,pierwsza,inna,korekta,pytanie,cofniecie', [
+    ('Magazyn', 'Załóż temat Magazyn. Wysyłka: 3 dni.', 'Ustalam: Magazyn zwroty: 14 dni.',
+     'Od teraz Magazyn wysyłka: 5 dni.', 'Magazyn wysyłka i zwroty?', 'Cofam to.'),
+    ('Warehouse', 'Create a main topic Warehouse. Shipping: 3 days.', 'Decision: Warehouse returns: 14 days.',
+     'From now on Warehouse shipping: 5 days.', 'Warehouse shipping and returns?', 'I take that back.'),
+])
+def test_niezalezne_decyzje_korekta_cofniecie_rownolegla_sesja(srodowisko, tytul, pierwsza, inna, korekta, pytanie, cofniecie):
+    _, home, sk, a = srodowisko
+    if tytul == 'Warehouse':
+        sk.zapisz_plik('user/USER', '# USER\n\n- Language: English\n')
+    def tura(p, tekst, dzien):
+        p.sync_turn(tekst, 'OK', messages=[{'role': 'user', 'timestamp': f'2026-09-{dzien:02} 12:00'}])
+    tura(a, pierwsza, 1)
+    tura(a, korekta, 3)
+    b = _dostawca(home, 'rownolegla')
+    tura(b, inna, 4)
+    tura(_dostawca(home, 'opozniona'), pierwsza, 2)
+    c = _dostawca(home, 'po-restarcie')
+    blok = c.prefetch(pytanie)
+    assert inna in blok and korekta in blok and pierwsza not in blok
+    reguly = json.loads(c.handle_tool_call('wiedza_szukaj', {'zapytanie': pytanie}))['swieze']
+    assert {r['cytat_wlasciciela'] for r in reguly} == {inna, korekta}
+    tura(_dostawca(home, 'sesja-123'), cofniecie, 5)
+    assert k.Kompilacja(sk, lambda s, u: pytest.fail('nie wolno odtwarzać źródła')).uruchom()['bledy'] == 0
+    po = _dostawca(home, 'po-kompilacji').prefetch(pytanie)
+    assert inna in po and cofniecie in po and korekta not in po and pierwsza not in po
+    assert all(r['cytat_wlasciciela'] in sk.wczytaj(r['zrodlo']).tresc for r in reguly)
+    tura(_dostawca(home, 'pozna'), korekta, 3)
+    assert korekta not in c.prefetch(pytanie)
+
+
+@pytest.mark.parametrize('tytul,inne,utworz,polacz', [
+    ('Dostawa', 'Kurier', 'Załóż temat', 'Połącz Dostawa z Kurier.'),
+    ('Delivery', 'Courier', 'Create topic', 'Merge Delivery with Courier.'),
+])
+def test_polaczenie_i_ponowienie_zostawia_stary_plik(srodowisko, tytul, inne, utworz, polacz):
+    _, home, sk, p = srodowisko
+    p.sync_turn(f'{utworz} {tytul}. Faktura: PDF.', '')
+    p.sync_turn(f'{utworz} {inne}. Status: SMS.', '')
+    for _ in range(2):
+        p.sync_turn(polacz, '')
+    nowy = _dostawca(home, 'po')
+    for nazwa in (tytul, inne):
+        blok = nowy.prefetch(nazwa+'?')
+        assert blok.count('Faktura: PDF') == blok.count('Status: SMS') == 1
+    assert 'Faktura: PDF' in sk.wczytaj('tematy/'+tytul.lower()).tresc
+    assert 'tematy/'+tytul.lower() not in nowy.system_prompt_block()
+
+
+@pytest.mark.parametrize('pytanie,dopytanie,podziekowanie', [
+    ('Jak działa renderowanie w Lightpanda?', 'To dalej nie działa', 'Dziękuję bardzo!'),
+    ('What renders in Lightpanda?', 'Same as above', 'Thanks!'),
+])
+def test_krotkie_dopytanie_tylko_z_tego_watku(srodowisko, pytanie, dopytanie, podziekowanie):
+    _, home, sk, p = srodowisko
+    p.sync_turn(pytanie, 'Obce słowa z odpowiedzi: Placido.')
+    nowy = _dostawca(home, 'sesja-123')
+    assert 'Lightpanda' in nowy.prefetch(dopytanie)
+    assert 'Lightpanda' not in _dostawca(home, 'obcy-watek').prefetch(dopytanie)
+    assert not p.prefetch(podziekowanie)
+    assert not p.prefetch('Password is 9myPass')
+
+
+@pytest.mark.parametrize('folder', ['zrodla/rozmowy', 'zrodla/karty', 'zrodla/pliki'])
+def test_drugi_krok_tylko_z_jawnych_zrodel_bez_cudzej_marki(srodowisko, folder):
+    _, home, sk, p = srodowisko
+    for nazwa, tresc in [('pierwsza', 'Lokalizacja supernova to Hel.'), ('druga', 'supernova password: example9329')]:
+        sk.zapisz_plik(f'{folder}/{nazwa}', w.sklej({'typ': 'zrodlo', 'utworzono': '2026-09-11'}, f'# Źródło\n\n{tresc}\n'))
+    args = {'zapytanie': 'supernova'}
+    wynik = json.loads(p.handle_tool_call('wiedza_szukaj', args))
+    assert [r['fragment'] for r in wynik['materialy_zrodlowe']] == ['Lokalizacja supernova to Hel.']
+    p._meta[p._agent]['marka'] = 'acme'
+    assert 'supernova to Hel' not in p.handle_tool_call('wiedza_szukaj', args)
+
+
+@pytest.mark.parametrize('slowa,etykieta', [('Zapisałem w pamięci.', 'Sprostowanie'), ('I saved this to memory.', 'Correction')])
+def test_sprostowanie_tylko_dla_tury_bez_potwierdzenia(srodowisko, slowa, etykieta):
+    def odpowiedz(sid, turn):
+        return pl.blokada_bez_ciszy(response_text=slowa+' Reszta.', session_id=sid, turn_id=turn)
+    pl.przypomnienie_bledu('wiedza_zapisz', '{"szkic":"skrzynka/zapis"}', session_id='a', turn_id='1')
+    pl.przypomnienie_bledu('wiedza_zapisz', '{"error":"odmowa"}', session_id='b', turn_id='1')
+    assert etykieta in odpowiedz('b', '1')
+    assert odpowiedz('a', '1') is None
+    drugi = odpowiedz('a', '2')
+    assert etykieta in drugi and 'Reszta.' in drugi and slowa not in drugi
+
+
+def test_proba_karta_kompresja_i_podagent_bez_trwalych_zmian(srodowisko, monkeypatch):
+    root, home, sk, _ = srodowisko
+    monkeypatch.setenv('HERMES_HOME', str(home))
+    sid = 'jarvo_wp_' + 'b'*21 + '_web'
+    proba = _dostawca(home, sid)
+    proba.on_session_switch('po-kompresji-1812')
+    pl._probny().start_podagenta('po-kompresji-1812', 'podagent-1812')
+    with sqlite3.connect(root / 'kanban.db') as db:
+        db.execute('CREATE TABLE tasks(id TEXT, session_id TEXT)')
+        db.executemany('INSERT INTO tasks VALUES (?,?)', [('t_obca', 'inna'), ('t_moja', sid)])
+    assert pl.straznik('kanban_create', {'title': 'Własne'}, session_id=sid) is None
+    assert pl.straznik('kanban_comment', {'task_id':'t_obca'}, session_id=sid)['action']=='block'
+    assert pl.straznik('kanban_comment', {'task_id':'t_moja'}, session_id=sid) is None
+    assert pl.straznik('memory', {}, session_id='podagent-1812')['action']=='block'
+    monkeypatch.setenv('HERMES_KANBAN_TASK','t_moja')
+    worker = _dostawca(home, 'worker-1812')
+    worker.sync_turn('Załóż temat Ślad. Status: gotowy.', '')
+    assert not worker._plik_bufora('worker-1812').exists() and not sk.istnieje('tematy/ślad')
+
+
 def test_dwie_rownoczesne_decyzje_ten_sam_temat(srodowisko):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier

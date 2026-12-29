@@ -56,6 +56,7 @@ def _hermes_home() -> str:
 
 
 panel_mod = _load("jarvo_wiedza_panel", "panel.py")
+przywolanie = _load("jarvo_przywolanie", "../przywolanie.py")
 # ochrona zapisu (CSRF) wspólna z jarvo-hq: scripts/build.py kopiuje hq/plugin/ochrona.py obok; w repo czytamy oryginał
 ochrona = _load("jarvo_wiedza_ochrona", str(next(p for p in (_HERE / "ochrona.py", _HERE.parents[2] / "hq" / "plugin" / "ochrona.py")
                                                  if p.is_file())))
@@ -115,8 +116,8 @@ async def szkic(request: Request):
     if (not isinstance(klucz, str) or not 1 <= len(klucz) <= 64 or type(nr) is not int or nr < 0
             or not isinstance(tekst, str) or len(tekst) > 4096):
         raise HTTPException(400)
-    if tekst and (tekst.lstrip().startswith("/") or PANEL.lib.zawiera_sekret(tekst)):
-        tekst = ""
+    if tekst:
+        tekst = przywolanie.zapytanie(PANEL.lib, tekst)
     klient = PANEL.lib.KlientWektorow(PANEL.sk.stan)
     ok = klient.dostepny and await asyncio.to_thread(klient.przygotuj_pytanie, klucz, nr, tekst)
     return {"ok": ok}
