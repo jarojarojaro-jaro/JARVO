@@ -2,6 +2,10 @@
 
 ## Niewydane
 
+- W wąskim oknie przyciski adresata i modelu nie nachodzą na siebie, a odznaka w menu telefonu ma większe pole dotyku.
+
+- Zaproszenie do pierwszego spotkania i rozpoczęcia prawdziwej pracy widać w zwykłej rozmowie, ale nie w próbnej.
+
 - Rozmowa próbna ma osobny wybór adresata, szkice i niewysłane wiadomości, a po jej usunięciu nie zostają one w karcie.
 
 - Po odpowiedzi w osobnej rozmowie, także próbnej, status „pracuje w innej rozmowie” odświeża się od razu.

@@ -50,7 +50,7 @@ function EkranPoznania({ poczatek, koniec }) {
       onClick=${() => { Pamiec.daj(POZNANIE_POMINIETE, Instalacja.id || true); koniec(); }}>${T("gotowosc.do_panelu")}</button></p></div>`;
 }
 
-function LiniaGotowosci({ got }) {
+function LiniaGotowosci({ got, proba }) {
   const [, odswiez] = useState(0);
   const [blad, setBlad] = useState(null);
   const klucz = stanGotowosci(got);
@@ -68,7 +68,7 @@ function LiniaGotowosci({ got }) {
     pytaj();
     return () => { stop = true; clearTimeout(t); };
   }, [klucz]);
-  if (!klucz) return null;
+  if (!klucz || (proba && (klucz === "pierwsza" || klucz === "poznajmy"))) return null;
   const sesja = !!got.profil_wlasciciela && got.pierwsza_sesja === "";
   const akcja = {
     model: [T("gotowosc.polacz"), () => sklep.ustaw({ poznanie: "mozg" })],
@@ -214,7 +214,7 @@ function EkranStartu({ agent, proba = false }) {
         <${Robot} r=${64}/>
         <h1 class="j-witaj">${tytul}</h1>
         ${podtytul && html`<p class="j-start-p">${podtytul}</p>`}
-        ${got && html`<${LiniaGotowosci} got=${got}/>`}
+        ${got && html`<${LiniaGotowosci} got=${got} proba=${proba}/>`}
       </div>
       ${pozycje.length > 0 && html`<div class="j-start-os">${pozycje.map((x) => html`<${WiadomoscWlasciciela} key=${x.id} x=${x} k=${k}/>`)}</div>`}
       <${Kompozytor} key=${`${proba ? "proba" : "nowa"}:${agent || ""}`} start=${true} koordynator=${koordynator} proba=${proba}/>

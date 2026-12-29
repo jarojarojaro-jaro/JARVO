@@ -35,7 +35,8 @@ async function proba(browser, lang, pierwsza, telefon) {
       res.writeHead(200, { "Content-Type": "text/event-stream" });
       return res.write('event: hello\ndata: {"epoka":"e","kursor":"e.1"}\n\n');
     }
-    if (co === "app") return json({ gotowosc: { brama: "ok" }, agenci: [{ name: "jarvo", nazwa: "Jarvo" }],
+    if (co === "app") return json({ gotowosc: { brama: "ok", model: { polaczony: true },
+      profil_wlasciciela: pl, pierwsza_sesja: "" }, agenci: [{ name: "jarvo", nazwa: "Jarvo" }],
       rozmowcy: telefon ? [{ klucz: "f:jarvo", watek_id: A, nazwa: "Jarvo", zaplecze: "hermes", cel: "jarvo" }] : [] });
     if (co === "rozmowy") return json({ watki });
     if (co === "komendy" && req.method === "POST") {
@@ -193,6 +194,8 @@ async function proba(browser, lang, pierwsza, telefon) {
       await page.goto(`http://127.0.0.1:${server.address().port}/#/nowa?proba=1`);
       await page.locator(".j-start .j-komp-pole:visible").waitFor();
       await page.locator(".j-gora .j-tag:visible").waitFor();
+      const start = page.locator('.j-start [data-gotowosc="pierwsza"], .j-start [data-gotowosc="poznajmy"]');
+      assert.equal(await start.count(), 0);
       assert.equal(await pole.inputValue(), "");
       await pole.fill(probny);
       await page.waitForTimeout(1150);
@@ -201,6 +204,8 @@ async function proba(browser, lang, pierwsza, telefon) {
       assert.ok(!await page.evaluate((s) => JSON.stringify(localStorage).includes(s), probny));
       await page.goto(`http://127.0.0.1:${server.address().port}/#/nowa`);
       await page.locator(".j-gora .j-tag").waitFor({ state: "detached" });
+      await start.locator(".j-got-b:visible").waitFor();
+      assert.equal(await start.getAttribute("data-gotowosc"), pl ? "pierwsza" : "poznajmy");
       await page.waitForFunction(() => [...document.querySelectorAll(".j-start .j-komp-pole")].some(e => e.offsetWidth && !e.value));
       const testId = "wp_" + "c".repeat(21);
       watki.push({ id: testId, tytul: "Test", koordynator: "jarvo", aktywnosc_at: 12 });
