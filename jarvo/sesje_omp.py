@@ -219,7 +219,7 @@ def uzycie_konta(w, dostawca: str, teraz: float | None = None) -> dict | None:
     u = uzycie_z_raportu(z.get("dane") or {}, dostawca)
     # pamięć sprzed odnowienia okna (reset minął) jest nieważna: 29.11 o 17:16 ostrzeżenie „95%, odnowienie 17:10”
     # przyszło z danych sprzed 17:10; wtedy odświeżenie od razu, a ostrzeżenia nie ma
-    stare = bool(u is not None and u["reset"] and u["reset"] <= teraz)
+    stare = bool(u is not None and u["reset"] and u["reset"] <= teraz) or _po_resecie(w, z, dostawca, teraz) is not None
     _odswiez_w_tle(w, z, teraz, wymus=stare)
     return None if stare else u
 
@@ -248,6 +248,20 @@ def _plik_resetow(w) -> Path | None:
     return limity.plik_resetow(Path(konfig).parents[2]) if konfig else None
 
 
+def _reset_konta(w, dostawca: str, teraz: float) -> dict | None:
+    """Trwający reset konta, na którym pracuje sesja; przy kilku kontach dostawcy nie wiadomo, czy to jej konto."""
+    plik = _plik_resetow(w)
+    return next((r for d, ile, r in limity.biezace_resety(plik, teraz) if d == dostawca and ile == 1), None) if plik else None
+
+
+def _po_resecie(w, z: dict, dostawca: str, teraz: float) -> dict | None:
+    """Reset nowszy niż liczby w pamięci skrzynki: te liczby są sprzed niego."""
+    odczyt = next((r["fetchedAt"] / 1000 for r in (z.get("dane") or {}).get("reports") or []
+                   if r.get("provider") == dostawca and r.get("fetchedAt")), float(z.get("t") or 0))
+    r = _reset_konta(w, dostawca, teraz)
+    return r if r and r["kiedy"] > odczyt else None
+
+
 def _odswiez_uzycie(plik: Path, w=None) -> None:
     program = rdzen.program_omp()
     if not program:
@@ -257,8 +271,10 @@ def _odswiez_uzycie(plik: Path, w=None) -> None:
         dane = json.loads(r.stdout)
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return
+    if r.returncode != 0 or not isinstance(dane, dict) or not isinstance(dane.get("reports"), list):
+        return                                     # błąd omp nie zabiera ostatnich liczb
     rdzen.zapisz_atomowo(plik, {"t": time.time(), "dane": {"reports": [
-        {"provider": x.get("provider"), "limits": x.get("limits")} for x in dane.get("reports") or []]}})
+        {x: r.get(x) for x in ("provider", "limits", "fetchedAt")} for r in dane["reports"] if isinstance(r, dict)]}})
     if (resety := _plik_resetow(w)) is not None:
         def historia() -> dict | None:
             try:
@@ -267,7 +283,7 @@ def _odswiez_uzycie(plik: Path, w=None) -> None:
                 d = json.loads(h.stdout)
             except (OSError, subprocess.TimeoutExpired, ValueError):
                 return None
-            return d if isinstance(d, dict) else None
+            return d if h.returncode == 0 and isinstance(d, dict) else None
         limity.zapisz_resety(resety, dane, historia)
 
 
@@ -354,9 +370,10 @@ def linia_modelu(w, model: str = "", myslenie: str = "", fast: bool | None = Non
     dostawca = dostawca_modelu(model)
     z = _pamiec_uzycia(w)
     okna, stare = okna_modelu(z.get("dane") or {}, dostawca, model, teraz)
-    resety = _plik_resetow(w)
-    reset = limity.aktualny_reset(limity.wczytaj_resety(resety), dostawca, teraz) if resety else None
-    _odswiez_w_tle(w, z, teraz, wymus=stare or bool(reset and reset["kiedy"] > float(z.get("t") or 0)))
+    reset = _reset_konta(w, dostawca, teraz)
+    if _po_resecie(w, z, dostawca, teraz):
+        okna, stare = [], True
+    _odswiez_w_tle(w, z, teraz, wymus=stare)
     if okna:
         tekst += f"; konto {limity.NAZWY.get(dostawca, dostawca)}: " + ", ".join(
             f"{x['etykieta']} {round(x['procent'])}%" + (f" (odnowa {_kiedy(x['reset'], teraz)})" if x["reset"] else "")

@@ -1749,7 +1749,7 @@ innych kanałów etap 6.
   a nazwy drugiego pakietu (Baza ↔ edytor) dostaje, gdy ten dojdzie. Wejście pakietu wystawia `Zasoby.daj({…})`, więc
   ten sam kod działa w pełnym pakiecie demo i testów (`bundle_js`). Build usuwa komentarze i wcięcia (`zwiez_js`;
   w szablonach `html` także wcięcia po nowej linii, które htm i tak pomija) i pilnuje budżetu gzip
-  (`BUDZET_GZIP`: rdzeń JS ≤ 100 KB, CSS ≤ 18 KB, Mózg ≤ 20 KB; przekroczenie zatrzymuje build). 17.11: rdzeń JS
+  (`BUDZET_GZIP`: rdzeń JS 107 KiB, CSS 18 KiB, Mózg 26 KiB; przekroczenie daje ostrzeżenie z rozmiarem i nie zatrzymuje instalacji). 17.11: rdzeń JS
   ok. 278 KB (86,6 KB gzip), CSS 80 KB (16,1 KB gzip); wcześniej jeden pakiet 262 KB gzip. 20.11: rdzeń 97,2 KB gzip
   (rozwijane kroki i komendy po „/” w kompozytorze), budżet 95 → 100 KB; potem 97,8 KB JS i 17,4 KB CSS (licznik
   rozmowy, dopisek Enterem, pasek z przewijanym środkiem), a po wydzieleniu stopki do `app-stopka` (2,3 KB JS,
@@ -1777,8 +1777,11 @@ czerwień; klik = wysuwka z planem i czasem odnowienia. Serwer (`hq/plugin/limit
 najwyżej raz na 45 s (Grok i Gemini raz na 5 min), przeglądarka trzyma jedną odpowiedź dla wszystkich rozmów i odświeża
 ją co minutę, gdy panel jest na widoku; koniec tury pyta z `?swieze=1` (stan nie starszy niż 5 s). omp trzyma raport
 dostawcy ok. 5 min, więc stuknięcie w limit, powrót do panelu i „Odśwież” w Ustawieniach pytają z `?swieze=2`: serwer
-unieważnia tę pamięć (`omp usage invalidate`, najwyżej co 30 s) i czyta stan prosto od dostawcy. Konto, którego dostawca
-chwilowo nie oddał, zostaje z ostatnimi liczbami do 15 min, z godziną odczytu (`stan_z`); konto wylogowane, zamienione
+unieważnia tę pamięć (`omp usage invalidate`, najwyżej co 30 s) i czyta stan prosto od dostawcy. Zwykłe pytanie robi to samo dla
+dostawcy, u którego okno ma od 80% albo minęła jego odnowa (po nieudanym takim pytaniu dopiero po 5 min), więc reset
+widać po minucie. Konto, którego dostawca
+chwilowo nie oddał, zostaje z ostatnimi liczbami do 15 min, z godziną odczytu (`stan_z`), także gdy omp podał raport
+sprzed pytania (`fetchedAt`); konto wylogowane, zamienione
 na inne albo na klucz API znika od razu (`accountsWithoutUsage` raportu omp, a po zmianie w panelu `Limity.po_zapisie`).
 
 Reset przed terminem: każdy odczyt kont omp, z panelu i z sesji omp, jest porównywany z poprzednim. Zużycie okna niższe

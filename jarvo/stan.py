@@ -213,12 +213,12 @@ def czesc_flota(u: Uklad, _ot, _wolaj: Wolaj, teraz: float) -> list[str]:
 
 def _resety_kont(u: Uklad, teraz: float) -> list[str]:
     """Reset limitu konta użyty przed terminem, dopóki trwa okno, które zaczął (plik piszą panel i sesje omp)."""
-    if not (u.jarvo_dane / "state" / "limity-resety.json").is_file():
+    plik = u.jarvo_dane / "state" / "limity-resety.json"
+    if not plik.is_file():
         return []
     from .sesje_omp import limity  # noqa: PLC0415 - jedna definicja z panelem, wczytywana tylko, gdy jest co czytać
-    resety = limity.wczytaj_resety(limity.plik_resetow(u.dane))
-    return [f"limit konta {limity.NAZWY.get(d, d)}: {limity.opis_resetu(r)}"
-            for d in sorted({r["dostawca"] for r in resety}) if (r := limity.aktualny_reset(resety, d, teraz))]
+    return [f"limit {'konta' if ile == 1 else f'jednego z {ile} kont'} {limity.NAZWY.get(d, d)}: {limity.opis_resetu(r)}"
+            for d, ile, r in limity.biezace_resety(plik, teraz)]
 
 
 def _zadania(baza: Path) -> list[str]:

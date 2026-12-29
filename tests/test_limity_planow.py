@@ -535,6 +535,180 @@ def test_stukniecie_pyta_dostawce_z_pominieciem_pamieci_omp(monkeypatch):
     assert omp.wolane[3:] == [["invalidate"], ["--json"]]
 
 
+class OmpZPamiecia(Omp):
+    """omp jak 19.8.4: raport dostawcy z pamięci do 5 min, `invalidate` ją czyści, a po nieudanym pytaniu wraca poprzedni
+    raport z dawnym `fetchedAt` i kodem 0. `konto_teraz()` to stan u dostawcy."""
+
+    def __init__(self, monkeypatch):
+        super().__init__(monkeypatch)
+        self.pamiec, self.dobry, self.milczy, self.konto_teraz = None, None, False, None
+
+    def run(self, argv, **_k):
+        import json
+        self.wolane.append(argv[2:])
+        if "invalidate" in argv:
+            self.pamiec = None
+        elif "--history" not in argv:
+            if self.pamiec is None or self.czas - self.pamiec["fetchedAt"] / 1000 >= 300:
+                self.dobry = self.dobry if self.milczy else self.konto_teraz()
+                self.pamiec = self.dobry
+        d = {"entries": []} if "--history" in argv else {"reports": [self.dobry], "accountsWithoutUsage": []}
+        return types.SimpleNamespace(returncode=0, stdout=json.dumps(d).encode())
+
+    def pytania(self):
+        return sum("invalidate" in a for a in self.wolane)
+
+
+@pytest.mark.parametrize("po_s", [10, 55])
+def test_po_zmianie_konta_w_panelu_omp_nie_podaje_raportu_z_pamieci(monkeypatch, po_s):
+    """318/12: także wtedy, gdy zwykły odczyt i tak już się należał."""
+    omp = OmpZPamiecia(monkeypatch)
+    omp.konto_teraz = lambda: omp.konto("stary@x.pl", ("5h", 40, T0 + 9000))
+    l = omp.limity()
+    l.pobierz()
+    omp.konto_teraz = lambda: omp.konto("nowy@x.pl", ("5h", 1, T0 + 9000))
+    l.po_zapisie()
+    omp.czas += po_s
+    assert _pasek(l.pobierz()) == [("anthropic", "no…@x.pl", [1.0], None)]
+
+
+def test_reset_i_odnowa_widoczne_po_minucie_bez_stukniecia(monkeypatch, tmp_path):
+    """307/1: konto na wyczerpaniu i okno po odnowie są pytane u dostawcy przy zwykłym pytaniu co minutę; konto z zapasem
+    zostaje przy pamięci omp."""
+    omp = OmpZPamiecia(monkeypatch)
+    stan = [("5h", 40, T0 + 100), ("7d", 60, T0 + 90000)]
+    omp.konto_teraz = lambda: omp.konto("wl@x.pl", *stan)
+    l = omp.limity(tmp_path)
+    l.pobierz()
+    omp.czas = T0 + 60
+    l.pobierz()
+    assert omp.pytania() == 0
+    stan = [("5h", 0, T0 + 18100), ("7d", 85, T0 + 90000)]
+    for minuta in (2, 3):                                   # odnowa była w 100. sekundzie, raport omp jest sprzed niej
+        omp.czas = T0 + 60 * minuta
+        wynik = l.pobierz()
+    assert _pasek(wynik) == [("anthropic", "wl…@x.pl", [0.0, 85.0], None)]
+    stan = [("5h", 0, None), ("7d", 0, None)]               # 85% tygodnia i właściciel użył resetu
+    omp.czas = T0 + 240
+    (k,) = l.pobierz()["paski"]["omp"]
+    assert [o["procent"] for o in k["okna"]] == [0.0, 0.0] and k["reset_uzyty"] == {"kiedy": T0 + 240, "okolo": False}
+
+
+def test_okno_po_odnowie_nie_pokazuje_starej_liczby(monkeypatch):
+    omp = OmpZPamiecia(monkeypatch)
+    omp.konto_teraz = lambda: omp.konto("wl@x.pl", ("5h", 98, T0 - 5), ("7d", 60, T0 + 90000))
+    assert _pasek(omp.limity().pobierz()) == [("anthropic", "wl…@x.pl", [60.0], None)]
+
+
+def test_stary_raport_po_nieudanym_pytaniu_ma_godzine_i_po_kwadransie_znika(monkeypatch):
+    """316/1 i 311/10: stuknięcie nie udaje świeżego stanu, gdy dostawca nie odpowiedział, a omp oddał poprzedni raport."""
+    omp = OmpZPamiecia(monkeypatch)
+    omp.konto_teraz = lambda: omp.konto("wl@x.pl", ("5h", 90, T0 + 9000))
+    l = omp.limity()
+    l.pobierz()
+    omp.milczy = True
+    omp.czas = T0 + 60
+    assert _pasek(l.pobierz(True, True)) == [("anthropic", "wl…@x.pl", [90.0], T0)]
+    ile = omp.pytania()
+    for minuta in range(2, 6):                              # po nieudanym pytaniu przerwa, nie co minutę
+        omp.czas = T0 + 60 * minuta
+        assert _pasek(l.pobierz())[0][3] == T0
+    assert omp.pytania() == ile
+    omp.czas = T0 + 901
+    assert _pasek(l.pobierz()) == []
+    omp.milczy = False
+    omp.czas = T0 + 1300
+    assert _pasek(l.pobierz()) == [("anthropic", "wl…@x.pl", [90.0], None)]
+
+
+@pytest.mark.parametrize("po_zmianie", [
+    {"reports": "konto", "accountsWithoutUsage": []},
+    {"reports": [], "accountsWithoutUsage": [{"provider": "anthropic", "type": "oauth"}]},
+])
+def test_konto_bez_tozsamosci_nie_dostaje_cudzego_limitu_ani_resetu(monkeypatch, tmp_path, po_zmianie):
+    """318/12 i 311/10: omp nie zna adresu ani numeru konta, więc niższe zużycie może być innym kontem."""
+    omp = Omp(monkeypatch)
+    l = omp.limity(tmp_path)
+    omp.raport = {"reports": [omp.konto(None, ("5h", 80, T0 + 9000))], "accountsWithoutUsage": []}
+    l.pobierz()
+    omp.czas += 60
+    if po_zmianie["reports"]:
+        po_zmianie = {**po_zmianie, "reports": [omp.konto(None, ("5h", 10, T0 + 9000))]}
+    omp.raport = po_zmianie
+    wynik = l.pobierz()["paski"]["omp"]
+    assert [k["okna"][0]["procent"] for k in wynik] == ([10.0] if po_zmianie["reports"] else [])
+    assert not any("reset_uzyty" in k for k in wynik)
+
+
+def test_konto_z_samym_numerem_ma_wlasny_reset(monkeypatch, tmp_path):
+    omp = Omp(monkeypatch)
+    l = omp.limity(tmp_path)
+
+    def raport(numer, procent):
+        k = omp.konto(None, ("5h", procent, T0 + 9000), dostawca="openai-codex")
+        return {"reports": [{**k, "metadata": {"accountId": numer}}], "accountsWithoutUsage": []}
+    omp.raport = raport("acc-1", 80)
+    l.pobierz()
+    omp.czas += 60
+    omp.raport = raport("acc-2", 10)
+    assert "reset_uzyty" not in l.pobierz()["paski"]["omp"][0]
+    omp.czas += 60
+    omp.raport = raport("acc-2", 1)
+    assert "reset_uzyty" in l.pobierz()["paski"]["omp"][0]
+
+
+def test_dodatkowe_konto_chatgpt_zostaje_przy_awarii_a_po_wylogowaniu_znika(monkeypatch, tmp_path):
+    """316/1: flota na innym dostawcy, ChatGPT obok w Hermesie. Awaria odczytu to nie wylogowanie."""
+    czas, stan = [T0], [None]
+    monkeypatch.setattr(limity.time, "time", lambda: czas[0])
+    chatgpt = types.SimpleNamespace(plan="Plus", windows=[types.SimpleNamespace(label="Weekly", used_percent=40, reset_at=None)])
+
+    def konto(d):
+        if d != "openai-codex":
+            return None
+        if isinstance(stan[0], Exception):
+            raise stan[0]
+        return stan[0]
+    l = limity.Limity(program=lambda: None, opcjonalne=(), flota=lambda: limity.z_floty(tmp_path, lambda _p: ("openrouter", ""), konto=konto))
+    stan[0] = chatgpt
+    assert [k["id"] for k in l.pobierz()["paski"]["hermes"]] == ["openai-codex"]
+    czas[0] += 60
+    stan[0] = OSError("503")
+    (k,) = l.pobierz()["paski"]["hermes"]
+    assert (k["okna"][0]["procent"], k["stan_z"]) == (40.0, T0)
+    czas[0] += 60
+    stan[0] = None
+    assert l.pobierz()["paski"]["hermes"] == []
+
+
+def test_blad_konta_z_hermesa_rozni_sie_od_braku_logowania(monkeypatch):
+    def fetch_account_usage(d, *, on_error=None):
+        if d == "openai-codex":
+            on_error(OSError("timeout"))
+        return None
+    monkeypatch.setitem(sys.modules, "agent", types.ModuleType("agent"))
+    monkeypatch.setitem(sys.modules, "agent.account_usage", types.SimpleNamespace(fetch_account_usage=fetch_account_usage))
+    bledy = []
+    assert limity.z_hermesa("openai-codex", bledy=bledy) == [] and len(bledy) == 1
+    assert limity.z_hermesa("xai", bledy=bledy) == [] and len(bledy) == 1
+
+
+def test_trasa_limitow_przekazuje_stopien_swiezosci():
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi import APIRouter, FastAPI
+    from fastapi.testclient import TestClient
+    wolane = []
+    app, router = FastAPI(), APIRouter()
+    limity.dolacz(router, limity=types.SimpleNamespace(pobierz=lambda *a: wolane.append(a) or {}))
+    app.include_router(router)
+    k = TestClient(app)
+    for q in ("", "?swieze=1", "?swieze=2", "?swieze=9"):
+        assert k.get(f"/limity{q}").status_code == 200
+    assert wolane == [(False, False), (True, False), (True, True), (False, False)]
+    assert k.get("/limity?swieze=2", headers={"sec-fetch-site": "cross-site"}).status_code == 403 and len(wolane) == 4
+
+
 def test_awaria_konta_floty_zostawia_liczby_z_powodem_a_zmiana_dostawcy_nie(monkeypatch):
     czas = [T0]
     monkeypatch.setattr(limity.time, "time", lambda: czas[0])
@@ -575,7 +749,8 @@ def test_reset_przed_terminem_w_panelu_u_operatora_i_jarva(tmp_path, monkeypatch
     assert sesje_omp.linia_modelu(w, teraz=T0 + 120).endswith(f"reset wykorzystany {godz}]")
     u = types.SimpleNamespace(dane=tmp_path, jarvo_dane=tmp_path / "jarvo")
     assert stan._resety_kont(u, T0 + 120) == [f"limit konta Claude: reset wykorzystany {godz}"]
-    assert stan._resety_kont(u, tydzien + 1) == [] and "reset" not in sesje_omp.linia_modelu(w, teraz=tydzien + 1)
+    po = T0 + 61 + 7 * 86400                                # okno tygodnia nie ruszyło: liczone od resetu
+    assert stan._resety_kont(u, po) == [] and "reset" not in sesje_omp.linia_modelu(w, teraz=po)
 
 
 def test_zwykla_odnowa_i_zaokraglenie_to_nie_reset(tmp_path, monkeypatch):
@@ -603,3 +778,143 @@ def test_reset_sprzed_instalacji_z_historii_z_przyblizona_godzina(tmp_path, monk
     l.pobierz()
     assert sum("--history" in a for a in omp.wolane) == 1
     assert limity.opis_resetu(limity.wczytaj_resety(limity.plik_resetow(tmp_path))[0]).split(", ")[1].startswith("ok. ")
+
+
+def _sesja(tmp_path):
+    from jarvo import sesje_omp
+    om = sesje_omp.rdzen
+    w = om.Wpis(klucz="op", nazwa="Operator", skrzynka=tmp_path / "skrzynka", sesje=tmp_path, sesja="abcdef-1234",
+                omp_arg=["--model", "anthropic/claude-opus-5-5"], konfig=tmp_path / "jarvo" / "konfig" / "sesje.json")
+    w.skrzynka.mkdir(exist_ok=True)
+    return sesje_omp, w
+
+
+@pytest.mark.parametrize("nowe", [
+    {"reports": [], "accountsWithoutUsage": [{"provider": "anthropic", "type": "api_key"}]},
+    {"reports": [], "accountsWithoutUsage": [{"provider": "anthropic", "type": "oauth", "email": "nowy@x.pl"}]},
+])
+def test_reset_starego_konta_nie_przechodzi_na_nowe_u_operatora_i_jarva(tmp_path, monkeypatch, nowe):
+    """311/10 i 318/12: po zmianie konta albo przejściu na klucz API nikt nie mówi o resecie poprzedniego."""
+    from jarvo import stan
+    omp = Omp(monkeypatch)
+    l = omp.limity(tmp_path)
+    for p in (90, 1):
+        omp.raport = {"reports": [omp.konto("stary@x.pl", ("7d", p, T0 + 90000))], "accountsWithoutUsage": []}
+        l.pobierz()
+        omp.czas += 60
+    sesje_omp, w = _sesja(tmp_path)
+    monkeypatch.setattr(sesje_omp, "_odswiez_w_tle", lambda *a, **k: None)
+    u = types.SimpleNamespace(dane=tmp_path, jarvo_dane=tmp_path / "jarvo")
+    assert "reset wykorzystany" in sesje_omp.linia_modelu(w, teraz=omp.czas) and len(stan._resety_kont(u, omp.czas)) == 1
+    omp.raport = nowe
+    l.pobierz()
+    assert "reset" not in sesje_omp.linia_modelu(w, teraz=omp.czas) and stan._resety_kont(u, omp.czas) == []
+
+
+def test_przy_dwoch_kontach_dostawcy_reset_nie_jest_przypisany_sesji(tmp_path, monkeypatch):
+    from jarvo import stan
+    omp = Omp(monkeypatch)
+    l = omp.limity(tmp_path)
+    for p in (90, 1):
+        omp.raport = {"reports": [omp.konto("a@x.pl", ("7d", p, T0 + 90000)), omp.konto("b@x.pl", ("7d", 50, T0 + 90000))],
+                      "accountsWithoutUsage": []}
+        wynik = l.pobierz()["paski"]["omp"]
+        omp.czas += 60
+    assert ["reset_uzyty" in k for k in wynik] == [True, False]
+    sesje_omp, w = _sesja(tmp_path)
+    monkeypatch.setattr(sesje_omp, "_odswiez_w_tle", lambda *a, **k: None)
+    assert "reset" not in sesje_omp.linia_modelu(w, teraz=omp.czas)
+    u = types.SimpleNamespace(dane=tmp_path, jarvo_dane=tmp_path / "jarvo")
+    assert stan._resety_kont(u, omp.czas)[0].startswith("limit jednego z 2 kont Claude: reset wykorzystany")
+
+
+def test_reset_trwa_do_konca_nowego_okna_a_godzina_jest_dokladna(tmp_path, monkeypatch):
+    """311/8: reset tuż przed odnową. Okna bez godziny odnowy ruszają dopiero z pierwszą wiadomością po nim."""
+    omp = Omp(monkeypatch)
+    l = omp.limity(tmp_path)
+    omp.raport = {"reports": [omp.konto("wl@x.pl", ("7d", 95, T0 + 1500))], "accountsWithoutUsage": []}
+    l.pobierz()                                             # okno 5 h widziane dawno, tygodnia przed minutą
+    omp.czas = T0 + 60
+    omp.raport = {"reports": [omp.konto("wl@x.pl", ("5h", 85, T0 + 1200))], "accountsWithoutUsage": []}
+    l.pobierz()
+    omp.czas = T0 + 420
+    omp.raport = {"reports": [omp.konto("wl@x.pl", ("5h", 85, T0 + 1200))], "accountsWithoutUsage": []}
+    l.pobierz()
+    omp.czas = T0 + 480
+    omp.raport = {"reports": [omp.konto("wl@x.pl", ("5h", 0, None), ("7d", 0, None))], "accountsWithoutUsage": []}
+    assert l.pobierz()["paski"]["omp"][0]["reset_uzyty"] == {"kiedy": T0 + 480, "okolo": False}
+    omp.czas = T0 + 600
+    koniec5, koniec7 = T0 + 600 + 5 * 3600, T0 + 600 + 6 * 86400
+    omp.raport = {"reports": [omp.konto("wl@x.pl", ("5h", 1, koniec5), ("7d", 1, koniec7))], "accountsWithoutUsage": []}
+    l.pobierz()
+    plik = limity.plik_resetow(tmp_path)
+    (r,) = limity.wczytaj_resety(plik)
+    assert r["do"] == koniec7
+    assert limity.biezace_resety(plik, T0 + 1600) and not limity.biezace_resety(plik, koniec7 + 1)
+
+
+def test_nieudana_historia_wraca_po_godzinie(tmp_path, monkeypatch):
+    """311/10: reset sprzed instalacji nie przepada, gdy pierwszy odczyt historii omp się nie udał."""
+    omp = Omp(monkeypatch)
+    tydzien = T0 + 86400
+    historia = {"entries": [{"recordedAt": (T0 - 4200) * 1000, "provider": "anthropic", "email": "wl@x.pl",
+                             "limitId": "anthropic:7d", "usedFraction": 0.9, "resetsAt": tydzien * 1000}]}
+    omp.historia = None
+    omp.raport = {"reports": [omp.konto("wl@x.pl", ("7d", 1, tydzien))], "accountsWithoutUsage": []}
+    l = omp.limity(tmp_path)
+    assert "reset_uzyty" not in l.pobierz()["paski"]["omp"][0]
+    omp.historia = historia
+    omp.czas += 60
+    l.pobierz()
+    assert sum("--history" in a for a in omp.wolane) == 1
+    omp.czas = T0 + limity.HISTORIA_PONOW_S + 1
+    omp.raport = {"reports": [omp.konto("wl@x.pl", ("7d", 30, tydzien))], "accountsWithoutUsage": []}
+    assert l.pobierz()["paski"]["omp"][0]["reset_uzyty"] == {"kiedy": T0, "okolo": True}
+    omp.czas += 7200
+    l.pobierz()
+    assert sum("--history" in a for a in omp.wolane) == 2
+
+
+def test_blad_omp_nie_zabiera_sesji_ostatnich_liczb(tmp_path, monkeypatch):
+    """Skrzynka: `omp usage` z kodem 1 albo z JSON-em bez raportów zostawia zapamiętane zużycie."""
+    import json
+    sesje_omp, w = _sesja(tmp_path)
+    plik = w.skrzynka / "uzycie.json"
+    plik.write_text('{"t": 1, "dane": {"reports": [{"provider": "anthropic"}]}}', encoding="utf-8")
+    przed = plik.read_bytes()
+    monkeypatch.setattr(sesje_omp.rdzen, "program_omp", lambda: "omp")
+    for kod, wyjscie in ((1, {"error": "offline"}), (0, None), (0, []), (0, {"error": "x"}), (1, {"reports": []})):
+        monkeypatch.setattr(sesje_omp.subprocess, "run",
+                            lambda *a, _w=(kod, wyjscie), **k: types.SimpleNamespace(returncode=_w[0], stdout=json.dumps(_w[1])))
+        sesje_omp._odswiez_uzycie(plik, w)
+        assert plik.read_bytes() == przed, wyjscie
+
+
+def test_po_resecie_sesja_nie_dostaje_liczb_sprzed_niego(tmp_path, monkeypatch):
+    """311/10: panel rozpoznał reset, a pamięć skrzynki ma 97%: bez starych liczb w linii modelu i bez polecenia
+    zabezpieczenia pracy; sama sesja rozpoznaje reset tak samo jak panel."""
+    import json
+    sesje_omp, w = _sesja(tmp_path)
+    teraz = time.time()
+    odswiezone = []
+    monkeypatch.setattr(sesje_omp, "_odswiez_w_tle", lambda _w, _z, _t, wymus=False: odswiezone.append(wymus))
+    monkeypatch.setattr(sesje_omp.rdzen, "program_omp", lambda: "omp")
+
+    def odczyt(ile, kiedy):
+        d = {"reports": [{"provider": "anthropic", "fetchedAt": kiedy * 1000, "metadata": {"email": "wl@x.pl"}, "limits": [
+            {"scope": {}, "window": {"id": "7d", "resetsAt": (teraz + 90000) * 1000}, "amount": {"usedFraction": ile}}]}],
+            "accountsWithoutUsage": []}
+        monkeypatch.setattr(sesje_omp.subprocess, "run", lambda a, **k: types.SimpleNamespace(
+            returncode=0, stdout=json.dumps({"entries": []} if "--history" in a else d)))
+        sesje_omp._odswiez_uzycie(w.skrzynka / "uzycie.json", w)
+    odczyt(0.97, teraz - 120)
+    stare = (w.skrzynka / "uzycie.json").read_bytes()
+    assert "97%" in sesje_omp.linia_modelu(w) and sesje_omp.uzycie_konta(w, "anthropic")["procent"] == 97.0
+    odczyt(0.0, teraz - 60)
+    linia = sesje_omp.linia_modelu(w)
+    assert "tydzień 0%" in linia and "reset wykorzystany" in linia
+    (w.skrzynka / "uzycie.json").write_bytes(stare)
+    odswiezone.clear()
+    linia = sesje_omp.linia_modelu(w)
+    assert "%" not in linia and linia.count("reset wykorzystany") == 1
+    assert sesje_omp.uzycie_konta(w, "anthropic") is None and odswiezone == [True, True]
