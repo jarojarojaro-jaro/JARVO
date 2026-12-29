@@ -168,7 +168,7 @@ def test_kazda_trasa_zapisu_hq(monkeypatch):
 def test_kazda_trasa_zapisu_wiedza(tmp_path, monkeypatch):
     api = _api_wiedza(tmp_path, monkeypatch)
     zapis = _sprawdz_router(api, "jarvo-wiedza")
-    assert {t.path for t in zapis} == {"/remark", "/pamiec/{cel}"}
+    assert {t.path for t in zapis} == {"/remark", "/pamiec/{cel}", "/szkic"}
 
 
 def test_odczyty_hq_bez_skutkow(monkeypatch):
@@ -219,7 +219,7 @@ def test_odczyty_hq_bez_skutkow(monkeypatch):
         "/opcje",
         # Aktualizacje (raporty.py lista, kalendarz, przegląd dnia): odczyt archiwum raportów; brak pliku = pusta lista
         # (archiwum zakłada silnik); przegląd dnia tylko czyta oznaczenia kart (zapis to POST /raporty/przeglad)
-        "/raporty", "/raporty/kalendarz", "/raporty/przeglad",
+        "/raporty", "/raporty/kalendarz", "/raporty/przeglad", "/raporty/brief",
         # limity planów (limity.py): `omp usage --json`, `grok models`, `agy-konta stan`, wynik w pamięci procesu,
         # bez zapisu panelu
         "/limity",
@@ -307,6 +307,39 @@ def test_odpowiedz_403_i_trasa_testowa(monkeypatch, capsys):
     assert k.post(u, json={}, headers={"Sec-Fetch-Site": "same-origin"}).status_code == 200
     # odczyt bez nagłówków działa jak dawniej
     assert k.get("/api/plugins/jarvo-hq/zasoby/nie-ma.js").status_code == 404
+
+
+@pytest.mark.parametrize("tekst", ["Kiedy wykonujemy kopie stron?", "When do we back up sites?"])
+def test_szkic_przyspiesza_tylko_identyczne_pytanie_i_mozna_go_wycofac(tmp_path, monkeypatch, tekst):
+    from atrapa_wektorow import koder, usluga_atrapy
+    api = _api_wiedza(tmp_path, monkeypatch)
+    k = _klient(api, "/api/plugins/jarvo-wiedza")
+    zanotowane = []
+
+    def koduj(teksty):
+        zanotowane.extend(teksty)
+        return koder(teksty)
+
+    def szkic(nr, tekst):
+        return k.post("/api/plugins/jarvo-wiedza/szkic", json={"klucz": "A", "nr": nr, "tekst": tekst},
+                      headers={"X-Jarvo-Request": "1"})
+
+    with usluga_atrapy(api.PANEL.sk.stan, koduj):
+        assert k.post("/api/plugins/jarvo-wiedza/szkic", json={"klucz": "A", "nr": 0, "tekst": tekst},
+                      headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+        assert szkic(1, tekst).json() == {"ok": True}
+        pytanie = "query: " + tekst
+        klient = api.PANEL.lib.KlientWektorow(api.PANEL.sk.stan)
+        oryginal = klient.osadz([pytanie])
+        assert oryginal and zanotowane == [pytanie]
+        assert klient.osadz([pytanie + " jutro"]) != oryginal
+        assert szkic(3, "").is_success
+        assert szkic(2, tekst).is_success
+        assert klient.osadz([pytanie]) == oryginal
+        assert zanotowane == [pytanie, pytanie + " jutro", pytanie]
+        assert szkic(4, "x" * 4097).status_code == 400
+        assert szkic(5, "/model text here").is_success and len(zanotowane) == 3
+        assert not api.PANEL.sk.root.exists()
 
 
 def test_wiedza_403_bez_zapisu(tmp_path, monkeypatch):

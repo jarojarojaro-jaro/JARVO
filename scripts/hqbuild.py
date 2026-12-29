@@ -103,7 +103,7 @@ PAKIETY = {
     "ustawienia": {"pliki": ("62-ustawienia.js",), "zalezy": ()},
     "mozg": {"pliki": ("63-mozg-neuron.js", "63-mozg.js"), "zalezy": ()},
     # Aktualizacje (#/aktualizacje): archiwum raportów rutyn, poza pierwszym wyświetleniem rozmowy
-    "raporty": {"pliki": ("64-raporty.js",), "zalezy": ()},
+    "raporty": {"pliki": ("64-brief.js", "64-raporty.js"), "zalezy": ()},
     # Oś floty (#/os): zadania floty dzień po dniu; kalendarz, daty i style dnia z pakietu Aktualizacji
     "osfloty": {"pliki": ("65-os-floty.js",), "zalezy": ("raporty",)},
     # stopka kompozytora (model, myślenie, tryb szybki, pierścień kontekstu z dymkiem): przy pierwszej otwartej
