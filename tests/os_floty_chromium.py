@@ -27,7 +27,7 @@ ZRODLA = ["00-base", "02-sklep", "03-trasa", "04-i18n", "05-skroty", "06-tokeny"
 
 
 @pytest.fixture
-def os_(tmp_path, monkeypatch):
+def os_(tmp_path, monkeypatch, request):
     s = F.Swiat(tmp_path)
     t = time.time()
     monkeypatch.setattr(F, "T", t - 5000)
@@ -69,6 +69,17 @@ def os_(tmp_path, monkeypatch):
         obraz.ktos_patrzy()
         s.z.runda()
     stan.runda = runda
+    if getattr(request, "param", None):
+        stan.jezyk = request.param
+        stan.h = F.Harmonogram(s)
+        request.addfinalizer(stan.h.zamknij)
+        stan.nazwa = "Sprawdź wiadomości" if stan.jezyk == "pl" else "Check messages"
+        s.c.execute("INSERT INTO sesje (agent, sesja_id, watek_id, dodana_at) VALUES ('jarvo', 'DM', 'u', ?)", (t - 600,))
+        (s.dane / "profiles/jarvo/cron/jobs.json").write_text(json.dumps({"jobs": [
+            {"id": "dm", "name": stan.nazwa, "prompt": stan.nazwa, "origin": {"platform": "api_server", "chat_id": "DM"}},
+            {"id": "inny", "name": "Private message", "deliver": "telegram:7"}]}), encoding="utf-8")
+        stan.h.bieg("e1", 4680)
+        stan.h.bieg("e2", 4680, zadanie="inny")
     runda()
     router = APIRouter()
     F.OS.dolacz(router, plik=s.z.plik, odwolaj=lambda _k: {"kod": 1, "zatrzymane": [], "zywe": [], "nieznane": True})
@@ -216,6 +227,53 @@ def test_os_teraz(os_, jezyk, szerokosc):
         assert ("PRACUJĄ 4" if pl else "4 WORKING") in st.inner_text(".j-ost").upper()
         assert bledy == []
         b.close()
+
+
+@pytest.mark.parametrize("os_,szerokosc", [("pl", 390), ("en", 1280)], indirect=["os_"])
+def test_przypomnienie_ponad_piec_minut_ma_wlasna_rozmowe_i_jeden_wynik(os_, szerokosc):
+    jezyk = os_.jezyk
+    pl = jezyk == "pl"
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=shutil.which("chromium") or "/usr/bin/chromium")
+        try:
+            st = b.new_page(viewport={"width": szerokosc, "height": 900}, locale="pl-PL" if pl else "en-GB")
+            st.set_default_timeout(8000)
+            bledy = []
+            st.on("pageerror", lambda e: bledy.append(str(e)))
+            st.add_init_script(f"localStorage.setItem('hermes-locale', '{jezyk}')")
+            st.goto(os_.adres + "#/os")
+            praca = st.locator('[data-praca="w:e1"]')
+            expect(praca).to_contain_text(os_.nazwa)
+            praca.locator("button").first.click()
+            link = praca.locator("a.j-link")
+            expect(link).to_be_visible()
+            assert link.get_attribute("href") == "#/r/u"
+            assert st.get_by_text("Private message").count() == 0
+            assert st.locator('[data-praca="w:e2"], [data-zadanie="w:e2"]').count() == 0
+            expect(st.locator('[data-zadanie="p:q"] .j-osf-kto')).to_contain_text("Ola")
+            if katalog := os.environ.get("JARVO_ZRZUT"):
+                st.screenshot(path=str(Path(katalog) / f"przypomnienie-{jezyk}.png"), full_page=True, animations="disabled")
+            wynik = "Andre odpisał." if pl else "Andre replied."
+            os_.h.bieg("e1", 4680, 4999)
+            os_.h.raport("e1", 5000, wynik)
+            os_.runda()
+            st.reload()
+            st.wait_for_selector(".j-ost-serwer")
+            zakonczona = _wiersz(st, "w:e1", os_.nazwa)
+            assert st.locator('[data-praca="w:e1"]').count() == 0
+            assert st.locator('[data-zadanie="w:e1"]').count() == 1
+            zakonczona.locator("button").first.click()
+            szczegoly = zakonczona.locator(".j-osf-pelny")
+            expect(szczegoly).to_contain_text(wynik, use_inner_text=True)
+            link = szczegoly.locator("a.j-link")
+            expect(link).to_be_visible()
+            assert link.get_attribute("href") == "#/r/u"
+            szczegoly.get_by_text(wynik, exact=True).scroll_into_view_if_needed()
+            assert not bledy, bledy
+            if katalog:
+                st.screenshot(path=str(Path(katalog) / f"wynik-{jezyk}.png"), full_page=True, animations="disabled")
+        finally:
+            b.close()
 
 
 def test_nie_wiem_po_odwolaniu(os_):

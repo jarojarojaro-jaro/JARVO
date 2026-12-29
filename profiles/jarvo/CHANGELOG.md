@@ -2,6 +2,10 @@
 
 ## Niewydane
 
+- Przypomnienia o tej samej nazwie wracają do swoich rozmów, a po przerwaniu harmonogramu widać, czy zadanie rzeczywiście udało się nadrobić.
+- Z Osi floty otworzysz właściwą rozmowę także po zakończeniu przypomnienia.
+- Zgoda na AppleScript nie obejmuje pozostałych czynności wpisanych w tym samym poleceniu.
+
 - Po odmowie zapisu brief zostaje na ostatnim ekranie, a otwarcie starszej listy nie oznacza jako przeczytanych nowych spraw.
 
 - Każda rozmowa pokazuje własny wysiłek i tryb szybki także przy pierwszym otwarciu, a po restarcie nie uruchamia drugi raz trwającej kompresji.

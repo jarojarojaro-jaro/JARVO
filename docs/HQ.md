@@ -2302,6 +2302,9 @@ listę spraw ułożoną przez **redaktora**, a nie raporty agentów. Wszystkie w
   trwała). Zdania są w języku polecenia (polski albo angielski), a gdy go nie widać, w języku właściciela. Trwające
   dłużej niż 5 minut stoi od razu na Osi floty. Przypomnienia, które ktoś założył w innym kanale albo w sesji spoza
   panelu, nie wchodzą do rozmów właściciela.
+  Dwa wątki mogą użyć tej samej nazwy przypomnienia. Jawny odbiorca w innym kanale nie dostaje uprawnień panelu,
+  a jego wyniku nie widać w Aktualizacjach ani na Osi. Po zapowiedzi nadrobienia terminu właściciel dostaje sprostowanie,
+  jeżeli harmonogram ostatecznie pominął wykonanie. Ostatnie przerwane wykonanie cykliczne bez raportu też zgłasza błąd.
 
 ### Mózg (`#/mozg`)
 

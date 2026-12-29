@@ -29,6 +29,9 @@ def straz(tmp_path, monkeypatch):
     monkeypatch.setattr(z, "_decyzja", lambda tool_name, args, task_id: None)
     monkeypatch.setattr(z, "_mapa_ip", lambda: {ip: n for n, ip in IP.items()})
     monkeypatch.setattr(z, "_NUMERY_CACHE", {})
+    monkeypatch.setattr(z._przypomnienia, "_TERMINAL", z._przypomnienia.collections.OrderedDict())
+    for sesja in ("s1", "s2"):
+        z._przypomnienia.zapamietaj_narzedzia(sesja, {"body": {"tools": [{"name": "terminal"}]}})
     # lista z buildu (fleet.yaml `prywatny_numer`); brak pliku = nikt nie wpisuje prywatnego numeru
     monkeypatch.setattr(z, "PROFILE_NUMERU", tmp_path / "prywatny-numer.json")
     monkeypatch.setattr(z, "_cialo_odpowiada", lambda nazwa: False)       # ciało PhoneUse nie odpowiada

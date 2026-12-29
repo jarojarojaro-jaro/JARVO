@@ -4655,7 +4655,7 @@ def _rutyny_profilu() -> List[Dict[str, Any]]:
     return [j for j in jobs or [] if isinstance(j, dict)]
 
 
-def _straznik_rutyn(args: Dict[str, Any]) -> Optional[Dict[str, str]]:
+def _straznik_rutyn(args: Dict[str, Any], session_id: str) -> Optional[Dict[str, str]]:
     akcja = str(args.get("action") or "").strip().lower()
     if akcja == "run":
         return _blok("rutyny nie uruchamiam na próbę: każdy przebieg trafia do Aktualizacji właściciela. Sprawdź prompt "
@@ -4671,11 +4671,24 @@ def _straznik_rutyn(args: Dict[str, Any]) -> Optional[Dict[str, str]]:
     if probna:
         return _blok(f"rutyna próbna („{_pokaz(nazwa, 40)}”) dałaby raport w Aktualizacjach właściciela. Sprawdź prompt "
                      "i skrypty tutaj, a rutynę zakładaj od razu docelową.")
-    # Hermes trzyma wykonane przypomnienia na liście jeszcze kilka dni; drugie o tej samej nazwie to nowa prośba
-    takie = [j for j in _rutyny_profilu() if nazwa and str(j.get("name") or "").strip().casefold() == nazwa.casefold()
-             and j.get("state") != "completed"]
-    if takie:
-        j = takie[0]
+    if not nazwa:
+        return None
+    platforma = _env_sesji("HERMES_SESSION_PLATFORM")
+    czat = session_id if platforma == "api_server" else _env_sesji("HERMES_SESSION_CHAT_ID")
+    for j in _rutyny_profilu():
+        if str(j.get("name") or "").strip().casefold() != nazwa.casefold() or j.get("state") == "completed":
+            continue
+        if _przypomnienia and _przypomnienia.Z_ROZMOWY.fullmatch(str(j.get("id") or "")):
+            if (j.get("schedule") or {}).get("kind") == "once" and j.get("state") in ("failed", "missed", "cancelled"):
+                continue
+            # Nie podpowiadaj update z identyfikatorem innej rozmowy. Rutyny z repo są wspólne dla profilu.
+            origin = j.get("origin") or {}
+            if platforma and origin.get("platform") and origin["platform"] != platforma:
+                continue
+            if czat and origin.get("chat_id") and str(origin["chat_id"]) != czat:
+                continue
+            if platforma == "api_server" and j.get("deliver") not in (None, "", "local", "origin", "all"):
+                continue
         stan = "wstrzymana" if j.get("enabled") is False or j.get("state") == "paused" else "włączona"
         return _blok(f"rutyna „{_pokaz(nazwa, 40)}” już jest ({stan}, job_id={j.get('id')}): druga dałaby drugi raport "
                      "w Aktualizacjach. Popraw ją przez cronjob_manage update albo resume z tym job_id.")
@@ -5646,10 +5659,6 @@ def _decyzja(tool_name: str, args: Dict[str, Any], task_id: str) -> Optional[Dic
         if tool_name in NARZEDZIA_EKRANU or tool_name.startswith(f"mcp__{TELEFON}__"):
             return None
         return _platnosc_narzedziem(tool_name, args)
-    if tool_name == "cronjob_manage":
-        straznik = _straznik_rutyn(args)
-        if straznik:
-            return straznik
     bez_czl = bez_czlowieka()
     tryb, _ = tryb_zgod()
     m = _miejsca(tryb, bez_czl, yolo and not bez_czl)
@@ -5737,6 +5746,7 @@ def straznik_zgod(tool_name: str = "", args: Optional[Dict[str, Any]] = None, ta
                  or (_przypomnienia and _przypomnienia.straznik_pulpitu(tool_name, args, str(session_id or "")))
                  or _adb_niszczace(tool_name, args) or _adb_ekranu(tool_name, args)
                  or _cialo_z_terminala(tool_name, args)
+                 or (tool_name == "cronjob_manage" and _straznik_rutyn(args, str(session_id or "")))
                  or _decyzja(tool_name, args, str(task_id or "")))
         if not wynik or wynik.get("action") != "block":     # zablokowane wywołanie nie zajmuje telefonu ani pulpitu
             wynik = (_telefon_wolny(tool_name, args, str(task_id or ""), str(session_id or ""))
@@ -5901,7 +5911,7 @@ def osascript_nie_zaslania() -> bool:
     zawsze. False = Hermes bez tych wzorców AppleScript."""
     try:
         from approval import gate
-        from approval.detection import _parser_budget, patterns
+        from approval.detection import parser_budget, patterns
         reczne, oryginal, wzorce = (gate.SMART_MANUAL_ONLY_DESCRIPTIONS, gate._command_findings,
                                     patterns._iter_dangerous_descriptions)
     except Exception as e:  # noqa: BLE001 - Hermes sprzed 1.0.8 nie wyróżnia AppleScript
@@ -5915,7 +5925,7 @@ def osascript_nie_zaslania() -> bool:
         if not znalezione or znalezione[0][0] not in reczne:
             return znalezione
         try:
-            with _parser_budget.parser_budget(command):
+            with parser_budget.parser_budget(command):
                 inne = list(wzorce(command))
         except Exception:  # noqa: BLE001 - polecenia nie da się przeczytać do końca: pyta człowieka
             inne = [patterns._SCAN_INCOMPLETE_DESCRIPTION]

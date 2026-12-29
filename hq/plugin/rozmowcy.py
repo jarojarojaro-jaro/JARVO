@@ -58,9 +58,11 @@ def zdanie_bledu(rap: Mapping) -> str:
     en = przypomnienie and rap.get("jezyk") == "en"
     nazwa = str(rap.get("nazwa") or ("Reminder" if en else "Przypomnienie" if przypomnienie else "Rutyna"))
     tekst = str(rap.get("tekst") or "").strip()
-    if przypomnienie and tekst.startswith(f"{nazwa}: ") and "\n" not in tekst:
-        return tekst                           # gotowe zdanie (przypomnienia.przepadle): nie ruszyło albo się przerwało
-    linie = [x.strip() for x in str(rap.get("tekst") or "").splitlines() if x.strip()]
+    if przypomnienie and rap.get("gotowe_zdanie"):
+        return tekst
+    if przypomnienie:
+        tekst = tekst.removeprefix(f"{nazwa}: ")
+    linie = [x.strip() for x in tekst.splitlines() if x.strip()]
     i = next((j for j in range(len(linie) - 1, -1, -1) if _BLAD_KLASA.match(linie[j])), len(linie) - 1)
     ostatnia = _BLAD_KLASA.sub("", " ".join(linie[i:])) if linie else ""
     if _SLAD_LINIA.match(ostatnia):

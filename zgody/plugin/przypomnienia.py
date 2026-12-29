@@ -38,7 +38,7 @@ WZMIANKI = (
         r"\bcronjob|\bzałóż\s+(?:\w+\s+)?rutyn|\bustaw\s+(?:\w+\s+)?przypomnieni"
         r"|\b(?:set|create)\s+(?:\w+\s+){0,2}(?:reminder|routine)", re.I)),
 )
-NAZWA_NARZEDZIA = re.compile(r"\b[a-z]+(?:_[a-z]+)+\b")
+NAZWA_NARZEDZIA = re.compile(r"\b[a-zA-Z][a-zA-Z0-9-]*_[a-zA-Z0-9_-]+\b")
 MAKS_SESJI = 512
 _TERMINAL: "collections.OrderedDict[str, bool]" = collections.OrderedDict()
 _BLOKADA = threading.Lock()
@@ -59,10 +59,13 @@ def minuty_do_startu(harmonogram: Any) -> Optional[float]:
 
 def zapamietaj_narzedzia(session_id: str = "", request: Any = None, **_: Any) -> None:
     """Hak pre_api_request: czy model dostał w tej sesji terminal."""
-    narzedzia = ((request or {}).get("body") or {}).get("tools")
-    if not session_id or not isinstance(narzedzia, list):
+    if not session_id:
         return
-    terminal = any((n.get("function") or n).get("name") == "terminal" for n in narzedzia if isinstance(n, dict))
+    body = request.get("body") if isinstance(request, dict) else None
+    narzedzia = body.get("tools") if isinstance(body, dict) else None
+    terminal = isinstance(narzedzia, list) and any(
+        (n["function"] if isinstance(n.get("function"), dict) else n).get("name") == "terminal"
+        for n in narzedzia if isinstance(n, dict))
     with _BLOKADA:
         _TERMINAL[session_id] = terminal
         _TERMINAL.move_to_end(session_id)
@@ -72,15 +75,16 @@ def zapamietaj_narzedzia(session_id: str = "", request: Any = None, **_: Any) ->
 
 def straznik_pulpitu(narzedzie: str, args: Dict[str, Any], session_id: str) -> Optional[Dict[str, str]]:
     """Program z oknem uruchamia polecenia systemu (makro, konsola, menedżer plików), więc pulpit wymaga terminala.
-    Sesja, której listy narzędzi nie znamy, przechodzi."""
+    Bez potwierdzenia dostępu do terminala wolno tylko oglądać."""
     if narzedzie != "pulpit":
         return None
     with _BLOKADA:
-        terminal = _TERMINAL.get(session_id, True)
+        terminal = _TERMINAL.get(session_id, False)
     if terminal:
         return None
-    akcje = ({str(k.get("akcja")) for k in args.get("kroki") or [] if isinstance(k, dict)}
-             or {str(args.get("akcja") or "zobacz")})
+    akcje = {str(k.get("akcja")) for k in args.get("kroki") or [] if isinstance(k, dict)}
+    if not akcje or args.get("akcja") != "kroki":
+        akcje.add(str(args.get("akcja") or "zobacz"))
     if akcje <= PULPIT_ODCZYT:
         return None
     return {"action": "block", "message": (
@@ -144,13 +148,20 @@ def _przygotuj(args: Dict[str, Any], platforma: str, cfg: dict) -> Dict[str, Any
     zadanie = {} if zalozenie else _zadanie(args.get("job_id"))
     if not zalozenie and not Z_ROZMOWY.fullmatch(str(zadanie.get("id") or "")):
         return nowe
+    # Jawny odbiorca to nie rozmowa edytującego. Nie zmieniaj adresata ani uprawnień takiej rutyny.
+    if zadanie.get("deliver") not in (None, "", "local", "origin", "all"):
+        nowe.pop("deliver", None)
+        nowe.pop("enabled_toolsets", None)
+        return nowe
     kanal = str((zadanie.get("origin") or {}).get("platform") or platforma)
     # stare zadanie z celem, który z panelu donikąd nie trafia; jawny adres („telegram:123”) zostaje
     zly_cel = kanal in BEZ_WYSYLKI and str(zadanie.get("deliver") or "") in ("all", "origin")
     if zalozenie or args.get("deliver") is not None or zly_cel:
         nowe["deliver"] = "local" if kanal in BEZ_WYSYLKI else "origin"
     # jednorazowe bez nadrabiania Hermes po przestoju usuwa z listy bez śladu dla właściciela
-    if zalozenie and (args.get("catch_up") is None or minuty_do_startu(args.get("schedule")) is not None):
+    jednorazowe = (minuty_do_startu(args["schedule"]) is not None if args.get("schedule")
+                   else (zadanie.get("schedule") or {}).get("kind") == "once")
+    if jednorazowe or (zalozenie and args.get("catch_up") is None):
         nowe["catch_up"] = True
     bez_agenta = args.get("no_agent")
     if not (zadanie.get("no_agent") if bez_agenta is None else bez_agenta):
@@ -242,9 +253,9 @@ def rutyna_z_rozmowy(tool_name: str = "", args: Any = None, next_call: Any = Non
     args = {**args, "action": str(args.get("action") or "").strip().lower()}
     if args["action"] not in ("create", "update"):
         return next_call(args)
-    from gateway.session_context import get_session_env
-    platforma = str(get_session_env("HERMES_SESSION_PLATFORM", "") or "cli").strip().lower()
     try:
+        from gateway.session_context import get_session_env
+        platforma = str(get_session_env("HERMES_SESSION_PLATFORM", "") or "cli").strip().lower()
         cfg = _konfiguracja()
         args = _przygotuj(args, platforma, cfg)
     except Exception as e:  # noqa: BLE001 - przepuszczony wyjątek Hermes pomija i zapisuje rutynę bez rozmowy i narzędzi

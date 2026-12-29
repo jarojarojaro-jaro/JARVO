@@ -107,12 +107,12 @@ CREATE TABLE IF NOT EXISTS prace (klucz TEXT PRIMARY KEY, stan TEXT NOT NULL);
 """
 # kolumny, które dochodzą przy otwarciu także do starszego archiwum
 KOLUMNY = (("streszczenie", "TEXT"), ("sesja", "TEXT"), ("jednorazowa", "INTEGER NOT NULL DEFAULT 0"),
-           ("jezyk", "TEXT NOT NULL DEFAULT 'pl'"))
+           ("jezyk", "TEXT NOT NULL DEFAULT 'pl'"), ("gotowe_zdanie", "INTEGER NOT NULL DEFAULT 0"))
 WYBOR = "SELECT raporty.*, (SELECT los FROM losy WHERE raport_id = raporty.id) AS los FROM raporty"
 # Wyniki zadań i końce prac: w rozmowach już stoją jako własne wpisy, więc raporty do rozmów i oś floty ich nie biorą.
 BEZ_PRAC = "rodzaj NOT IN ('karta', 'praca')"
-DO_ROZMOW = ("SELECT r.id, r.profil, r.rodzaj, r.nazwa, r.ts, r.tekst, r.blad, r.sesja, r.jednorazowa, r.jezyk "
-             "FROM raporty r ")
+DO_ROZMOW = ("SELECT r.id, r.profil, r.rodzaj, r.nazwa, r.ts, r.tekst, r.blad, r.sesja, r.jednorazowa, r.jezyk, "
+             "r.gotowe_zdanie FROM raporty r ")
 
 
 def nazwa_raportu(profil: str, rodzaj: str, jezyk: str = 'pl') -> str:
@@ -143,9 +143,13 @@ def raport(tresc: str) -> dict | None:
     glowa = tresc.partition("\n## ")[0]                # nagłówek Hermesa; wyjście skryptu też potrafi cytować znaczniki
     m = NAGLOWEK.search(glowa)
     nazwa = m.group(1).strip()[:200] if m else ""
-    st = STATUS.search(glowa)
+    st = STATUS.search(glowa.partition("\n---\n")[0])
+    if not st and "**Mode:** no_agent" in glowa and "\n---\n" in tresc:
+        tekst = tresc.split("\n---\n", 1)[1].strip()
+        return None if cisza(tekst) else {"nazwa": nazwa, "tekst": tekst, "blad": False}
     if not st and ("\n## Response\n" in tresc or tresc.startswith("## Response\n")):
-        tekst = tresc.partition("## Response\n")[2].strip()
+        tekst = (tresc.removeprefix("## Response\n") if tresc.startswith("## Response\n")
+                 else tresc.partition("\n## Response\n")[2]).strip()
         if tekst == BEZ_ODPOWIEDZI:
             return {"nazwa": nazwa, "tekst": tekst, "blad": True}
         return None if cisza(tekst) else {"nazwa": nazwa, "tekst": tekst, "blad": False}
@@ -153,11 +157,8 @@ def raport(tresc: str) -> dict | None:
         if st.group(1).startswith("script failed"):
             return {"nazwa": nazwa, "tekst": tresc[st.end():].strip() or st.group(1), "blad": True}
         return None                                    # silent, no_change, BLOCKED: nic nie poszło do właściciela
-    if "**Mode:** no_agent" in tresc and "\n---\n" in tresc:
-        tekst = tresc.split("\n---\n", 1)[1].strip()
-        return None if cisza(tekst) else {"nazwa": nazwa, "tekst": tekst, "blad": False}
     if "\n## Error\n" in tresc:
-        tekst = tresc.rpartition("## Error\n")[2].strip().strip("`").strip()
+        tekst = tresc.rpartition("\n## Error\n")[2].strip().strip("`").strip()
         return {"nazwa": nazwa, "tekst": tekst, "blad": True}
     return None
 
@@ -675,8 +676,7 @@ class Archiwum:
 
     # ------------------------------------------------------------------------------------------- zbieranie
     def _profile_rutyn(self) -> list[tuple[str, Path]]:
-        return [(k.parent.parent.name, k.parent.parent) for k in sorted((self.dane / "profiles").glob("*/cron/output"))
-                if k.is_dir()]
+        return [(k.parent.name, k.parent) for k in sorted((self.dane / "profiles").glob("*/cron")) if k.is_dir()]
 
     def _wpisz(self, db, rid: str, r: dict, ts: float, zadanie: dict) -> dict | None:
         """Raport do archiwum; None, gdy to powtórka. Porównanie z ostatnim wynikiem tego zadania, nie ze wszystkimi: powrót
@@ -685,14 +685,16 @@ class Archiwum:
         tekst = self.utajnij(r["tekst"])[:TEKST_MAKS]
         wpis = {"id": rid, "profil": profil, "rodzaj": rodzaj, "nazwa": r["nazwa"] or rodzaj, "ts": ts, "tekst": tekst,
                 "blad": r["blad"], "streszczenie": zapis_streszczenia(tekst, r["blad"]), "sesja": zadanie.get("sesja"),
-                "jednorazowa": bool(zadanie.get("jednorazowe")), "jezyk": zadanie.get("jezyk") or "pl"}
+                "jednorazowa": bool(zadanie.get("jednorazowe")), "jezyk": zadanie.get("jezyk") or "pl",
+                "gotowe_zdanie": bool(r.get("gotowe_zdanie"))}
         stary = None
         if not wpis["jednorazowa"] and wpis["sesja"] is None and rodzaj != RODZAJ_GLOWNY:
             stary = db.execute("SELECT blad, tekst FROM raporty WHERE profil = ? AND rodzaj = ? AND sesja IS NULL "
                                "ORDER BY ts DESC, id DESC LIMIT 1", (profil, rodzaj)).fetchone()
         dodany = db.execute(
-            "INSERT OR IGNORE INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad, streszczenie, sesja, jednorazowa, jezyk) "
-            "VALUES (:id, :profil, :rodzaj, :nazwa, :ts, :tekst, :blad, :streszczenie, :sesja, :jednorazowa, :jezyk)", wpis)
+            "INSERT OR IGNORE INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad, streszczenie, sesja, jednorazowa, "
+            "jezyk, gotowe_zdanie) VALUES (:id, :profil, :rodzaj, :nazwa, :ts, :tekst, :blad, :streszczenie, :sesja, "
+            ":jednorazowa, :jezyk, :gotowe_zdanie)", wpis)
         if not dodany.rowcount:
             return None
         if stary and bool(stary["blad"]) == r["blad"] and ten_sam_wynik(stary["tekst"], tekst):
@@ -706,7 +708,8 @@ class Archiwum:
         rutyna powód, dopóki się nie zmieni."""
         if not zadanie.get("jednorazowe") and not zadanie.get("sesja"):
             return None
-        r = przypomnienia.nic_nowego(tresc, zadanie.get("nazwa") or "", zadanie.get("jezyk") or "pl")
+        jezyk = zadanie.get("jezyk") or "pl"
+        r = przypomnienia.nic_nowego(tresc, zadanie.get("nazwa") or "", jezyk)
         if zadanie.get("jednorazowe") or r is None:
             return r
         profil, rodzaj, _ = rid.split("/", 2)
@@ -726,7 +729,13 @@ class Archiwum:
                 except (OSError, ValueError):
                     # Brak dostępu do origin nie znaczy „główna rozmowa”. Nie oznaczaj raportu jako widziany.
                     continue
-                for kat in sorted((katalog / "cron" / "output").iterdir()):
+                try:
+                    katalogi = sorted((katalog / "cron" / "output").iterdir())
+                except FileNotFoundError:
+                    katalogi = ()  # przerwane pierwsze wykonanie mogło nie utworzyć katalogu
+                except OSError:
+                    continue
+                for kat in katalogi:
                     if kat.name not in zadania and re.fullmatch(r"[a-f0-9]{12}", kat.name):
                         # Id generowane w rozmowie, lecz jeszcze bez potwierdzonego adresata.
                         continue
@@ -740,8 +749,14 @@ class Archiwum:
                     rid = f"{profil}/{p['zadanie']}/{p['klucz']}"
                     with db:
                         if db.execute("INSERT OR IGNORE INTO widziane (id) VALUES (?)", (rid,)).rowcount:
-                            wpis = self._wpisz(db, rid, {"nazwa": p["nazwa"], "tekst": p["powod"], "blad": True},
-                                               self.zegar(), zadania.get(p["zadanie"]) or {})
+                            # Hermes usuwa stare pliki; zarchiwizowany wynik dalej świadczy o wykonaniu.
+                            zadanie = zadania[p["zadanie"]]
+                            od = zadanie["termin"] - przypomnienia.LUZ_S if zadanie["jednorazowe"] else p["start"]
+                            if db.execute("SELECT 1 FROM raporty WHERE profil=? AND rodzaj=? AND ts>=? "
+                                          "AND NOT gotowe_zdanie LIMIT 1", (profil, p["zadanie"], od)).fetchone():
+                                continue
+                            r = {"nazwa": p["nazwa"], "tekst": p["powod"], "blad": True, "gotowe_zdanie": True}
+                            wpis = self._wpisz(db, rid, r, self.zegar(), zadanie)
                             nowe += [wpis] if wpis else []
         return nowe
 

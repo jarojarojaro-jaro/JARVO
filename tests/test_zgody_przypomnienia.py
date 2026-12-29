@@ -53,7 +53,8 @@ def hermes(monkeypatch):
             return [t for t in lista if t != "no_mcp"]
         return [*lista, *h.mcp]
 
-    narzedzia = {"web_search": "web", "browser_exec": "browser", "read_file": "file", "phone_tap": "mcp-phone"}
+    narzedzia = {"web_search": "web", "browser_exec": "browser", "read_file": "file",
+                 "mcp__phone__act": "mcp-phone", "mcp__biuro__wyslij_mail": "mcp-biuro", "s3_upload": "s3"}
     modul("tools.registry", registry=types.SimpleNamespace(
         get_all_tool_names=lambda: list(narzedzia), get_toolset_for_tool=narzedzia.get))
     modul("tools.toolsets", enabled_mcp_server_names=lambda cfg: h.mcp,
@@ -165,12 +166,25 @@ def test_zmiana_z_panelu_nie_przejmuje_cudzego_przypomnienia(hermes):
     w = wywolaj(hermes, action="update", job_id="0123456789ab", prompt="y")
     assert hermes.zadania["0123456789ab"]["deliver"] == "telegram:7"
     assert "origin" not in hermes.zadania["0123456789ab"] and "wynik" not in w
+    assert "enabled_toolsets" not in hermes.zadania["0123456789ab"]
+    wywolaj(hermes, action="update", job_id="0123456789ab", prompt="z", deliver="telegram:8",
+            enabled_toolsets=["terminal"])
+    assert hermes.zadania["0123456789ab"]["deliver"] == "telegram:7"
+    assert "enabled_toolsets" not in hermes.zadania["0123456789ab"]
+    wywolaj(hermes, action="create", schedule="in 1h", deliver="telegram:8", prompt="x")
+    assert hermes.zadania[ID]["deliver"] == "local" and hermes.zadania[ID]["origin"]["chat_id"] == "s-1"
 
 
 def test_jednorazowe_zawsze_nadrabia_a_cykliczne_wedlug_prosby(hermes):
     wywolaj(hermes, action="create", schedule="2027-01-02T09:00:00Z", prompt="x", catch_up=False)
     assert hermes.zadania[ID]["catch_up"] is True
     wywolaj(hermes, action="create", schedule="every 1h", prompt="x", catch_up=False)
+    assert hermes.zadania[ID]["catch_up"] is False
+    wywolaj(hermes, action="update", job_id=ID, schedule="in 2h", catch_up=False)
+    assert hermes.zadania[ID]["catch_up"] is True
+    wywolaj(hermes, action="update", job_id=ID, prompt="y", catch_up=False)
+    assert hermes.zadania[ID]["catch_up"] is True
+    wywolaj(hermes, action="update", job_id=ID, schedule="every 2h", catch_up=False)
     assert hermes.zadania[ID]["catch_up"] is False
 
 
@@ -233,6 +247,15 @@ def test_awaria_przed_zapisem_niczego_nie_zapisuje(hermes, monkeypatch, caplog, 
     assert not hermes.zadania and "PIN" not in caplog.text
 
 
+def test_awaria_kontekstu_nie_zapisuje_bez_rozmowy(hermes, monkeypatch, caplog):
+    def awaria(*_):
+        raise RuntimeError(TAJNE)
+    monkeypatch.setattr(sys.modules["gateway.session_context"], "get_session_env", awaria)
+    w = wywolaj(hermes, action="create", schedule="in 1h", prompt=TAJNE)
+    assert not w["success"] and "Nothing was saved" in w["error"] and "Nic nie zapisano" in w["error"]
+    assert not hermes.zadania and "PIN" not in caplog.text
+
+
 def test_rozmowa_w_kanale_z_wysylka_dostaje_wynik_w_nim(hermes):
     hermes.platforma = "telegram"
     w = wywolaj(hermes, action="create", schedule="in 1h", deliver="all", prompt="x")
@@ -260,13 +283,14 @@ def test_brak_narzedzia_wychodzi_przy_zakladaniu(hermes, polecenie, brak):
 
 
 def test_narzedzia_serwera_mcp_sa_brakiem_tylko_gdy_go_nie_ma(hermes):
-    assert "uwaga" not in wywolaj(hermes, action="create", schedule="in 1h", prompt="Dotknij phone_tap na telefonie.")
-    hermes.mcp = set()
-    for zestaw in hermes.zestawy.values():
-        zestaw.discard("phone")
-    assert "`phone_tap`" in wywolaj(hermes, action="create", schedule="in 1h", prompt="Dotknij phone_tap")["uwaga"]
-    raz = wywolaj(hermes, action="create", schedule="in 1h", prompt="Dotknij phone_tap na telefonie.")["uwaga"]
-    assert "telefonów floty" in raz and "phone_tap" not in raz
+    hermes.mcp.add("biuro")
+    w = wywolaj(hermes, action="create", schedule="in 1h", prompt="Use mcp__biuro__wyslij_mail and s3_upload")
+    assert "`mcp__biuro__wyslij_mail`" in w["uwaga"] and "`s3_upload`" in w["uwaga"]
+    assert hermes.zadania[ID]["enabled_toolsets"] == ["file", "komputer", "terminal", "phone"]
+    hermes.zestawy["api_server"].add("biuro")
+    hermes.zestawy["api_server"].remove("phone")
+    raz = wywolaj(hermes, action="create", schedule="in 1h", prompt="Use mcp__biuro__wyslij_mail and mcp__phone__act")["uwaga"]
+    assert "telefonów floty" in raz and "mcp__phone__act" not in raz and "wyslij_mail" not in raz
 
 
 @pytest.mark.parametrize("polecenie", ["Check in jarvo's computer", "sprawdź komputerem jarva", "use the komputer tool"])
@@ -294,6 +318,17 @@ def test_pulpit_bez_terminala_tylko_oglada(sr):
     assert hak(akcja="uruchom", program="writer") is None
 
 
+def test_pulpit_bez_potwierdzenia_terminala(sr, monkeypatch):
+    monkeypatch.setattr(p, "_TERMINAL", p.collections.OrderedDict())
+    monkeypatch.setattr(p, "MAKS_SESJI", 1)
+    p.zapamietaj_narzedzia("stara", prosba("terminal"))
+    p.zapamietaj_narzedzia("nowa", prosba("terminal"))
+    p.zapamietaj_narzedzia("nowa", {"body": {"tools": [{"function": "nieczytelne"}]}})
+    for sesja in ("", "stara", "nowa", "nieznana"):
+        w = tz.z.straznik_zgod("pulpit", {"akcja": "klik", "kroki": [{"akcja": "okna"}]}, session_id=sesja)
+        assert tz.akcja(w) == "block" and "terminala" in w["message"]
+
+
 def test_brak_narzedzia_w_rutynie_konczy_sie_jednym_zdaniem():
     gdzie = {"kto": "cron"}
     f = p.owin_brak(lambda nazwa, znane: f"Tool '{nazwa}' does not exist.", lambda: gdzie["kto"])
@@ -301,6 +336,25 @@ def test_brak_narzedzia_w_rutynie_konczy_sie_jednym_zdaniem():
     gdzie["kto"] = None
     assert p.JEDNO_ZDANIE not in f("terminal", [])
     assert p.owin_brak(f, lambda: None) is f
+
+
+def test_nazwa_przypomnienia_tylko_w_tej_rozmowie(sr, monkeypatch):
+    tz.ustaw_tryb(monkeypatch, "auto")
+    monkeypatch.setenv("HERMES_SESSION_PLATFORM", "api_server")
+    j = {"name": "Lek", "id": ID, "origin": {"platform": "api_server", "chat_id": "inna"},
+         "schedule": {"kind": "once"}, "state": "scheduled"}
+    monkeypatch.setattr(tz.z, "_rutyny_profilu", lambda: [j])
+
+    def zaloz():
+        return tz.hak("cronjob_manage", action="create", name="Lek", schedule="in 1h", prompt="x")
+    assert zaloz() is None
+    j["origin"] = {"platform": "telegram", "chat_id": "s1"}
+    assert zaloz() is None
+    j["origin"]["platform"] = "api_server"
+    assert tz.akcja(zaloz()) == "block"
+    for stan in ("failed", "missed", "cancelled"):
+        j["state"] = stan
+        assert zaloz() is None
 
 
 def test_to_samo_przypomnienie_drugi_raz_i_sprawdz_bez_ogonkow(sr, monkeypatch):
@@ -360,6 +414,20 @@ from tools.calls import handle_function_call
 from cron.jobs import get_job
 from cron.scheduler import _resolve_cron_enabled_toolsets
 from hermes_cli.config import load_config
+from agent.api_request_hooks import ApiRequestHooksMixin
+from hermes_cli.plugins import invoke_hook, iter_hook_callbacks
+hak, = [f for f in iter_hook_callbacks("pre_api_request") if f.__name__ == "zapamietaj_narzedzia"]
+przyp = sys.modules[hak.__module__]
+for nazwy in (("pulpit",), ("pulpit", "terminal"), ("pulpit",)):
+    tools = [{{"type": "function", "function": {{"name": n}}}} for n in nazwy]
+    zadanie = ApiRequestHooksMixin()._api_request_payload_for_hook({{"tools": tools}})
+    invoke_hook("pre_api_request", session_id="s-1", request=zadanie)
+    assert bool(przyp.straznik_pulpitu("pulpit", {{"akcja": "klik"}}, "s-1")) == ("terminal" not in nazwy)
+cfg = {{"platform_toolsets": {{"api_server": ["file", "mcp-biuro"], "cron": ["terminal"]}},
+       "mcp_servers": {{k: {{"command": "/bin/false"}} for k in ("biuro", "inne")}}}}
+zbior = przyp.narzedzia_rozmowy(cfg, "api_server")
+assert set(_resolve_cron_enabled_toolsets({{"enabled_toolsets": zbior}}, cfg)) == {{"file", "biuro"}}, zbior
+assert _resolve_cron_enabled_toolsets({{"enabled_toolsets": []}}, cfg) == []
 def wolaj(**a):
     return json.loads(handle_function_call("cronjob_manage", a, session_id="s-1"))
 def nowe(**a):
@@ -368,6 +436,12 @@ def nowe(**a):
     return w
 w = nowe(name="DM", prompt='Sprawdź. [narzedzie:terminal {{"command": "echo dziala-$((40+2))"}}]', deliver="all")
 z = get_job(w["job_id"])
+set_session_vars(platform="api_server", chat_id="s-2", session_id="s-2", async_delivery=False)
+inne = json.loads(handle_function_call("cronjob_manage", {{"action": "create", "schedule": "in 5h", "name": "DM",
+    "prompt": "Check my second conversation."}}, session_id="s-2"))
+assert inne.get("success") and inne["job_id"] != z["id"], inne
+assert get_job(inne["job_id"])["origin"]["chat_id"] == "s-2" and get_job(z["id"])["origin"]["chat_id"] == "s-1"
+set_session_vars(platform="api_server", chat_id="s-1", session_id="s-1", async_delivery=False)
 b = nowe(name="GIMP", prompt="Otwórz GIMP na pulpicie.", schedule="in 5h")
 u = wolaj(action="update", job_id="GIMP", prompt="Zamknij.")       # po nazwie, jak woła model
 from cron.jobs import update_job

@@ -911,11 +911,17 @@ class Zbieracz:
         return out
 
     @staticmethod
-    def _watek_sesji(conn: sqlite3.Connection, sesja: Any) -> str | None:
-        """Wątek panelu, do którego należy sesja Hermesa (także po kompresji)."""
-        r = conn.execute("SELECT watek_id FROM sesje WHERE sesja_id = ? AND watek_id IS NOT NULL",
-                         (str(sesja),)).fetchone() if sesja else None
-        return r[0] if r else None
+    def _watek_sesji(conn: sqlite3.Connection, sesja: Any, profil: str | None = None) -> str | None:
+        """Id sesji jest unikalne w obrębie agenta. Bez profilu nie zgaduj między dwiema rozmowami."""
+        if not sesja:
+            return None
+        if profil is not None:
+            r = conn.execute("SELECT watek_id FROM sesje WHERE agent = ? AND sesja_id = ?",
+                             (profil, str(sesja))).fetchone()
+            return r[0] if r else None
+        w = conn.execute("SELECT DISTINCT watek_id FROM sesje WHERE sesja_id = ? AND watek_id IS NOT NULL LIMIT 2",
+                         (str(sesja),)).fetchall()
+        return w[0][0] if len(w) == 1 else None
 
     # ---- rutyny
     def _zadania_rutyn(self, profil: str) -> dict[str, dict]:
@@ -959,9 +965,11 @@ class Zbieracz:
                     continue
                 zadania = self._zadania_rutyn(profil) if zadania is None else zadania
                 z = zadania.get(zadanie) or {}
+                if (not z and re.fullmatch(r"[a-f0-9]{12}", zadanie)) or _obok("przypomnienia").obcy_odbiorca(z):
+                    continue
                 zrodlo = z.get("origin") if isinstance(z.get("origin"), dict) else {}
                 _wr, rozmowy = self._zrodlo_db(self.rozmowy_db)
-                watek = self._watek_sesji(rozmowy, zrodlo.get("chat_id")) \
+                watek = self._watek_sesji(rozmowy, zrodlo.get("chat_id"), profil) \
                     if rozmowy is not None and zrodlo.get("platform") == "api_server" else None
                 self._zapisz(self._wpis(
                     id_=id_, rodzaj="rutyna", agent=profil, zlecil="rutyna", kanal="cron",
@@ -985,7 +993,7 @@ class Zbieracz:
             (f"rutyna:{r['profil']}/{zadanie}", r["ts"])).fetchall()}
         if not czekaja or znak in czekaja:
             return czekaja.get(znak)
-        if znak.startswith("nie-ruszylo-"):                # wiadomość o terminie, który minął bez wykonania
+        if znak.startswith(("nie-ruszylo-", "minelo-")):  # termin bez wykonania, nie wynik trwającej pracy
             return None
         # wykonania z księgi harmonogramu, także krótkie, których na osi nie ma; księga usuwa najstarsze
         biegi = {nr: (w["start_at"], w["koniec_at"]) for nr, w in czekaja.items()}
@@ -1011,11 +1019,19 @@ class Zbieracz:
             if r["rodzaj"] in ("karta", "praca"):      # koniec pracy z tablicy i sesji omp oś zna z ich własnych baz
                 continue
             w_toku = self._w_toku_do_raportu(r)
+            stan = "blad" if r["blad"] else "gotowe"
+            if w_toku:
+                self._zamknij_wpis(w_toku, stan, r["ts"], self._tekst(r["tekst"]))
+                continue
+            watek = None
+            if "sesja" in r.keys() and r["sesja"]:
+                _, rozmowy = self._zrodlo_db(self.rozmowy_db)
+                if rozmowy is not None:
+                    watek = self._watek_sesji(rozmowy, r["sesja"], r["profil"])
             self._zapisz(self._wpis(
-                id_=w_toku["id"] if w_toku else f"r:{r['id']}", rodzaj="rutyna", agent=r["profil"], zlecil="rutyna", kanal="cron",
-                tytul=r["nazwa"] or r["rodzaj"], stan="blad" if r["blad"] else "gotowe",
-                start_at=w_toku["start_at"] if w_toku else r["ts"],
-                koniec_at=r["ts"], wynik=r["tekst"]))
+                id_=f"r:{r['id']}", rodzaj="rutyna", agent=r["profil"], zlecil="rutyna", kanal="cron",
+                tytul=r["nazwa"] or r["rodzaj"], stan=stan, watek_id=watek,
+                start_at=r["ts"], koniec_at=r["ts"], wynik=r["tekst"]))
         if nowy_znak != znak:
             self._ustaw_znak("rutyny_rowid", nowy_znak)
         self._do_zatwierdzenia.append(("rutyny", vr))

@@ -87,6 +87,14 @@ def _czas(tekst: Any) -> float | None:
         return None
 
 
+def obcy_odbiorca(zadanie: Mapping) -> bool:
+    """Jawny adres poza panelem jest wiążący także w starszych zadaniach bez origin."""
+    zrodlo = zadanie.get("origin")
+    kanal = str(zrodlo.get("platform") or "") if isinstance(zrodlo, dict) else ""
+    cel = str(zadanie.get("deliver") or "").strip().lower()
+    return (bool(kanal) and kanal not in BEZ_WYSYLKI) or cel not in ("", "local", "origin", "all")
+
+
 def zadania(profil: Path) -> dict[str, dict]:
     """Zadania profilu po id: {nazwa, prompt, sesja, obcy, jezyk, jednorazowe, wlaczone, nadrabia, termin}. `sesja`:
     sesja rozmowy w panelu, w której zadanie powstało, albo None. `obcy`: założył je ktoś w kanale z wysyłką
@@ -110,7 +118,7 @@ def zadania(profil: Path) -> dict[str, dict]:
         out[str(j["id"])] = {
             "nazwa": nazwa, "prompt": prompt, "jezyk": jezyk(prompt, profil, nazwa),
             "sesja": str(zrodlo.get("chat_id") or "") or None if kanal == "api_server" else None,
-            "obcy": bool(kanal) and kanal not in BEZ_WYSYLKI,
+            "obcy": obcy_odbiorca(j),
             "jednorazowe": harmonogram.get("kind") == "once", "wlaczone": j.get("enabled") is not False,
             "nadrabia": j.get("catch_up") is True, "termin": _czas(harmonogram.get("run_at"))}
     if lista and not out:
@@ -123,23 +131,33 @@ def bez_polecenia(tresc: str) -> str:
     i linie nagłówka. Hermes podaje długość polecenia i odpowiedzi (cron/scheduler_prompt.py); zapis, w którym się nie
     zgadza, jest ucięty i zostaje z niego sam nagłówek. Bez ramek (nieudany przebieg, stary Hermes) liczy się ostatnia
     sekcja, jak w samym Hermesie."""
-    znacznik = "\n## Prompt\n\n"
-    i = tresc.find(znacznik)
-    glowa, reszta = tresc[:i + 1], tresc[i + len(znacznik):]
-    if i < 0 or "\n---\n" in glowa or _STATUS.search(glowa):     # znacznik stoi w wyjściu skryptu, polecenia tu nie ma
+    # Hermes normalizuje końce wierszy PRZED len(); nie szukaj innej ramki w cytatach przy złej długości.
+    if "\r" in tresc:
+        tresc = tresc.replace("\r\n", "\n").replace("\r", "\n")
+    glowa, znacznik, reszta = tresc.partition("\n## Prompt\n")
+    if not znacznik or ("**Mode:** no_agent" in glowa and "\n---\n" in glowa):
         return tresc
+    glowa += "\n"
+    if _STATUS.search(glowa) or not reszta.startswith("\n"):
+        return glowa
+    reszta = reszta[1:]
     ramka = _RAMKA_POLECENIA.search(glowa)
     if ramka:
-        m = _RAMKA_ODPOWIEDZI.match(reszta, int(ramka[1]) + 2)
-        odpowiedz = reszta[m.end():] if m else ""
-        return f"{glowa}\n## Response\n\n{odpowiedz}" if m and len(odpowiedz) == int(m[1]) + 1 else glowa
+        n = int(ramka[1])
+        m = _RAMKA_ODPOWIEDZI.match(reszta, n + 2) if reszta.startswith("\n\n", n) else None
+        if not m or len(reszta) - m.end() != int(m[1]) + 1 or not reszta.endswith("\n"):
+            return glowa
+        return glowa + "\n## Response\n\n" + reszta[m.end():]
+    if "**Prompt Characters:**" in glowa:
+        return glowa
     m = _NAGLOWEK.search(glowa)
     nieudany = bool(m and m[0].endswith("(FAILED)"))
-    for sekcja in ("\n## Error\n",) if nieudany else ("\n## Response\n", "\n## Error\n"):
-        j = f"\n{reszta}".rfind(sekcja)
-        if j >= 0:
-            return glowa + f"\n{reszta}"[j:]
-    return glowa
+    if nieudany:
+        # scheduler_diagnostics.format_run_error: bez ramki długości, ale zawsze zamknięty blok błędu.
+        _, sekcja, blad = reszta.rpartition("\n\n## Error\n\n```\n")
+        return glowa + sekcja + blad if sekcja and blad.endswith("\n```\n") else glowa
+    _, sekcja, odpowiedz = reszta.rpartition("\n\n## Response\n")
+    return glowa + sekcja + odpowiedz if sekcja else glowa
 
 
 def nic_nowego(tresc: str, nazwa: str, jezyk: str = "pl") -> dict | None:
@@ -157,10 +175,11 @@ def nic_nowego(tresc: str, nazwa: str, jezyk: str = "pl") -> dict | None:
         if st[1].startswith(("silent", "no_change")):
             return {"nazwa": nazwa, "tekst": zdanie("nic", jezyk), "blad": False}
         powod = _POWOD.search(glowa)
-        reszta = tresc[st.end():].strip()
+        reszta = glowa[st.end():].strip()
         return {"nazwa": nazwa, "tekst": powod[1].strip() if powod else reszta or st[1].strip(), "blad": True}
     if "\n## Response\n" in tresc or tresc.startswith("## Response\n"):
-        odpowiedz = tresc.partition("## Response\n")[2].strip()
+        odpowiedz = (tresc.removeprefix("## Response\n") if tresc.startswith("## Response\n")
+                     else tresc.partition("\n## Response\n")[2]).strip()
         if not odpowiedz or odpowiedz == BEZ_ODPOWIEDZI:
             return {"nazwa": nazwa, "tekst": BEZ_ODPOWIEDZI, "blad": True}
         return {"nazwa": nazwa, "tekst": zdanie("nic", jezyk), "blad": False}
@@ -172,54 +191,78 @@ def nic_nowego(tresc: str, nazwa: str, jezyk: str = "pl") -> dict | None:
         return {"nazwa": nazwa, "tekst": blad[1].strip(), "blad": True}
     if "wakeAgent=false" in glowa:
         return {"nazwa": nazwa, "tekst": zdanie("nic", jezyk), "blad": False}
-    return {"nazwa": nazwa, "tekst": zdanie("puste", jezyk, nazwa=nazwa), "blad": True}
+    return {"nazwa": nazwa, "tekst": zdanie("puste", jezyk, nazwa=nazwa), "blad": True, "gotowe_zdanie": True}
 
 
-def _jest_raport(profil: Path, zadanie: str, od: float) -> bool:
-    """Czy zadanie zapisało coś od tej chwili; pusty plik to przerwany zapis, a nie wynik."""
+def _brak_raportu(profil: Path, zadanie: str, od: float) -> bool:
+    """Pusty plik nie jest wynikiem. Brak uprawnień nie potwierdza braku wyniku."""
     try:
-        return any(p.stat().st_mtime >= od and (p.stat().st_size > 1024 or p.read_bytes().strip())
-                   for p in (profil / "cron" / "output" / zadanie).glob("*.md"))
+        for p in (profil / "cron" / "output" / zadanie).iterdir():
+            if p.suffix != ".md":
+                continue
+            st = p.stat()
+            if st.st_mtime >= od and (st.st_size > 1024 or p.read_bytes().strip()):
+                return False
+    except FileNotFoundError:
+        return True
     except OSError:
         return False
+    return True
 
 
 def przepadle(profil: Path, zadania: Mapping[str, Mapping], teraz: float, od: float = 0.0) -> list[dict]:
-    """Jednorazowe przypomnienia, które nie ruszyły o czasie albo skończyły się bez zapisu: [{zadanie, klucz, nazwa,
+    """Przypomnienia, które nie ruszyły o czasie albo skończyły się bez zapisu: [{zadanie, klucz, nazwa,
     powod}], `powod` = całe zdanie, `klucz` stały dla tego terminu i wykonania. Zatrzymane przez właściciela (`cancelled`,
     wstrzymane) nie są awarią, a praca w toku nie jest zgubiona, choćby trwała dobę: przerwaną oznacza w księdze Hermes.
     `od`: start panelu; brama wstaje razem z nim i też dostaje START_S na nadrobienie. Nieczytelna baza wykonań rzuca
     sqlite3.Error: brak odczytu to nie brak startu."""
     profil = Path(profil)
     kandydaci = [(id_, z) for id_, z in zadania.items()
-                 if z["jednorazowe"] and not z["obcy"] and z["termin"] is not None
-                 and max(z["termin"], od) + START_S <= teraz
-                 and not _jest_raport(profil, id_, z["termin"] - LUZ_S)]
+                 if not z["obcy"] and (z["sesja"] and not z["jednorazowe"] or
+                    z["jednorazowe"] and z["termin"] is not None and max(z["termin"], od) + START_S <= teraz
+                    and _brak_raportu(profil, id_, z["termin"] - LUZ_S))]
     if not kandydaci:
         return []
     out = []
     plik = profil / "cron" / "executions.db"
     db = sqlite3.connect(f"{plik.resolve().as_uri()}?mode=ro", uri=True, timeout=2) if plik.is_file() else None
     try:
+        termin_sql = "NULL"
+        if db and any(not z["jednorazowe"] for _, z in kandydaci):
+            if any(k[1] == "scheduled_instant" for k in db.execute("PRAGMA table_info(executions)")):
+                termin_sql = "scheduled_instant"
         for id_, z in kandydaci:
-            # wykonania sprzed terminu należą do wcześniejszego terminu przestawionego przypomnienia
-            w = next((x for x in db.execute(f"SELECT {_KOLUMNY} FROM executions WHERE job_id = ? "
-                                            "ORDER BY rowid DESC LIMIT 1", (id_,))      # czas to tekst ze strefą
-                      if (_czas(x[2]) or 0) >= z["termin"] - LUZ_S), None) if db else None
-            koniec = (_czas(w[3]) or _czas(w[2])) if w else None
-            if max(z["termin"], koniec or 0) + WSTECZ_S < teraz:
+            # Ostatni przebieg, nie ostatni błąd: nowszy sukces lub anulowanie kończy sprawę.
+            w = db.execute(f"SELECT {_KOLUMNY}, {termin_sql} FROM executions WHERE job_id = ? "
+                           "ORDER BY rowid DESC LIMIT 1", (id_,)).fetchone() if db else None
+            start = _czas(w[2]) if w else None
+            koniec = (_czas(w[3]) or start) if w else None
+            termin = z["termin"]
+            if not z["jednorazowe"]:
+                if not start or w[1] not in ("failed", "unknown", "missed") or koniec + ZAPIS_S > teraz:
+                    continue
+                termin = (_czas(w[4]) or start) if w[1] == "missed" else start
+                if (termin if w[1] == "missed" else koniec) + WSTECZ_S < teraz or not _brak_raportu(profil, id_, start):
+                    continue
+                klucz, wzor = str(w[0]), "minelo" if w[1] == "missed" else "przerwane"
+            elif max(termin, koniec or 0) + WSTECZ_S < teraz:
                 continue
-            if (w is None and z["wlaczone"]) or (w and w[1] == "missed"):
-                klucz = f"nie-ruszylo-{int(z['termin'])}"
-                wzor = "czeka" if w is None and z["nadrabia"] else "minelo"
-            elif w and w[1] in ("failed", "unknown", "completed") and koniec + ZAPIS_S <= teraz:
+            elif not start or start < termin - LUZ_S:
+                if not z["wlaczone"]:
+                    continue
+                wzor = "czeka" if z["nadrabia"] else "minelo"
+                klucz = f"nie-ruszylo-{int(termin)}"
+            elif w[1] == "missed":
+                wzor = "minelo"
+                klucz = f"minelo-{int(termin)}" if z["nadrabia"] else f"nie-ruszylo-{int(termin)}"
+            elif w[1] in ("failed", "unknown", "completed") and koniec + ZAPIS_S <= teraz:
                 klucz, wzor = str(w[0]), "puste" if w[1] == "completed" else "przerwane"
             else:
                 continue
             nazwa = z["nazwa"] or zdanie("nazwa", z["jezyk"])
-            out.append({"zadanie": id_, "klucz": klucz, "nazwa": nazwa, "powod": zdanie(
+            out.append({"zadanie": id_, "klucz": klucz, "nazwa": nazwa, "start": start, "powod": zdanie(
                 wzor, z["jezyk"], nazwa=nazwa,
-                godzina=datetime.fromtimestamp(z["termin"]).strftime("%H:%M"))})
+                godzina=datetime.fromtimestamp(termin).strftime("%H:%M"))})
     finally:
         if db:
             db.close()

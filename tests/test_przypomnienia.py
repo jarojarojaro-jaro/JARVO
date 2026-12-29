@@ -30,8 +30,12 @@ class Agenci:
 
 
 class Hub:
+    def __init__(self):
+        self.os = []
+
     def nadaj(self, typ, dane, watek_id=None):
-        pass
+        if typ == "watek.os":
+            self.os.append(watek_id)
 
     def subskrybowane_watki(self):
         return set()
@@ -136,7 +140,7 @@ def test_wynik_wraca_raz_do_rozmowy_w_ktorej_powstal_takze_po_restarcie(s):
 
 
 @pytest.mark.parametrize('uszkodzone', ['{"jobs":', '{"jobs":null}', '{"jobs":[{}]}', '{"jobs":[{"id":"inne"},{}]}'])
-def test_blad_odczytu_zadan_nie_zmienia_rozmowy_i_nie_gubi_wyniku(s, uszkodzone):
+def test_brak_adresata_na_nieczytelnej_lub_niepelnej_liscie_nie_gubi_wyniku(s, uszkodzone):
     (s.profil / 'cron' / 'jobs.json').write_text(uszkodzone, encoding='utf-8')
     s.odpowiedz('123abc123abc', 'Delivery for side conversation')
     s.runda()
@@ -261,8 +265,9 @@ def test_nieudany_start_ma_nazwe_przypomnienia_a_nie_identyfikator():
     ("# Cron Job: DM\n\n**Job ID:** abc\n\n## Prompt\n\nx\n\nError: to cytat z polecenia\n", None),
 ])
 def test_blad_z_metadanymi_i_uciety_zapis_nie_sa_sukcesem(tresc, powod, jezyk):
-    assert pr.nic_nowego(tresc, "DM", jezyk) == {
-        "nazwa": "DM", "tekst": powod or pr.zdanie("puste", jezyk, nazwa="DM"), "blad": True}
+    wynik = pr.nic_nowego(tresc, "DM", jezyk)
+    assert wynik["blad"] and wynik["nazwa"] == "DM"
+    assert wynik["tekst"] == (powod or pr.zdanie("puste", jezyk, nazwa="DM"))
 
 
 def ramka(polecenie, odpowiedz, nazwa="DM"):
@@ -293,10 +298,33 @@ def test_cytat_znacznikow_w_poleceniu_nie_udaje_wyniku(s, prompt, j):
         ["Wynik.\n\n## Response\n\nciąg dalszy", puste, puste, blad.format("HTTP 500"), blad.format("no key")])
 
 
+@pytest.mark.parametrize("prompt,blad", [("Sprawdź API", "API: nie zrobiłem tego ({})."),
+                                        ("Check the API", "API: not done ({}).")])
+def test_granice_ramek_i_bledy_bez_polecenia_po_ponownym_skanie(s, prompt, blad):
+    s.zadania(*(zadanie(i * 12, nazwa="API", prompt=prompt) for i in "abc"))
+    odpowiedz = "Łódź\n\n## Response\n\ndrugi wiersz"
+    zapis = ramka(prompt + "\n" + CYTAT, odpowiedz, "API")
+    s.zapis("a" * 12, zapis.replace("\n", "\r\n"))
+    s.zapis("b" * 12, "# Cron Job: API\n\n**Status:** skipped\n\n## Prompt\n\n" + CYTAT)
+    s.zapis("c" * 12, "# Cron Job: API (FAILED)\n\n## Prompt\n\n" + CYTAT +
+            "\n\n## Error\n\n```\nAPI: ConnectionError: refused\n```\n")
+    s.runda()
+    s.restart()
+    s.runda()
+    assert sorted(s.teksty(s.boczna)) == sorted([odpowiedz, blad.format("skipped"), blad.format("refused")])
+    assert not s.teksty(s.glowna)
+    assert not s.rozmowcy.hub.os
+    assert rp.raport("# Cron Job: API (FAILED)\n\n## Prompt\n\n" + CYTAT) is None
+    assert rp.raport(zapis[:-1] + "x") is None
+    assert rp.raport(zapis.replace("\n\n**Response Characters:", "xx**Response Characters:")) is None
+
+
 def test_wyjscie_skryptu_z_naglowkami_zostaje_w_calosci():
-    wyjscie = "Raport\n\n## Prompt\n\nx\n\n**Status:** silent"
+    wyjscie = "Raport\n\n## Prompt\n\nx\n\n**Status:** silent\n\n## Response\n\ncytat"
     tresc = f"# Cron Job: S\n\n**Job ID:** a\n**Mode:** no_agent (script)\n\n---\n\n{wyjscie}\n"
     assert rp.raport(tresc) == {"nazwa": "S", "tekst": wyjscie, "blad": False}
+    awaria = tresc.replace("\n---\n", "\n**Status:** script failed\n---\n")
+    assert rp.raport(awaria)["blad"] is True
 
 
 def test_blad_synchronizacji_przy_starcie_nie_gubi_wyniku(s, monkeypatch):
@@ -333,6 +361,63 @@ def test_cudze_przypomnienie_nie_pokazuje_sie_w_panelu(s):
     s.runda()
     assert s.teksty(s.glowna) == [] and s.teksty(s.boczna) == ["Wynik d"]
     assert not any(r["id"].split("/")[1] in ("a" * 12, "b" * 12) for r in s.archiwum.lista()["raporty"])
+
+
+def test_jawny_odbiorca_bez_origin_nie_trafia_do_panelu_ani_osi(s):
+    job = "a" * 12
+    s.zadania(zadanie(job, origin=None, deliver="telegram:7"))
+    s.wykonanie("e1", job, "running")
+    zb = osf.Zbieracz(s.tmp / "os.db", dane=s.tmp / "dane", rozmowy_db=s.tmp / "state" / "rozmowy.db",
+                      kanban_db=s.tmp / "brak.db", raporty_db=s.tmp / "state" / "raporty.db",
+                      telefony=s.tmp / "brak.json", zegar=lambda: s.teraz)
+    try:
+        assert not zb.zbierz(T + 301)
+        s.odpowiedz(job, "Wynik dla innej osoby", ts=T + 320)
+        s.wykonanie("e1", job, "completed", koniec=T + 320)
+        s.runda(600)
+        assert not s.archiwum.lista()["raporty"] and not zb.zbierz(s.teraz)
+        assert not s.teksty(s.glowna) and not s.teksty(s.boczna)
+    finally:
+        zb.zamknij()
+
+
+def test_krotkie_przypomnienie_na_osi_otwiera_watek_wlasciwego_profilu(s):
+    s.db.ustaw_sesje(s.glowna, "jarvo-web", "s-boczna")
+    s.zadania(zadanie("a" * 12))
+    s.odpowiedz("a" * 12, "Wynik dla rozmowy.")
+    s.runda()
+    zb = osf.Zbieracz(s.tmp / "os.db", dane=s.tmp / "dane", rozmowy_db=s.tmp / "state" / "rozmowy.db",
+                      kanban_db=s.tmp / "brak.db", raporty_db=s.tmp / "state" / "raporty.db",
+                      telefony=s.tmp / "brak.json", zegar=lambda: s.teraz)
+    try:
+        zb.zbierz()
+        wpis, = zb._baza().execute("SELECT watek_id, wynik FROM zadania WHERE rodzaj='rutyna'")
+        assert tuple(wpis) == (s.boczna, "Wynik dla rozmowy.")
+    finally:
+        zb.zamknij()
+
+
+def test_zarchiwizowana_odpowiedz_nie_zmienia_sie_w_blad_po_usunieciu_pliku(s):
+    job = "a" * 12
+    s.zadania(zadanie(job))
+    s.wykonanie("e1", job, "completed", koniec=T + 30)
+    s.odpowiedz(job, "Wynik jest gotowy.")
+    s.runda()
+    plik, = (s.profil / "cron" / "output" / job).glob("*.md")
+    plik.unlink()
+    s.restart()
+    s.runda(600)
+    assert s.teksty(s.boczna) == ["Wynik jest gotowy."]
+
+
+def test_pierwszy_przerwany_bieg_bez_katalogu_wynikow(s):
+    job = "b" * 12
+    s.zadania(zadanie(job))
+    (s.profil / "cron" / "output").rmdir()
+    s.wykonanie("e1", job, "failed", koniec=T + 30)
+    s.runda(600)
+    s.runda()
+    assert s.teksty(s.boczna) == [pr.zdanie("przerwane", "pl", nazwa="Sprawdź DM")]
 
 
 def test_ostatnie_wykonanie_przy_zmianie_czasu(s):
@@ -429,6 +514,54 @@ def test_cykliczna_rutyna_z_rozmowy_milczy_gdy_nic_nowego_a_ten_sam_wynik_oddaje
         s.odpowiedz("abcdef012345", "Weź lek.", stem=stem, ts=s.teraz)
         s.runda()
     assert s.teksty(s.boczna) == ["Weź lek.", "Weź lek."]
+
+
+@pytest.mark.parametrize("prompt,j", [("Sprawdź DM", "pl"), ("Check my messages", "en")])
+def test_po_czekaniu_jedno_sprostowanie_i_jedno_zdarzenie_na_wpis(s, prompt, j):
+    job = "a" * 12
+    s.zadania(zadanie(job, nazwa="DM", prompt=prompt, enabled=True, state="scheduled"))
+    s.runda(300)
+    s.runda()
+    s.wykonanie("e", job, "missed", koniec=s.teraz)
+    s.runda()
+    s.runda()
+    assert s.rozmowcy.hub.os == [s.boczna, s.boczna]
+    s.restart()
+    s.runda(300)
+    assert s.teksty(s.boczna) == [pr.zdanie(k, j, nazwa="DM", godzina=datetime.fromtimestamp(T).strftime("%H:%M"))
+                                  for k in ("czeka", "minelo")]
+    assert not s.rozmowcy.hub.os
+
+
+@pytest.mark.parametrize("prompt,j", [("Sprawdź DM", "pl"), ("Check my messages", "en")])
+@pytest.mark.parametrize("stan", ["unknown", "failed", "missed"])
+def test_cykliczne_bez_pliku_tylko_biezace_wykonanie(s, prompt, j, stan):
+    a, b, c, d = (i * 12 for i in "abcd")
+    s.zadania(*(zadanie(i, nazwa="DM", prompt=prompt, schedule={"kind": "interval", "minutes": 60},
+                        enabled=True, state="scheduled") for i in (a, b, c, d)))
+    s.wykonanie("dawne", d, stan, start=T - 90000, koniec=T - 89900)
+    s.wykonanie("poprzednie", c, stan, start=T - 3600, koniec=T - 3500)
+    s.wykonanie("nowsze", c, "completed", koniec=T + 30)
+    s.wykonanie("z-plikiem", b, "failed", koniec=T + 30)
+    s.zapis(b, "# Cron Job: DM\n\n## Error\n\nHTTP 500\n")
+    s.wykonanie("bez-pliku", a, stan, koniec=T + 30)
+    if stan == "missed":
+        with sqlite3.connect(s.profil / "cron" / "executions.db") as db:
+            db.execute("ALTER TABLE executions ADD COLUMN scheduled_instant TEXT")
+            db.execute("UPDATE executions SET scheduled_instant=? WHERE id='bez-pliku'", (iso(T - 3600),))
+        db.close()
+    s.runda(300)
+    (s.profil / "cron" / "output" / b / "2026-12-23_20-00-00.md").unlink()
+    s.runda()
+    assert s.rozmowcy.hub.os == [s.boczna, s.boczna]
+    s.restart()
+    s.runda(300)
+    assert s.teksty(s.boczna) == [
+        "DM: not done (HTTP 500)." if j == "en" else "DM: nie zrobiłem tego (HTTP 500).",
+        pr.zdanie("minelo" if stan == "missed" else "przerwane", j, nazwa="DM",
+                  godzina=datetime.fromtimestamp(T - 3600).strftime("%H:%M"))]
+    assert not s.teksty(s.glowna)
+    assert not s.rozmowcy.hub.os
 
 
 def test_brak_startu_i_przerwana_praca_daja_jedno_zdanie_raz(s):

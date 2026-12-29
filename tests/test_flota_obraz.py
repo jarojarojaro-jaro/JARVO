@@ -114,7 +114,8 @@ def test_w_turze_omp_w_toku_jest_ostatnia_wiadomosc(s):
     assert s.stany(263)["p:b"] == ("w_toku", None)
     s.ustaw("a", stan="gotowe", zakonczony_at=T + 900)
     s.ustaw("q", stan="pracuje")
-    assert s.stany(901) == {"p:a": ("gotowe", 200.0), "p:b": ("gotowe", 901.0), "p:q": ("w_toku", None),
+    # Czas zakończenia tury, nie czas następnego odświeżenia Osi.
+    assert s.stany(901) == {"p:a": ("gotowe", 200.0), "p:b": ("gotowe", 900.0), "p:q": ("w_toku", None),
                             "p:m": ("gotowe", 261.0)}
 
 
@@ -248,6 +249,7 @@ def test_dluga_rutyna_jest_w_toku_a_raport_zamyka_ten_sam_wpis(s):
     cron.mkdir(parents=True)
     (cron / "jobs.json").write_text(json.dumps({"jobs": [{"id": "dm", "name": "Sprawdź DM", "prompt": "Sprawdź odpowiedź.",
         "model": "kimi-k3", "origin": {"platform": "api_server", "chat_id": "S"}}]}), encoding="utf-8")
+    s.c.execute("INSERT INTO sesje (agent, sesja_id, watek_id, dodana_at) VALUES ('jarvo-web', 'S', 'u', ?)", (T,))
     s.c.execute("INSERT INTO sesje (agent, sesja_id, watek_id, dodana_at) VALUES ('jarvo', 'S', 'v', ?)", (T,))
     db = sqlite3.connect(cron / "executions.db", isolation_level=None)
     db.execute("CREATE TABLE executions (id TEXT PRIMARY KEY, job_id TEXT, status TEXT, claimed_at TEXT, started_at TEXT, "
@@ -272,6 +274,7 @@ def test_dluga_rutyna_jest_w_toku_a_raport_zamyka_ten_sam_wpis(s):
     rap.execute(f"INSERT INTO raporty ({', '.join(d)}) VALUES ({', '.join('?' * len(d))})", list(d.values()))
     w = s.os(420)
     assert list(w) == ["w:e1"]
+    assert (w["w:e1"]["watek_id"], w["w:e1"]["prompt"]) == ("v", "Sprawdź odpowiedź.")
     assert (w["w:e1"]["stan"], w["w:e1"]["start_at"], w["w:e1"]["koniec_at"], w["w:e1"]["wynik"]) == ("gotowe", T, T + 401, "Odpisał.")
     wykonanie("e1", "running", 0)                                      # spóźniony stan nie otwiera skończonego wpisu
     assert s.stany(430) == {"w:e1": ("gotowe", 401.0)}
