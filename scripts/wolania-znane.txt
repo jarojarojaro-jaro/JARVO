@@ -413,6 +413,7 @@ get_data
 get_data_path
 get_default
 get_default_root_window
+get_docstring
 get_errno
 get_geometry
 get_has_alpha
@@ -805,6 +806,7 @@ textlength
 time_ns
 timegm
 to_be_disabled
+to_be_visible
 to_bytes
 to_contain_text
 to_have_count
