@@ -100,6 +100,48 @@ def test_nieaktualna_nie_wraca(tmp_path, wiki):
     assert sciezki and "decyzje/2026-10-16-bez-lokalnego-gpu" not in sciezki
 
 
+@pytest.mark.parametrize("pytanie,dzieki", [
+    ("Jaki jest adres dostawy do Torunia?", "Dzięki!"),
+    ("What is the shipping address for Torun?", "Thanks!"),
+])
+def test_wspolny_wektor_szkicu_nie_laczy_baz_operatora_i_kernela(tmp_path, pytanie, dzieki):
+    from atrapa_wektorow import AtrapaWektorow, koder, usluga_atrapy
+
+    stan = tmp_path / "wektory"
+    dzis = M.W().dzis()
+    kodowane = []
+
+    def koduj(teksty):
+        kodowane.extend(teksty)
+        return koder(teksty)
+
+    def sesja(klucz, odpowiedz):
+        katalog = tmp_path / klucz
+        notatka(katalog, "tematy/dostawa", pytanie, "Archiwum", f"## Stan teraz\n- {dzis} · {odpowiedz}", typ="temat")
+        cfg = M.Konfig.z_panelu({"katalog": str(katalog)}, tmp_path / ("skrzynka-" + klucz), klucz)
+        ix = M.W().Indeks(M.skarbiec(cfg))
+        try:
+            ix.odswiez()
+            assert ix.odswiez_wektory(AtrapaWektorow())["wektorow"] == 1
+        finally:
+            ix.zamknij()
+        return cfg
+
+    op = sesja("op", "Fiołkowa 12")
+    gpu = sesja("gpu", "Słoneczna 42")
+    with usluga_atrapy(stan, koduj):
+        klient = M.W().KlientWektorow(stan, 2)
+        assert klient.przygotuj_pytanie("pole-op", 1, pytanie)
+        for cfg, wlasna, obca in ((op, "Fiołkowa 12", "Słoneczna 42"), (gpu, "Słoneczna 42", "Fiołkowa 12")):
+            blok = M.przypomnienie(cfg, [{"tekst": pytanie}], wektory_stan=stan)
+            assert f"{dzis} · {wlasna}" in blok and obca not in blok and "Archiwum" not in blok
+            wpis = json.loads((cfg.stan / M.DZIENNIK).read_text(encoding="utf-8"))
+            assert wpis["silnik"] == "hybryda" and wpis["sesja"] == cfg.klucz
+            assert wpis["notatki"] == ["tematy/dostawa"]
+            assert not M.przypomnienie(cfg, [{"tekst": dzieki}], wektory_stan=stan)
+        assert kodowane == ["query: " + pytanie]
+
+
 def test_nawiazanie_uwzglednia_tylko_baze_wlasnej_sesji(tmp_path, wiki):
     cfg = cfg_z(tmp_path, wiki)
     notatka(wiki, 'tematy/dostawa', 'Dostawa', 'Termin nadania 3 dni.', typ='temat')
