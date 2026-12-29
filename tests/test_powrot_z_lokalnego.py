@@ -4,7 +4,9 @@ wdrożenie (scripts/profile_model.py, install_fleet.ustaw_klucze). Bez sieci: do
 Hermesa to Python testów."""
 from __future__ import annotations
 
+import http.server
 import json
+import shutil
 import sys
 import threading
 import time
@@ -299,9 +301,43 @@ def test_lekki_profil_czeka_na_zamek_configu(swiat):
     assert gotowe.is_set() and (kat / "config.yaml").is_file()
 
 
-def test_podlaczenie_serwera_nie_zabiera_agentom_klucza_o_nietypowej_nazwie(swiat, monkeypatch):
+@pytest.fixture
+def panel(swiat, tmp_path, monkeypatch):
+    """Prawdziwa wtyczka panelu z plikami tak jak po budowie (scripts/hqbuild.py kładzie obok niej share_keys.py)."""
+    pytest.importorskip("fastapi")
+    for k, v in (("HERMES_HOME", str(swiat.home)), ("JARVO_ROOT", str(tmp_path / "root")), ("JARVO_REPO", str(REPO)),
+                 ("JARVO_PREVIEW_PORT", "0"), ("JARVO_SHARE_KEYS", "0"), ("JARVO_HQ_SILNIK", "0")):
+        monkeypatch.setenv(k, v)
+    wtyczka = tmp_path / "wtyczka"
+    shutil.copytree(REPO / "hq" / "plugin", wtyczka, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy2(REPO / "scripts" / "share_keys.py", wtyczka / "share_keys.py")
+    return load_script(str(wtyczka / "plugin_api.py"), f"jarvo_test_powrot_panel_{tmp_path.name}")
+
+
+@pytest.fixture
+def serwer_z_kluczem():
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            dobry = self.headers.get("Authorization") == "Bearer klucz-serwera"
+            dane = b'{"data": [{"id": "qwen"}]}' if dobry else b"{}"
+            self.send_response(200 if dobry else 401)
+            self.send_header("Content-Length", str(len(dane)))
+            self.end_headers()
+            self.wfile.write(dane)
+
+        def log_message(self, *_a):
+            pass
+
+    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{s.server_address[1]}/v1"
+    s.shutdown()
+    s.server_close()
+
+
+def test_podlaczenie_serwera_nie_zabiera_agentom_klucza_o_nietypowej_nazwie(swiat, panel, serwer_z_kluczem, monkeypatch):
     """313/93: klucz FOO_TOKEN, który agent dostał wcześniej, zostaje po podpięciu serwera z kluczem i po aktualizacji,
-    także gdy proces nie widzi katalogu nazw Hermesa."""
+    także gdy proces nie widzi katalogu nazw Hermesa. Klucz zapisuje i rozdaje prawdziwy panel."""
     share = load_script("scripts/share_keys.py", "jarvo_test_powrot_share")
     monkeypatch.setattr(share, "shareable_names", lambda: ({"FOO_TOKEN"}, set(share.NEVER_SHARED)))
     glowny, agenta = swiat.home / ".env", swiat.cfg("jarvo").with_name(".env")
@@ -309,10 +345,7 @@ def test_podlaczenie_serwera_nie_zabiera_agentom_klucza_o_nietypowej_nazwie(swia
     share.sync(swiat.home)
     assert "FOO_TOKEN=b" in agenta.read_text(encoding="utf-8").splitlines()
     monkeypatch.setattr(share, "shareable_names", lambda: (None, set(share.NEVER_SHARED)))    # bez Hermesa
-    lok = LOK.Lokalne(env={}, porty=(), modul=lambda: (local_ai, swiat.u),
-                      zapisz_klucz=lambda k: (MZ.ustaw_zmienna(glowny, LOK.KLUCZ_ENV, k), share.sync(swiat.home)))
-    monkeypatch.setattr(LOK, "sprawdz", lambda *_a: {"qwen": {}})
-    lok.podlacz("http://127.0.0.1:9/v1", "klucz-serwera")
+    assert panel.LOKALNE.podlacz(serwer_z_kluczem, "klucz-serwera")["modele"] == ["qwen"]
     for _ in range(2):
         linie = agenta.read_text(encoding="utf-8").splitlines()
         assert "FOO_TOKEN=b" in linie and "LOCAL_AI_API_KEY=klucz-serwera" in linie

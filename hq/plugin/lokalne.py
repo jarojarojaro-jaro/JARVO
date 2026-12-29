@@ -1002,7 +1002,7 @@ class Lokalne:
             self._wynik = None
             self._rozmiary_cache = None                         # następne okno MODEL pyta porty na nowo
         return {"adres": adres, "modele": list(lista), "restart": wynik,
-                "uwaga": pl.format(opis=opis), "uwaga_en": en.format(opis=opis)}
+                "uwaga": pl.format(opis=opis), "uwaga_en": en.format(opis=w.get("szczegol_en") or opis)}
 
     # ------------------------------------------------------------------------------------------- instalacja jednym kliknięciem
     def stan_instalacji(self) -> dict[str, Any]:

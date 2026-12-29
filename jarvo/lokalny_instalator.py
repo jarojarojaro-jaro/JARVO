@@ -2433,6 +2433,54 @@ def _port_wolny(host: str = HOST, port: int = PORT) -> bool:
     return True
 
 
+def _gniazda_linux(port: int) -> list[tuple[int, str]]:
+    """[(uid, inode)] gniazd, które na Linuksie zajmują 127.0.0.1:`port`, z /proc/net (widać tam także cudze)."""
+    wynik = []
+    for plik, adresy in (("tcp", ("0100007F", "0" * 8)), ("tcp6", ("0" * 32, "0" * 16 + "FFFF00000100007F"))):
+        try:
+            wiersze = Path("/proc/net", plik).read_text(encoding="ascii").splitlines()[1:]
+        except OSError:
+            continue
+        for pola in map(str.split, wiersze):
+            adres, _, numer = pola[1].partition(":")
+            if pola[3] == "0A" and int(numer, 16) == port and adres in adresy:      # 0A = nasłuch
+                wynik.append((int(pola[7]), pola[9]))
+    return wynik
+
+
+def _procesy_z_proc(port: int) -> list[tuple[int, str]]:
+    """Jak `_procesy_na_porcie`, bez programów lsof i ss: procesy tego konta, które mają gniazdo portu."""
+    gniazda = {f"socket:[{inode}]" for uid, inode in _gniazda_linux(port) if uid == os.getuid()}
+    wynik = []
+    for kat in Path("/proc").glob("[0-9]*") if gniazda else ():
+        try:
+            if any(os.readlink(d.path) in gniazda for d in os.scandir(kat / "fd")):
+                wynik.append((int(kat.name), (kat / "comm").read_text(encoding="utf-8", errors="replace").strip()))
+        except OSError:
+            continue
+    return wynik
+
+
+def _cudze_konto_na_porcie(port: int) -> str:
+    """„@konto”, gdy port trzyma program innego konta (np. usługa systemowa ollama): system nie pokazuje wtedy procesu.
+    „@”, gdy konta też nie widać; pusto, gdy nie wiadomo, czyj jest port."""
+    if sys.platform == "linux":
+        for uid, _inode in _gniazda_linux(port):
+            if uid != os.getuid():
+                import pwd
+                try:
+                    return "@" + pwd.getpwuid(uid).pw_name
+                except KeyError:
+                    return f"@{uid}"
+        return ""
+    # lsof pokazuje wszystkie procesy tego konta: skoro żadnego nie ma, a port dalej zajęty, trzyma go inne
+    return "@" if os.name != "nt" and _lsof() and not _port_wolny(HOST, port) else ""
+
+
+def _lsof() -> str | None:
+    return shutil.which("lsof") or shutil.which("lsof", path="/usr/sbin:/usr/bin")
+
+
 def _procesy_na_porcie(port: int = PORT) -> list[tuple[int, str]]:
     """[(pid, nazwa programu)] procesów słuchających na porcie; pusta lista, gdy system nie umie ich wskazać."""
     if os.name == "nt":
@@ -2442,7 +2490,7 @@ def _procesy_na_porcie(port: int = PORT) -> list[tuple[int, str]]:
                                   "if ($p) { \"$($p.Id) $($p.ProcessName)\" } }"], timeout=15.0)
         pary = [l.split(None, 1) for l in wyj.splitlines() if l.strip()]
     else:
-        _k, wyj = _wykonaj_cicho(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fpc"], timeout=10.0)
+        _k, wyj = _wykonaj_cicho([_lsof() or "lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fpc"], timeout=10.0)
         pary, pid = [], ""
         for l in wyj.splitlines():
             if l.startswith("p"):
@@ -2452,6 +2500,8 @@ def _procesy_na_porcie(port: int = PORT) -> list[tuple[int, str]]:
         if not pary and sys.platform == "linux":
             _k, wyj = _wykonaj_cicho(["ss", "-ltnpH", f"sport = :{port}"], timeout=10.0)
             pary = [[m.group(2), m.group(1)] for m in re.finditer(r'users:\(\("([^"]+)",pid=(\d+)', wyj)]
+            if not pary:
+                return sorted(_procesy_z_proc(port))
     wynik = []
     for para in pary:
         if len(para) == 2 and para[0].isdigit():
@@ -2470,12 +2520,13 @@ def _nasze_polecenie(polecenie: str, argv: list[str]) -> bool:
 
 
 def _kto_trzyma_port(port: int, argv: list[str], zatrzymywane: set[int]) -> tuple[list[int], str]:
-    """(PID-y naszego serwera, nazwa obcego programu albo "") na porcie usługi z poleceniem `argv`. Sama nazwa
-    `llama-server` nie wystarcza: właściciel może mieć własny. `zatrzymywane`: PID-y raz uznane za nasze. Kończący się
-    proces traci wiersz polecenia, zanim zwolni port, więc nie jest wtedy ani nasz, ani obcy: czekamy na niego."""
+    """(PID-y naszego serwera, nazwa obcego programu albo "") na porcie usługi z poleceniem `argv`; „@konto” to program
+    innego konta (`_cudze_konto_na_porcie`). Sama nazwa `llama-server` nie wystarcza: właściciel może mieć własny.
+    `zatrzymywane`: PID-y raz uznane za nasze. Kończący się proces traci wiersz polecenia, zanim zwolni port, więc nie
+    jest wtedy ani nasz, ani obcy: czekamy na niego."""
     trzyma = _procesy_na_porcie(port)
     if not trzyma:
-        return [], ""
+        return [], _cudze_konto_na_porcie(port)
     from .odinstalowanie import procesy, zyje
     uzytkownika = {p.pid: p for p in procesy()}
     nasze, obcy = [], ""
@@ -2494,9 +2545,13 @@ def _kto_trzyma_port(port: int, argv: list[str], zatrzymywane: set[int]) -> tupl
 
 
 def _blad_obcy_na_porcie(port: int, program: str) -> BladInstalacjiLokalnej:
+    pl, en = f"inny program ({program})", f"another program ({program})"
+    if program.startswith("@"):
+        konto = f" ({program[1:]})" if program[1:] else ""
+        pl, en = f"program innego konta{konto}", f"a program of another account{konto}"
     return BladInstalacjiLokalnej(
-        "port_zajety", f"Port {port} na tym komputerze zajmuje inny program ({program}). Zamknij go i spróbuj jeszcze raz.",
-        f"Port {port} on this computer is used by another program ({program}). Close it and try again.")
+        "port_zajety", f"Port {port} na tym komputerze zajmuje {pl}. Zamknij go i spróbuj jeszcze raz.",
+        f"Port {port} on this computer is used by {en}. Close it and try again.")
 
 
 def odmow_zajetego_portu(u: Uklad, port: int = PORT) -> None:
@@ -2787,9 +2842,9 @@ def uruchom_z_doborem_okna(u: Uklad, binarka: Path, sciezka_modelu: Path, baza: 
             pierwszy = next(iter(lista), alias or "local")
             sprawdz_odpowiedz_serwera(ADRES, pierwszy, timeout=limit_proby_s, proc=proc, logi_od=logi_od)
             return proc, argv, k, lista
-        except BladInstalacjiLokalnej as e:
+        except BaseException as e:                     # także Ctrl+C: serwer z próby nie zostaje na porcie
             _zakoncz_proces(proc)
-            if e.kod not in ("serwer_padl", "za_malo_pamieci"):
+            if not isinstance(e, BladInstalacjiLokalnej) or e.kod not in ("serwer_padl", "za_malo_pamieci"):
                 raise
             # chwila na zwolnienie portu zanim wystartuje kolejny kandydat
             for _ in range(25):
@@ -2845,9 +2900,9 @@ def uruchom_z_doborem_okna_mlx(
                 adres, pierwszy, timeout=max(limit_proby_s, limit_s), proc=proc, logi_od=logi_od, max_tokens=16,
             )
             return proc, argv, k, lista
-        except BladInstalacjiLokalnej as e:
+        except BaseException as e:                     # także Ctrl+C: serwer z próby nie zostaje na porcie
             _zakoncz_proces(proc)
-            if e.kod not in ("serwer_padl", "za_malo_pamieci"):
+            if not isinstance(e, BladInstalacjiLokalnej) or e.kod not in ("serwer_padl", "za_malo_pamieci"):
                 raise
             for _ in range(25):
                 if _port_wolny(HOST, port):
@@ -3025,19 +3080,23 @@ def _pliki_z_postepem(zglos: Callable[..., None], etap: str, opis: Callable[[str
 
 
 def _przywroc_poprzedni(u: Uklad, stary: dict[str, Any], *, uruchom: bool) -> None:
-    """Nieudana instalacja nie zostawia właściciela bez modelu, który działał: wraca zapisana usługa i jej serwer.
-    `uruchom=False` (przerwanie): sama usługa, serwer podniesie nadzorca."""
+    """Nieudana instalacja nie zostawia właściciela bez modelu, który działał: nowy serwer się zatrzymuje, wraca
+    zapisana usługa i jej serwer. `uruchom=False` (przerwanie): start zlecony bez czekania na wczytanie modelu."""
     if not stary.get("wlaczony") or wczytaj_stan_uslugi(u) == stary:
         return
+    wrocil = False
     try:
+        zatrzymaj_poprzedni_serwer(u)                    # stan mówi jeszcze o nowym, więc to on się zatrzymuje
+        zapisz_stan_uslugi(u, stary)
+        wrocil = True
         if uruchom:
-            zatrzymaj_poprzedni_serwer(u)
-            zapisz_stan_uslugi(u, stary)
             uruchom_zainstalowany(u)
+        else:
+            _zlec_start(u, stary)
     except (BladInstalacjiLokalnej, OSError):
         pass
-    finally:
-        if not wczytaj_stan_uslugi(u).get("wlaczony"):
+    finally:                                             # także po drugim Ctrl+C
+        if not wrocil or not wczytaj_stan_uslugi(u).get("wlaczony"):
             zapisz_stan_uslugi(u, stary)
 
 
@@ -3503,6 +3562,35 @@ def obniz_kandydata_w_stanie(
     return {"argv": nowe_argv, "kontekst": int(k["kontekst"]), "kv": k["kv"], "kandydat": k, "stan": nowy_stan}
 
 
+def _zlec_start(u: Uklad, stan: dict[str, Any]) -> str:
+    """Start serwera z zapisanego `stan` usługi od nowa, bez czekania na wczytanie modelu: systemd, nadzorca albo proces
+    w tle. Zwraca, kto go prowadzi."""
+    argv = [str(x) for x in stan.get("argv") or []]
+    silnik = str(stan.get("silnik") or "llama")
+    binarka = Path(str(stan.get("binarka") or (argv[0] if argv else "")))
+    katalog = Path(str(stan.get("katalog") or binarka.parent))
+    nazwa = str(stan.get("nazwa") or stan.get("model_id") or "model lokalny")
+    if silnik != "mlx" and stan.get("nadzor") == "systemd" and sys.platform == "linux" and shutil.which("systemctl"):
+        ok_sd, _opis = _uruchom_systemd(u, argv, katalog, nazwa)
+        if ok_sd:
+            return "systemd"
+    if _nadzorca_pilnuje_llamy(u):
+        try:
+            from . import nadzorca
+            nadzorca.polacz(u).restart(nadzorca.LLAMA)
+            return "nadzorca"
+        except Exception:
+            pass
+    try:
+        zatrzymaj_poprzedni_serwer(u)
+        zapisz_stan_uslugi(u, {**stan, "wlaczony": True})
+        log_p = Path(str(stan.get("log_plik"))) if stan.get("log_plik") else None
+        _uruchom_proces_w_tle(u, argv, katalog, silnik=silnik, log_plik=log_p)
+    except Exception:
+        pass
+    return "proces"
+
+
 def samonapraw_serwer(
     u: Uklad,
     *,
@@ -3516,31 +3604,7 @@ def samonapraw_serwer(
     zmiana = obniz_kandydata_w_stanie(u, powod=powod, sprzet=sprzet, teraz=teraz, cooldown_s=cooldown_s)
     if zmiana is None:
         return None
-    stan = zmiana["stan"]
-    argv = zmiana["argv"]
-    silnik = str(stan.get("silnik") or "llama")
-    binarka = Path(str(stan.get("binarka") or (argv[0] if argv else "")))
-    katalog = Path(str(stan.get("katalog") or binarka.parent))
-    nazwa = str(stan.get("nazwa") or stan.get("model_id") or "model lokalny")
-    if silnik != "mlx" and stan.get("nadzor") == "systemd" and sys.platform == "linux" and shutil.which("systemctl"):
-        ok_sd, _opis = _uruchom_systemd(u, argv, katalog, nazwa)
-        if ok_sd:
-            return {**zmiana, "usluga": "systemd"}
-    if _nadzorca_pilnuje_llamy(u):
-        try:
-            from . import nadzorca
-            nadzorca.polacz(u).restart(nadzorca.LLAMA)
-            return {**zmiana, "usluga": "nadzorca"}
-        except Exception:
-            pass
-    try:
-        zatrzymaj_poprzedni_serwer(u)
-        zapisz_stan_uslugi(u, {**stan, "wlaczony": True})
-        log_p = Path(str(stan.get("log_plik"))) if stan.get("log_plik") else None
-        _uruchom_proces_w_tle(u, argv, katalog, silnik=silnik, log_plik=log_p)
-    except Exception:
-        pass
-    return {**zmiana, "usluga": "proces"}
+    return {**zmiana, "usluga": _zlec_start(u, {**zmiana["stan"], "argv": zmiana["argv"]})}
 
 
 def mlx_czyta(log_plik: Path, *, ogon_b: int = 65536) -> bool:

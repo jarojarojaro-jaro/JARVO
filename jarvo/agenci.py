@@ -203,7 +203,7 @@ def stan(u: Uklad) -> dict:
 
 
 def _zapisz_stan(u: Uklad, **pola) -> dict:
-    if "opis" in pola:
+    if "opis" in pola and "opis_en" not in pola:
         pola["opis_en"] = angielski.opis(pola["opis"], "agenci-wdrozenie")
     with przenosne.Zamek(u.jarvo_dane / ZAMEK_ZAPISU):
         d = {**srodowisko.wczytaj_json(u.jarvo_dane / STAN), **pola, "at": time.time()}
@@ -290,7 +290,11 @@ def _wdroz(u: Uklad, ot, *, log: Callable[[str], None], czekaj: Callable[[float]
                 _zapisz_stan(u, stan="czeka", opis="czeka na koniec pracy agentów")
                 zglosil = True
             czekaj(CZEKAJ_S)
-    except (aktualizacja.BladAktualizacji, BladAgenta) as e:
+    except BladAgenta as e:
+        _zapisz_stan(u, stan="blad", opis=e.pl, opis_en=e.en)
+        log(f"ERROR: {e.en}" if angielski.jezyk() == "en" else f"BŁĄD: {e.pl}")
+        return 1
+    except aktualizacja.BladAktualizacji as e:
         _zapisz_stan(u, stan="blad", opis=str(e))
         log(f"BŁĄD: {e}")
         return 1

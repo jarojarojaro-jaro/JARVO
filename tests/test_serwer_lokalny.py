@@ -9,8 +9,10 @@ import hashlib
 import http.server
 import json
 import os
+import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -23,9 +25,10 @@ import pytest
 from conftest import REPO, load_script
 
 sys.path.insert(0, str(REPO))
-from jarvo import agenci, local_ai, lokalny_instalator as LI, odinstalowanie, pobieracz, sciezki, telefon  # noqa: E402
+from jarvo import agenci, angielski, local_ai, lokalny_instalator as LI, odinstalowanie, pobieracz, sciezki, telefon  # noqa: E402
 
 LOK = load_script("hq/plugin/lokalne.py", "jarvo_test_serwer_lokalne")
+PRACE = load_script("hq/plugin/prace.py", "jarvo_test_serwer_prace")
 RL = load_script("hq/plugin/reaktor_lokalny.py", "jarvo_test_serwer_reaktor")
 
 
@@ -69,7 +72,8 @@ def z_kluczem(h) -> None:
     if h.headers.get("Authorization") != "Bearer dobry":
         return odpowiedz(h, 401, "{}")
     tresc = {"/v1/models": '{"data": [{"id": "qwen-8b", "context_length": 4096}]}',
-             "/metrics": "prompt_tokens_total 9000\nprompt_seconds_total 3\n", "/slots": "[]"}.get(h.path)
+             "/metrics": "prompt_tokens_total 9000\nprompt_seconds_total 3\ntokens_predicted_total 500\n"
+                         "tokens_predicted_seconds_total 10\n", "/slots": "[]"}.get(h.path)
     return odpowiedz(h, 200 if tresc else 404, tresc or "{}")
 
 
@@ -94,7 +98,8 @@ def test_kazde_sprawdzenie_panelu_podaje_zapisany_klucz(u, monkeypatch):
         assert "qwen-8b" in lok.rozmiary_podlaczonego(odswiez=True)
         assert lok.prefill_z_metryk("qwen-8b") == 3000.0
         assert [s["adres"] for s in lok.serwery(odswiez=True)] == [adres]
-        assert lok.metryki_generowania() is None and RL.ReaktorLokalny(stan_dir=u.stan, lokalne=lok).odczyt()["ok"]
+        assert lok.metryki_generowania() == {"tokeny": 500.0, "sekundy": 10.0, "tempo": None}
+        assert RL.ReaktorLokalny(stan_dir=u.stan, lokalne=lok).odczyt()["ok"]
         lok.podlacz(adres)
         assert local_ai.ustawienie(u)["z_kluczem"] is True and zapisane == ["dobry"]
         assert local_ai.klucze(u)["providers.local-ai"]["models"] == {"qwen-8b": {"context_length": 4096}}   # jarvo update
@@ -139,22 +144,49 @@ def test_status_podaje_klucz_a_odrzucony_nazywa_po_imieniu(u, monkeypatch, capsy
     assert cisza in status()
 
 
-def test_polecenia_local_ai_po_angielsku_bez_polskich_slow(u, monkeypatch, capsys):
+POLSKIE = re.compile(r"[ąćęłńóśźż„]|rozmowa|karta|tura|modele:", re.I)
+
+
+def praca_agentow(u, *opis: str) -> None:
+    """`praca.json` z panelu w chwili pracy agentów."""
+    plik = u.dane / "jarvo" / "state" / "praca.json"
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    PRACE.zapisz(plik, {"aktywne": len(opis), "opis": list(opis), "at": time.time()})
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="język systemu z LC_ALL")
+def test_polecenia_local_ai_w_jezyku_systemu_z_prawdziwa_praca_agentow(u, monkeypatch, capsys):
+    """313/190: po angielsku także opis pracy, który panel zapisuje po polsku."""
     profil = u.dane / "profiles" / "jarvo" / "config.yaml"
     profil.parent.mkdir(parents=True)
     profil.write_text("model: {}\n", encoding="utf-8")
     monkeypatch.setattr(telefon, "ustaw_w_profilach", lambda _u, k: list(k))
-    wyniki = [("nie_sprawdze", "kanban.db"), ("karty", "x"), ("praca", "x"), ("zrestartowana", ""), ("nie_dziala", ""),
-              ("bez_nadzorcy", ""), ("blad", "x")]
-    kolejka = []
-    monkeypatch.setattr(telefon, "restart_bramy_gdy_wolno", lambda _u: kolejka.pop())
+    monkeypatch.setattr(telefon, "zrestartuj_brame", lambda _u: sytuacja)
+    monkeypatch.delenv("JARVO_JEZYK", raising=False)
+    monkeypatch.setattr(angielski, "_systemu", angielski._systemu.__wrapped__)       # bez pamięci z innych testów
+    kanban = u.dane / "kanban.db"
+    sytuacje = ["zepsuta", "karty", "praca", "zrestartowana", "nie_dziala", "bez_nadzorcy", "blad: Nie udało się."]
+    sytuacja = ""
 
-    def wyjscie(jezyk: str) -> list[str]:
-        monkeypatch.setenv("JARVO_JEZYK", jezyk)
+    def przygotuj() -> None:
+        kanban.unlink(missing_ok=True)
+        praca_agentow(u)
+        if sytuacja == "zepsuta":
+            kanban.write_bytes(b"to nie jest baza " * 100)
+        elif sytuacja == "karty":
+            with contextlib.closing(sqlite3.connect(kanban)) as b, b:
+                b.execute("CREATE TABLE tasks (id, title, assignee, status, started_at)")
+                b.execute("INSERT INTO tasks VALUES ('t1', 'Report', 'jarvo', 'running', 1)")
+        elif sytuacja == "praca":
+            praca_agentow(u, "Jarvo: rozmowa", "Web: karta „Report”", "Ads: tura (telegram)", "Ops: rozmowa", "s:x")
+
+    def wyjscie(locale: str) -> list[str]:
+        nonlocal sytuacja
+        monkeypatch.setenv("LC_ALL", locale)
         (u.stan / local_ai.PLIK).unlink(missing_ok=True)
-        kolejka[:] = wyniki
         local_ai.polecenie_status(u, None, [], None)
-        for i in range(len(wyniki)):
+        for i, sytuacja in enumerate(sytuacje):
+            przygotuj()
             if i % 2:
                 local_ai.polecenie_off(u, None, [], None)
             else:
@@ -164,9 +196,34 @@ def test_polecenia_local_ai_po_angielsku_bez_polskich_slow(u, monkeypatch, capsy
         w = capsys.readouterr()
         return (w.out + w.err).splitlines()
 
-    pl, en = wyjscie("pl"), wyjscie("en")
+    pl, en = wyjscie("pl_PL.UTF-8"), wyjscie("en_US.UTF-8")
     assert len(pl) == len(en) and all(a != b for a, b in zip(pl, en))
-    assert all(w.isascii() for w in en), en
+    assert not [w for w in en if POLSKIE.search(w)]
+    assert any("(Jarvo: rozmowa, Web: karta „Report”, Ads: tura (telegram) +1)" in w for w in pl), pl
+    assert any("(Jarvo: conversation, Web: task “Report”, Ads: turn (telegram) +1)" in w for w in en), en
+
+
+def test_panel_mowi_po_angielsku_kto_wstrzymal_restart(u, monkeypatch):
+    monkeypatch.setattr(telefon, "ustaw_w_profilach", lambda _u, k: list(k))
+    praca_agentow(u, "Jarvo: rozmowa")
+    with serwer(lambda h: odpowiedz(h, 200, '{"data": [{"id": "qwen"}]}')) as baza:
+        w = LOK.Lokalne(env={}, porty=(), modul=lambda: (local_ai, u)).podlacz(baza + "/v1")
+    assert w["restart"] == "praca" and "Jarvo: rozmowa" in w["uwaga"]
+    assert "Jarvo: conversation" in w["uwaga_en"] and not POLSKIE.search(w["uwaga_en"])
+
+
+def test_wdrozenie_mowi_po_angielsku_co_jest_nie_tak_z_lista_agentow(u, monkeypatch):
+    """313/190: dziennik wdrożenia i `opis_en` dla panelu, bez odsyłania do logu."""
+    plik = agenci.katalog(u) / "fleet.yaml"
+    plik.parent.mkdir(parents=True)
+    plik.write_text('{"agents": 5}', encoding="utf-8")
+    for jezyk, poczatek in (("en", "ERROR: Cannot read the agent list"), ("pl", "BŁĄD: Nie czytam listy agentów")):
+        monkeypatch.setenv("JARVO_JEZYK", jezyk)
+        log = []
+        assert agenci._wdroz(u, None, log=log.append, czekaj=lambda _s: None, zegar=lambda: 0.0) == 1
+        assert len(log) == 1 and log[0].startswith(poczatek)
+        stan = agenci.stan(u)
+        assert stan["opis"].startswith("Nie czytam listy") and stan["opis_en"].startswith("Cannot read the agent list")
 
 
 def test_blad_listy_wlasnych_agentow_po_angielsku(u, monkeypatch, capsys):
@@ -198,6 +255,25 @@ def test_nieczytelna_lista_zadan_wstrzymuje_restart_bramy(u, monkeypatch, zepsut
     wynik, opis = telefon.restart_bramy_gdy_wolno(u)
     assert wynik == "nie_sprawdze" and plik.name in opis and restarty == [1]
     plik.write_bytes(b"" if plik.suffix == ".db" else b'{"opis": [], "at": 1}')              # baza bez tabel: wolno
+    assert telefon.restart_bramy_gdy_wolno(u)[0] == "zrestartowana"
+
+
+@pytest.mark.parametrize("plik, tresc", [
+    ("jarvo/state/praca.json", '{"opis": 123, "at": TERAZ}'), ("jarvo/state/praca.json", '{"opis": null, "at": TERAZ}'),
+    ("jarvo/state/praca.json", '{"opis": ["Jarvo: rozmowa"], "at": NaN}'), ("jarvo/state/praca.json", '[]'),
+    ("kanban/boards", "plik zamiast katalogu")])
+def test_dziwny_zapis_pracy_tez_wstrzymuje_restart(u, monkeypatch, plik, tresc):
+    """313/33: katalog tablic, którego nie da się wymienić, i praca.json z polami innego rodzaju to nie brak pracy."""
+    monkeypatch.setattr(telefon, "zrestartuj_brame", lambda _u: pytest.fail("restart bez wiedzy, czy ktoś pracuje"))
+    (u.dane / plik).parent.mkdir(parents=True)
+    (u.dane / plik).write_text(tresc.replace("TERAZ", str(time.time())), encoding="utf-8")
+    assert telefon.restart_bramy_gdy_wolno(u)[0] == "nie_sprawdze"
+
+
+def test_zwykly_plik_obok_tablic_nie_wstrzymuje_restartu(u, monkeypatch):
+    monkeypatch.setattr(telefon, "zrestartuj_brame", lambda _u: "zrestartowana")
+    (u.dane / "kanban" / "boards" / "pusta").mkdir(parents=True)
+    (u.dane / "kanban" / "boards" / "notatka.txt").write_text("x", encoding="utf-8")
     assert telefon.restart_bramy_gdy_wolno(u)[0] == "zrestartowana"
 
 
@@ -276,7 +352,8 @@ def test_serwera_nie_da_sie_uruchomic_drugi_raz_w_trakcie_instalacji(u):
     assert lok.uruchom() == {"model": "x"}
 
 
-def test_duzy_model_na_lichym_laczu_pobiera_sie_do_konca(tmp_path, monkeypatch):
+@pytest.mark.parametrize("podaje_dlugosc", [True, False])
+def test_duzy_model_na_lichym_laczu_pobiera_sie_do_konca(tmp_path, monkeypatch, podaje_dlugosc):
     """313/25: łącze zrywa się wiele razy bez błędu, więcej razy, niż wolno prób bez postępu. Nic nie zaczyna się od
     nowa, a prędkości nie zawyża część pobrana wcześniej."""
     dane = os.urandom(200_000)
@@ -286,7 +363,8 @@ def test_duzy_model_na_lichym_laczu_pobiera_sie_do_konca(tmp_path, monkeypatch):
         od = int((h.headers.get("Range") or "bytes=0-")[6:-1])
         zakresy.append(od)
         h.send_response(206 if od else 200)
-        h.send_header("Content-Length", str(len(dane) - od))
+        if podaje_dlugosc:
+            h.send_header("Content-Length", str(len(dane) - od))
         h.end_headers()
         h.wfile.write(dane[od:od + 20_000])                       # reszta nie przychodzi, połączenie się zamyka
 
@@ -312,17 +390,28 @@ def test_pobieranie_bez_postepu_konczy_sie_bledem(tmp_path, monkeypatch):
 
 
 # ----------------------------------------------------------------------------------------------- port usługi
+# po SIGTERM jak duży serwer: trzyma port jeszcze `zamyka_s`, ale system nie pokazuje już jego wiersza polecenia
 SLUCHACZ = """
-import signal, socket, sys, time
+import ctypes, signal, socket, sys, time
 g = socket.socket(); g.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 g.bind(("127.0.0.1", int(sys.argv[1]))); g.listen()
 def koniec(*_):
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    if sys.platform == "linux":
+        pola = open("/proc/self/stat").read().rpartition(")")[2].split()
+        ctypes.memset(int(pola[45]), 0, int(pola[46]) - int(pola[45]))
     time.sleep(float(sys.argv[2])); sys.exit(0)
 signal.signal(signal.SIGTERM, koniec)
 print("gotowy", flush=True)
 while True: time.sleep(1)
 """
+
+
+def czekaj_na(warunek) -> None:
+    koniec = time.monotonic() + 10
+    while not warunek():
+        assert time.monotonic() < koniec
+        time.sleep(0.05)
 
 
 @contextlib.contextmanager
@@ -373,12 +462,37 @@ def test_cudzy_program_na_porcie_zostaje_a_jarvo_go_nazywa(u, tmp_path, bez_syst
 
 
 @linux
-def test_wlasny_serwer_ktory_sie_zamyka_to_nie_inny_program(u, bez_systemd):
-    """313/189: serwer z dużym modelem oddaje port dopiero po chwili."""
-    with program(u.program / "llama-server", zamyka_s=1.5) as (proces, port, argv):
+@pytest.mark.parametrize("juz_sie_zamyka", [False, True])
+def test_wlasny_serwer_ktory_sie_zamyka_to_nie_inny_program(u, bez_systemd, juz_sie_zamyka):
+    """313/189: serwer z dużym modelem oddaje port dopiero po chwili, także gdy zatrzymał go wcześniej nadzorca."""
+    with program(u.program / "llama-server", zamyka_s=3.5) as (proces, port, argv):
         LI.zapisz_stan_uslugi(u, {"argv": argv, "port": port, "wlaczony": True})
+        if juz_sie_zamyka:
+            proces.terminate()
         LI.zatrzymaj_poprzedni_serwer(u, limit_s=15)
         assert LI._port_wolny(port=port) and proces.wait(5) == 0
+
+
+@linux
+def test_program_innego_konta_na_porcie_jest_cudzy_choc_systemu_nie_widac(u, monkeypatch, bez_systemd):
+    """313/114: usługa systemowa ollama działa na własnym koncie, więc lsof i ss nie pokazują jej procesu."""
+    with serwer(lambda h: odpowiedz(h, 200, '{"data": [{"id": "cudzy"}]}')) as baza:
+        port = int(baza.rsplit(":", 1)[1])
+        nasz = u.program / "llama-server"
+        nasz.write_text("", encoding="utf-8")
+        LI.zapisz_stan_uslugi(u, {"argv": [str(nasz), "--port", str(port)], "binarka": str(nasz), "port": port,
+                                  "adres": baza + "/v1"})
+        with monkeypatch.context() as m:
+            m.setattr(LI, "_wykonaj_cicho", lambda *_a, **_k: (1, ""))
+            assert LI._procesy_na_porcie(port) == [(os.getpid(), Path("/proc/self/comm").read_text().strip())]
+            uid = os.getuid()
+            m.setattr(LI.os, "getuid", lambda: uid + 1)                 # gniazdo należy teraz do „innego konta”
+            for proba in (lambda: LI.zatrzymaj_poprzedni_serwer(u, limit_s=4), lambda: LI.uruchom_zainstalowany(u),
+                          lambda: LI.odmow_zajetego_portu(u, port)):
+                with pytest.raises(LI.BladInstalacjiLokalnej) as e:
+                    proba()
+                assert e.value.kod == "port_zajety" and "program innego konta (" in e.value.komunikat
+                assert "a program of another account (" in e.value.komunikat_en
 
 
 def test_czyj_jest_program_na_porcie(monkeypatch):
@@ -395,7 +509,8 @@ def test_czyj_jest_program_na_porcie(monkeypatch):
     for pid, polecenie, zatrzymywane, wynik in (
             (1, argv, set(), ([1], "")), (5, argv, set(), ([5], "")), (2, argv, set(), ([], "ollama")),
             (6, argv, set(), ([], "llama-server")), (7, argv, set(), ([], "llama-server-moj")),
-            (3, argv, set(), konczy), (3, argv, {3}, ([3], "")), (9, argv, set(), ([], "")),
+            (3, argv, set(), konczy), (4, argv, set(), konczy if os.name != "nt" else ([], "(llama-server)")),
+            (3, argv, {3}, ([3], "")), (9, argv, set(), ([], "")),
             (8, argv, set(), ([], "cos")), (8, argv, {8}, ([8], "")), (1, [], set(), ([], "llama-server"))):
         monkeypatch.setattr(LI, "_procesy_na_porcie", lambda _p, pid=pid: [(pid, "cos")])
         assert LI._kto_trzyma_port(8080, polecenie, zatrzymywane) == wynik, (pid, zatrzymywane)
@@ -429,8 +544,64 @@ def test_nieudana_instalacja_oddaje_poprzedni_model(u, monkeypatch):
         return LI.wczytaj_stan_uslugi(u)["nazwa"]
 
     assert pada(LI.BladInstalacjiLokalnej("za_malo_pamieci", "x")) == "Stary" and uruchomione == ["Stary"]
-    assert pada(KeyboardInterrupt()) == "Stary" and uruchomione == ["Stary"]       # Ctrl+C: serwer podniesie nadzorca
     assert pada(RuntimeError("config agenta"), podpiety=True) == "Nowy"            # nowy działa, nie wyszło podpięcie
+
+
+@linux
+@pytest.mark.parametrize("nowy_zapisany", [False, True])
+def test_przerwana_instalacja_zatrzymuje_nowy_serwer_i_uruchamia_poprzedni(u, monkeypatch, bez_systemd, nowy_zapisany):
+    """313/113: Ctrl+C przed zapisem nowej usługi i między jej zapisem a podpięciem do agentów."""
+    monkeypatch.setenv("PYTHONHOME", sys.base_prefix)
+    nowe = []
+
+    with program(u.program / "llama-server") as (_proces, port, argv):
+        stary = {"argv": argv, "binarka": argv[0], "port": port, "wlaczony": True, "nazwa": "Stary"}
+        LI.zapisz_stan_uslugi(u, stary)
+        nowy = [str(u.program / "nowy" / "llama-server"), *argv[1:]]
+        Path(nowy[0]).parent.mkdir()
+        shutil.copy2(argv[0], nowy[0])
+
+        def przerwana(_u, _app):
+            LI.zatrzymaj_poprzedni_serwer(_u)
+            if nowy_zapisany:
+                nowe.append(LI._uruchom_proces_w_tle(_u, nowy, Path(nowy[0]).parent))
+                czekaj_na(lambda: LI._procesy_na_porcie(port))
+                LI.zapisz_stan_uslugi(_u, {**stary, "argv": nowy, "binarka": nowy[0], "nazwa": "Nowy"})
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(LI, "_zainstaluj", przerwana)
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                LI.zainstaluj(u, REPO)
+            assert LI.wczytaj_stan_uslugi(u) == stary
+            czekaj_na(lambda: LI._kto_trzyma_port(port, argv, set())[0])
+            assert all(p.wait(5) is not None for p in nowe)
+        finally:
+            for pid in LI._kto_trzyma_port(port, argv, set())[0] + [p.pid for p in nowe if p.poll() is None]:
+                os.kill(pid, 9)
+
+
+@pytest.mark.parametrize("mlx", [False, True])
+def test_przerwana_proba_nie_zostawia_serwera(u, monkeypatch, mlx):
+    """Ctrl+C w czasie wczytywania modelu: o serwerze z próby stan usługi jeszcze nie wie."""
+    proces = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+
+    def przerwij(*_a, **_k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(LI, "_uruchom_proces_w_tle", lambda *_a, **_k: proces)
+    monkeypatch.setattr(LI, "_czekaj_na_serwer", przerwij)
+    kandydat = [{"flagi": [], "kontekst": 4096, "kv": "f16"}]
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            if mlx:
+                LI.uruchom_z_doborem_okna_mlx(u, Path(sys.executable), u.dane, kandydat)
+            else:
+                LI.uruchom_z_doborem_okna(u, Path(sys.executable), u.dane / "m.gguf", [], kandydat)
+        assert proces.poll() is not None
+    finally:
+        proces.kill()
+        proces.wait()
 
 
 def test_usluga_systemd_startuje_z_folderu_ze_spacja_i_procentem(tmp_path):

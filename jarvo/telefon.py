@@ -60,6 +60,7 @@ import argparse
 import contextlib
 import importlib.util
 import json
+import math
 import os
 import re
 import subprocess
@@ -389,7 +390,12 @@ def karty_w_toku(u: Uklad) -> list[dict]:
     """Karty `running` wszystkich tablic: `<dane>/kanban.db` (default) i `<dane>/kanban/boards/<tablica>/kanban.db`.
     Tablica, której nie da się odczytać, to OSError: nie wiadomo, czy ktoś nad nią pracuje."""
     prace = _prace()
-    bazy = [u.dane / "kanban.db", *sorted((u.dane / "kanban" / "boards").glob("*/kanban.db"))]
+    try:                                                 # nie glob: ten przemilcza katalog bez prawa odczytu
+        with os.scandir(u.dane / "kanban" / "boards") as wpisy:
+            tablice = sorted(w.path for w in wpisy if w.is_dir())
+    except FileNotFoundError:
+        tablice = []
+    bazy = [u.dane / "kanban.db", *(Path(t) / "kanban.db" for t in tablice)]
     return [k for b in bazy for k in prace.karty_w_toku(b, scisle=True)]
 
 
@@ -398,12 +404,30 @@ def _tury_w_toku(u: Uklad) -> list[str]:
     try:
         praca = json.loads(przenosne.czytaj_tekst(u.dane / "jarvo" / "state" / "praca.json"))
         opis, at = praca["opis"], float(praca["at"])
+        if not isinstance(opis, list) or not math.isfinite(at):
+            raise ValueError
     except FileNotFoundError:
         return []
     except (KeyError, TypeError, ValueError) as e:
         raise ValueError(f"praca.json ({type(e).__name__})") from None
     # sesje omp (Operator, Kernel: „s:<klucz>”) nie chodzą przez bramę, więc restart ich nie dotyczy
-    return [str(x) for x in opis or [] if not str(x).startswith("s:")] if time.time() - at < 120 else []
+    return [str(x) for x in opis if not str(x).startswith("s:")] if time.time() - at < 120 else []
+
+
+def _kilka(opisy: list[str]) -> str:
+    return ", ".join(opisy[:3]) + (f" +{len(opisy) - 3}" if len(opisy) > 3 else "")
+
+
+def szczegol_en(wynik: str, opis: str) -> str:
+    """Szczegół z `restart_bramy_gdy_wolno` po angielsku: rodzaje pracy z praca.json (hq/plugin/prace.py `praca`)
+    i cudzysłowy; tytuły kart i nazwy agentów zostają."""
+    if wynik == "blad":
+        return angielski.opis(opis, "nadzorca")
+    opis = re.sub(r"„([^”]*)”", r"“\1”", opis)
+    for wzor, en in ((r": rozmowa(?=, | \+|$)", ": conversation"), (r": karta (?=“)", ": task "),
+                     (r": tura (?=\()", ": turn ")):
+        opis = re.sub(wzor, en, opis)
+    return opis
 
 
 def restart_bramy_gdy_wolno(u: Uklad) -> tuple[str, str]:
@@ -416,11 +440,9 @@ def restart_bramy_gdy_wolno(u: Uklad) -> tuple[str, str]:
     except (OSError, ValueError, BladTelefonu, ImportError) as e:
         return "nie_sprawdze", str(e)
     if karty:
-        # opis czyta też angielski panel i terminal: same nazwy kart i agentów
-        opis = ", ".join(f"„{k['tytul']}” ({k['wykonawca'] or '?'})" for k in karty[:3])
-        return "karty", opis + (f" +{len(karty) - 3}" if len(karty) > 3 else "")
+        return "karty", _kilka([f"„{k['tytul']}” ({k['wykonawca'] or '?'})" for k in karty])
     if trwa:
-        return "praca", ", ".join(trwa)[:200]
+        return "praca", _kilka(trwa)
     wynik = zrestartuj_brame(u)
     if wynik in ("zrestartowana", "nie_dziala", "bez_nadzorcy"):
         return wynik, ""
@@ -458,6 +480,8 @@ _RESTART_OPIS = {
 def restart_gdy_wolno(u: Uklad, co: str, *, jezyk: str = "pl") -> int:
     """`restart_bramy_gdy_wolno` z komunikatem w terminalu; 1 tylko wtedy, gdy restart się nie udał."""
     wynik, opis = restart_bramy_gdy_wolno(u)
+    if jezyk == "en":
+        opis = szczegol_en(wynik, opis)
     print(_RESTART_OPIS[wynik][jezyk == "en"].format(opis=opis, co=co), file=sys.stderr if wynik == "blad" else sys.stdout)
     return int(wynik == "blad")
 

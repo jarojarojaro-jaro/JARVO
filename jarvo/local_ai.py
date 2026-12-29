@@ -234,12 +234,13 @@ def wlacz(u: Uklad, adres: str, *, nazwa: str = "", lista: dict[str, dict] | Non
     """Local AI pod `adres` we wszystkich profilach i restart bramy, gdy wolno (panel: „Model na tym komputerze” i
     pierwszy wybór wykrytego serwera w oknie MODEL). `lista`: modele już sprawdzone przez wołającego (serwer z kluczem:
     bez niej wpis szukałby modeli bez klucza). {lista, profile, agenci, restart: (wynik, szczegół) z
-    telefon.restart_bramy_gdy_wolno albo None, gdy żaden profil się nie zmienił}."""
+    telefon.restart_bramy_gdy_wolno albo None, gdy żaden profil się nie zmienił, szczegol_en: szczegół po angielsku}."""
     from . import telefon
     lista = modele(adres) if lista is None else lista
     d, zmien_model = _nowe_ustawienie(u, adres, nazwa, lista, z_kluczem)
     w = _zapisz(u, d, lista, domyslny=domyslny or zmien_model)
-    return {"lista": lista, **w, "restart": telefon.restart_bramy_gdy_wolno(u) if w["profile"] else None}
+    restart = telefon.restart_bramy_gdy_wolno(u) if w["profile"] else None
+    return {"lista": lista, **w, "restart": restart, "szczegol_en": telefon.szczegol_en(*restart) if restart else ""}
 
 
 def _zapisz_i_ustaw(u: Uklad, d: dict, co: str, lista: dict[str, dict] | None = None, *,

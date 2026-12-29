@@ -169,9 +169,11 @@ def pobierz(url: str, cel: Path, sha256: str, rozmiar: int | None = None, *, naz
                     p.koniec()
                 if postep is not None:
                     postep(bylo, int(razem or bylo), nazwa or cel.name)
-                # zerwane połączenie bywa ciche (read oddaje b""): bez tego suma skasowałaby prawie cały plik
-                if dlugosc and bylo - mam < dlugosc:
-                    raise OSError(f"{bylo - mam}/{dlugosc} B")
+                # zerwane połączenie bywa ciche (read oddaje b""): bez tego suma skasowałaby prawie cały plik; bez
+                # Content-Length liczy się rozmiar z manifestu
+                calosc = mam + dlugosc if dlugosc else rozmiar or 0
+                if bylo < calosc:
+                    raise OSError(f"{bylo}/{calosc} B")
             break
         except urllib.error.HTTPError as e:
             if e.code == 416 and czesc.exists():       # całość już jest
