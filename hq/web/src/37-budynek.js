@@ -649,7 +649,9 @@ function budScena(plotno, dom, naUklad, naPrzejscie = () => {}, naSwiatlo = () =
     szeroko = vw >= 1024;
     // telefon w pokazie: Jarvo i jeden pokój na całą szerokość; reszta kroków ma stałą szerokość rysunku
     const k = jedenPokoj ? Math.max(1, Math.floor(Math.min(vw / 205, vh / 152) * dpr)) : Math.max(1, Math.min(Math.round((szeroko ? vw / 617 : vw < 560 ? vw / 250 : vw / 320) * dpr), szeroko ? Math.round(vh / 340 * dpr) : Math.floor(vh / 143 * dpr)));
-    P = k / dpr;
+    // Gdy formularz zostawia mniej niż wysokość postaci, zmieść też antenę i podskok (13 px).
+    // Podczas zwijania sceny nie twórz wielotysięcznej planszy dla paska o wysokości kilku pikseli.
+    P = Math.min(k / dpr, Math.max(vw / 1280, vh / (A.h + BUD_PODLOGA + 14)));
     W = Math.ceil(vw / P); H = Math.ceil(vh / P); gy = H - BUD_PODLOGA;
     cx0 = Math.round(szeroko ? W * 0.7 : Math.min(W / 2, W / 2));
     plotno.width = W; plotno.height = H; plotno.style.width = `${W * P}px`; plotno.style.height = `${H * P}px`;

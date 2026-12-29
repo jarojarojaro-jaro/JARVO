@@ -286,6 +286,14 @@ def test_po_angielsku_na_telefonie_z_powrotem_w_polowie(chromium, panel):
     assert A.wlasciciel(panel.swiat.got.user_md)["jezyk"] == "en"
     sp.dalej()
     sp.krok("mozg")
+    # Nie wystarczy, że mieści się przycisk. Antena, postać i podłoga muszą zmieścić się nad formularzem.
+    obraz = s.locator(".j-bud canvas").first
+    gora, dol = obraz.evaluate("""c => {
+        const r = c.getBoundingClientRect(), pole = c.parentElement.getBoundingClientRect();
+        const skala = r.height / c.height;
+        return [r.bottom - (118 + 24) * skala - pole.top, pole.bottom - (r.bottom - 24 * skala)];
+    }""")
+    assert gora >= 0 and dol > 0, (gora, dol)
     # „później”: panel po angielsku, a powrót do spotkania prowadzi od razu do mózgu
     sp.stuknij("[data-pozniej]")
     s.wait_for_selector(".j-poz", state="detached")
