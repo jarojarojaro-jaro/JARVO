@@ -94,6 +94,17 @@ def test_spis_ma_jedno_aktualne_zdanie_po_korekcie_i_cofnieciu(swiat):
     assert s.spis()["tematy/dostawy"]["opis"] == "Dostawy we wtorki i piątki."
 
 
+@pytest.mark.parametrize('stan', ['Stan teraz', 'Now'])
+def test_spis_bez_wygaslego_stanu_z_dawnej_wersji(swiat, stan):
+    s = swiat
+    fm = {'typ': 'temat', 'status': 'aktualna', 'utworzono': '2026-09-10'}
+    rel = 'tematy/hala'
+    s.sk.zapisz_plik(rel, s.lib.sklej(fm, f'# Hala\n\n**ARCHIWUM42**\n\n## {stan}\n- 2026-09-10 · ARCHIWUM42\n'))
+    assert not s.spis()[rel]['opis'] and 'ARCHIWUM42' in s.sk.wczytaj(rel).tresc
+    s.sk.zapisz_plik(rel, s.lib.sklej({**fm, 'status': 'nieaktualne'}, '# Hala\n\n**ARCHIWUM42**\n'))
+    assert rel not in s.spis()
+
+
 def test_spis_marki_bez_huba_dziennika_i_polaczonych(swiat):
     s = swiat
     s.temat("Ceny", "Ustalam: ceny rosną w lutym.", "2026-12-20 08:00:00", marka="pola")

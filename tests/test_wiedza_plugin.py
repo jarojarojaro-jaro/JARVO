@@ -635,9 +635,31 @@ def test_niezalezne_decyzje_korekta_cofniecie_rownolegla_sesja(srodowisko, tytul
     assert k.Kompilacja(sk, lambda s, u: pytest.fail('nie wolno odtwarzać źródła')).uruchom()['bledy'] == 0
     po = _dostawca(home, 'po-kompilacji').prefetch(pytanie)
     assert inna in po and cofniecie in po and korekta not in po and pierwsza not in po
+    pole = 'shipping' if tytul == 'Warehouse' else 'wysyłka'
+    assert pole in po.lower()
+    r = next(r for r in json.loads(c.handle_tool_call('wiedza_szukaj', {'zapytanie': pytanie}))['swieze'] if r['wycofana'])
+    assert pole in r['tresc'] and pole in sk.wczytaj(r['zrodlo']).tresc
+    assert r['cytat_wlasciciela'] == cofniecie and korekta not in r['tresc']
     assert all(r['cytat_wlasciciela'] in sk.wczytaj(r['zrodlo']).tresc for r in reguly)
     tura(_dostawca(home, 'pozna'), korekta, 3)
     assert korekta not in c.prefetch(pytanie)
+
+
+def test_cofniecie_dotyczy_wlasciwej_decyzji_takze_przy_dawnym_kluczu(srodowisko):
+    _, home, sk, p = srodowisko
+    p.sync_turn('Załóż temat Magazyn. Wysyłka krajowa: 3 dni.', '')
+    n = sk.wczytaj('tematy/magazyn')
+    sk.zapisz_plik(n.sciezka, w.sklej({**n.fm, 'przedmiot': 'krajowa wysylka'}, n.tresc))
+    p.sync_turn('Od teraz Magazyn wysyłka krajowa: 5 dni.', '')
+    p.sync_turn('Ustalam: Magazyn wysyłka zagraniczna: 8 dni.', '')
+    p.sync_turn('Cofam to.', '')
+    q = _dostawca(home, 'druga')
+    tekst = q.prefetch('Magazyn wysyłka zagraniczna?')
+    assert 'Wycofano: wysyłka zagraniczna' in tekst and 'wysyłka krajowa: 5 dni' in tekst
+    assert '8 dni' not in tekst and '3 dni' not in tekst
+    p.sync_turn('Od teraz Magazyn wysyłka zagraniczna: 9 dni.', '')
+    tekst = q.prefetch('Magazyn wysyłka?')
+    assert '9 dni' in tekst and '5 dni' in tekst and 'Wycofano' not in tekst and '3 dni' not in tekst
 
 
 @pytest.mark.parametrize('tytul,inne,utworz,polacz', [

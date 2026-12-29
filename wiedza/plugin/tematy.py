@@ -215,7 +215,11 @@ def _wpis(r, en):
     if r['propozycja']:
         s += (' · Agent’s proposal: ' if en else ' · Propozycja agenta: ') + r['propozycja']
     if r['wycofana']:
-        s = ('Withdrawn, no decision in force. ' if en else 'Wycofano, brak obowiązującej decyzji. ') + s
+        if pole := r.get('przedmiot'):
+            s = (f'Withdrawn: {pole}. Other decisions unchanged. ' if en else
+                 f'Wycofano: {pole}. Pozostałe decyzje bez zmian. ') + s
+        else:
+            s = ('Withdrawn, no decision in force. ' if en else 'Wycofano, brak obowiązującej decyzji. ') + s
     return s
 
 
@@ -233,29 +237,29 @@ def _przedmiot(lib, tytul, tekst):
                    r'rule|previous|that|change|changing|drop|propose|set)\b', ' ', tekst, flags=re.I)
     tekst = re.split(r'\s*[:=]\s*|\d+', tekst.strip(' ,.:;!'), maxsplit=1)[0]
     tytulowe = rdzenie(lib, tytul)
-    return {w for w in re.findall(r'\w+', lib.bez_ogonkow(tekst.lower()))
-            if len(w) > 2 and w not in lib.STOPSLOWA and w not in {'the', 'our', 'from', 'this', 'that', 'about', 'ustalam', 'ciagu'}
-            and w[:4] not in tytulowe}
+    # Nazwa widoczna po cofnięciu zachowuje kolejność i polskie litery. Porównujemy też dawne klucze bez ogonków.
+    pole = []
+    for slowo in re.findall(r'\w+', tekst.lower()):
+        w = lib.bez_ogonkow(slowo)
+        if (len(w) > 2 and w not in lib.STOPSLOWA and w[:4] not in tytulowe
+                and w not in {'the', 'our', 'from', 'this', 'that', 'about', 'ustalam', 'ciagu'}):
+            pole.append(slowo)
+    return ' '.join(pole)
 
 
-def _odmiana(slowa):
+def _odmiana(lib, nazwa):
     # Zachowaj pełne nazwy, nie zlewaj „wysyłki krajowej” z „wysyłką zagraniczną” po pierwszych literach.
-    return frozenset(re.sub(r'(?<=\w{5})(?:ami|ach|om|ow|em|[aeiyu])$', '', w) for w in slowa)
+    return frozenset(re.sub(r'(?<=\w{5})(?:ami|ach|om|ow|em|[aeiyu])$', '', w) for w in lib.bez_ogonkow(nazwa).split())
 
 
-def _cel_decyzji(lib, tytul, reguly, tresc, cofa, ostatnia):
-    klucz = _przedmiot(lib, tytul, tresc)
-    pasuja = []
-    for r in reguly:
-        stary = set(r['przedmiot'].split())
-        if _odmiana(stary) == _odmiana(klucz):
-            pasuja.append(r)
+def _cel_decyzji(lib, pole, reguly, tresc, cofa, ostatnia):
+    klucz = _odmiana(lib, pole)
+    pasuja = [r for r in reguly if _odmiana(lib, r['przedmiot']) == klucz]
     if klucz and len(pasuja) == 1:
         return pasuja[0]
     if cofa and klucz:
-        nazwa = _odmiana(klucz)
         zawarte = [r for r in reguly if r['przedmiot'] and
-                   ((stara := _odmiana(r['przedmiot'].split())) <= nazwa or nazwa <= stara)]
+                   ((stara := _odmiana(lib, r['przedmiot'])) <= klucz or klucz <= stara)]
         if len(zawarte) == 1:
             return zawarte[0]
     if cofa or (reguly and not klucz and KOREKTA.match(tresc)):
@@ -337,22 +341,23 @@ def zapisz(lib, sk, marka, agent, sid, czas, tytul, tekst, *, sekcja='decyzja', 
         reguly = _reguly(n)
         for r in reguly:
             if r.get('przedmiot') is None:
-                r['przedmiot'] = ' '.join(sorted(_przedmiot(lib, tytul, r['propozycja'] or r['cytat_wlasciciela'])))
+                r['przedmiot'] = _przedmiot(lib, tytul, r['propozycja'] or r['cytat_wlasciciela'])
         nowa = dict(czas_decyzji=czas, cytat_wlasciciela=cytat, propozycja=propozycja.replace('\n', ' '),
                     wycofana=cofniecie, zrodlo=zrodlo)
-        wpis = _wpis(nowa, en)
         historia = f'- [[{zrodlo}|{czas}]]'
         if historia in sekcje['dziennik']:
             return {'temat': rel, 'zrodlo': zrodlo}
         if decyzja:
-            cel = _cel_decyzji(lib, tytul, reguly, propozycja or tekst, cofniecie, ostatnia)
+            pole = _przedmiot(lib, tytul, propozycja or tekst)
+            cel = _cel_decyzji(lib, pole, reguly, propozycja or tekst, cofniecie, ostatnia)
             if not reguly and sekcje['decyzja']:
                 sekcje['dziennik'].extend(sekcje['decyzja'])
-            nowa['przedmiot'] = cel['przedmiot'] if cel else ' '.join(sorted(_przedmiot(lib, tytul, propozycja or tekst)))
+            nowa['przedmiot'] = cel['przedmiot'] if cel else pole
             if cel is None or (czas, zrodlo) > (cel['czas_decyzji'], cel['zrodlo']):
                 if cel:
                     reguly.remove(cel)
                 reguly.append(nowa)
+        wpis = _wpis(nowa, en)
         if sk.rel(sk.plik(zrodlo)) != zrodlo:
             raise ValueError('Źródło poza zakresem')
         if not sk.istnieje(zrodlo):
@@ -410,8 +415,8 @@ def polacz(lib, sk, marka, nazwy):
                         sekcje['dziennik'].append(x)
             for r in _reguly(n):
                 if r.get('przedmiot') is None:
-                    r['przedmiot'] = ' '.join(sorted(_przedmiot(lib, n.tytul, r['propozycja'] or r['cytat_wlasciciela'])))
-                klucz = _odmiana(r['przedmiot'].split())
+                    r['przedmiot'] = _przedmiot(lib, n.tytul, r['propozycja'] or r['cytat_wlasciciela'])
+                klucz = _odmiana(lib, r['przedmiot'])
                 poprzednia = reguly.get(klucz)
                 if not poprzednia or (r['czas_decyzji'], r['zrodlo']) > (poprzednia['czas_decyzji'], poprzednia['zrodlo']):
                     reguly[klucz] = r
@@ -477,8 +482,10 @@ def w_pamieci(lib, sk, marka, pytanie, wyniki, folder=None):
 
 def _wg_pytania(lib, n, pytanie):
     slowa = rdzenie(lib, pytanie) - rdzenie(lib, n.tytul)
-    return sorted(_reguly(n), key=lambda r: len(slowa & rdzenie(lib, r['propozycja'] or r['cytat_wlasciciela'])),
-                  reverse=True)
+    def trafnosc(r):
+        tekst = r['przedmiot'] if r['wycofana'] and r['przedmiot'] else r['propozycja'] or r['cytat_wlasciciela']
+        return len(slowa & rdzenie(lib, tekst))
+    return sorted(_reguly(n), key=trafnosc, reverse=True)
 
 
 def opis(lib, n, pytanie, *, en=None):

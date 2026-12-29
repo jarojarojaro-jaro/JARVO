@@ -2,6 +2,9 @@
 
 ## Niewydane
 
+- Po cofnięciu jednej z kilku decyzji widać, której sprawy dotyczyła, a spis tematów pomija wygasły stan.
+- Jarvo podaje osobno ludzi i agentów, a po uwagach do krótkiego tekstu oddaje sam poprawiony szkic.
+
 - Przypomnienia pomijają dawne opisy także w listach i w kolejnych zdaniach, a zmiana języka obejmuje od razu decyzje oraz obsługę linków bez utraty otwartych spraw.
 
 - Mózg stosuje tę samą ochronę danych logowania przy zapisie z panelu, tworzeniu szkiców i przenoszeniu raportów z zakończonych zadań.

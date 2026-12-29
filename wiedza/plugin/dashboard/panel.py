@@ -44,7 +44,7 @@ def _tematy():
 
 # główny temat: `tematy/<nazwa>` albo `brands/<marka>/tematy/<nazwa>`; huby, pliki robocze i podkatalogi to nie tematy
 TEMAT_RE = re.compile(r"(?:brands/([^/]+)/)?tematy/[^_./][^/]*")
-NIEAKTUALNY_TEMAT = ("przestarzala", "wycofana")
+NIEAKTUALNY_TEMAT = ("nieaktualne", "przestarzala", "wycofana", "sprzeczna", "do-sprawdzenia")
 _DATA_WPISU_RE = re.compile(r"^- (?:\[\[[^|\]]*\|)?(\d{4}-\d\d-\d\d(?: \d\d:\d\d(?::\d\d)?)?)")
 _ZRODLA_WPISU_RE = re.compile(r"\s*\((?:\[\[[^\]]*\]\](?:,\s*)?)+\)\s*$")
 _MAX_ZDANIA = 240
@@ -158,6 +158,7 @@ class Panel:
         sekcje = tematy._sekcje(n)
         czasy = [m[1] for linie in sekcje.values() for linia in linie if (m := _DATA_WPISU_RE.match(linia))]
         czasy += [str(r["czas_decyzji"]) for r in reguly]
+        mial_stan = bool(sekcje["stan"])
         tematy._odswiez_stan(sekcje, self.lib.dzis())
         zdania = [(str(r["czas_decyzji"]), r["propozycja"] or r["cytat_wlasciciela"]) for r in reguly if not r["wycofana"]]
         for linia in sekcje["stan"]:
@@ -167,6 +168,8 @@ class Panel:
             opis = max(zdania, key=lambda z: z[0])[1]
         elif n.fm.get("jezyk_tematu") and reguly:
             opis = "Withdrawn, no decision in force." if n.fm["jezyk_tematu"] == "en" else "Wycofano, brak obowiązującej decyzji."
+        elif (mial_stan and not sekcje["stan"]) or tematy._DAWNIEJ.search(n.streszczenie):
+            opis = ""
         else:                               # temat z innego Jarva albo pisany ręcznie: jego własne streszczenie
             opis = re.sub(r"^(?:W skrócie|In short):\s*", "", n.streszczenie)
             opis = "" if opis == n.tytul else opis
