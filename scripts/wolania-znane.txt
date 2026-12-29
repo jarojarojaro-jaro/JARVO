@@ -152,9 +152,11 @@ __len__
 __new__
 __setattr__
 __setitem__
+_check_auth
 _current_frames
 _read_all
 _replace
+_running_agent_items
 abort
 accumulate
 aclose
@@ -170,6 +172,7 @@ add_marker
 add_middleware
 add_mutually_exclusive_group
 add_parser
+add_post
 add_script_tag
 add_shape
 add_style_tag
@@ -368,6 +371,7 @@ get_active_window
 get_all
 get_attribute
 get_auth_status
+get_by_role
 get_by_text
 get_character_count
 get_class_group_name
@@ -505,6 +509,7 @@ iteration
 iterdir
 itertext
 ix_
+json_response
 lexists
 lifespan_class
 limit_denominator
@@ -548,6 +553,7 @@ namelist
 ndim
 new_context
 new_event_loop
+nextafter
 nonzero
 normcase
 notify_all
@@ -589,6 +595,7 @@ qsize
 quantize
 query_selector
 radians
+raise_for_status
 raise_signal
 raises
 randbytes
@@ -639,6 +646,7 @@ rsplit
 rstrip
 run_coroutine_threadsafe
 run_forever
+run_in_executor
 run_path
 run_until_complete
 safe_dump

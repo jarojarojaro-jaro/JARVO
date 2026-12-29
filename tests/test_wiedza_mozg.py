@@ -15,6 +15,8 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "wiedza"))
+sys.path.insert(0, str(REPO))
+from jarvo import srodowisko  # noqa: E402
 import kompilacja as k  # noqa: E402
 import mapa  # noqa: E402
 import wiedza as w  # noqa: E402
@@ -41,13 +43,14 @@ MAPA = ("## Kim jestem\nJestem Jarvo, szef floty.\n\n<!-- Jarvo:RDZEN -->\n- Pro
 MAPA_NAKL = "## Kim jestem\nPracuję dla JARO z Enigmalabz.\n\n<!-- Jarvo:RDZEN -->\n- Strony JARO na SEOHost.\n<!-- /Jarvo:RDZEN -->\n"
 
 
-def _hermes_python() -> str | None:
-    """Python z venvu Hermesa (instalacja natywna albo HERMES_SRC): test zgodności z prawdziwym narzędziem memory."""
+def _hermes_python() -> tuple[Path, Path] | None:
+    """Środowisko menedżera Hermesa może leżeć poza katalogiem jego źródeł."""
     for src in [os.environ.get("HERMES_SRC") or "",
                 *sorted(glob.glob(os.path.expanduser("~/.local/share/jarvo/program/hermes/*")))]:
-        py = Path(src) / ".venv" / "bin" / "python"
-        if src and (Path(src) / "tools" / "memory_tool_store.py").is_file() and py.is_file():
-            return str(py)
+        if src and (Path(src) / "tools" / "memory_tool_store.py").is_file():
+            py = srodowisko.hermes_python(Path(src))
+            if py.is_file():
+                return py, Path(src)
     return None
 
 
@@ -642,15 +645,15 @@ def _zajety(lib):
 def test_zapis_pamieci_zgodny_z_hermesem_co_do_bajtu(tmp_path):
     """Plik zapisany przez PUT czyta prawdziwe narzędzie memory Hermesa tak samo (te same wpisy, bez dryfu), a plik
     zapisany przez Hermesa ma te same bajty co nasz zapis tych samych wpisów. Blokada: ten sam plik `.lock`."""
-    py = _hermes_python()
-    if not py:
+    instalacja = _hermes_python()
+    if not instalacja:
         pytest.skip("brak instalacji Hermesa (HERMES_SRC albo ~/.local/share/jarvo/program/hermes)")
+    py, hermes = instalacja
     profil = tmp_path / "profiles" / "jarvo"
     (profil / "memories").mkdir(parents=True)
     wpisy = ["JARO pisze krótko, ZDANIA WIELKIMI", "Wpis z § w środku i\ndrugą linią", "Ostatni: ąęśćżźół"]
     stan = w.zapisz_pamiec(profil, "user", wpisy, w.czytaj_pamiec(w.plik_pamieci(profil, "user"))["wersja"])
     assert (profil / "memories" / "USER.md.lock").exists() and oct((profil / "memories" / "USER.md.lock").stat().st_mode)[-3:] == "600"
-    hermes = str(Path(py).parents[2])
     skrypt = ("import json, sys\nfrom tools import memory_tool as mt\nfrom tools.memory_tool_store import MemoryStore\n"
               "s = MemoryStore(3000, 2000)\ns.load_from_disk()\n"
               "dryf = s._detect_external_drift('user', mt.get_memory_dir().joinpath('USER.md').read_text(encoding='utf-8'))\n"
