@@ -149,6 +149,57 @@ def _lekki_obserwator(tmp_path):
     return SimpleNamespace(obs=obs, db=db, czyt=czyt, cz_mod=cz_mod, watek_id=w["id"], zegar=zegar, profile=profile)
 
 
+@pytest.fixture
+def lekka(tmp_path):
+    from conftest import load_script
+
+    m = load_script("hq/plugin/przebiegi.py", "jarvo_test_obserwator_przebiegi")
+    s = _lekki_obserwator(tmp_path)
+    try:
+        s.db.ustaw_sesje(s.watek_id, "jarvo-lekki", "s-lekka")
+        s.obs.hub.kursor = lambda: 0
+        s.obs.rejestr = m.Rejestr(s.db, None, s.obs.hub, czytnik=s.czyt, agenci=s.obs.agenci,
+                                  kontekst=None, scalanie=None, cialo=None, cialo_sha=None, blad_bramy=RuntimeError,
+                                  wybierz_tryb=lambda *_: {"tryb": "lekki"})
+        yield s
+    finally:
+        s.db.zamknij()
+        s.czyt.zamknij()
+        s.cz_mod.zamknij_pule()
+
+
+@pytest.mark.parametrize("nasza, obca", [("Moje pytanie", "Obce pytanie"), ("My question", "External question")])
+def test_lekka_tura_liczy_tylko_obca_odpowiedz(lekka, nasza, obca, monkeypatch):
+    import hashlib
+
+    s = lekka
+    p = s.obs.rejestr.zlec(watek_id=s.watek_id, wpis_id=None, lancuch_id="l1", agent="jarvo", prosba=nasza, po_zapisie=[])
+    s.db.zmien_przebieg(p["id"], payload={"tryb": "lekki", "prosba": nasza},
+                        payload_sha=hashlib.sha256(nasza.encode()).hexdigest())
+    monkeypatch.setattr(s.czyt, "wiadomosci_po", lambda *_: [("assistant", "OK")])
+    przed = s.db.watek(s.watek_id)["nieprzeczytane"]
+    for nr, tekst in enumerate((nasza, obca), 1):
+        monkeypatch.setattr(s.czyt, "ostatni_uzytkownika", lambda *_: (tekst, ""))
+        asyncio.run(s.obs._czlonek("jarvo-lekki", s.watek_id, "rozmowa", ["s-lekka"],
+                                   {"max_id": nr, "skompaktowane": 0}))
+        assert s.db.watek(s.watek_id)["nieprzeczytane"] == przed + nr - 1
+
+
+@pytest.mark.parametrize("zajety, sesja, stan", [("jarvo-lekki", "s-lekka", "kolejka"),
+                                                ("jarvo", "s-pusta", "wysylanie")])
+def test_lekka_kolejka_czeka_tylko_na_swoja_dzierzawe(lekka, zajety, sesja, stan, monkeypatch):
+    s = lekka
+    rej = s.obs.rejestr
+    p = rej.zlec(watek_id=s.watek_id, wpis_id=None, lancuch_id="l1", agent="jarvo", prosba="Hello", po_zapisie=[])
+    monkeypatch.setattr(s.czyt, "dzierzawa", lambda profil, ids, teraz: profil == zajety and sesja in ids)
+    monkeypatch.setattr(rej, "_zadanie", lambda coro: coro.close())  # granica wysyłki do bramy
+    asyncio.run(rej._runda())
+    q = s.db.przebieg(p["id"])
+    assert q["stan"] == stan
+    if stan == "kolejka":
+        assert q["powod"] == "tura"
+
+
 def test_obserwator_w_spoczynku_nie_pyta_sesje_czlonkow_ani_resolve(tmp_path, monkeypatch):
     """N cykli `Obserwator.cykl()` bez zmian: zero wywołań `Path.resolve()` w `czytnik.state_db()` i zero
     zapytań `SELECT ... FROM sesje` z `sesje_czlonkow` (także przy odświeżaniu dzierżaw w `_praca_floty`)."""

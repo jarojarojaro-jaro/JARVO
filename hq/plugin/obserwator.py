@@ -629,8 +629,11 @@ class Obserwator:
         naszego dopisku tego członka: Hermes owija go znacznikiem, więc skrót `payload_sha` nie pasuje."""
         if not tresc:
             return True
-        przebiegi = [p for p in self.db.przebiegi_watku(wid)
-                     if p["agent"] == agent and (p.get("rola") or "rozmowa") == rola]
+        przebiegi = self.db.przebiegi_watku(wid)
+        # Dopisek trafia do profilu tury docelowej, sam nie przechodzi wyboru trybu.
+        cele = {p["id"]: p for p in przebiegi} if any(p.get("dopisany_do") for p in przebiegi) else {}
+        przebiegi = [p for p in przebiegi if (p.get("rola") or "rozmowa") == rola
+                     and self.rejestr._profil_bramy(cele.get(p.get("dopisany_do"), p)) == agent]
         # dopisek z końca tury Hermes puszcza jako następną zwykłym wierszem, bez rodzaju `steer`
         dopisek = rodzaj == "steer" or self.czytnik.tekst_steera(tresc) != tresc.strip()
         if dopisek and any(p.get("dopisany_do") and self.czytnik.dopisek_w_steerze(

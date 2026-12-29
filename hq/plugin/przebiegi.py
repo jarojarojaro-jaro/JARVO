@@ -1129,6 +1129,15 @@ class Rejestr:
             return biezacy
         return self._przejdz(biezacy, "kolejka", powod=powod, **pola)
 
+    def _moze_lekki(self, p: Mapping) -> bool:
+        return (p["agent"] == "jarvo" and (p.get("rola") or "rozmowa") == "rozmowa"
+                and p.get("zaplecze") != "omp" and p.get("zrodlo") != "nadzor" and not _czy_budzenie(p)
+                and ((self.db.watek(p["watek_id"]) or {}).get("koordynator") or "jarvo") == "jarvo")
+
+    async def _zajety_profil(self, p: Mapping) -> bool:
+        rodowod = self._rodowod(p)
+        return bool(rodowod and await self._w_tle(self.czytnik.dzierzawa, self._profil_bramy(p), rodowod, self.zegar()))
+
     async def _runda(self) -> None:
         """Jedna runda dyspozytora: które przebiegi z kolejki mogą iść teraz."""
         teraz = self.zegar()
@@ -1168,12 +1177,15 @@ class Rejestr:
                     zajete.add(k)
                     self._zadanie(self._wyslij_omp(p["id"]))
                 continue
-            rodowod = self._rodowod(p)
-            if rodowod:
-                d = await self._w_tle(self.czytnik.dzierzawa, self._profil_bramy(p), rodowod, self.zegar())
-                if d:
-                    self._powod(self.db.przebieg(p["id"]) or p, "tura")
-                    continue
+            cel = p
+            if (not p.get("cialo_sha") and self.wybierz_tryb is not None and self._moze_lekki(p)
+                    and (self._rodowod(p) or self.db.sesje_watku(p["watek_id"], agent=PROFIL_LEKKI, rola="rozmowa"))):
+                model = wybor_czlonka(self.db, p["watek_id"], p["agent"])
+                decyzja = await self._w_tle(self.wybierz_tryb, p["watek_id"], p["agent"], model) or {}
+                cel = {**p, "payload": {"tryb": decyzja.get("tryb")}}
+            if await self._zajety_profil(cel):
+                self._powod(p, "tura")
+                continue
             if w_limicie >= self.limit:
                 self._powod(p, "limit")
                 continue
@@ -1185,7 +1197,7 @@ class Rejestr:
                 continue
             w_limicie += 1
             zajete.add(k)
-            self._zadanie(self._wyslij(p["id"]))
+            self._zadanie(self._wyslij(p["id"], self._profil_bramy(cel)))
 
     # =========================================================================================== zlecenia
     def zlec(self, *, watek_id: str, wpis_id: str | None, agent: str, prosba: str, obrazy: Iterable[Mapping] = (),
@@ -1751,7 +1763,7 @@ class Rejestr:
             raise Blad(409, "nieaktywny", "Nie udało się zatrzymać tury sesji.", "Could not stop the session turn.")
         return self._przejdz(p, "zatrzymywanie", stop_lokalny=True)
 
-    async def _wyslij(self, pid: str) -> None:
+    async def _wyslij(self, pid: str, sprawdzony_profil: str | None = None) -> None:
         p = self.db.przebieg(pid)
         if not p or p["stan"] != "wysylanie":
             return
@@ -1813,11 +1825,7 @@ class Rejestr:
                         if (p.get("rola") or "rozmowa") == "rozmowa":
                             self.db.ustaw_model_czlonka(p["watek_id"], p["agent"], model)
                 # Decyzja trybu (lekki / pełny): tylko rozmowa z koordynatorem Jarvo (nie karty, specjaliści, nadzór)
-                watek = self.db.watek(p["watek_id"]) or {}
-                moze_lekki = (p["agent"] == "jarvo" and (p.get("rola") or "rozmowa") == "rozmowa"
-                              and p["agent"] == (watek.get("koordynator") or "jarvo")
-                              and p.get("zaplecze") != "omp" and p.get("zrodlo") != "nadzor"
-                              and not _czy_budzenie(p))
+                moze_lekki = self._moze_lekki(p)
                 dec: Mapping = {}
                 tryb = "pelny"
                 if moze_lekki and self.wybierz_tryb is not None:
@@ -1829,6 +1837,15 @@ class Rejestr:
                     if tryb == "lekki" and dec.get("powod"):
                         pay["tryb_powod"] = str(dec["powod"])
                     p = self.db.zmien_przebieg(pid, payload=pay)
+                # Zastępczy model albo zmiana wyboru po sondzie kolejki może zmienić profil.
+                if sprawdzony_profil and self._profil_bramy(p) != sprawdzony_profil and await self._zajety_profil(p):
+                    p = self.db.przebieg(pid)
+                    if p and p["stan"] == "wysylanie":
+                        if p.get("stop_lokalny"):
+                            self._koniec(p, "zatrzymane")
+                        else:
+                            self._przejdz(p, "kolejka", powod="tura", proby=p["proby"] - 1)
+                    return
                 if moze_lekki:
                     klucz_ost = f"{TRYB_OSTATNI_META}{p['watek_id']}"
                     poprz = str(self.db.meta(klucz_ost) or "")
