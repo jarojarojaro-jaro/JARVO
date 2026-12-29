@@ -77,21 +77,47 @@ def test_blad_polecenia_windows_pokazuje_sciezki():
     assert "C:/Józef/python.exe, C:/Józef/start.py, C:/Józef has characters" in en.replace("\\", "/")
 
 
-def test_obce_polecenie_jarvo_po_angielsku_z_nazwa_pliku(tmp_path):
+@pytest.mark.parametrize("plik", ["python.exe", "start.py"])
+def test_procent_w_sciezce_polecenia_bez_jawnego_korzenia(plik, monkeypatch):
+    from jarvo import instalator
+    sciezki = [Path("C:/%TEMP%" if nazwa == plik else "C:/Jarvo") / nazwa for nazwa in ("python.exe", "start.py")]
+    with pytest.raises(instalator.BladInstalacji) as e:
+        instalator.tresc_jarvo_cmd(*sciezki)
+    for jezyk, fragment in (("pl", "ma znaki spoza ASCII albo %"), ("en", "has characters cmd.exe can't read")):
+        monkeypatch.setenv("JARVO_JEZYK", jezyk)
+        opis = angielski.wiersz(str(e.value), Ekran())
+        assert fragment in opis and all(str(p) in opis for p in sciezki)
+
+
+@pytest.mark.parametrize("link", ["/opt/stare/jarvo", "../../Mój dom nie tutaj/jarvo"])
+def test_obce_polecenie_jarvo_po_angielsku_z_nazwa_pliku(tmp_path, link):
     from jarvo import instalator, sciezki
     if instalator.WINDOWS:
         pytest.skip("~/.local/bin jest na POSIX")
     cel = tmp_path / ".local" / "bin" / "jarvo"
     cel.parent.mkdir(parents=True)
-    cel.symlink_to("/opt/stare/jarvo")
+    cel.symlink_to(link)
     powod = instalator.obca_instalacja(sciezki.uklad({"JARVO_ROOT": str(tmp_path / "j")}), tmp_path)
-    assert angielski.przetlumacz(powod).startswith(f"{cel} (a link to /opt/stare/jarvo) belongs to")
+    assert angielski.przetlumacz(powod).startswith(f"{cel} (a link to {link}) belongs to")
 
 
 def test_lista_zmian_po_angielsku():
     assert angielski.przetlumacz("Gotowe. Zmiany w tym przebiegu: katalogi, uv, narzędzia npm floty, programy floty, flota, "
                                  "PATH użytkownika.") == ("Done. Changed in this run: folders, uv, the team's npm tools, "
                                                           "team programs, team, user PATH.")
+
+
+def test_sciezka_przed_zmianami_i_w_komunikacie_startu(monkeypatch):
+    katalog = "/mnt/Łąka nie las/Jarvo"
+    zmiany = f"Gotowe. Zmiany w tym przebiegu: {katalog}/bin/jarvo, PATH użytkownika, flota."
+    start = f"Jarvo natywnie: instalacja w {katalog}"
+    monkeypatch.setenv("JARVO_JEZYK", "en")
+    assert angielski.wiersz(start, Ekran()) == f"Installing Jarvo in {katalog}"
+    assert angielski.wiersz(zmiany, Ekran()) == f"Done. Changed in this run: {katalog}/bin/jarvo, user PATH, team."
+    assert angielski.wiersz(zmiany, io.StringIO()) == zmiany
+    monkeypatch.setenv("JARVO_JEZYK", "pl")
+    assert angielski.wiersz(zmiany, Ekran()) == zmiany
+    assert angielski.wiersz(start, Ekran()) == start
 
 
 def test_kroki_i_bledy_na_ekranie_po_angielsku(monkeypatch):

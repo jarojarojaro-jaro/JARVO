@@ -1202,7 +1202,7 @@ def tresc_jarvo_cmd(python: Path, start: Path, korzen: list[str] = ()) -> bytes:
     tekst = (f"@echo off\r\nrem {ZNACZNIK}: polecenie jarvo. Instalator nadpisuje ten plik przy kazdej wersji.\r\n"
              # jeden wiersz: cmd po każdym poleceniu czyta plik od zapamiętanego miejsca, a `jarvo update` podmienia go
              f'"{python}" -I -X utf8 "{start}"{dodatki} %* & call exit /b %%ERRORLEVEL%%\r\n')
-    if not tekst.isascii() or "%" in "".join(korzen):
+    if not tekst.isascii() or "%" in str(python) or "%" in str(start) or any("%" in a for a in korzen):
         sciezki_polecenia = ", ".join(str(p) for p in (python, start, *korzen) if p != "--korzen")
         raise BladInstalacji(f"ścieżka {sciezki_polecenia} ma znaki spoza ASCII albo %, "
                              "a cmd.exe ich nie odczyta. Ustaw JARVO_ROOT na katalog z samymi literami ASCII "

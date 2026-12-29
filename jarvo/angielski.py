@@ -42,7 +42,7 @@ TEKSTY: tuple[tuple[str, str], ...] = (
     ("Programy floty", "Team programs"), ("Flota", "The team"), ("Środowisko procesów", "Process environment"),
     ("Głos spotkania", "First meeting voice"), ("Polecenie jarvo", "The jarvo command"), ("Serwis", "Service"),
     # --- przebieg instalacji
-    ("Jarvo natywnie: instalacja w {}", "Installing Jarvo in {0}"),
+    ("Jarvo natywnie: instalacja w {}", "Installing Jarvo in {=0}"),
     ("BŁĄD w kroku „{}”: {}", "ERROR in step “{0}”: {1}"),
     ("Instalację można uruchomić ponownie: gotowe kroki zostaną pominięte.",
      "You can run the installation again: finished steps are skipped."),
@@ -50,8 +50,8 @@ TEKSTY: tuple[tuple[str, str], ...] = (
      "zostaną pominięte.",
      "The installation was interrupted and every program it started has stopped. Run it again: finished steps are "
      "skipped."),
-    ("Gotowe. Zmiany w tym przebiegu: {}.", "Done. Changed in this run: {0}."),
-    ("Polecenia: {} (pełną ścieżką {}).", "Commands: {0} (with the full path {1})."),
+    ("Gotowe. Zmiany w tym przebiegu: {}.", "Done. Changed in this run: {,0}."),
+    ("Polecenia: {} (pełną ścieżką {}).", "Commands: {0} (with the full path {=1})."),
     ("Polecenia: {} (pełną ścieżką).", "Commands: {0} (with the full path)."),
     ("Polecenia: {} (działają już w tym terminalu).", "Commands: {0} (they work in this terminal)."),
     ("Polecenia: {} (po ponownym zalogowaniu (terminal w GNOME i KDE nie czyta ~/.profile); od razu: {}).",
@@ -213,7 +213,7 @@ TEKSTY: tuple[tuple[str, str], ...] = (
     ("{} należy do starej instalacji Jarvo (WSL)", "{0} belongs to an old Jarvo installation (WSL)"),
     ("{} należy do innej instalacji Jarvo (np. starej z Dockerem)",
      "{0} belongs to another Jarvo installation (e.g. an old Docker one)"),
-    ("{} (dowiązanie do {})", "{0} (a link to {1})"),
+    ("{} (dowiązanie do {})", "{=0} (a link to {=1})"),
     ("{}. Jarvo potrzebuje osobnego katalogu, {}(np. {}) i uruchom polecenie instalacji ponownie.",
      "{0}. Jarvo needs a folder of its own, because only you get access to it: set JARVO_ROOT to a new folder "
      "(e.g. {2}) and run the installation again."),
@@ -224,7 +224,7 @@ TEKSTY: tuple[tuple[str, str], ...] = (
     ("panel i API bramy nie mogą mieć tego samego portu ({}): {}",
      "the panel and the gateway API can't share one port ({0}): change JARVO_PANEL_PORT or JARVO_API_PORT."),
     ("ścieżka {} ma znaki spoza ASCII albo %, a cmd.exe ich nie odczyta. {}",
-     "the path {0} has characters cmd.exe can't read. Set JARVO_ROOT to a folder with plain letters only (e.g. "
+     "the path {=0} has characters cmd.exe can't read. Set JARVO_ROOT to a folder with plain letters only (e.g. "
      "C:\\Jarvo) and install again."),
     ("korzeń {} leży na dysku {} ({}), a tam {}. {}",
      "{0} is on disk {1} ({2}), which can't keep Jarvo's files (API keys, secrets) private to your account, so nothing "
@@ -356,7 +356,7 @@ TEKSTY: tuple[tuple[str, str], ...] = (
      "Jarvo doesn't run on Macs with an Intel processor: Hermes doesn't support them. You need a Mac with Apple "
      "Silicon (M1 or newer)."),
     ("Ścieżka {} ma znaki spoza ASCII, a system nie podał krótkiej nazwy. {}",
-     "The path {0} has non-ASCII characters and the system gave no short name. Set JARVO_ROOT to a folder with plain "
+     "The path {=0} has non-ASCII characters and the system gave no short name. Set JARVO_ROOT to a folder with plain "
      "letters only (e.g. C:\\Jarvo) and run the installation again."),
     ("venv {}: brak locka {} w kodzie Jarva", "Python environment {0}: the lock {1} is missing from Jarvo's code"),
     ("venv {}: lock {} ma sumę {}…, a manifest {}…. {}",
@@ -611,9 +611,12 @@ def przetlumacz(tekst: str) -> str | None:
 
         def czesc(x: re.Match) -> str:
             tresc = m.group(int(x[2]) + 1) or ""
+            if x[1] == ",":  # {,0}: lista zmian, nawet gdy pierwsza ścieżka wygląda jak cała wstawka
+                return ", ".join(c if _SCIEZKA.fullmatch(c) else przetlumacz(c) or W_DZIENNIKU
+                                 for c in tresc.split(", "))
             wynik = tresc if x[1] or not tresc else przetlumacz(tresc)
             return W_DZIENNIKU if wynik is None else wynik
-        return re.sub(r"\{(=?)(\d)\}", czesc, en).rstrip("\n")
+        return re.sub(r"\{([=,]?)(\d)\}", czesc, en).rstrip("\n")
     if _sciezka(tekst):
         return tekst
     if ", " in tekst:                         # wyliczenie („katalogi, uv, flota”): każda część osobno
