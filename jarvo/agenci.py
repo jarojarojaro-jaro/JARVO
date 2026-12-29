@@ -360,7 +360,7 @@ def polecenie_nowy(u: Uklad, a, _reszta, ot) -> int:
         print(f"Nie czytam instrukcji {a.instrukcja} ({e.strerror or e}). Nic nie zmieniłem.", file=sys.stderr)
         return 2
     except BladAgenta as e:
-        print(f"{e.pl} Nic nie zmieniłem.", file=sys.stderr)
+        print(f"{e.en} Nothing changed." if angielski.jezyk() == "en" else f"{e.pl} Nic nie zmieniłem.", file=sys.stderr)
         return 2
     print(f"Zapisany agent {wpis['title']} (@{wpis['handle']}, profil {wpis['name']}) w {katalog(u)}.")
     # agent floty w swojej turze nie wdraża sam: wdrożenie czeka na koniec pracy agentów, także jego własnej tury
@@ -376,6 +376,7 @@ def polecenie_lista(u: Uklad, a, _reszta, _ot) -> int:
     try:
         agenci, s = lista(u), stan(u)
     except BladAgenta as e:
+        print(e.en if angielski.jezyk() == "en" else e.pl, file=sys.stderr)
         return 2
     if a.json:
         print(json.dumps({"agenci": agenci, "wdrozenie": s, "prosba": prosba(u)}, ensure_ascii=False, indent=1))
