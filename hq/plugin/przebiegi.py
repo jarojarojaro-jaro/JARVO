@@ -687,10 +687,14 @@ def dl16(tekst: str) -> int:
 
 
 def watek_krotki(w: Mapping) -> dict:
-    """WatekKrotki (pozycja listy) z wiersza `Rozmowy.watek`."""
-    return {k: w.get(k) for k in ("id", "tytul", "przypiety", "archiwum", "usuniety_at", "rodzaj", "kanal", "czlonkowie",
-                                  "ostatni_agenci", "aktywnosc_at", "nieprzeczytane", "status", "podglad", "koordynator",
-                                  "czat")}
+    """WatekKrotki (pozycja listy) z wiersza `Rozmowy.watek`. Próba nie ma kosza: `usuniety_at` to tylko chwila, w której
+    znika ze swoimi śladami (proba.py), więc panel go nie dostaje."""
+    out = {k: w.get(k) for k in ("id", "tytul", "przypiety", "archiwum", "usuniety_at", "rodzaj", "kanal", "czlonkowie",
+                                 "ostatni_agenci", "aktywnosc_at", "nieprzeczytane", "status", "podglad", "koordynator",
+                                 "czat")}
+    if w.get("proba"):
+        out.update(proba=True, usuniety_at=None)
+    return out
 
 
 class Blad(Exception):

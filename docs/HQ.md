@@ -977,7 +977,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   | Trasa | Co robi |
   |---|---|
   | `GET /rozmowy?filtr=rozmowy\|przypiete\|archiwum\|kosz&q=&limit=&przed=` | lista wątków z kursorem |
-  | `POST /rozmowy {tytul, koordynator, wiadomosc?}` | nowy wątek (201); koordynator: Jarvo, a z `JARVO_E2E=1` także testowy `test-e2e-j`; z wiadomością: ten sam `wiadomosc.klucz` = ten sam wątek, wpis i przebiegi (powtórka po zerwanym połączeniu, też dwa żądania naraz), a nieudana pierwsza wysyłka nie zostawia pustego wątku |
+  | `POST /rozmowy {tytul, koordynator, proba?, wiadomosc?}` | nowy wątek (201); `proba`: rozmowa próbna (niżej); koordynator: Jarvo, a z `JARVO_E2E=1` także testowy `test-e2e-j`; z wiadomością: ten sam `wiadomosc.klucz` = ten sam wątek, wpis i przebiegi (powtórka po zerwanym połączeniu, też dwa żądania naraz), a nieudana pierwsza wysyłka nie zostawia pustego wątku |
   | `GET /rozmowy/<id>`, `PATCH` (`tytul`, `przypiety`, `archiwum`, `praca`), `DELETE ?trwale&praca=` | wątek; archiwum i kosz z pracą w toku = 409 `praca_trwa`, aż wybierzesz `praca=zatrzymaj\|zostaw` |
   | `POST /rozmowy/<id>/przywroc`, `/przeczytane` | z kosza; licznik nieprzeczytanych |
   | `GET /rozmowy/<id>/os` | oś czasu (wyżej) |
@@ -1196,6 +1196,19 @@ innych kanałów etap 6.
   urządzeniu (`localStorage` `jarvo.do.v1`: zwykła rozmowa albo agent, który dalej jest we flocie; × i Esc cofają
   wybór agenta do Jarva); świeża instalacja = Jarvo. `#/nowa/<agent>` (też „Napisz” u Jarva w Ustawieniach › Zespół)
   ustawia tego agenta bez zmiany pamięci; skrót nowej rozmowy bez zmian.
+- **Rozmowa próbna** (test na żywym Jarvo, po którym nic nie zostaje): menu ⋯ przy szukaniu rozmów › **Rozmowa próbna**
+  (`#/nowa?proba=1`) albo `POST /rozmowy {proba: true}`. Znacznikiem jest samo id wątku, `wp_…` zamiast `w_…`
+  (`hq/plugin/proba.py`), a przez nie id sesji Hermesa `jarvo_wp_…`. Znaczek „próba” stoi na liście i w nagłówku przez
+  całą rozmowę, a opis pod polem wiadomości. Agent czyta skarbiec i może założyć własną kartę, ale trwały zapis
+  i zmiana prawdziwej karty wracają z odmową (`wiedza/plugin/proba.py`), także po kompresji, u podagentów i u pracowników
+  kart z próby. **Usuń** kasuje próbę od razu, bez kosza i bez „Cofnij”: zatrzymuje jej pracę i karty, usuwa sesje
+  Hermesa (też po kompresji, podagentów i pracowników), karty z plikami oraz pliki z inboxu wskazane tylko w tej próbie.
+  Sesje i karty innych rozmów zostają. Gdy coś się nie usunie, wraca 503 `slady`, a próba zostaje na liście i ponowne
+  **Usuń** kończy pracę z zapisanej listy śladów; po rozpoczętym usuwaniu nie da się już w niej pisać (409 `usuwanie`). `DELETE` przy trwającej
+  pracy bez `praca=zatrzymaj` = 409 `praca_trwa`. **Granica:** zostaje to, co agent zapisał poza kartą i inboxem albo zrobił
+  na stronie, telefonie i w terminalu.
+  Testy: `tests/test_proba.py` (z `JARVO_TEST_HERMES=<katalog Hermesa>` na prawdziwej bramie i kanbanie),
+  `tests/proba_chromium.py`.
 - **Wybór modelu:** na górze widać wybrany model i dostawcę rozmowy, a plan pochodzi z właściwego konta Hermesa albo omp. Wybór nie potwierdza, że ostatnią odpowiedź obsłużył główny dostawca. Po zapisie w **Mózgu floty** można sprawdzić użycie lub zmienić dostawcę.
 - **Model na starcie** (1.12 właściciel: „chcę wysłać lokalnemu modelowi, a nie mogę wybrać”): na starcie i w `#/nowa`
   obok „Do:” pigułka modelu (`ModelStartu` w pakiecie „stopka”, ten sam `ModelWybor` i ta sama wysuwka co w stopce

@@ -26,9 +26,9 @@ def _domyslne_dane() -> Path:
 
 
 def sesje_zwyklej_rozmowy(dane_: Path, conn: sqlite3.Connection | None = None) -> set[str]:
-    """Sesje z wątków `czat` panelu: rodowód `sesje` i sesje przebiegów w `<stan>/rozmowy.db` (tylko odczyt), a z `conn`
-    (state.db profilu) także ich dzieci kompresji (`sessions.parent_session_id`). Bez bazy albo w bazie sprzed zwykłej
-    rozmowy (bez kolumny `czat`) pusty zbiór."""
+    """Sesje z wątków `czat` i rozmów próbnych (`wp_…`) panelu: rodowód `sesje` i sesje przebiegów w `<stan>/rozmowy.db`
+    (tylko odczyt), a z `conn` (state.db profilu) także ich dzieci kompresji (`sessions.parent_session_id`). Bez bazy
+    albo w bazie sprzed zwykłej rozmowy (bez kolumny `czat`) pusty zbiór."""
     baza = Path(os.environ.get("JARVO_STATE_DIR") or Path(dane_) / "jarvo" / "state") / "rozmowy.db"
     if not baza.is_file():
         return set()
@@ -36,9 +36,10 @@ def sesje_zwyklej_rozmowy(dane_: Path, conn: sqlite3.Connection | None = None) -
         r = sqlite3.connect(baza.absolute().as_uri() + "?mode=ro", uri=True, timeout=5)
         try:
             sesje = {x for (x,) in r.execute(
-                "SELECT s.sesja_id FROM sesje s JOIN watki w ON w.id = s.watek_id WHERE w.czat = 1 "
+                "SELECT s.sesja_id FROM sesje s JOIN watki w ON w.id = s.watek_id "
+                "WHERE w.czat = 1 OR substr(w.id, 1, 3) = 'wp_' "
                 "UNION SELECT p.sesja_id FROM przebiegi p JOIN watki w ON w.id = p.watek_id "
-                "WHERE w.czat = 1 AND p.sesja_id IS NOT NULL")}
+                "WHERE (w.czat = 1 OR substr(w.id, 1, 3) = 'wp_') AND p.sesja_id IS NOT NULL")}
         finally:
             r.close()
     except sqlite3.Error:

@@ -211,7 +211,7 @@ def poufny_krok(tekst: str) -> bool:
 # ------------------------------------------------------------------------------------------- dane od klienta
 
 PROFIL_RE = re.compile(r"^[a-z0-9-]+$")
-WATEK_RE = re.compile(r"^w_[0-9a-f]{21}$")
+WATEK_RE = re.compile(r"^wp?_[0-9a-f]{21}$")          # `wp_`: rozmowa próbna (proba.py)
 PRZEBIEG_RE = re.compile(r"^p_[0-9a-f]{21}$")
 WPIS_RE = re.compile(r"^e_[0-9a-f]{21}$")
 KLIENT_RE = re.compile(r"^k_[0-9A-Za-z_-]{6,64}$")

@@ -49,6 +49,8 @@ PLUGIN_FILES = ("manifest.json", "plugin_api.py", "hq_core.py", "ochrona.py", "e
                 "opowiesc.py", "spotkanie.py", "pierwsza_sesja.py",
                 # aplikacje agentów (docs/HQ.md „Aplikacje agentów”): manifest app/app.json profilu, polecenia z manifestu
                 "aplikacje_agentow.py",
+                # rozmowa próbna (docs/HQ.md „Rozmowa próbna”): znacznik `wp_…` i usunięcie razem ze śladami
+                "proba.py",
                 # panel w sieci Tailscale: drugi nasłuch z logowaniem kluczem jednorazowym (docs/HQ.md „Panel w sieci”)
                 "siec.py",
                 # sesje omp jako rozmówcy (centrum 1d): skrzynka, stan, ogon tury; oś z pliku sesji bez wyników narzędzi;

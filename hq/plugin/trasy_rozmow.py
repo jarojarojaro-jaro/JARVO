@@ -23,6 +23,9 @@ więc każda trasa zapisu dostaje ochronę CSRF z `ochrona.Trasa`).
 - Zwykła rozmowa: `POST /rozmowy {czat: true}` zakłada wątek `czat`; jego wiadomość bez wiodącej wzmianki i bez
   `adresaci` idzie do koordynatora jako tura zwykłej rozmowy (`zlec(czat=True)`, wpis `dane.czat`), bez nadzoru;
   wzmianka albo wybór w kompozytorze wołają agenta jak w każdym wątku.
+- Rozmowa próbna (proba.py): `POST /rozmowy {proba: true}` zakłada wątek `wp_…`; `DELETE` kasuje go od razu, bez
+  kosza, z sesjami, kartami i plikami, które z niej powstały. Gdy coś zostało, wraca 503 `slady`, a rozmowa zostaje na
+  liście: usunięcie można powtórzyć, a pisać w niej już nie (409 `usuwanie`).
 - Przebiegi: `GET /przebiegi/{id}`, `POST …/stop` (i `…/zatrzymaj`), `…/anuluj`, `…/wyslij` (i `…/wyslij-teraz`),
   `…/zgoda`, `…/dopisz`, `…/ponow`.
 - Strumień: `GET /strumien` (SSE, jeden na przeglądarkę), `POST /strumien/{klient}/subskrypcje`.
@@ -195,6 +198,7 @@ class NowyWatekBody(_Model):
     tytul: str = Field("", max_length=120)
     koordynator: str = Field("jarvo", max_length=64)
     czat: bool = False                  # zwykła rozmowa: wiadomość bez wzmianki do modelu, bez roli koordynatora
+    proba: bool = False                 # rozmowa próbna: nic z niej nie zostaje w pamięci, usunięcie zabiera wszystko
     model: ModelStartuBody | None = None   # model wybrany na starcie: model rozmowy koordynatora od pierwszej tury
     wiadomosc: WyslijBody | None = None
 
@@ -254,6 +258,11 @@ class BladTrasy(Exception):
 def blad(status: int, kod: str, komunikat: str, komunikat_en: str = "", **dane) -> JSONResponse:
     return JSONResponse({"blad": {"kod": kod, "komunikat": komunikat, "komunikat_en": komunikat_en, **dane}},
                         status_code=status)
+
+
+def usuwana_proba() -> BladTrasy:
+    return BladTrasy(409, "usuwanie", "Ta rozmowa próbna jest usuwana. Usuń ją jeszcze raz albo załóż nową.",
+                     "This trial conversation is being deleted. Delete it again or start a new one.")
 
 
 SILNIK = ("Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.",
@@ -479,6 +488,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         if w is None:
             raise BladTrasy(404, "brak", "Nie ma takiej rozmowy.", "No such conversation.")
         if not kosz and w.get("usuniety_at"):
+            if w.get("proba"):
+                raise usuwana_proba()
             raise BladTrasy(409, "w_koszu", "Ta rozmowa jest w koszu: przywróć ją, żeby pisać dalej.",
                             "This conversation is in the trash: restore it to keep writing.")
         return w
@@ -686,7 +697,9 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
 
     def odcisk(body: WyslijBody | NowyWatekBody | DopiszBody) -> str:
         # Nie zapisuj ponownie treści obrazów. Klucz identyfikuje też adresatów, pliki i tryb wysyłki.
-        return hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+        # Bez pola `proba` zwykłej rozmowy: odcisk zgadza się z zapisanym przed aktualizacją panelu.
+        pomin = None if getattr(body, "proba", False) else {"proba"}
+        return hashlib.sha256(body.model_dump_json(exclude=pomin).encode()).hexdigest()
 
     def sprawdz_powtorke(wynik, body: WyslijBody, podpis: str) -> None:
         wpis = wynik["wpis"]
@@ -765,6 +778,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         db, rej = sil.db, sil.rejestr
         # wątek na nowo, na pętli silnika: kosz albo trwałe usunięcie mogły przyjść w trakcie sprawdzania wysyłki
         watek = sprawdz_watek(db.watek(wid), kosz=False)
+        if watek.get("proba") and db.meta(m.rozmowy.proba.META + wid):      # część sesji już skasowana
+            raise usuwana_proba()
         jest = powtorka(sil, wid, body.klucz)
         if jest is not None:
             return jest
@@ -922,6 +937,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                 try:
                     with sil.db.zapis_wysylki():
                         w = sil.db.utworz_watek(tytul=" ".join(body.tytul.split()), koordynator=koord, czat=body.czat,
+                                                probna=body.proba,
                                                 tytul_zrodlo="wlasciciel" if body.tytul.strip() else None)
                         if cel:
                             sil.db.ustaw_model_czlonka(w["id"], koord, cel)
@@ -984,7 +1000,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         if trwa is not None and praca is None:
             raise BladTrasy(409, "praca_trwa", "W tej rozmowie trwa praca: zatrzymać ją czy zostawić?",
                             "Work is running in this conversation: stop it or leave it?", **trwa)
-        if trwa and trwa["karty"] and praca == "zatrzymaj":
+        if trwa and trwa["karty"] and praca == "zatrzymaj" and not m.rozmowy.proba.watek(wid):   # karty próby kasuje proba.usun
             raise BladTrasy(409, "zadania_w_toku",
                             "Najpierw odwołaj powiązane zadania na Osi floty. Rozmowa pozostaje na miejscu.",
                             "Cancel linked tasks on the fleet timeline first. The conversation has not been moved.",
@@ -1049,6 +1065,25 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
 
         return await sil.wykonaj(_r())
 
+    async def usun_probe(sil, wid: str, praca: str | None) -> None:
+        """Na pętli silnika. `usuniety_at` na czas usuwania zatrzymuje wysyłkę, kolejkę i budzenia tego wątku; gdy coś
+        zostało, próba wraca na listę."""
+        sil.db.usun(wid)
+        try:
+            await porzadek_pracy(sil, wid, praca)
+            await m.rozmowy.proba.usun(sil, wid, inbox)
+        except BaseException as e:
+            w = sil.db.przywroc(wid)
+            if w is not None:
+                hub.nadaj("watek.zmiana", {"watek": przebiegi.watek_krotki(w)})
+            if not isinstance(e, m.rozmowy.proba.Nieudane):
+                raise
+            log(f"jarvo-hq: rozmowa próbna {wid} zostaje: {e.kod}")
+            raise BladTrasy(503, "slady", "Nie usunięto całej rozmowy próbnej. Spróbuj jeszcze raz za chwilę.",
+                            "The trial conversation was not fully deleted. Try again in a moment.") from e
+        sil.db.usun(wid, trwale=True)
+        hub.nadaj("watek.usuniety", {"id": wid, "trwale": True})
+
     @trasa("DELETE", "/rozmowy/{wid}", status_code=204)
     @obsluga
     async def usun_rozmowe(wid: str, trwale: int = 0, praca: str = ""):
@@ -1058,6 +1093,12 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             raise BladTrasy(409, "rozmowca", "Rozmowy z rozmówcą nie da się usunąć.", "A partner conversation cannot be deleted.")
         if praca not in ("", "zatrzymaj", "zostaw"):
             raise BladTrasy(422, "zle_dane", "Nieznany wybór pracy.", "Unknown work choice.")
+        if m.rozmowy.proba.watek(wid):
+            if praca == "zostaw":
+                raise BladTrasy(422, "zle_dane", "Rozmowa próbna znika razem ze swoją pracą.",
+                                "A trial conversation is deleted together with its work.")
+            await sil.wykonaj(jednorazowo(("usun", wid), lambda: usun_probe(sil, wid, praca or None)))
+            return Response(status_code=204)
 
         async def _r():
             await porzadek_pracy(sil, wid, praca or None)
@@ -1079,7 +1120,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
     @obsluga
     async def przywroc_rozmowe(wid: str):
         sil = s()
-        await watek_lub_404(sil, wid)
+        if (await watek_lub_404(sil, wid)).get("proba"):      # próba nie ma kosza
+            raise BladTrasy(409, "proba", "Rozmowa próbna nie ma kosza.", "A trial conversation has no trash.")
 
         async def _r():
             w = sil.db.przywroc(wid)

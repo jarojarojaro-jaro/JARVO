@@ -668,7 +668,8 @@ class Obserwator:
         if w:
             self.hub.nadaj("watek.zmiana", {"watek": {k: w.get(k) for k in (
                 "id", "tytul", "przypiety", "archiwum", "usuniety_at", "rodzaj", "kanal", "czlonkowie", "ostatni_agenci",
-                "aktywnosc_at", "nieprzeczytane", "status", "podglad", "koordynator")}})
+                "aktywnosc_at", "nieprzeczytane", "status", "podglad", "koordynator")}
+                | ({"proba": True, "usuniety_at": None} if w.get("proba") else {})})
 
     def _notka_kompresji(self, wid: str, agent: str) -> None:
         w = self.db.dodaj_wpis(wid, rodzaj="system", tekst="Streszczenie wcześniejszej rozmowy",

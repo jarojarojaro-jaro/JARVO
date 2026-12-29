@@ -40,6 +40,17 @@ def _sciezki():
     return mod
 
 
+def _proba():
+    mod = sys.modules.get("jarvo_hq_proba")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location("jarvo_hq_proba", Path(__file__).with_name("proba.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["jarvo_hq_proba"] = mod
+        spec.loader.exec_module(mod)
+    return mod
+
+
+proba = _proba()                       # rozmowa próbna: wątek `wp_…` (proba.py)
 HOME = _sciezki().korzen_danych()      # jak hq_core.HOME: korzeń danych Hermesa
 JARVO_DIR = Path(os.environ.get("JARVO_DATA_DIR", str(HOME / "jarvo")))
 SCIEZKA = JARVO_DIR / "state" / "rozmowy.db"
@@ -523,6 +534,10 @@ class Rozmowy:
             stara = int(c.execute("PRAGMA user_version").fetchone()[0])
             if stara > len(MIGRACJE):
                 raise RuntimeError(f"rozmowy.db ma wersję {stara}, nowszą niż ten kod ({len(MIGRACJE)})")
+            # usuwanie próby przerwane razem z panelem: próba nie ma kosza, wraca na listę i można ją usunąć jeszcze raz
+            if stara > 0 and c.execute("UPDATE watki SET usuniety_at = NULL WHERE usuniety_at IS NOT NULL AND "
+                                       "substr(id, 1, 3) = 'wp_'").rowcount:
+                self._zapisy += 1
             if stara == len(MIGRACJE):
                 return stara
             if stara > 0:
@@ -572,14 +587,16 @@ class Rozmowy:
             return None
         d["czlonkowie"] = _z_json(d.pop("czlonkowie_json", None), [])
         d.pop("tytul_szukaj", None)
+        if proba.watek(d["id"]):
+            d["proba"] = True
         return d
 
     def utworz_watek(self, *, tytul: str = "", rodzaj: str = "zwykly", koordynator: str = "jarvo",
                      kanal: str | None = None, tytul_zrodlo: str | None = None, at: float | None = None,
-                     czat: bool = False) -> dict:
+                     czat: bool = False, probna: bool = False) -> dict:
         teraz = self.zegar() if at is None else at
         tytul = str(tytul or "")[:TYTUL_MAX]
-        wid = nowe_id("w", teraz)
+        wid = nowe_id(proba.PREFIKS if probna else "w", teraz)
         zrodlo = tytul_zrodlo or ("import" if rodzaj == "import" else "auto")
         with self._tx() as c:
             c.execute("INSERT INTO watki (id, tytul, tytul_zrodlo, tytul_szukaj, rodzaj, koordynator, kanal, "
@@ -657,12 +674,37 @@ class Rozmowy:
         zostają z `watek_id = NULL` (nagrobek). Zwraca sesje wątku (silnik odpina przypięte po trwałym usunięciu)."""
         with self._tx() as c:
             sesje = [_wiersz("sesje", r) for r in c.execute("SELECT * FROM sesje WHERE watek_id = ?", (wid,))]
+            if trwale and proba.watek(wid):        # próba nie zostawia nagrobków (jej sesje skasował proba.usun)
+                c.execute("DELETE FROM sesje WHERE watek_id = ?", (wid,))
+                c.execute("DELETE FROM karty WHERE watek_id = ?", (wid,))
+                c.execute("DELETE FROM meta WHERE instr(klucz, ?)", (wid,))
             if trwale:
                 c.execute("DELETE FROM watki WHERE id = ?", (wid,))
                 c.execute("DELETE FROM meta WHERE substr(klucz, 1, ?) = ?", (len(_MODEL + wid) + 1, f"{_MODEL}{wid}:"))
             else:
                 c.execute("UPDATE watki SET usuniety_at = ? WHERE id = ? AND usuniety_at IS NULL", (self.zegar(), wid))
         return sesje
+
+    def slady_proby(self, wid: str) -> tuple[set[tuple[str, str]], dict[str, bool]]:
+        """Sesje (agent, id) i pliki próby zapisane w rozmowie (proba.py). Sesje panelu mają stałe id, więc są tu także
+        wtedy, gdy przebieg urwał się przed zapisem sesji. Plik wskazany w innej rozmowie nie należy do próby."""
+        with self._odczyt() as c:
+            sesje = {(r[0], r[1]) for r in c.execute(
+                "SELECT agent, sesja_id FROM sesje WHERE watek_id = ? AND powod NOT IN ('import', 'przejecie') "
+                "UNION SELECT agent, sesja_id FROM przebiegi WHERE watek_id = ? AND sesja_id LIKE 'jarvo\\_wp\\_%' ESCAPE '\\'",
+                (wid, wid))}
+            sesje |= {(r["agent"], f"jarvo_{wid}_{'nadzor' if r['rola'] == 'nadzor' else r['agent']}")
+                      for r in c.execute("SELECT agent, rola FROM czlonkowie WHERE watek_id = ?", (wid,))}
+            pliki: dict[str, bool] = {}
+            for r in c.execute("SELECT zalaczniki, obrazy FROM wpisy WHERE watek_id = ?", (wid,)).fetchall():
+                for kolumna, obraz in (("zalaczniki", False), ("obrazy", True)):
+                    pliki.update((p["path"], obraz) for p in _z_json(r[kolumna], []) if isinstance(p, dict) and p.get("path"))
+            for sciezka in list(pliki):
+                w_json = _json(sciezka)[1:-1]
+                if c.execute("SELECT 1 FROM wpisy WHERE watek_id != ? AND (instr(zalaczniki, ?) OR instr(obrazy, ?) "
+                             "OR instr(tekst, ?)) LIMIT 1", (wid, w_json, w_json, sciezka)).fetchone():
+                    del pliki[sciezka]
+        return sesje, pliki
 
     def przywroc(self, wid: str) -> dict | None:
         with self._tx() as c:
@@ -1197,7 +1239,8 @@ class Rozmowy:
                 "SELECT p.id, p.agent, p.stan, p.watek_id, w.tytul, "
                 "COALESCE(p.zakonczony_at, p.ostatnie_zdarzenie_at, p.utworzony_at) AS at FROM przebiegi p "
                 "JOIN watki w ON w.id = p.watek_id "
-                "WHERE w.usuniety_at IS NULL AND w.archiwum = 0 AND w.rodzaj != 'test' AND p.rola = 'rozmowa' AND ("
+                "WHERE w.usuniety_at IS NULL AND w.archiwum = 0 AND w.rodzaj != 'test' AND substr(w.id, 1, 3) != 'wp_' "
+                "AND p.rola = 'rozmowa' AND ("
                 "p.stan = 'czeka_na_zgode' OR (p.stan = 'blad' AND COALESCE(p.zakonczony_at, p.utworzony_at) >= ? "
                 "AND NOT EXISTS (SELECT 1 FROM przebiegi n WHERE n.watek_id = p.watek_id AND n.agent = p.agent "
                 "AND n.rola = 'rozmowa' AND n.utworzony_at > p.utworzony_at))) "
@@ -1211,7 +1254,8 @@ class Rozmowy:
         (aplikacja.Gotowosc.historia)."""
         with self._odczyt() as c:
             return int(c.execute(
-                "SELECT count(*) FROM (SELECT 1 FROM watki w WHERE w.rodzaj != 'test' AND w.czat = 0 AND w.utworzony_at < ? "
+                "SELECT count(*) FROM (SELECT 1 FROM watki w WHERE w.rodzaj != 'test' AND w.czat = 0 "
+                "AND substr(w.id, 1, 3) != 'wp_' AND w.utworzony_at < ? "
                 "AND EXISTS (SELECT 1 FROM przebiegi p WHERE p.watek_id = w.id AND p.stan = 'gotowe') LIMIT ?)",
                 (przed, max(1, int(ile)))).fetchone()[0])
 

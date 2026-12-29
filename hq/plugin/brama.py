@@ -276,6 +276,20 @@ class KlientBramy:
                 raise
         return {}
 
+    async def sesje(self, agent: str, *, limit: int, offset: int) -> dict:
+        """Strona sesji profilu od ostatnio czynnej, z potomnymi (kompresja, podagent): `parent_session_id`, `source`,
+        `preview`."""
+        return self._json(await self._zadanie(
+            "GET", agent, f"/api/sessions?include_children=true&limit={int(limit)}&offset={int(offset)}", ok=(200,)))
+
+    async def usun_sesje(self, agent: str, sid: str) -> None:
+        """Trwale kasuje sesję (Hermes razem z jej podagentami). Sesja, której już nie ma, to też sukces."""
+        try:
+            await self._zadanie("DELETE", agent, f"/api/sessions/{_sesja(sid)}", ok=(200, 204))
+        except BladBramy as e:
+            if e.typ != "session_not_found":
+                raise
+
     # ------------------------------------------------------------------------------------------- przebiegi
     async def start(self, agent: str, *, cialo_: dict, idem: str) -> dict:
         """`POST /v1/runs` → {run_id, status, replayed}; ciało z `cialo()` (bajtowo stałe)."""
