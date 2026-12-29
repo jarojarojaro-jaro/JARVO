@@ -1002,6 +1002,29 @@ def test_dowod_kroku_z_odczytu_pola_i_stanu_a_brak_skutku_nazwany(przegl, wejsci
         k.zamknij()
 
 
+@pytest.mark.parametrize("nazwa, atrybut, oczekiwane", [
+    ("Kwota", "", False), ("Amount", "inputmode=numeric", False),
+    ("Telefon", "type=tel", True), ("Phone", "autocomplete=tel", True),
+])
+def test_ten_sam_przedrostek_w_polu_liczby_i_telefonu(przegl, wejscie, nazwa, atrybut, oczekiwane):
+    st, _, _ = przegl
+    nr = otworz(st, "https://sklep.jarvo.test/dowod.html")
+    js(st, nr, f"""document.body.innerHTML = '<label>{nazwa}<input id=liczba {atrybut}></label>'
+        + '<button id=dalej onclick="this.dataset.klik=1">Dalej</button>';
+        const p = document.getElementById('liczba');
+        p.addEventListener('input', () => {{ if (p.value.length === 9) p.value = '1' + p.value; }}); 1""")
+    k = Mcp(wejscie)
+    try:
+        w = k.narzedzie("run_steps", {"window_id": nr, "stop_on": "refusal", "steps": [
+            {"type_text": {"name": nazwa, "text": "123456789"}}, {"click": {"name": "Dalej"}}]})
+        assert js(st, nr, "document.getElementById('liczba').value") == "1123456789"
+        assert w["structuredContent"]["steps"][0]["proof"]["confirmed"] is oczekiwane
+        assert w["structuredContent"]["executed"] == (2 if oczekiwane else 1)
+        assert js(st, nr, "!!document.getElementById('dalej').dataset.klik") is oczekiwane
+    finally:
+        k.zamknij()
+
+
 def test_paczka_staje_gdy_strona_zmienila_wpisana_kwote(przegl, wejscie):
     """Pole kwoty zjada kropkę: „1250.00” staje się „125000”. Krok jest niepotwierdzony, choć strona się zmieniła, a „Dalej”
     nie idzie, także przy `stop_on: refusal`. Obcięty wpis i liczba doklejona do cyfr w polu tak samo."""

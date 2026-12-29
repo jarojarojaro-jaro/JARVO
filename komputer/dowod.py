@@ -19,6 +19,7 @@ JS_POLE = """function(){
   if (!e.isConnected || !e.getAttribute) return null;
   const t = (e.tagName || '').toLowerCase(), typ = String(e.type || '').toLowerCase();
   const w = {wartosc: null, co: null, stan: null, haslo: typ === 'password',
+    telefon: t === 'input' && (typ === 'tel' || /(^|\\s)tel(?:-national)?(\\s|$)/i.test(e.autocomplete)),
     tajne: typ === 'password' || /(^|\\s)(cc-|one-time-code|current-password|new-password)/.test(
       String(e.getAttribute('autocomplete') || ''))};
   if (t === 'input' && (typ === 'checkbox' || typ === 'radio')) {
@@ -136,7 +137,7 @@ def _stoi_osobno(wpis: str, pole: str) -> bool:
     return False
 
 
-def zgodnosc(chciane: str, jest: str) -> str:
+def zgodnosc(chciane: str, jest: str, *, telefon: bool = False) -> str:
     """Porównanie wpisu z treścią pola: TA, INNY_ZAPIS (strona zmieniła zapis: spacje, wielkość liter, myślniki, numer
     kierunkowy, data od roku), Z_RESZTA (wpis stoi obok wcześniejszej treści) albo INNA. Inna kwota to zawsze INNA."""
     a, b = _bez_spacji(chciane), _bez_spacji(jest)
@@ -149,10 +150,11 @@ def zgodnosc(chciane: str, jest: str) -> str:
             and sum(c.isalpha() for c in b) <= 3:
         return INNY_ZAPIS
     if la and lb and set(la) <= CYFRY and set(lb) <= CYFRY and kwoty is not False:
-        # krótszy numer z cyframi z przodu to kierunkowy tylko z plusem albo zerami, inaczej to większa liczba
-        kierunkowy = len(la) >= 9 or b.startswith(("+", "(")) or lb.startswith("00")
-        if len(la) >= 7 and kierunkowy and len(lb) <= len(la) + 4 and lb.endswith(la):
-            return INNY_ZAPIS
+        # Same cyfry nie odróżniają numeru telefonu od kwoty. Kierunkowy dopuszcza wyłącznie pole telefonu.
+        if len(la) >= 7 and len(la) < len(lb) <= len(la) + 4 and lb.endswith(la):
+            if telefon and (len(la) >= 9 or b.startswith(("+", "(")) or lb.startswith("00")):
+                return INNY_ZAPIS
+            return INNA
         da, db = re.findall(r"[0-9]+", a)[::-1], re.findall(r"[0-9]+", b)
         if len(da) == 3 and da == db and 4 in (len(da[0]), len(da[2])):
             return INNY_ZAPIS

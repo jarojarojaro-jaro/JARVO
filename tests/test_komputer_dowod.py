@@ -18,9 +18,6 @@ from komputer import dowod, sterownik_cdp  # noqa: E402
 
 @pytest.mark.parametrize("chciane, jest, wynik", [
     ("Anna  Testowa", "Anna Testowa", dowod.TA),
-    ("600 100 201", "+48 600-100-201", dowod.INNY_ZAPIS),
-    ("600100201", "48600100201", dowod.INNY_ZAPIS),
-    ("2222 3333", "+48 2222 3333", dowod.INNY_ZAPIS),
     ("20.01.2027", "2027-01-20", dowod.INNY_ZAPIS),
     ("20.01.2027", "20012027", dowod.INNY_ZAPIS),
     ("jan@x.pl", "JAN@X.PL", dowod.INNY_ZAPIS),
@@ -44,6 +41,15 @@ def test_ta_sama_tresc_w_innym_zapisie_i_inna_tresc(chciane, jest, wynik):
 
 
 @pytest.mark.parametrize("chciane, jest", [
+    ("600 100 201", "+48 600-100-201"), ("600100201", "48600100201"), ("2222 3333", "+48 2222 3333"),
+])
+def test_kierunkowy_tylko_w_polu_telefonu(chciane, jest):
+    assert dowod.zgodnosc(chciane, jest, telefon=True) == dowod.INNY_ZAPIS
+    assert dowod.zgodnosc(chciane, jest) == dowod.INNA
+
+
+@pytest.mark.parametrize("chciane, jest", [
+    ("123456789", "1123456789"), ("123456789", "48 123456789"), ("123456789", "+48123456789"),
     ("1250.00", "125000"), ("1250.00", "1 250 00"), ("1250.00", "125 000 zł"), ("1250.00 zł", "125000 zł"),
     ("1250.00", "12.500,0"), ("1250.00", "1125000"), ("1 250,00", "125000"), ("1\u00a0250,00", "125.000"),
     ("1,250.00", "125,000"), ("12500.00", "112500.00"), ("12,50", "1250"), ("1250", "12,50"), ("0,50", "050"),

@@ -3049,7 +3049,7 @@ class Sterownik:
         if pole["haslo"]:
             zgodne = dowod.TA if jest == chciane else dowod.INNA
         else:
-            zgodne = dowod.zgodnosc(chciane, jest)
+            zgodne = dowod.zgodnosc(chciane, jest, telefon=pole.get("telefon", False))
         widac = not pole["tajne"] and self._bez_karty(jest) == jest
         pokazane = "jest puste" if not _napis(jest) else f"ma „{_napis(jest)[:200]}”" if widac else "ma inną treść"
         if zgodne == dowod.TA:
