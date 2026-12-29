@@ -72,7 +72,8 @@ def main(argv: list[str] | None = None) -> int:
 
     (pack / "MANIFEST.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     zip_path = out / "pakiet.zip"
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+    # strict_timestamps=False: plik z datą sprzed 1980 (zerowa data z archiwum) dostaje w ZIP-ie 1980-01-01
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as zf:
         for f in sorted(pack.rglob("*")):
             if f.is_file():
                 zf.write(f, f.relative_to(pack.parent))

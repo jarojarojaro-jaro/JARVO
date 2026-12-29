@@ -28,10 +28,13 @@ Każda sekcja: errors/warnings/info; summary: liczba błędów i ostrzeżeń. Ko
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import mimetypes
 import re
 import secrets
+import socket
+import ssl
 import struct
 import sys
 import urllib.error
@@ -43,6 +46,7 @@ from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 UA = "Mozilla/5.0 jarvo-web-seo-check/1.1"
+LIMIT_S = 30                       # na odpowiedź serwera
 SEKCJE = ["head", "icons", "og", "jsonld", "content", "crawl"]
 OG_ROZMIAR = (1200, 630)
 # landmark: tag HTML i odpowiadająca mu rola ARIA
@@ -125,7 +129,7 @@ class PageParser(HTMLParser):
 class Odpowiedz(NamedTuple):
     status: int        # 0 = brak odpowiedzi (DNS, odmowa połączenia, timeout)
     typ: str           # nagłówek Content-Type
-    tresc: bytes
+    tresc: bytes       # przy statusie 0: przyczyna słowami (brak_odpowiedzi)
     url: str           # adres po przekierowaniach
 
     def tekst(self) -> str:
@@ -136,11 +140,32 @@ class Odpowiedz(NamedTuple):
             return self.tresc.decode("utf-8", "replace")
 
 
+def brak_odpowiedzi(exc: Exception) -> str:
+    """Przyczyna braku odpowiedzi słowami, z oryginalnym błędem w nawiasie."""
+    powod = getattr(exc, "reason", None)
+    powod = powod if isinstance(powod, Exception) else exc
+    if isinstance(powod, socket.gaierror):
+        co = "nie ma takiej domeny albo DNS nie działa"
+    elif isinstance(powod, ConnectionRefusedError):
+        co = "serwer odmówił połączenia"
+    elif isinstance(powod, TimeoutError):
+        co = f"limit czasu {LIMIT_S} s"
+    elif isinstance(powod, ssl.SSLError):
+        co = "błąd certyfikatu albo szyfrowania"
+    elif isinstance(powod, (ConnectionError, http.client.IncompleteRead)):
+        co = "serwer zerwał połączenie"
+    elif isinstance(powod, (ValueError, http.client.InvalidURL)):
+        co = "niepoprawny adres"
+    else:
+        co = "błąd połączenia"
+    return f"{co} ({powod})"
+
+
 def pobierz(url: str, limit: int = 5_000_000) -> Odpowiedz:
     """GET z limitem bajtów. Błąd HTTP też zwraca treść (strona 404). Jedyne miejsce z siecią (testy je podmieniają)."""
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310
+        with urllib.request.urlopen(req, timeout=LIMIT_S) as resp:  # noqa: S310
             return Odpowiedz(resp.status, resp.headers.get("Content-Type", ""), resp.read(limit), resp.geturl())
     except urllib.error.HTTPError as exc:
         try:
@@ -148,12 +173,15 @@ def pobierz(url: str, limit: int = 5_000_000) -> Odpowiedz:
         except Exception:  # noqa: BLE001 — treść błędu jest dodatkiem
             body = b""
         return Odpowiedz(exc.code, (exc.headers or {}).get("Content-Type", ""), body, url)
-    except (urllib.error.URLError, OSError, ValueError) as exc:
-        return Odpowiedz(0, "", str(exc).encode(), url)
+    except (OSError, ValueError, http.client.HTTPException) as exc:      # URLError to też OSError
+        return Odpowiedz(0, "", brak_odpowiedzi(exc).encode(), url)
 
 
-def opis(status: int) -> str:
-    return f"HTTP {status}" if status else "brak odpowiedzi"
+def opis(o: Odpowiedz) -> str:
+    """Dlaczego odpowiedź się nie nadaje: kod HTTP albo przyczyna z sieci."""
+    if o.status:
+        return f"HTTP {o.status}"
+    return "brak odpowiedzi" + (f": {o.tresc.decode('utf-8', 'replace')}" if o.tresc else "")
 
 
 # ---------------------------------------------------------------------------------------------- pomocnicze
@@ -335,7 +363,7 @@ def analizuj(html: str, url: str | None, *, podglad: bool = False,
                 r["og"]["info"].append(f"obraz OG z {sp.netloc} sprawdzony na podglądzie: {sp.path}")
             o = pobierz(adres, limit=2_000_000)
             if o.status != 200:
-                r["og"]["errors"].append(f"obraz OG {adres}: {opis(o.status)}")
+                r["og"]["errors"].append(f"obraz OG {adres}: {opis(o)}")
             elif not o.typ.lower().startswith("image/"):
                 r["og"]["errors"].append(f"obraz OG {adres}: Content-Type {o.typ or 'brak'!r} (wymagane image/*)")
             else:
@@ -425,7 +453,7 @@ def crawl_siec(origin: str, c: dict) -> None:
     o = pobierz(origin + "/robots.txt")
     robots_txt = o.tekst() if o.status == 200 else ""
     if o.status != 200:
-        c["errors"].append(f"brak robots.txt ({opis(o.status)})")
+        c["errors"].append(f"brak robots.txt ({opis(o)})")
     else:
         ocen_robots(robots_txt, c)
 
@@ -442,7 +470,7 @@ def crawl_siec(origin: str, c: dict) -> None:
 
     o = pobierz(origin + "/llms.txt")
     if o.status != 200:
-        c["errors"].append(f"brak /llms.txt ({opis(o.status)}; mapa strony dla wyszukiwarek AI: ChatGPT, Perplexity, Claude)")
+        c["errors"].append(f"brak /llms.txt ({opis(o)}; mapa strony dla wyszukiwarek AI: ChatGPT, Perplexity, Claude)")
     else:
         ocen_llms(o.tekst(), c)
 
@@ -451,7 +479,7 @@ def crawl_siec(origin: str, c: dict) -> None:
     if o.status == 200:
         c["errors"].append(f"soft 404: nieistniejący adres {sciezka} zwraca HTTP 200 (potrzebna strona 404 ze statusem 404)")
     elif o.status not in (404, 410):
-        c["errors"].append(f"nieistniejący adres {sciezka} zwraca {opis(o.status)} zamiast 404")
+        c["errors"].append(f"nieistniejący adres {sciezka} zwraca {opis(o)} zamiast 404")
     else:
         tekst = o.tekst()
         if "html" not in o.typ.lower() and not re.search(r"<html\b", tekst, re.I):
@@ -613,7 +641,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.target.startswith("http"):
         o = pobierz(args.target)
         if o.status >= 400 or not o.status:
-            print(json.dumps({"error": opis(o.status)}))
+            print(json.dumps({"error": opis(o)}, ensure_ascii=False))
             return 1
         html, url = o.tekst(), o.url or args.target
     else:

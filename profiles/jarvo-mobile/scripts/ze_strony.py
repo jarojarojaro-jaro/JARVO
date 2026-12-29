@@ -198,6 +198,29 @@ def _firma_z_jsonld(obiekty: list[dict]) -> dict:
     return {}
 
 
+def _wartosci(pole: object) -> list[str]:
+    """Osobne wartości pola JSON-LD: napis, lista albo kilka kontaktów w jednym napisie („12 345 67 89, 600 700 800”)."""
+    lista = pole if isinstance(pole, list) else [pole]
+    return [c.strip() for x in lista if isinstance(x, (str, int)) and not isinstance(x, bool)
+            for c in re.split(r"[,;|\n]|\s(?:lub|oraz|albo|or|and)\s", str(x)) if c.strip()]
+
+
+def _telefony_z_jsonld(pole: object) -> list[str]:
+    numery: list[str] = []
+    for w in _wartosci(pole):
+        w = re.sub(r"\b(?:wew|ext|w)\b.*$", "", w, flags=re.I)
+        osobno = w.split("/")                         # „600 700 800 / 600 700 801” to dwa numery, „22/123 45 67” jeden
+        if min(len(re.sub(r"\D", "", c)) for c in osobno) < 9:
+            osobno = [w]
+        for c in osobno:
+            # więcej niż 15 cyfr nie ma żaden numer (E.164): to kilka numerów rozdzielonych samą spacją
+            for n in TELEFON.findall(c) if len(re.sub(r"\D", "", c)) > 15 else [c]:
+                n = re.sub(r"[^\d+]", "", n)
+                if n and n not in numery:
+                    numery.append(n)
+    return numery
+
+
 def _nasycenie(hex_: str) -> tuple[float, float]:
     r, g, b = (int(hex_[i:i + 2], 16) / 255 for i in (1, 3, 5))
     mx, mn = max(r, g, b), min(r, g, b)
@@ -282,8 +305,8 @@ def analizuj(url: str, max_stron: int = 12) -> dict:
             [e for e in EMAIL.findall(" ".join(s.tekst)) if not re.search(r"\.(png|jpe?g|svg|webp)$", e, re.I)]
         return [t for t in dict.fromkeys(tel) if len(re.sub(r"\D", "", t)) >= 9], list(dict.fromkeys(mail))
     kolejnosc = sorted(strony, key=lambda u: (not re.search(r"kontakt|contact", u, re.I), u != baza))
-    telefony: list[str] = [re.sub(r"[^\d+]", "", firma["telefon"])] if firma.get("telefon") else []
-    emaile: list[str] = [firma["email"]] if firma.get("email") else []
+    telefony: list[str] = _telefony_z_jsonld(firma.get("telefon"))
+    emaile: list[str] = list(dict.fromkeys(e for w in _wartosci(firma.get("email")) for e in EMAIL.findall(w)))
     wszystkie_tel: list[str] = []
     for u in kolejnosc:
         t, m = kontakty(strony[u])

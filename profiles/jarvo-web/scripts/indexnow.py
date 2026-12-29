@@ -9,7 +9,8 @@ klucz   tworzy w katalogu (public/ projektu Astro, trafia do dist/) plik `<klucz
         Katalog ma już ważny plik klucza → zwraca go bez zmian. Klucz jest jawny z założenia (leży na stronie).
 zglos   1) klucz z --klucz albo z pliku klucza w --katalog, 2) adresy z --url albo z sitemapy produkcyjnej
         (wpisy `Sitemap:` z robots.txt, /sitemap-index.xml, /sitemap.xml; indeks sitemap rozwijany, .xml.gz też),
-        tylko z hosta strony, 3) sprawdza, że https://<host>/<klucz>.txt zwraca klucz (bez tego nic nie wysyła),
+        tylko z hosta strony (obcy i wadliwy adres trafia do pominiętych, reszta idzie dalej),
+        3) sprawdza, że https://<host>/<klucz>.txt zwraca klucz (bez tego nic nie wysyła),
         4) POST do https://api.indexnow.org/indexnow po 10 000 adresów. Wyszukiwarki IndexNow (m.in. Bing, Yandex,
         Seznam, Naver) dzielą się zgłoszeniami, więc jedno zgłoszenie wystarcza. Google IndexNow nie obsługuje
         (sitemap w Search Console). --na-sucho: kroki 1–3 i lista adresów, bez wysyłki.
@@ -23,10 +24,12 @@ from __future__ import annotations
 import argparse
 import gzip
 import html
+import http.client
 import ipaddress
 import json
 import re
 import secrets
+import string
 import sys
 import urllib.error
 import urllib.parse
@@ -94,7 +97,7 @@ def pobierz(url: str, limit: int = LIMIT_MAPY) -> tuple[int, bytes]:
             return r.status, r.read(limit + 1)[:limit]
     except urllib.error.HTTPError as e:
         return e.code, b""
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except (OSError, ValueError, http.client.HTTPException):      # także adres, którego HTTP nie przyjmie (spacja, „ą”)
         return 0, b""
 
 
@@ -115,6 +118,17 @@ def lokacje(dane: bytes) -> tuple[bool, list[str]]:
     return indeks, locs
 
 
+def na_hoscie(adres: str, host: str) -> bool:
+    """Czy to poprawny adres http(s) tego hosta. Adres, którego nie da się rozebrać, ze spacją albo ze złym portem,
+    odpada tak samo jak obcy: jeden taki w zgłoszeniu odrzuciłby całą paczkę."""
+    try:
+        cz = urllib.parse.urlsplit(adres)
+        cz.port                                               # ValueError przy porcie, który nie jest liczbą
+    except ValueError:
+        return False
+    return cz.scheme in ("http", "https") and cz.hostname == host and not re.search(r"[\s\x00-\x1f\x7f<>\"]", adres)
+
+
 def mapy_startowe(baza: str, pobierz_=pobierz) -> list[str]:
     status, robots = pobierz_(urllib.parse.urljoin(baza, "/robots.txt"))
     z_robots = re.findall(r"(?im)^\s*sitemap:\s*(\S+)", robots.decode("utf-8", "replace")) if status == 200 else []
@@ -128,7 +142,7 @@ def adresy_z_sitemap(baza: str, pobierz_=pobierz) -> tuple[list[str], list[str]]
     kolejka, widziane, adresy, przeczytane = mapy_startowe(baza, pobierz_), set(), [], []
     while kolejka and len(widziane) < MAKS_MAP:
         mapa = kolejka.pop(0)
-        if mapa in widziane or urllib.parse.urlsplit(mapa).hostname != host:
+        if mapa in widziane or not na_hoscie(mapa, host):
             continue
         widziane.add(mapa)
         status, dane = pobierz_(mapa)
@@ -149,8 +163,7 @@ def adresy_z_sitemap(baza: str, pobierz_=pobierz) -> tuple[list[str], list[str]]
 def tylko_host(adresy: list[str], host: str) -> tuple[list[str], list[str]]:
     dobre, obce = [], []
     for a in adresy:
-        cz = urllib.parse.urlsplit(a)
-        (dobre if cz.scheme in ("http", "https") and cz.hostname == host else obce).append(a)
+        (dobre if na_hoscie(a, host) else obce).append(a)
     return dobre, obce
 
 
@@ -167,7 +180,7 @@ def wyslij(host: str, klucz: str, adresy: list[str], api: str = API) -> list[dic
                 status = r.status
         except urllib.error.HTTPError as e:
             status = e.code
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
+        except (OSError, http.client.HTTPException) as e:
             status, opis = 0, f"brak połączenia: {e}"
             wyniki.append({"adresy": len(paczka), "status": status, "opis": opis})
             continue
@@ -178,7 +191,10 @@ def wyslij(host: str, klucz: str, adresy: list[str], api: str = API) -> list[dic
 def zglos(a, pobierz_=None, wyslij_=None) -> dict:
     pobierz_, wyslij_ = pobierz_ or pobierz, wyslij_ or wyslij
     baza = a.strona if "://" in a.strona else f"https://{a.strona}"
-    cz = urllib.parse.urlsplit(baza)
+    try:
+        cz = urllib.parse.urlsplit(baza)
+    except ValueError:                                        # np. https://[::1
+        cz = urllib.parse.urlsplit("")
     host = cz.hostname or ""
     w: dict = {"strona": baza, "host": host, "errors": [], "warnings": [], "info": []}
     if cz.scheme != "https" or not host:
@@ -201,10 +217,11 @@ def zglos(a, pobierz_=None, wyslij_=None) -> dict:
             return w
     adresy, obce = tylko_host(adresy, host)
     if obce:
-        w["warnings"].append(f"{len(obce)} adresów spoza {host} pominiętych, np. {obce[:3]}")
+        w["warnings"].append(f"{len(obce)} adresów spoza {host} albo wadliwych pominiętych, np. {obce[:3]}")
     if not adresy:
         w["errors"].append("brak adresów do zgłoszenia")
         return w
+    adresy = [urllib.parse.quote(x, safe=string.punctuation) for x in adresy]    # „ą” jako %C4%85: protokół chce ASCII
     w["adresy"] = len(adresy)
     plik = f"https://{host}/{klucz}.txt"
     status, dane = pobierz_(plik, 1024)

@@ -15,6 +15,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 UA = "Mozilla/5.0 (compatible; jarvo-lowca/1.0; +https://jarvo.pl)"
@@ -85,7 +86,11 @@ def http(url: str, metoda: str = "GET", dane: dict | None = None, pamiec_h: floa
             surowe = r.read(max_mb * 1_000_000 + 1)
             if len(surowe) > max_mb * 1_000_000:
                 raise ConnectionError(f"{url}: odpowiedź większa niż {max_mb} MB (zawęź zapytanie)")
-            kod, tresc = r.status, surowe.decode(r.headers.get_content_charset() or "utf-8", "replace")
+            try:
+                tresc = surowe.decode(r.headers.get_content_charset() or "utf-8", "replace")
+            except LookupError:                               # strona podaje kodowanie, którego nie ma
+                tresc = surowe.decode("utf-8", "replace")
+            kod = r.status
     except urllib.error.HTTPError as e:
         kod, tresc = e.code, e.read(200_000).decode("utf-8", "replace")
     except (urllib.error.URLError, TimeoutError, OSError) as e:
@@ -100,15 +105,26 @@ def http(url: str, metoda: str = "GET", dane: dict | None = None, pamiec_h: floa
     return kod, tresc
 
 
-def json_z(url: str, **kw):
+def json_z(url: str, poprawna: Callable[[object], bool] | None = None, **kw):
+    """JSON z adresu; kod inny niż 200 = None. Z `poprawna` (czy odpowiedź ma oczekiwany kształt) inny kod i inny kształt
+    to awaria źródła: ConnectionError, błąd w `podsumowanie()` i nic w pamięci, więc następna próba pyta od nowa."""
     kod, tresc = http(url, **kw)
-    if kod != 200:
+    if kod != 200 and poprawna is None:
         return None
-    try:
-        return json.loads(tresc)
-    except ValueError as e:                                   # ucięta albo zła odpowiedź: nie zostaje w pamięci
-        _klucz(kw.get("metoda", "GET"), url, None).unlink(missing_ok=True)
-        raise ConnectionError(f"{url}: niepoprawny JSON ({e})") from e
+    powod = f"HTTP {kod}"
+    if kod == 200:
+        try:
+            dane = json.loads(tresc)
+        except ValueError as e:                               # ucięta albo zła odpowiedź
+            powod = f"niepoprawny JSON ({e})"
+        else:
+            if poprawna is None or poprawna(dane):
+                return dane
+            powod = "odpowiedź bez oczekiwanych danych"
+    LICZNIK["bledy"] += 1
+    cialo = kw.get("dane")
+    _klucz(kw.get("metoda", "GET"), url, json.dumps(cialo).encode() if cialo is not None else None).unlink(missing_ok=True)
+    raise ConnectionError(f"{urllib.parse.urlsplit(url).netloc}: {powod}")
 
 
 # ------------------------------------------------------------------ kontakty

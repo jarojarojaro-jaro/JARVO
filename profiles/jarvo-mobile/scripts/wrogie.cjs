@@ -187,7 +187,12 @@ async function scenariusz(browser, id, baza, trasy, outdir, axePath) {
     process.exit(2);
   }
   const trasy = arg('--trasy', '/').split(',').filter(Boolean);
-  const tylko = arg('--tylko', WEB.join(',')).split(',').filter((s) => WEB.includes(s));
+  const tylko = String(arg('--tylko', WEB.join(','))).split(',').map((s) => s.trim()).filter(Boolean);
+  const nieznane = tylko.filter((s) => !WEB.includes(s));
+  if (nieznane.length || !tylko.length) {     // literówka to błąd, a nie zero testów i kod 0
+    console.error(`Nie ma testu ${nieznane.join(', ') || '(pusta lista)'}. Testy: ${WEB.join(', ')}`);
+    process.exit(2);
+  }
   const axePath = (() => { try { return require.resolve('axe-core/axe.min.js'); } catch { return null; } })();
   fs.mkdirSync(outdir, { recursive: true });
   const browser = await chromium.launch({ executablePath: browserPath(), args: ['--no-sandbox'] });

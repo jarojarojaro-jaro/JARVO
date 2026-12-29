@@ -217,7 +217,7 @@ def test_audit_brak_narzedzia_nie_zatrzymuje_reszty(npm, tmp_path, monkeypatch, 
     for nazwa in ("seo_check.py", "security_check.py"):
         (tu / nazwa).write_text("import sys\nsys.exit(2)\n", encoding="utf-8")
     monkeypatch.setattr(AUDIT, "HERE", tu)
-    assert AUDIT.main(["https://x.pl", str(tmp_path / "a")]) == 0
+    assert AUDIT.main(["https://x.pl", str(tmp_path / "a")]) == 1                # reszta działa, ale audyt jest niepełny
     err = capsys.readouterr().err
     assert "lighthouse-mobile: brak programu" in err and "seo: błąd" in err and "links: ok (są znaleziska)" in err
 

@@ -35,6 +35,7 @@ i znaczniki, ocena wiarygodności, zapisany tekst stron, odcisk SHA-256, link z 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import hashlib
 import html
@@ -47,7 +48,7 @@ import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 
 DOMYSLNY = Path("out/zrodla.json")
 STARY_DZIENNIK = "zrodla.jsonl"            # format sprzed rejestru (jeden wpis JSON na linię)
@@ -124,47 +125,37 @@ def save_ledger(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + f".tmp{os.getpid()}")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
-
-
-class _LedgerLock:
-    """Blokada między procesami (plik .lock z O_EXCL, sama biblioteka standardowa).
-
-    Subagenci mogą dzielić jeden rejestr; bez blokady dwa równoczesne `add` dostałyby ten sam numer.
-    Po 5 s uznaje blokadę za porzuconą przez przerwany proces i ją zdejmuje, żeby nie zablokować zlecenia.
-    """
-
-    def __init__(self, path: Path, timeout: float = 5.0) -> None:
-        self.lock_path = path.with_suffix(path.suffix + ".lock")
-        self.timeout = timeout
-        self.fd: int | None = None
-
-    def __enter__(self) -> "_LedgerLock":
-        self.lock_path.parent.mkdir(parents=True, exist_ok=True)
-        deadline = time.monotonic() + self.timeout
-        while True:
-            try:
-                self.fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                return self
-            except FileExistsError:
-                if time.monotonic() >= deadline:
-                    try:
-                        self.lock_path.unlink()
-                    except OSError:
-                        return self
-                    continue
-                time.sleep(0.05)
-
-    def __exit__(self, *_exc: object) -> None:
-        if self.fd is not None:
-            try:
-                os.close(self.fd)
-            except OSError:
-                pass
+    for proba in range(40):                              # Windows nie podmieni pliku, który inny agent właśnie czyta
         try:
-            self.lock_path.unlink()
-        except OSError:
-            pass
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if os.name != "nt" or proba == 39:
+                raise
+            time.sleep(0.05)
+
+
+@contextlib.contextmanager
+def _zamek(path: Path) -> Iterator[None]:
+    """Zamek systemu na pliku `<rejestr>.lock` na czas odczytu i zapisu: subagenci dzielą jeden rejestr, a bez zamka dwa
+    równoczesne `add` dostałyby ten sam numer albo jeden zgubiłby wpis drugiego. Czeka, ile trzeba; zamek po zabitym
+    procesie zwalnia system. Plik `.lock` zostaje: skasowany mógłby być zamkiem, który właśnie trzyma inny proces."""
+    plik = path.with_suffix(path.suffix + ".lock")
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    with open(plik, "a+b") as f:
+        if os.name == "nt":
+            import msvcrt
+            while True:                                  # LK_LOCK sam poddaje się po 10 próbach
+                try:
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.05)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX)
+        yield                                            # zamek puszcza zamknięcie pliku
 
 
 def _sha(text: str) -> str:
@@ -189,7 +180,7 @@ def add_sources(path: Path, urls: Iterable[str], *, title: str | None = None, ac
     if not urls:
         return []
     meta = {k: v for k, v in (meta or {}).items() if v}
-    with _LedgerLock(path):
+    with _zamek(path):
         data = load_ledger(path)
         sources = data["sources"]
         index = {s["url"]: s for s in sources}
@@ -215,7 +206,7 @@ def add_sources(path: Path, urls: Iterable[str], *, title: str | None = None, ac
 
 
 def update_entry(path: Path, source_id: int, **fields: Any) -> dict[str, Any]:
-    with _LedgerLock(path):
+    with _zamek(path):
         data = load_ledger(path)
         entry = next((s for s in data["sources"] if s["id"] == source_id), None)
         if entry is None:
@@ -313,7 +304,7 @@ def attach_quote(path: Path, source_id: int, quote: str, evidence: str) -> dict[
     if not quote_in_evidence(quote, evidence):
         raise SystemExit("błąd: tego cytatu nie ma dosłownie w tekście strony; skopiuj dokładne słowa "
                          "z pobranego tekstu, bez parafrazy")
-    with _LedgerLock(path):
+    with _zamek(path):
         data = load_ledger(path)
         entry = next((s for s in data["sources"] if s["id"] == source_id), None)
         if entry is None:
@@ -581,9 +572,9 @@ def main(argv: list[str] | None = None) -> int:
     path = sciezka_rejestru(args.rejestr)
 
     if args.cmd == "reset":
-        with _LedgerLock(path):
+        with _zamek(path):                               # teksty też pod zamkiem: inny agent może już zapisywać nowe
             save_ledger(path, {"version": WERSJA, "sources": []})
-        shutil.rmtree(path.parent / "strony", ignore_errors=True)
+            shutil.rmtree(path.parent / "strony", ignore_errors=True)
         print(f"rejestr wyczyszczony: {path}")
         return 0
 

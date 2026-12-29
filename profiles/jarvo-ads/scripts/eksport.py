@@ -4,6 +4,8 @@
 Rozpoznaje nagłówki PL i EN (np. „Nazwa reklamy”/„Ad name”, „Wydana kwota (PLN)”/„Amount spent (PLN)”,
 „Wyświetlenia”/„Impressions”/„Impr.”, „Kliknięcia linku”/„Link clicks”/„Clicks”, „Wyniki”/„Results”/„Conversions”,
 „3-sekundowe odtworzenia filmu”/„3-second video plays”). Liczby z przecinkiem dziesiętnym, spacjami i „--” też.
+„12,345” to tysiące, chyba że inna kwota w pliku ma przecinek dziesiętny („9,50”); wyświetlenia i kliknięcia są
+zawsze liczbą całych sztuk.
 
   eksport.py raport.csv                          # tabela: wydatek, CTR, CPC, CPA, hook rate
   eksport.py raport.csv --json --metryka ctr     # wejście dla eksperyment.py (warianty = wiersze)
@@ -32,6 +34,7 @@ POLA = {
     "przychod": ["wartosc konwersji", "purchase conversion value", "conv. value", "conversion value", "wartosc konw"],
 }
 LICZBOWE = {"wydatek", "wyswietlenia", "klikniecia", "konwersje", "obejrzenia3s", "przychod"}
+CALKOWITE = {"wyswietlenia", "klikniecia", "obejrzenia3s"}      # sztuki: znak przed trzema cyframi dzieli tysiące
 
 
 def norm(s: str) -> str:
@@ -53,14 +56,34 @@ def mapuj(naglowki: list[str]) -> dict[str, str]:
     return wynik
 
 
-def liczba(s: str) -> float:
-    s = (s or "").strip().replace(" ", "").replace(" ", "")
-    if s in ("", "--", "-", "—"):
-        return 0.0
-    s = re.sub(r"[^0-9,.\-]", "", s)
+def _znaki_liczby(s: str | None) -> str:
+    """Cyfry, przecinki, kropki i minus z komórki, bez waluty i spacji (kropka z „zł.” na końcu też odpada)."""
+    return re.sub(r"[^0-9,.\-]", "", s or "").rstrip(",.")
+
+
+def _grupy_tysiecy(s: str, znak: str) -> bool:
+    """Czy `znak` dzieli liczbę na tysiące: „12,345”, „1,234,567”, zapis indyjski „12,34,567”."""
+    z = re.escape(znak)
+    return re.fullmatch(rf"-?[1-9]\d{{0,2}}(?:{z}\d{{2,3}})*{z}\d{{3}}", s) is not None
+
+
+def przecinek_dziesietny(s: str | None) -> bool:
+    """Czy ta komórka przesądza, że przecinek w pliku jest dziesiętny: „12,5”, „1.234,56”."""
+    s = _znaki_liczby(s)
+    return s.rfind(",") > s.rfind(".") and not ("." not in s and _grupy_tysiecy(s, ","))
+
+
+def liczba(s: str | None, calkowita: bool = False, dziesietny: bool = False) -> float:
+    """Liczba z komórki; pusta, „--” i nieczytelna to 0. Sam przecinek przed trzema cyframi dzieli tysiące, chyba że
+    plik ma przecinek dziesiętny (`dziesietny`), a pole nie jest liczbą sztuk (`calkowita`); kropka odwrotnie."""
+    s = _znaki_liczby(s)
     if "," in s and "." in s:
         s = s.replace(",", "") if s.rfind(".") > s.rfind(",") else s.replace(".", "").replace(",", ".")
-    elif "," in s:
+    elif _grupy_tysiecy(s, ",") and (calkowita or not dziesietny or s.count(",") > 1):
+        s = s.replace(",", "")
+    elif _grupy_tysiecy(s, ".") and (calkowita or dziesietny or s.count(".") > 1):
+        s = s.replace(".", "")
+    else:
         s = s.replace(",", ".")
     try:
         return float(s)
@@ -75,8 +98,10 @@ def czytaj(tekst: str) -> tuple[list[dict], dict[str, str]]:
     tekst = "\n".join(linie[start:])
     rd = csv.DictReader(io.StringIO(tekst), dialect=sniff(linie[start]))
     mapa = mapuj(rd.fieldnames or [])
+    rekordy = list(rd)
+    dziesietny = any(przecinek_dziesietny(row.get(mapa[pole])) for row in rekordy for pole in LICZBOWE if pole in mapa)
     wiersze = []
-    for row in rd:
+    for row in rekordy:
         nazwa_kol = mapa.get("reklama") or mapa.get("zestaw") or mapa.get("kampania")
         nazwa = (row.get(nazwa_kol) or "").strip() if nazwa_kol else ""
         if not nazwa or norm(nazwa).startswith(("total", "razem", "suma")):
@@ -87,7 +112,7 @@ def czytaj(tekst: str) -> tuple[list[dict], dict[str, str]]:
                 w[pole] = (row.get(mapa[pole]) or "").strip()
         for pole in LICZBOWE:
             if pole in mapa:
-                w[pole] = liczba(row.get(mapa[pole], ""))
+                w[pole] = liczba(row.get(mapa[pole]), pole in CALKOWITE, dziesietny)
         wiersze.append(w)
     return wiersze, mapa
 

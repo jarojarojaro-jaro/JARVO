@@ -127,7 +127,7 @@ if serial is not None and (serial != s["serial"] or not s["podlaczony"]):
 if args == ["get-state"]:
     koniec("device")
 if args[:2] == ["exec-out", "screencap"]:
-    sys.stdout.buffer.write(b"\x89PNG\r\n\x1a\n" + bytes(64))
+    sys.stdout.buffer.write(b"\x89PNG\r\n\x1a\n" + bytes(64) + b"IEND\xaeB`\x82")
     koniec()
 if args[:1] == ["install"]:
     koniec("Success")

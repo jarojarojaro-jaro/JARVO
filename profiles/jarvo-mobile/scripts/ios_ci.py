@@ -11,6 +11,9 @@ Contents: read and write (gałąź jarvo/ci), Actions: read and write. Token idz
 (GIT_CONFIG_*), nigdy w argumentach polecenia. Repo publiczne: minuty macOS za darmo; prywatne: płatne ponad limit.
 
 Wynik: `<app>/out/jakosc/ios/` (zrzuty jasny / ciemny / duża czcionka, logi) i `wynik.json` w formacie warstw bramki.
+`uruchom` testuje kod z gałęzi jarvo/ci, więc najpierw porównuje ją z <app>: po nieudanym `wypchnij` albo po zmianach,
+których nie wypchnięto, przebieg nie rusza (testowałby stary kod).
+
 Kod: 0 = OK, 1 = błędy w testach albo przebieg nieudany, 2 = złe wejście, 3 = brak tokenu.
 """
 
@@ -70,21 +73,50 @@ def przygotuj(app: Path) -> Path:
     return cel
 
 
+def _git(app: Path, *args: str, kody: tuple[int, ...] = (0,), env: dict | None = None) -> subprocess.CompletedProcess:
+    """git w katalogu aplikacji. Kod spoza `kody` to RuntimeError z przyczyną od gita (także z haka)."""
+    co = next(a for a in args if not a.startswith("-") and "=" not in a)
+    try:
+        r = subprocess.run(["git", *args], cwd=app, env=env, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise RuntimeError(f"git {co}: {e}") from None
+    if r.returncode not in kody:
+        raise RuntimeError(f"git {co}: {(r.stderr.strip() or r.stdout.strip())[-400:] or f'kod {r.returncode}'}")
+    return r
+
+
+def zatwierdz(app: Path) -> None:
+    """Commit bieżącego stanu, gdy jest co zatwierdzić. Nieudany krok to błąd: CI ruszyłoby na starym kodzie."""
+    if not (app / ".git").exists():
+        _git(app, "init", "-q")
+    _git(app, "add", "-A")
+    if _git(app, "diff", "--cached", "--quiet", kody=(0, 1)).returncode:
+        _git(app, "-c", "user.name=Jarvo", "-c", "user.email=jarvo@localhost", "commit", "-q", "-m",
+             "jarvo: stan do testów iOS")
+
+
 def wypchnij(app: Path, repo: str) -> str:
     """Commit bieżącego stanu i wypchnięcie na gałąź jarvo/ci (nie main właściciela)."""
     basic = base64.b64encode(f"x-access-token:{token()}".encode()).decode()      # jak actions/checkout
     env = {**os.environ, "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
            "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {basic}", "GIT_TERMINAL_PROMPT": "0"}
-    git = lambda *a: subprocess.run(["git", *a], cwd=app, env=env, capture_output=True, text=True,  # noqa: E731
-                                    encoding="utf-8", errors="replace", timeout=300)
+    zatwierdz(app)
+    _git(app, "push", "--force", f"https://github.com/{repo}.git", f"HEAD:refs/heads/{GALAZ}", env=env)
+    return _git(app, "rev-parse", "HEAD").stdout.strip()
+
+
+def sprawdz_kod(app: Path, repo: str) -> None:
+    """RuntimeError, gdy na gałęzi jarvo/ci jest inny kod niż w katalogu aplikacji."""
+    rada = f"najpierw `ios_ci.py wypchnij {app} --repo {repo}`, inaczej przebieg testowałby stary kod"
     if not (app / ".git").exists():
-        git("init", "-q")
-    git("add", "-A")
-    git("-c", "user.name=Jarvo", "-c", "user.email=jarvo@localhost", "commit", "-q", "-m", "jarvo: stan do testów iOS")
-    r = git("push", "--force", f"https://github.com/{repo}.git", f"HEAD:refs/heads/{GALAZ}")
-    if r.returncode != 0:
-        raise RuntimeError(f"git push: {r.stderr.strip()[-400:]}")
-    return git("rev-parse", "HEAD").stdout.strip()
+        raise RuntimeError(f"{app} nie ma repozytorium git: {rada}")
+    if zmiany := _git(app, "status", "--porcelain").stdout.splitlines():
+        raise RuntimeError(f"{app} ma {len(zmiany)} niewypchniętych zmian (np. {zmiany[0][3:]}): {rada}")
+    zdalny = (api("GET", f"/repos/{repo}/git/ref/heads/{GALAZ}").get("object") or {}).get("sha")
+    lokalny = _git(app, "rev-parse", "HEAD").stdout.strip()
+    if zdalny != lokalny:
+        raise RuntimeError(f"gałąź {GALAZ} ma commit {str(zdalny)[:12]}, a aplikacja {lokalny[:12]}: {rada}")
 
 
 def uruchom(repo: str, tryb: str, trasy: list[str]) -> int:
@@ -178,6 +210,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"✓ {args.repo}@{GALAZ}: {wypchnij(app, args.repo)}")
             return 0
         if args.cmd == "uruchom":
+            sprawdz_kod(app, args.repo)
             run_id = uruchom(args.repo, args.tryb, args.trasy)
             print(f"… przebieg {run_id} (https://github.com/{args.repo}/actions/runs/{run_id})", file=sys.stderr)
             r = wynik(app, args.repo, run_id, czekaj(args.repo, run_id, args.czekaj))

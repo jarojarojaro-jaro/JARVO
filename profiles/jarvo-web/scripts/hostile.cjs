@@ -282,12 +282,17 @@ async function run(browser, name, url, outdir) {
     console.error('Użycie: node hostile.cjs <url> <outdir> [--only ' + ALL.join(',') + ']');
     process.exit(2);
   }
-  const only = arg('--only', '') ? arg('--only').split(',') : ALL;
+  const only = arg('--only', '') ? arg('--only').split(',').map((n) => n.trim()).filter(Boolean) : ALL;
+  const nieznane = only.filter((n) => !ALL.includes(n));
+  if (nieznane.length || !only.length) {      // literówka to błąd, a nie zero scenariuszy i "ok": true
+    console.error(`Nie ma scenariusza ${nieznane.join(', ') || '(pusta lista)'}. Scenariusze: ${ALL.join(', ')}`);
+    process.exit(2);
+  }
   fs.mkdirSync(outdir, { recursive: true });
   const browser = await chromium.launch({ executablePath: browserPath(), args: argsPiaskownicy() });
   const results = [];
   try {
-    for (const name of only.filter((n) => ALL.includes(n))) {
+    for (const name of only) {
       try {
         results.push(await run(browser, name, url, outdir));
       } catch (e) {

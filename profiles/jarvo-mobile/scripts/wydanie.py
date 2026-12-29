@@ -19,12 +19,15 @@ bez pytania (approvals: smart_policy eskaluje tylko płatności i zakupy).
 Do recenzji wysyła właściciel jednym kliknięciem w App Store Connect („Dodaj do recenzji”, wydanie ręczne) i Play
 Console (z ścieżki wewnętrznej do produkcji, wydanie stopniowe): `wydanie.py recenzja` daje mu listę kroków.
 Pliki: `out/wydanie/` (PLAN.md, buildy.json, zgody.json, GOOGLE.md, RECENZJA.md), `out/build/` (AAB, IPA).
-Kod: 0 = OK, 1 = bramka nie przeszła albo błąd EAS, 2 = złe wejście, 3 = brak tokenu albo projektu EAS.
+Hasło konta demo nigdy nie trafia do plików aplikacji: `karta` podaje je EAS w kopii `store.config.json` w katalogu
+tymczasowym tylko dla tego konta systemu, a `store.config.json` aplikacji tylko czyta.
+Kod: 0 = OK, 1 = bramka nie przeszła albo błąd EAS, 2 = złe wejście, 3 = brak tokenu albo projektu EAS, 130 = przerwane.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import json
 import os
@@ -32,6 +35,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -40,8 +44,10 @@ TU = Path(__file__).resolve().parent
 sys.path.insert(0, str(TU))
 
 import mobile_lib as ml  # noqa: E402
+from urzadzenie import przerwania  # noqa: E402
 
 EAS = ml.EAS_CLI
+KOPIA_KARTY = "jarvo-karta-"                    # katalog tymczasowy z kartą, która ma hasło konta demo
 PUNKTY_BUILDU = {6, 7, 8, 13, 14, 16}          # przed buildem mogą być „?”: sprawdzi je lista na AAB i IPA
 ROZSZERZENIA = {"ANDROID": "aab", "IOS": "ipa"}
 
@@ -133,8 +139,11 @@ def zapisz_zgode(kat: Path, krok: str, zgoda: str, szczegoly: dict) -> dict:
 def _eas(args: list[str], kat: Path, timeout: int = 1800) -> subprocess.CompletedProcess:
     if not os.environ.get("EXPO_TOKEN"):
         raise BrakKonta("brak EXPO_TOKEN (token robota organizacji Expo właściciela, .env profilu jarvo-mobile)")
-    return subprocess.run(ml.polecenie(["npx", "--yes", EAS, *args]), cwd=kat, capture_output=True, text=True, encoding="utf-8",
-                          errors="replace", timeout=timeout, env={**os.environ, "CI": "1", "EAS_NO_VCS": "1", "EXPO_NO_TELEMETRY": "1"})
+    try:
+        return ml.uruchom(["npx", "--yes", EAS, *args], kat,
+                          {**os.environ, "CI": "1", "EAS_NO_VCS": "1", "EXPO_NO_TELEMETRY": "1"}, timeout)
+    except subprocess.TimeoutExpired:
+        raise Blad(f"eas {args[0]}: brak końca po {timeout} s, polecenie zatrzymane") from None
 
 
 def _json_z_wyjscia(tekst: str):
@@ -204,7 +213,6 @@ def status(kat: Path, czekaj_min: int = 0) -> dict:
     gotowe = {b["platforma"]: b for b in dane["buildy"] if b.get("plik")}
     wynik = {"buildy": [{k: b.get(k) for k in ("id", "platforma", "status", "numer", "plik", "blad")} for b in dane["buildy"][:4]]}
     if gotowe:
-        import contextlib
         import io
 
         import sklep_check
@@ -263,8 +271,42 @@ deklaracje uprawnień: punkt 14 w `out/sklep/CHECK.md`; reklamy, grupa docelowa,
 """
 
 
+def _dowiaz(cel: Path, link: Path) -> None:
+    try:
+        os.symlink(cel, link, target_is_directory=cel.is_dir())
+    except OSError:                              # Windows bez trybu dewelopera: katalog jako junction, plik jako kopia
+        if os.name != "nt":
+            raise
+        if cel.is_dir():
+            import _winapi
+            _winapi.CreateJunction(str(cel), str(link))
+        else:
+            shutil.copy2(cel, link)
+
+
+@contextlib.contextmanager
+def _projekt_z_karta(kat: Path, dane: dict):
+    """Katalog projektu dla EAS z kartą `dane`: tymczasowy, dostępny tylko dla tego konta systemu, z dowiązaniami do plików
+    aplikacji. Karta z hasłem nie dotyka katalogu aplikacji, więc nie zostaje w nim nawet po zabiciu procesu, a dwie
+    sesje naraz sobie nie przeszkadzają. Kopie po zabitych procesach (starsze niż godzina) znikają przy następnej."""
+    for stara in Path(tempfile.gettempdir()).glob(KOPIA_KARTY + "*"):
+        with contextlib.suppress(OSError):
+            if time.time() - stara.stat().st_mtime > 3600:
+                shutil.rmtree(stara)
+    with tempfile.TemporaryDirectory(prefix=KOPIA_KARTY) as tmp:
+        projekt = Path(tmp) / kat.name
+        projekt.mkdir()
+        for p in kat.iterdir():
+            if p.name not in ("store.config.json", ".git"):
+                _dowiaz(p, projekt / p.name)
+        with open(os.open(projekt / "store.config.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w",
+                  encoding="utf-8") as f:
+            f.write(json.dumps(dane, ensure_ascii=False, indent=2) + "\n")
+        yield projekt
+
+
 def karta(kat: Path, zgoda: str) -> dict:
-    """App Store: `eas metadata:push` ze store.config.json (hasło demo z JARVO_DEMO_HASLO tylko na czas wysyłki).
+    """App Store: `eas metadata:push` z kopii store.config.json z hasłem demo z JARVO_DEMO_HASLO (`_projekt_z_karta`).
     Google: GOOGLE.md z polami do wklejenia (Play Console nie ma tu bezpiecznego API dla karty bez buildu)."""
     app = _app(kat)
     todo = jarvo_todo(kat)
@@ -274,22 +316,28 @@ def karta(kat: Path, zgoda: str) -> dict:
     zle = [x["nr"] for x in check.get("wyniki", []) if x["stan"] == "blad" and x["grupa"] in ("D", "F", "G") and x["tryb"] == "auto"]
     if not check or zle:
         raise Blad(f"lista kontrolna: karta ma błędy w punktach {zle or 'brak listy'} (sklep_check.py)")
-    sc = kat / "store.config.json"
-    oryginal = sc.read_text(encoding="utf-8")
-    dane = json.loads(oryginal)
-    rev = (dane.get("apple") or {}).get("review") or {}
-    if (app.get("funkcje") or {}).get("konta"):
-        if not os.environ.get("JARVO_DEMO_HASLO"):
-            raise Blad("brak JARVO_DEMO_HASLO w .env profilu (hasło konta demo dla recenzenta, od właściciela)")
-        rev["demoPassword"] = os.environ["JARVO_DEMO_HASLO"]
-    zapisz_zgode(kat, "karta", zgoda, {"wersja": app.get("wersja")})
     try:
-        sc.write_text(json.dumps(dane, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        r = _eas(["metadata:push", "--profile", "production", "--non-interactive"], kat, timeout=600)
-    finally:
-        sc.write_text(oryginal, encoding="utf-8")              # hasło nie zostaje w pliku z repo
+        dane = json.loads((kat / "store.config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise Blad(f"store.config.json: {e} (pakiet.py szkic)") from None
+    apple = dane.get("apple") if isinstance(dane, dict) else None
+    rev = apple.get("review") if isinstance(apple, dict) else None
+    if not isinstance(rev, dict):
+        raise Blad("store.config.json bez apple.review (pakiet.py szkic dopisuje brakujące pola)")
+    haslo = os.environ.get("JARVO_DEMO_HASLO") or ""
+    if (app.get("funkcje") or {}).get("konta"):
+        if not haslo:
+            raise Blad("brak JARVO_DEMO_HASLO w .env profilu (hasło konta demo dla recenzenta, od właściciela)")
+        rev["demoPassword"] = haslo
+    info = apple.get("info")
+    if isinstance(info, dict) and "pl-PL" in info and "pl" not in info:
+        info["pl"] = info.pop("pl-PL")           # w aplikacji język to „pl-PL” (jak w Google), App Store i EAS znają „pl”
+    zapisz_zgode(kat, "karta", zgoda, {"wersja": app.get("wersja")})
+    with _projekt_z_karta(kat, dane) as projekt:
+        r = _eas(["metadata:push", "--profile", "production", "--non-interactive"], projekt, timeout=600)
     if r.returncode != 0:
-        raise Blad(f"eas metadata:push: {(r.stdout + r.stderr).strip()[-1200:]}")
+        wyjscie = (r.stdout + r.stderr).strip()
+        raise Blad(f"eas metadata:push: {(wyjscie.replace(haslo, '•••') if haslo else wyjscie)[-1200:]}")
     g = kat / "out" / "sklep" / "google" / "pl-PL"
     czytaj = lambda n: (g / n).read_text(encoding="utf-8").strip() if (g / n).exists() else ""  # noqa: E731
     firma = app.get("firma") or {}
@@ -412,15 +460,20 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     kat = Path(a.app).resolve()
     try:
-        r = {"plan": lambda: plan(kat), "status": lambda: status(kat, a.czekaj), "recenzja": lambda: recenzja(kat),
-             "build": lambda: build(kat, a.platforma, a.zgoda), "testy": lambda: testy(kat, a.platforma, a.zgoda),
-             "karta": lambda: karta(kat, a.zgoda), "wersja": lambda: wersja(kat, a.podnies)}[a.cmd]()
+        with przerwania():
+            r = {"plan": lambda: plan(kat), "status": lambda: status(kat, a.czekaj), "recenzja": lambda: recenzja(kat),
+                 "build": lambda: build(kat, a.platforma, a.zgoda), "testy": lambda: testy(kat, a.platforma, a.zgoda),
+                 "karta": lambda: karta(kat, a.zgoda), "wersja": lambda: wersja(kat, a.podnies)}[a.cmd]()
     except BrakKonta as e:
         print(f"✗ {e}", file=sys.stderr)
         return 3
     except Blad as e:
         print(f"✗ {e}", file=sys.stderr)
         return 2 if "brak jarvo.app.json" in str(e) else 1
+    except KeyboardInterrupt:
+        print("\nPrzerwane. Zanim powtórzysz krok, sprawdź w EAS i w sklepie, czy ta część już się nie wykonała.",
+              file=sys.stderr)
+        return 130
     print(json.dumps(r, ensure_ascii=False, indent=2))
     return 0
 

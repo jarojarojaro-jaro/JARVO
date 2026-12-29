@@ -13,12 +13,13 @@ Zrzuty: scenariusz 2–8 kadrów (trasa + nagłówek z korzyścią) → ekrany a
 (kolor marki, nagłówek, ekran w ramce) w dokładnych wymiarach, PNG bez alfy:
 - `out/sklep/apple/pl-PL/ios-6.9/NN.png` 1320×2868 (iPhone 6,9″), `ipad-13/NN.png` 2064×2752 przy tablecie;
 - `out/sklep/google/pl-PL/images/phoneScreenshots/NN.png` 1080×1920.
+Gotowe kadry i grafiki podmienia dopiero udany render całego zestawu: po nieudanym albo przerwanym zostają poprzednie.
 Źródła ekranów: `web` (eksport z `aplikacja.py podglad`, przybliżenie do szkicu karty), `android` (telefon testowy
 floty przez adb, tryb demo paska stanu, wymaga zainstalowanego builda), `ios` (artefakt `ios_ci.py`: symulator
 z paskiem stanu 9:41). Do wysłania: android / ios. Opis kadrów i źródła: `out/sklep/zrzuty.json`.
 Galeria do obejrzenia w podglądzie HQ: `out/sklep/index.html` (`jarvo_link.py <app>/out/sklep`; odświeża ją też
 `sklep_check.py`).
-Kod: 0 = OK, 1 = błąd, 2 = złe wejście.
+Kod: 0 = OK, 1 = błąd, 2 = złe wejście, 130 = przerwane.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -38,6 +40,7 @@ sys.path.insert(0, str(TU))
 
 import aplikacja  # noqa: E402
 import mobile_lib as ml  # noqa: E402
+from urzadzenie import bez_przerwan, przerwania  # noqa: E402
 
 TODO = "JARVO-TODO"
 CELE = {   # cel → (katalog względem out/sklep, szerokość, wysokość, źródło web, proporcje ekranu w ramce)
@@ -253,15 +256,49 @@ h1{{font-size:64px;line-height:1.05;margin:0 0 18px;font-weight:800;text-wrap:ba
 def _kadry_cjs(zadania: list[dict], katalog: Path) -> list[dict]:
     plik = katalog / "zadania.json"
     plik.write_text(json.dumps(zadania, ensure_ascii=False), encoding="utf-8")
-    r = subprocess.run(["node", str(TU / "kadry.cjs"), str(plik)], capture_output=True, text=True, encoding="utf-8",
-                       errors="replace", timeout=900)
-    if r.returncode not in (0, 1):
+    try:
+        r = subprocess.run(["node", str(TU / "kadry.cjs"), str(plik)], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=900)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise Blad(f"kadry.cjs: {e}") from None
+    try:
+        wyniki = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode in (0, 1) else None
+    except (ValueError, IndexError):                    # Node bez paczki też kończy się kodem 1, ale bez wyniku
+        wyniki = None
+    if wyniki is None:
         raise Blad(f"kadry.cjs: {(r.stdout + r.stderr).strip()[-1200:]}")
-    wyniki = json.loads(r.stdout.strip().splitlines()[-1])
     zle = [w for w in wyniki if not w["ok"]]
     if zle:
         raise Blad(f"kadry.cjs: złe wymiary albo alfa: {zle}")
     return wyniki
+
+
+def _nowe(robocze: Path) -> Path:
+    """Pusty katalog, w którym powstaje nowy zestaw obrazów, zanim zastąpi gotowy."""
+    nowe = robocze / "nowe"
+    if nowe.exists():
+        shutil.rmtree(nowe)
+    nowe.mkdir(parents=True)
+    return nowe
+
+
+def _podmien(nowe: Path, cel: Path) -> None:
+    """Udany zestaw (katalog albo plik) na miejsce gotowego. Poprzedni odchodzi na bok i wraca, gdy podmiana padnie."""
+    stare = nowe.with_name(nowe.name + ".stare")
+    cel.parent.mkdir(parents=True, exist_ok=True)
+    with bez_przerwan():
+        if cel.exists():
+            os.replace(cel, stare)
+        try:
+            os.replace(nowe, cel)
+        except OSError:
+            if stare.exists():
+                os.replace(stare, cel)
+            raise
+        if stare.is_dir():
+            shutil.rmtree(stare)
+        else:
+            stare.unlink(missing_ok=True)
 
 
 def grafiki(kat: Path) -> dict:
@@ -271,12 +308,15 @@ def grafiki(kat: Path) -> dict:
         raise Blad("brak assets/icon.png: najpierw `aplikacja.py ustaw`")
     obr = kat / "out" / "sklep" / "google" / "pl-PL" / "images"
     robocze = kat / "out" / "sklep" / ".robocze"
-    robocze.mkdir(parents=True, exist_ok=True)
+    nowe = _nowe(robocze)
     kolory = aplikacja.paleta(app.get("kolory", {}).get("glowny", "#2F5BEA"))["jasny"]
     (robocze / "promo.html").write_text(html_promo(app, ikona, kolory), encoding="utf-8")
-    wyniki = _kadry_cjs([{"ikona": str(ikona), "out": str(obr / "icon.png"), "rozmiar": 512},
-                         {"html": str(robocze / "promo.html"), "out": str(obr / "featureGraphic.png"), "w": 1024, "h": 500}], robocze)
-    return {"pliki": [Path(w["out"]).relative_to(kat).as_posix() for w in wyniki]}
+    _kadry_cjs([{"ikona": str(ikona), "out": str(nowe / "icon.png"), "rozmiar": 512},
+                {"html": str(robocze / "promo.html"), "out": str(nowe / "featureGraphic.png"), "w": 1024, "h": 500}], robocze)
+    pliki = [obr / "icon.png", obr / "featureGraphic.png"]
+    for p in pliki:
+        _podmien(nowe / p.name, p)
+    return {"pliki": [p.relative_to(kat).as_posix() for p in pliki]}
 
 
 # ------------------------------------------------------------------ ekrany ze źródeł
@@ -292,6 +332,8 @@ def ekrany_web(kat: Path, trasy: list[str], urzadzenia: list[str], motyw: str) -
     m = re.search(r'src="(/[^"/]+)/_expo/', (dist / "index.html").read_text(encoding="utf-8", errors="replace"))
     prefiks = m.group(1) if m else ""
     surowe = kat / "out" / "sklep" / ".robocze" / "surowe"
+    if surowe.exists():
+        shutil.rmtree(surowe)                         # ekrany i raport poprzedniego przebiegu nie udają nowych
     srv, port = aplikacja.serwer_spa(dist, prefiks)
     try:
         r = subprocess.run(["node", str(TU / "zrzuty.cjs"), f"http://127.0.0.1:{port}{prefiks}", str(surowe), "--trasy",
@@ -299,7 +341,7 @@ def ekrany_web(kat: Path, trasy: list[str], urzadzenia: list[str], motyw: str) -
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
     finally:
         srv.shutdown()
-    if r.returncode not in (0, 1):
+    if r.returncode not in (0, 1) or not (surowe / "zrzuty.json").exists():
         raise Blad(f"zrzuty.cjs: {(r.stdout + r.stderr).strip()[-1200:]}")
     raport = json.loads((surowe / "zrzuty.json").read_text(encoding="utf-8"))
     puste = [w["trasa"] for w in raport["wyniki"] if w.get("pusty") or (w.get("status") or 200) >= 400]
@@ -350,6 +392,10 @@ def ekrany_android(kat: Path, trasy: list[str]) -> dict[str, Path]:
         blad = Blad(f"telefon testowy (adb): {e}")
     except Blad as e:
         blad = e
+    except KeyboardInterrupt:
+        if nie := zm.przywroc():
+            print(ur._komunikat_zmian(nie), file=sys.stderr)
+        raise
     finally:
         nie = zm.przywroc()
     if nie:
@@ -399,21 +445,22 @@ def zrzuty(kat: Path, zrodlo: str = "web", scenariusz: Path | None = None) -> di
     kolory = aplikacja.paleta(app.get("kolory", {}).get("glowny", "#2F5BEA"))["jasny"]
     sklep = kat / "out" / "sklep"
     robocze = sklep / ".robocze"
+    nowe = _nowe(robocze)                             # kadry powstają obok gotowych
     zadania = []
     for cel in cele:
-        katalog = sklep / CELE[cel][0]
-        if katalog.exists():
-            shutil.rmtree(katalog)                    # dokładnie te kadry, bez starych plików w zestawie
         for i, (k, t) in enumerate(zip(kadry, trasy), 1):
             obraz = ekrany[f"{zrodla[cel]}:{t}"]
             h = robocze / f"{cel}-{i:02d}.html"
             h.write_text(html_kadru(cel, obraz, str(k.get("naglowek") or ""), str(k.get("podtytul") or ""), kolory,
                                     pasek=zrodlo == "web"), encoding="utf-8")
-            zadania.append({"html": str(h), "out": str(katalog / f"{i:02d}.png"), "w": CELE[cel][1], "h": CELE[cel][2]})
-    wyniki = _kadry_cjs(zadania, robocze)
+            zadania.append({"html": str(h), "out": str(nowe / cel / f"{i:02d}.png"), "w": CELE[cel][1], "h": CELE[cel][2]})
+    _kadry_cjs(zadania, robocze)
+    for cel in cele:
+        _podmien(nowe / cel, sklep / CELE[cel][0])    # cały katalog: dokładnie te kadry, bez starych plików w zestawie
     meta = {"zrodlo": zrodlo, "motyw": motyw, "kadry": [{"trasa": t, "naglowek": k.get("naglowek"), "podtytul": k.get("podtytul")}
                                                         for k, t in zip(kadry, trasy)],
-            "cele": {c: CELE[c][0] for c in cele}, "pliki": [Path(w["out"]).relative_to(kat).as_posix() for w in wyniki],
+            "cele": {c: CELE[c][0] for c in cele},
+            "pliki": [f"out/sklep/{CELE[c][0]}/{i:02d}.png" for c in cele for i in range(1, len(kadry) + 1)],
             "uwaga": "źródło web to przybliżenie do szkicu karty; do wysłania przechwyć z buildu (android / ios)" if zrodlo == "web" else ""}
     ml.zapisz(sklep / "zrzuty.json", json.dumps(meta, ensure_ascii=False, indent=2))
     return meta
@@ -475,15 +522,19 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     kat = Path(a.app).resolve()
     try:
-        if a.cmd == "szkic":
-            r = szkic(kat, a.nadpisz)
-        elif a.cmd == "grafiki":
-            r = grafiki(kat)
-        else:
-            r = zrzuty(kat, a.zrodlo, Path(a.scenariusz) if a.scenariusz else None)
+        with przerwania():
+            if a.cmd == "szkic":
+                r = szkic(kat, a.nadpisz)
+            elif a.cmd == "grafiki":
+                r = grafiki(kat)
+            else:
+                r = zrzuty(kat, a.zrodlo, Path(a.scenariusz) if a.scenariusz else None)
     except Blad as e:
         print(f"✗ {e}", file=sys.stderr)
         return 2 if "brak jarvo.app.json" in str(e) else 1
+    except KeyboardInterrupt:
+        print("\nPrzerwane: gotowe kadry i grafiki zostają bez zmian.", file=sys.stderr)
+        return 130
     if a.cmd != "szkic":
         r["galeria"] = galeria(kat).relative_to(kat).as_posix()
     print(json.dumps(r, ensure_ascii=False, indent=2))

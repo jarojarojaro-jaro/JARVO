@@ -12,6 +12,7 @@
 
 Plan leży w `out/lista-wyboru.json` katalogu pracy (`--plik` zmienia). `start` zapisuje każdą kategorię i każde źródło
 z zamówienia; `dodaj` liczy model jeden raz na sklep (kolor i rozmiar to warianty tej samej pozycji, nie nowe pozycje).
+Ten sam model dodany jeszcze raz z innym składem dostaje nowy skład, a `--widziane` starego składu już się nie liczy.
 Sklepy jednej grupy właścicielskiej (GRUPY: LPP, Inditex, H&M) liczą się jako jeden sklep. `sprawdz` wymaga: liczby
 różnych modeli z zamówienia, każdej kategorii, każdego źródła nazwanego w zamówieniu (albo pominięcia z powodem),
 co najmniej `--min-zrodel` sklepów albo grup (z „inne” w źródłach co najmniej PODLOGA_INNE), jednej grupy najwyżej na
@@ -311,7 +312,7 @@ def _dodaj_jedna(plan: dict, poz: dict) -> str:
     km = klucz_modelu(model, kolor)
     if not km:
         raise Blad(f"--model {model!r} to sam kolor albo rozmiar; podaj nazwę modelu")
-    ks = klucz_sklepu(sklep)
+    ks, nowy_sklad = klucz_sklepu(sklep), str(poz["sklad"]).strip()
     for i, p in enumerate(plan["pozycje"], 1):
         if klucz_sklepu(p["sklep"]) == ks and klucz_modelu(p["model"], " ".join(p["kolory"])) == km:
             nowe = []
@@ -320,13 +321,17 @@ def _dodaj_jedna(plan: dict, poz: dict) -> str:
                 nowe.append(f"kolor {kolor}")
             if link not in p["linki"]:
                 p["linki"].append(link)
+            if nowy_sklad != p["sklad"]:
+                p["sklad"] = nowy_sklad
+                nowe.append(f"skład {nowy_sklad}")
+                p["widziane"] = False                    # potwierdzenie z przeglądarki dotyczyło poprzedniego składu
             p["widziane"] = bool(p.get("widziane") or poz.get("widziane"))
             co = ", ".join(nowe) if nowe else "nic nowego"
             return f"Ten sam model co pozycja #{i} ({p['sklep']}: {p['model']}): dopisane {co}. Pozycji dalej {len(plan['pozycje'])}."
         if link in p["linki"]:
             raise Blad(f"link {link} ma już pozycja #{i} ({p['sklep']}: {p['model']}); jeden link to jeden model")
     plan["pozycje"].append({"kategoria": kategoria, "sklep": sklep, "model": model, "link": link, "linki": [link],
-                            "cena": str(poz["cena"]).strip(), "sklad": str(poz["sklad"]).strip(),
+                            "cena": str(poz["cena"]).strip(), "sklad": nowy_sklad,
                             "rozmiar": str(poz["rozmiar"]).strip(), "kolory": [kolor] if kolor else [],
                             "widziane": bool(poz.get("widziane"))})
     n = len(plan["pozycje"])

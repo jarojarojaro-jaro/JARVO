@@ -7,12 +7,15 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
 
-from conftest import load_script
+from conftest import REPO, load_script
 
 pytestmark = pytest.mark.skipif(os.name == "nt" or not shutil.which("rsync") or not shutil.which("git"),
                                 reason="potrzebne rsync i git (Linux albo macOS)")
@@ -294,6 +297,102 @@ def test_podglad_bez_metadanych(strona, capsys, monkeypatch):
     kod, wynik = uruchom(s, "podglad", str(s["repo"]), "--robocze", capsys=capsys)
     assert kod == 0 and (baza / "aktualny" / "index.html").read_text() == "robocze\n"
     assert not (baza / DOMENA / "api").exists()
+
+
+def dziennik(s) -> list[dict]:
+    p = s["tmp"] / "stan" / "wgrywanie.jsonl"
+    return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()] if p.is_file() else []
+
+
+def test_udane_wgranie_mimo_dziennika_i_zamkniecia_polaczenia(strona, capsys):
+    """Strona stoi na serwerze i ma zgodne sumy: ani wpis, którego nie da się zapisać, ani ssh, które nie zamknęło się
+    w limicie, nie robią z tego błędu."""
+    s = strona
+    (s["tmp"] / "stan" / "wgrywanie.jsonl").mkdir(parents=True)               # katalog w miejscu dziennika
+
+    class Spoznione(PolaczenieLokalne):
+        def zamknij(self):
+            raise subprocess.TimeoutExpired(["ssh", "-O", "exit"], 30)
+
+    s["pol"] = Spoznione(s["dom"])
+    kod = w.main(["--json", "wgraj", str(s["repo"]), "--odcisk", g(s["repo"], "rev-parse", "HEAD^{tree}")], pol=s["pol"])
+    wy = capsys.readouterr()
+    raport = json.loads(wy.out)
+    assert kod == 0 and raport["wynik"] == "ok" and raport["main"] == "już na main", wy.err
+    assert "blad" not in raport and (s["srv"] / "robots.txt").is_file()
+    assert g(s["origin"], "tag", "--list", raport["tag"]) == raport["tag"]
+    assert "nie zapisałem tego w dzienniku" in wy.err and "nie zamknęło się poprawnie" in wy.err
+
+
+def test_blad_pracy_wygrywa_z_bledem_zamkniecia(strona, capsys):
+    s = strona
+
+    class Zerwane(PolaczenieLokalne):
+        def uruchom(self, skrypt):
+            return subprocess.CompletedProcess([], 255, b"", b"client_loop: send disconnect: Broken pipe")
+
+        def zamknij(self):
+            raise subprocess.TimeoutExpired(["ssh", "-O", "exit"], 30)
+
+    s["pol"] = Zerwane(s["dom"])
+    kod, wynik = uruchom(s, "plan", str(s["repo"]), capsys=capsys)
+    assert kod == 1 and "Broken pipe" in wynik["blad"]
+
+
+def test_nieudane_wgranie_i_cofniecie_w_dzienniku(strona, capsys):
+    s = strona
+    odcisk = g(s["repo"], "rev-parse", "HEAD^{tree}")
+    assert uruchom(s, "wgraj", str(s["repo"]), "--odcisk", "", capsys=capsys)[0] == 1        # pusta zgoda
+    (s["dom"] / "kopie-stron").write_text("plik w miejscu katalogu kopii")
+    assert uruchom(s, "wgraj", str(s["repo"]), "--odcisk", odcisk, capsys=capsys)[0] == 1
+    assert uruchom(s, "cofnij", str(s["repo"]), "--do", "nie-ma", "--odcisk", odcisk, capsys=capsys)[0] == 1
+    pusty, kopia, cofniecie = dziennik(s)
+    assert {x["wynik"] for x in (pusty, kopia, cofniecie)} == {"blad"}
+    assert "nie jest odciskiem" in pusty["blad"] and pusty["repo"] == str(s["repo"])
+    assert kopia["domena"] == DOMENA and "Kopia strony na serwerze nie powiodła się" in kopia["blad"]
+    assert "kopia" not in kopia                                          # nie powstała, więc wpis jej nie obiecuje
+    assert cofniecie["cofniecie_do"] == "nie-ma" and "Nie ma tagu" in cofniecie["blad"]
+    assert drzewo(s["srv"])["stary.html"] == "stary\n"
+
+
+# prawdziwe `wgraj.py` z prawdziwym rsync i ssh podmienionym na program, który wykonuje polecenia w katalogu `DOM`
+SSH_LOKALNE = """#!/bin/sh
+case " $* " in *" -fN "*|*" -O exit "*) exit 0;; esac
+while [ "$1" != seohost ]; do shift; done
+shift
+cd "$DOM" || exit 9
+case "$*" in *"rsync --server"*) touch "$DOM/rsync-ruszyl"; sleep "$SPOWOLNIJ";; esac
+exec sh -c "$*"
+"""
+
+
+@pytest.mark.parametrize("sygnal", ["SIGTERM", "SIGINT", "SIGHUP", "nohup"])
+def test_przerwane_wgranie_zostaje_w_dzienniku(strona, sygnal):
+    s = strona
+    ssh = s["tmp"] / "bin" / "ssh"
+    ssh.parent.mkdir()
+    ssh.write_text(SSH_LOKALNE)
+    ssh.chmod(0o755)
+    env = {**os.environ, "PATH": f"{ssh.parent}{os.pathsep}{os.environ['PATH']}", "DOM": str(s["dom"]),
+           "SPOWOLNIJ": "1" if sygnal == "nohup" else "30"}
+    nohup = (lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN)) if sygnal == "nohup" else None
+    p = subprocess.Popen([sys.executable, str(REPO / "profiles/jarvo/scripts/wgraj.py"), "--json", "wgraj", str(s["repo"]),
+                          "--odcisk", g(s["repo"], "rev-parse", "HEAD^{tree}")], env=env, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, preexec_fn=nohup)
+    koniec = time.monotonic() + 20
+    while not (s["dom"] / "rsync-ruszyl").exists():
+        assert time.monotonic() < koniec and p.poll() is None, p.communicate()
+        time.sleep(0.02)
+    p.send_signal(signal.SIGHUP if sygnal == "nohup" else getattr(signal, sygnal))
+    out, err = p.communicate(timeout=20)
+    wpis = dziennik(s)[-1]
+    if sygnal == "nohup":                                                # zamknięty terminal nie przerywa pracy w tle
+        assert p.returncode == 0 and wpis["wynik"] == "ok", err
+        return
+    assert p.returncode == 130 and json.loads(out) == {"blad": "przerwane"} and "Przerwane" in err
+    assert wpis["wynik"] == "blad" and wpis["blad"] == "przerwane" and wpis["domena"] == DOMENA
+    kopia = s["dom"] / wpis["kopia"].removeprefix("~/")
+    assert kopia.is_file()                                               # wpis wskazuje kopię, z której da się wrócić
 
 
 def test_blokada_odmawia_po_czekaniu(strona, capsys):

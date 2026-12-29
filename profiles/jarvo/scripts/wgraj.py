@@ -11,6 +11,9 @@ Zasady hostingu: jedno połączenie SSH na przebieg (ControlMaster, przez nie ka
 (nieudane logowania banują IP dla wszystkich stron), jedno wgrywanie naraz w całej flocie (blokada w katalogu stanu),
 sprawdzanie sumami sha256 przez to samo połączenie, nigdy seriami zapytań HTTP.
 
+Dziennik `<stan>/wgrywanie.jsonl` ma wpis każdego `wgraj` i `cofnij`, także nieudanego i przerwanego (`wynik`: `blad`
+i przyczyna w `blad`). Sam nieudany wpis albo spóźnione zamknięcie połączenia to uwaga, a nie błąd wgrania.
+
     wgraj.py sprawdz <repo> [--wersja REV]           # lokalnie: zbiór plików, odcisk (hash drzewa REV)
     wgraj.py plan <repo> [--wersja REV]              # + jedno połączenie: co dodać, zmienić, usunąć
     wgraj.py wgraj <repo> --odcisk HASH [--wersja REV]
@@ -19,7 +22,7 @@ sprawdzanie sumami sha256 przez to samo połączenie, nigdy seriami zapytań HTT
     wgraj.py z-buildu <repo> --build DIR             # podmiana wpisów `z_buildu` wynikiem builda
     wgraj.py podglad <repo> [--wersja REV | --robocze]
 
-Kody wyjścia: 0 dobrze, 1 odmowa albo błąd, 3 weryfikacja sum nie zgadza się (strona do cofnięcia).
+Kody wyjścia: 0 dobrze, 1 odmowa albo błąd, 3 weryfikacja sum nie zgadza się (strona do cofnięcia), 130 przerwane.
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -59,6 +63,22 @@ class Odmowa(Exception):
 
 def _info(tekst: str) -> None:
     print(tekst, file=sys.stderr, flush=True)
+
+
+@contextlib.contextmanager
+def przerwania():
+    """SIGTERM i SIGHUP przerywają pracę tak samo jak Ctrl+C (KeyboardInterrupt), więc połączenie się zamyka, a wpis
+    w dzienniku powstaje. Sygnał, którego proces nie słucha (`nohup`), zostaje ignorowany."""
+    def przerwij(_nr, _ramka):
+        raise KeyboardInterrupt
+
+    numery = [getattr(signal, n) for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)]
+    stare = {n: signal.signal(n, przerwij) for n in numery if signal.getsignal(n) == signal.SIG_DFL}
+    try:
+        yield
+    finally:
+        for n, poprzedni in stare.items():
+            signal.signal(n, poprzedni)
 
 
 # ---------------------------------------------------------------- wzorce (rsync i gitignore)
@@ -363,24 +383,30 @@ class PolaczenieSSH(Polaczenie):
         self.katalog = tempfile.mkdtemp(prefix="jarvo-ssh-", dir="/tmp" if os.path.isdir("/tmp") else None)
         os.chmod(self.katalog, 0o700)
         self.gniazdo = os.path.join(self.katalog, "s")
-        r = subprocess.run(["ssh", "-o", "ControlMaster=yes", "-o", f"ControlPath={self.gniazdo}",
-                            "-o", "ControlPersist=no", "-o", "ConnectionAttempts=1", "-o", "ConnectTimeout=15",
-                            "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", "-fN", self.host],
-                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=90)
-        if r.returncode:
+        try:
+            r = subprocess.run(["ssh", "-o", "ControlMaster=yes", "-o", f"ControlPath={self.gniazdo}",
+                                "-o", "ControlPersist=no", "-o", "ConnectionAttempts=1", "-o", "ConnectTimeout=15",
+                                "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", "-fN", self.host],
+                               capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=90)
+            blad = "" if r.returncode == 0 else r.stderr.strip() or f"kod {r.returncode}"
+        except subprocess.TimeoutExpired:
+            blad = "brak odpowiedzi po 90 s"
+        if blad:
             shutil.rmtree(self.katalog, ignore_errors=True)
             self.katalog = self.gniazdo = None
             raise Odmowa(f"Nie udało się połączyć z {self.host} (jedna próba, bez ponawiania: kolejne nieudane logowania "
                          f"blokują IP dla wszystkich stron). Sprawdź klucz i ~/.ssh/config, zanim spróbujesz znowu. "
-                         f"ssh: {r.stderr.strip() or f'kod {r.returncode}'}")
+                         f"ssh: {blad}")
 
     def zamknij(self) -> None:
-        if self.gniazdo:
-            subprocess.run(["ssh", "-S", self.gniazdo, "-O", "exit", self.host], capture_output=True,
-                           stdin=subprocess.DEVNULL, timeout=30)
-        if self.katalog:
-            shutil.rmtree(self.katalog, ignore_errors=True)
-        self.katalog = self.gniazdo = None
+        try:
+            if self.gniazdo:
+                subprocess.run(["ssh", "-S", self.gniazdo, "-O", "exit", self.host], capture_output=True,
+                               stdin=subprocess.DEVNULL, timeout=30)
+        finally:
+            if self.katalog:
+                shutil.rmtree(self.katalog, ignore_errors=True)
+            self.katalog = self.gniazdo = None
 
     def uruchom(self, skrypt: str) -> subprocess.CompletedProcess:
         if not self.gniazdo:
@@ -406,11 +432,15 @@ def wymagane_programy(pol: Polaczenie) -> None:
 
 @contextlib.contextmanager
 def polaczenie(pol: Polaczenie):
+    """Otwarte połączenie na czas bloku. Wynik pracy nie zależy od jego zamknięcia: nieudane zamknięcie to uwaga."""
     pol.otworz()
     try:
         yield pol
     finally:
-        pol.zamknij()
+        try:
+            pol.zamknij()
+        except (OSError, subprocess.SubprocessError) as exc:
+            _info(f"Uwaga: połączenie z serwerem nie zamknęło się poprawnie: {exc}")
 
 
 SUMA = 'if command -v sha256sum >/dev/null 2>&1; then S="sha256sum --"; else S="shasum -a 256 --"; fi'
@@ -560,8 +590,9 @@ def _przewin_main(repo: Path, rev: str) -> str:
     return stan
 
 
-def wdroz(repo: Path, rev: str, odcisk: str, pol: Polaczenie, czekaj: float) -> tuple[dict, int]:
-    """Wgranie REV: blokada → sprawdz → połączenie → kopia → rsync → weryfikacja sum → tag i main. (raport, kod)."""
+def wdroz(repo: Path, rev: str, odcisk: str, pol: Polaczenie, czekaj: float, raport: dict) -> int:
+    """Wgranie REV: blokada → sprawdz → połączenie → kopia → rsync → weryfikacja sum → tag i main. Zwraca kod, a do
+    `raport` dopisuje po kolei to, co już wiadomo: po błędzie w połowie dziennik wie, dokąd wgranie doszło."""
     start = time.monotonic()
     repo = Path(repo).resolve()
     commit = _rev(repo, rev)
@@ -580,8 +611,7 @@ def wdroz(repo: Path, rev: str, odcisk: str, pol: Polaczenie, czekaj: float) -> 
             znacznik = time.strftime("%Y%m%d-%H%M%S")
         kopia = f"{znacznik}.tar.gz"
         kat, kopie_kat = konf["katalog_na_serwerze"], f"kopie-stron/{konf['domena']}"
-        raport = {"domena": konf["domena"], "rev": commit, "odcisk": odcisk, "serwer": pol.opis(),
-                  "kopia": f"~/{kopie_kat}/{kopia}"}
+        raport.update(domena=konf["domena"], rev=commit, serwer=pol.opis())
         with tempfile.TemporaryDirectory(prefix="jarvo-wgraj-") as tmp:
             eksport = Path(tmp) / "public_html"
             eksport.mkdir()
@@ -591,11 +621,12 @@ def wdroz(repo: Path, rev: str, odcisk: str, pol: Polaczenie, czekaj: float) -> 
                 raport["liczby"] = {"pliki": len(stan["pliki"]), "dodane": len(przed["dodane"]),
                                     "zmienione": len(przed["zmienione"]), "usuniete": len(przed["usuniete"]),
                                     "bez_zmian": przed["bez_zmian"]}
-                _info(f"Kopia na serwerze: {raport['kopia']}")
+                _info(f"Kopia na serwerze: ~/{kopie_kat}/{kopia}")
                 r = pol.uruchom(_skrypt_kopii(kat, kopie_kat, kopia, konf["kopie_na_serwerze"]))
                 if r.returncode:
                     raise Odmowa(f"Kopia strony na serwerze nie powiodła się; nic nie wgrałem. "
                                  f"{r.stderr.decode('utf-8', 'replace').strip()}")
+                raport["kopia"] = f"~/{kopie_kat}/{kopia}"
                 raport["usuniete_kopie"] = [x for x in r.stdout.decode().split() if KOPIA.fullmatch(x)]
                 _info(f"Wgrywanie {len(stan['pliki'])} plików na {pol.opis()}:{kat}")
                 filtry = [f"--filter=- {w}" for w in [*METADANE, *konf["chronione"]]]
@@ -608,14 +639,16 @@ def wdroz(repo: Path, rev: str, odcisk: str, pol: Polaczenie, czekaj: float) -> 
         raport["czas_s"] = round(time.monotonic() - start, 1)
         if r.returncode or roznice or po["usuniete"]:
             tag = _ostatni_tag(repo)
-            raport.update(wynik="blad", rsync_blad=r.stderr.strip()[-2000:], niezgodne=roznice, nadmiarowe=po["usuniete"],
+            blad = (f"Weryfikacja nie przeszła: {len(roznice)} niezgodnych, {len(po['usuniete'])} nadmiarowych "
+                    f"plików, rsync kod {r.returncode}")
+            raport.update(wynik="blad", blad=blad, rsync_blad=r.stderr.strip()[-2000:], niezgodne=roznice,
+                          nadmiarowe=po["usuniete"],
                           cofnij=(f"wgraj.py cofnij {shlex.quote(str(repo))} --do {tag} --odcisk "
                                   f"{odcisk_wersji(repo, tag)}") if tag else None)
-            _info(f"Weryfikacja nie przeszła: {len(roznice)} niezgodnych, {len(po['usuniete'])} nadmiarowych "
-                  f"plików, rsync kod {r.returncode}. Nie taguję. Kopia sprzed wgrania: {raport['kopia']}.")
+            _info(f"{blad}. Nie taguję. Kopia sprzed wgrania: {raport['kopia']}.")
             if raport["cofnij"]:
                 _info(f"Cofnięcie: {raport['cofnij']}")
-            return raport, KOD_WERYFIKACJI
+            return KOD_WERYFIKACJI
         tag = f"wgranie-{znacznik}"
         raport.update(wynik="ok", tag=tag)
         try:
@@ -625,8 +658,8 @@ def wdroz(repo: Path, rev: str, odcisk: str, pol: Polaczenie, czekaj: float) -> 
         except Odmowa as exc:
             raport["blad_git"] = str(exc)
             _info(f"Strona wgrana i sprawdzona, ale git się nie domknął: {exc}")
-            return raport, 1
-        return raport, 0
+            return 1
+        return 0
 
 
 def _skrypt_kopii(kat: str, kopie_kat: str, nazwa: str, zostaw: int) -> str:
@@ -644,14 +677,41 @@ def _zapisz_dziennik(raport: dict) -> None:
         f.write(json.dumps({"czas": time.strftime("%Y-%m-%dT%H:%M:%S%z"), **raport}, ensure_ascii=False) + "\n")
 
 
+@contextlib.contextmanager
+def _w_dzienniku(raport: dict):
+    """Wpis w dzienniku po każdym zakończeniu bloku, także po odmowie, zerwanym połączeniu i przerwaniu. Sam brak
+    wpisu nie zmienia wyniku: po udanym wgraniu strona już stoi na serwerze."""
+    try:
+        yield
+    except BaseException as exc:
+        # wynik „ok” zostaje: strona jest wgrana i sprawdzona, a przerwało się dopiero domykanie gita
+        raport["blad"] = str(exc) or ("przerwane" if isinstance(exc, KeyboardInterrupt) else type(exc).__name__)
+        raport.setdefault("wynik", "blad")
+        raise
+    finally:
+        try:
+            _zapisz_dziennik(raport)
+        except OSError as exc:
+            _info(f"Uwaga: nie zapisałem tego w dzienniku wgrywania: {exc}")
+
+
 def cmd_wgraj(a, pol) -> tuple[dict, int]:
-    raport, kod = wdroz(Path(a.repo), a.wersja, a.odcisk, pol, a.czekaj)
-    _zapisz_dziennik(raport)
+    raport = {"repo": str(Path(a.repo).resolve()), "odcisk": a.odcisk}
+    with _w_dzienniku(raport):
+        kod = wdroz(Path(a.repo), a.wersja, a.odcisk, pol, a.czekaj, raport)
     return raport, kod
 
 
 def cmd_cofnij(a, pol) -> tuple[dict, int]:
     repo = Path(a.repo).resolve()
+    raport = {"repo": str(repo), "odcisk": a.odcisk, "cofniecie_do": a.do}
+    with _w_dzienniku(raport):
+        kod = wdroz(repo, _wersja_cofniecia(a, repo), a.odcisk, pol, a.czekaj, raport)
+    return raport, kod
+
+
+def _wersja_cofniecia(a, repo: Path) -> str:
+    """Commit z drzewem tagu `--do` na szczycie main (nowy albo obecny main, gdy ma już to drzewo)."""
     tag = git(repo, "rev-parse", "--verify", "--quiet", f"refs/tags/{a.do}", tekst=False, sprawdz=False)
     if tag.returncode:
         raise Odmowa(f"Nie ma tagu {a.do!r}")
@@ -665,15 +725,11 @@ def cmd_cofnij(a, pol) -> tuple[dict, int]:
     if not main:
         raise Odmowa("Brak origin/main; cofnięcie tworzy commit na main")
     if odcisk_wersji(repo, main) == drzewo:
-        rev = main
         _info(f"main ma już drzewo {a.do}; wgrywam main ponownie")
-    else:
-        rev = git(repo, "commit-tree", drzewo, "-p", main, "-m", f"Cofnięcie do {a.do}").strip()
-        _info(f"Commit cofnięcia {rev[:12]} (drzewo {a.do}) na main")
-    raport, kod = wdroz(repo, rev, a.odcisk, pol, a.czekaj)
-    raport["cofniecie_do"] = a.do
-    _zapisz_dziennik(raport)
-    return raport, kod
+        return main
+    rev = git(repo, "commit-tree", drzewo, "-p", main, "-m", f"Cofnięcie do {a.do}").strip()
+    _info(f"Commit cofnięcia {rev[:12]} (drzewo {a.do}) na main")
+    return rev
 
 
 def cmd_kopie(a, pol) -> dict:
@@ -822,12 +878,20 @@ def main(argv: list[str] | None = None, pol: Polaczenie | None = None) -> int:
     a = parser().parse_args(argv)
     pol = pol or PolaczenieSSH(a.host)
     try:
-        wynik = POLECENIA[a.polecenie](a, pol)
+        with przerwania():
+            wynik = POLECENIA[a.polecenie](a, pol)
     except Odmowa as exc:
         if a.json:
             print(json.dumps({"blad": str(exc)}, ensure_ascii=False))
         _info(f"Odmowa: {exc}")
         return 1
+    except KeyboardInterrupt:
+        if a.json:
+            print(json.dumps({"blad": "przerwane"}, ensure_ascii=False))
+        _info("Przerwane." + (" Strona na serwerze może być w połowie wgrana: sprawdź `wgraj.py plan`, a kopię sprzed "
+                              "wgrania ma dziennik (`kopia`) i `wgraj.py kopie`."
+                              if a.polecenie in ("wgraj", "cofnij") else ""))
+        return 130
     wynik, kod = wynik if isinstance(wynik, tuple) else (wynik, 0)
     if a.json or a.polecenie in ("wgraj", "cofnij"):
         print(json.dumps(wynik, ensure_ascii=False, indent=None if a.json else 2))

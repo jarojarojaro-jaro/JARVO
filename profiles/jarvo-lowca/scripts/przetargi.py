@@ -33,6 +33,7 @@ BZP = "https://ezamowienia.gov.pl/mo-board/api/v1/notice"
 BZP_LINK = "https://ezamowienia.gov.pl/mo-client-board/bzp/notice-details/id/{}"
 TED = "https://api.ted.europa.eu/v3/notices/search"
 MAX_BZP = 500
+STRON_TED, NA_STRONIE_TED = 8, 250          # więcej ogłoszeń = uwaga z radą, żeby zawęzić okres albo CPV
 CZAS_S = 240.0                 # cały przebieg BZP: terminal agenta przerywa polecenie po 420 s
 PAUZA_FRAZY_S = 3.0            # zapytanie z frazą zwraca kilka ogłoszeń, nie kilka MB; szybciej niż co 3 s BZP odpowiada 403
 
@@ -104,8 +105,12 @@ def bzp(od: str, do: str, cpv: list[str], woj: list[str], wyniki: bool, szukaj: 
                 q += f"&OrganizationProvince={kod_woj}"
             if fraza:
                 q += f"&OrderObject={urllib.parse.quote(fraza)}"
-            return ll.json_z(q, pamiec_h=6, max_mb=60, timeout=90,       # pełny HTML ogłoszeń: kilka MB na dzień
-                             pauza=PAUZA_FRAZY_S if fraza else None) or []
+            try:
+                return ll.json_z(q, poprawna=lambda d: isinstance(d, list), pamiec_h=6, max_mb=60, timeout=90,
+                                 pauza=PAUZA_FRAZY_S if fraza else None)    # pełny HTML ogłoszeń: kilka MB na dzień
+            except ConnectionError as e:                                 # awaria to nie „nic nie ogłoszono” ([])
+                raise ConnectionError(f"BZP nie oddało listy ogłoszeń z {dzien}: {e}. Uruchom ponownie: pobrane dni "
+                                      "są w pamięci") from e
 
         lista = []
         for kod_woj in [ll.WOJ_KOD.get(w, w) for w in woj] or [None]:
@@ -135,23 +140,30 @@ def bzp(od: str, do: str, cpv: list[str], woj: list[str], wyniki: bool, szukaj: 
     return out, uwagi
 
 
-def ted(od: str, do: str, cpv: list[str], kraj: str) -> list[dict]:
+def ted(od: str, do: str, cpv: list[str], kraj: str) -> tuple[list[dict], list[str]]:
+    """Sygnały z TED i uwagi. Ogłoszeń jest więcej, niż pobieramy (STRON_TED × NA_STRONIE_TED) = uwaga, nie cisza."""
     warunki = [f"buyer-country={kraj}", f"publication-date>={od.replace('-', '')}", f"publication-date<={do.replace('-', '')}"]
     if cpv:
         warunki.append("(" + " OR ".join(f"classification-cpv={p.ljust(8, '0')}" for p in cpv) + ")")
-    import json
-    notices = []
-    for strona in range(1, 9):                                    # do 2000 ogłoszeń; więcej = zawęź CPV albo okres
-        zapytanie = {"query": " AND ".join(warunki), "limit": 250, "page": strona,
+    notices, wszystkich = [], None
+    for strona in range(1, STRON_TED + 1):
+        zapytanie = {"query": " AND ".join(warunki), "limit": NA_STRONIE_TED, "page": strona,
                      "fields": ["publication-number", "notice-title", "buyer-name", "publication-date", "classification-cpv",
                                 "notice-type", "deadline-receipt-tender-date-lot", "links"]}
-        kod, tresc = ll.http(TED, metoda="POST", dane=zapytanie, pamiec_h=6)
-        if kod != 200:
-            raise ConnectionError(f"TED {kod}: {tresc[:200]}")
-        partia = json.loads(tresc).get("notices", [])
+        odp = ll.json_z(TED, metoda="POST", dane=zapytanie, pamiec_h=6,      # timedOut: TED oddał tylko część wyników
+                        poprawna=lambda d: isinstance(d, dict) and isinstance(d.get("notices"), list) and not d.get("timedOut"))
+        partia = odp["notices"]
+        wszystkich = odp.get("totalNoticeCount", wszystkich)
         notices += partia
-        if len(partia) < 250:
+        if len(partia) < NA_STRONIE_TED:
             break
+    uwagi = []
+    rada = "zawęź okres (--od, --do) albo branżę (--cpv)"
+    if isinstance(wszystkich, int):
+        if wszystkich > len(notices):
+            uwagi.append(f"TED ma {wszystkich} ogłoszeń, a pobrane są {len(notices)}: {rada}")
+    elif len(notices) >= STRON_TED * NA_STRONIE_TED:
+        uwagi.append(f"pełne {len(notices)} ogłoszeń z TED, dalszych nie pobrano: {rada}")
     out = []
     for n in notices:
         tytul = n.get("notice-title") or {}
@@ -164,7 +176,7 @@ def ted(od: str, do: str, cpv: list[str], kraj: str) -> list[dict]:
                     "firma": {"nazwa": kup, "nip": None}, "kontakty": [],
                     "szczegoly": {"numer": nr, "cpv": n.get("classification-cpv"), "rodzaj": n.get("notice-type"),
                                   "termin_ofert": (n.get("deadline-receipt-tender-date-lot") or [None])[0]}})
-    return out
+    return out, uwagi
 
 
 def sprawdz(zrodlo: str) -> str:
@@ -220,10 +232,13 @@ def main(argv: list[str] | None = None) -> int:
             woj = [w.strip().upper() for w in (a.woj or "").split(",") if w.strip()]
             wiersze, uwagi = bzp(a.od, a.do, cpv, woj, a.wyniki, a.szukaj, w_tresci=a.w_tresci, czas_s=a.czas)
         else:
-            wiersze, uwagi = ted(a.od, a.do, cpv, a.kraj), []
+            wiersze, uwagi = ted(a.od, a.do, cpv, a.kraj)
     except ll.Blokada as e:
         print(f"✗ blokada: {e}", file=sys.stderr)
         return 3
+    except ConnectionError as e:                             # nic nie zapisujemy: niepełna lista udawałaby pełną
+        print(f"✗ {a.cmd} {a.od}–{a.do}: {e} ({ll.podsumowanie()})", file=sys.stderr)
+        return 1
     ll.zapisz_jsonl(wiersze, a.o)
     for u in uwagi:
         print(f"! {u}", file=sys.stderr)

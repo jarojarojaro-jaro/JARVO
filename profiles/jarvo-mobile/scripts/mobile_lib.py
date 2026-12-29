@@ -7,12 +7,15 @@ zgłasza ją i nie próbuje innej drogi (kontrakt zlecenia, pkt 16).
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import hashlib
 import json
 import os
 import re
 import shutil
+import signal
+import subprocess
 import threading
 import time
 import urllib.error
@@ -58,6 +61,29 @@ def bez_wsadu(argv: list[str]) -> list[str]:
 def polecenie(argv: list[str]) -> list[str]:
     """argv do subprocess: program z PATH (program()) i straż plików wsadowych (bez_wsadu())."""
     return bez_wsadu([program(argv[0]), *argv[1:]])
+
+
+def uruchom(argv: list[str], cwd: Path, env: dict, timeout: int) -> subprocess.CompletedProcess:
+    """Polecenie z wyjściem jako tekst. Przerwane (limit czasu, Ctrl+C) kończy się razem z potomkami: npm i npx
+    uruchamiają Node jako dziecko, które inaczej dalej pisałoby w katalogu aplikacji albo wysyłało do sklepu."""
+    osobno = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+    argv = polecenie(argv)
+    with subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                          encoding="utf-8", errors="replace", **osobno) as p:
+        try:
+            out, err = p.communicate(timeout=timeout)
+        except BaseException:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
+            else:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(p.pid, signal.SIGKILL)
+                    p.wait()
+                    for _ in range(100):                      # dopóki żyje potomek, sprzątanie by się z nim ścigało
+                        os.killpg(p.pid, 0)
+                        time.sleep(0.02)
+            raise
+    return subprocess.CompletedProcess(argv, p.returncode, out, err)
 
 
 def czytaj_json(p: Path) -> dict:
@@ -164,7 +190,10 @@ def pobierz(url: str, pamiec_h: float = 6.0, timeout: int = 25, max_mb: int = 4,
         raise ConnectionError(f"{url}: odpowiedź większa niż {max_mb} MB")
     typ = {k.lower(): v for k, v in h.items()}.get("content-type", "")
     m = re.search(r"charset=([\w-]+)", typ)
-    tresc = surowe.decode(m.group(1) if m else "utf-8", "replace")
+    try:
+        tresc = surowe.decode(m.group(1) if m else "utf-8", "replace")
+    except LookupError:                                       # strona podaje kodowanie, którego nie ma
+        tresc = surowe.decode("utf-8", "replace")
     if kod in (403, 429) or (tresc[:1].strip() in ("<", "") and any(o in tresc[:6000] for o in OZNAKI_BLOKADY)):
         LICZNIK["bledy"] += 1
         raise Blokada(f"{urllib.parse.urlsplit(teraz).netloc} odmówił ({kod}); nie obchodzimy ochrony, zgłoś blokadę")

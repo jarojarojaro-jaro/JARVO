@@ -140,6 +140,7 @@ def wrogie_web(app: Path, trasy: list[str]) -> dict:
     prefiks = m.group(1) if m else ""
     srv, port = aplikacja.serwer_spa(dist, prefiks)
     out = app / "out" / "jakosc" / "wrogie"
+    (out / "wrogie.json").unlink(missing_ok=True)             # wynik poprzedniej próby nie udaje tej
     try:
         r = subprocess.run(["node", str(Path(__file__).resolve().parent / "wrogie.cjs"), f"http://127.0.0.1:{port}{prefiks}",
                             str(out), "--trasy", ",".join(trasy)], capture_output=True, text=True, encoding="utf-8",

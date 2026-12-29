@@ -467,8 +467,8 @@ obowiązkowo 12 testerów przez 14 dni) → produkcja ze **stopniowym wydaniem**
 2. `build`: EAS Build production, `--no-wait`.
 3. `status`: AAB i IPA do `out/build/` i lista kontrolna na buildach.
 4. `testy`: `eas submit` do TestFlight i na ścieżkę wewnętrzną Google jako szkic.
-5. `karta`: `eas metadata:push` ze `store.config.json`; hasło demo z `JARVO_DEMO_HASLO` jest w pliku tylko na czas
-   wysyłki. Kartę Google właściciel wkleja z `GOOGLE.md`.
+5. `karta`: `eas metadata:push` z kopii `store.config.json` w katalogu tymczasowym; hasło demo z `JARVO_DEMO_HASLO` jest
+   tylko w tej kopii, a pliki aplikacji się nie zmieniają. Kartę Google właściciel wkleja z `GOOGLE.md`.
 6. `recenzja`: lista kliknięć właściciela.
 
 Kroki 2, 4 i 5 to A2. Mają trzy zabezpieczenia:

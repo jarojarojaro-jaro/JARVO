@@ -28,9 +28,10 @@ i przywrócona), swieza-instalacja (dane wyczyszczone; nie dla Expo Go). Wynik: 
 
 Urządzeniem floty bywa prywatny telefon właściciela, więc test zostawia go takim, jakim był:
 - przed każdą zmianą ustawienia skrypt odczytuje obecną wartość i zapisuje ją w dzienniku przywróceń na dysku
-  (`<stan>/android-przywroc.json`), po teście
-  przywraca ją i sprawdza odczytem, także po błędzie adb, przekroczeniu czasu i Ctrl+C. Czego nie przywrócił (telefon
-  odłączony w trakcie), przywraca następne polecenie tego skryptu, `urzadzenie.py przywroc` albo `jarvo android off`;
+  (`<stan>/android-przywroc.json`), a po teście przywraca ją i sprawdza odczytem, także po błędzie adb, przekroczeniu
+  czasu, Ctrl+C i zatrzymaniu programu (SIGTERM, zamknięty terminal); kolejne Ctrl+C w trakcie przywracania czeka na
+  jego koniec. Czego nie przywrócił (telefon odłączony w trakcie, proces zabity), przywraca następne polecenie tego
+  skryptu, `urzadzenie.py przywroc` albo `jarvo android off`;
   `wrogie` nie rusza, dopóki takie zaległości są. Dziennik zna tylko ustawienia z listy (USTAWIENIA), a polecenia
   przywrócenia składa kod, nie plik,
 - wartości, której nie da się odczytać, na telefonie nie zmienia (test `not_run`); na urządzeniu jednorazowym (emulator
@@ -39,18 +40,21 @@ Urządzeniem floty bywa prywatny telefon właściciela, więc test zostawia go t
   właściciel oznaczył jako testowy (`jarvo android on --telefon-testowy`),
 - bez śladów: zrzut hierarchii widoku w /data/local/tmp (usuwany od razu), bufor logów bez `logcat -c` (czytany od
   chwili startu testu i tylko dla testowanej aplikacji; na urządzeniu jednorazowym `logcat -c` jak dotąd).
-Kody: 0 dobrze, 1 któryś test ma status `blad`, 3 nie ma urządzenia, 4 na telefonie zostały ustawienia zmienione przez
-test (lista na stderr i w wrogie.json, `telefon_zmieniony`: powiedz o tym właścicielowi).
+Kody: 0 dobrze, 1 któryś test ma status `blad` albo zrzut się nie udał, 2 złe argumenty (też nieznany test w `--tylko`),
+3 nie ma urządzenia, 4 na telefonie zostały ustawienia zmienione przez test (lista na stderr i w wrogie.json,
+`telefon_zmieniony`: powiedz o tym właścicielowi), 130 przerwane.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import platform
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -64,6 +68,7 @@ CZEKAJ_S = float(os.environ.get("JARVO_ANDROID_CZEKAJ", "6"))
 SCENARIUSZE = ["start", "duza-czcionka", "maly-ekran", "ciemny", "offline", "uprawnienia", "wstecz", "smierc-procesu",
                "swieza-instalacja"]
 AWARIA_RE = re.compile(r"FATAL EXCEPTION|ANR in|has stopped|przestała działać|Process: \S+, PID|ReactNativeJS.*(Error|Exception)", re.I)
+PNG_POCZATEK, PNG_KONIEC = b"\x89PNG\r\n\x1a\n", b"IEND\xaeB`\x82"      # cały obraz PNG ma jedno i drugie
 PLIK_PRZYWROCEN = "android-przywroc.json"
 ZRZUT_UI = "/data/local/tmp/jarvo-ui.xml"             # nie /sdcard: tam plik zostałby w pamięci telefonu właściciela
 CZAS_PRZYWROCENIA = 20                                 # s na jedno polecenie przywrócenia
@@ -78,6 +83,42 @@ class BrakUrzadzenia(Exception):
 
 class TelefonZmieniony(Exception):
     """Na urządzeniu zostały ustawienia zmienione przez test, których nie udało się przywrócić (kod 4)."""
+
+
+# ------------------------------------------------------------------ przerwanie programu
+
+def _sygnaly(*nazwy: str) -> list[int]:
+    return [getattr(signal, n) for n in nazwy if hasattr(signal, n)]
+
+
+@contextlib.contextmanager
+def przerwania():
+    """SIGTERM i SIGHUP przerywają pracę tak samo jak Ctrl+C (KeyboardInterrupt), więc sprzątanie z `finally` dobiega
+    końca. Sygnał, którego proces nie słucha (`nohup`), zostaje ignorowany."""
+    def przerwij(_nr, _ramka):
+        raise KeyboardInterrupt
+
+    stare = {n: signal.signal(n, przerwij) for n in _sygnaly("SIGTERM", "SIGHUP") if signal.getsignal(n) == signal.SIG_DFL}
+    try:
+        yield
+    finally:
+        for n, poprzedni in stare.items():
+            signal.signal(n, poprzedni)
+
+
+@contextlib.contextmanager
+def bez_przerwan():
+    """Ctrl+C, SIGTERM i SIGHUP czekają do końca bloku: przywracanie telefonu nie urywa się w połowie."""
+    czekaja: list[int] = []
+    stare = {n: signal.signal(n, lambda nr, _ramka: czekaja.append(nr)) for n in _sygnaly("SIGINT", "SIGTERM", "SIGHUP")
+             if signal.getsignal(n) != signal.SIG_IGN}
+    try:
+        yield
+    finally:
+        for n, poprzedni in stare.items():
+            signal.signal(n, poprzedni)
+    if czekaja:
+        raise KeyboardInterrupt
 
 
 # ------------------------------------------------------------------ instalacja natywna (jarvo android, docs/NATYWNIE.md U04)
@@ -188,13 +229,16 @@ class Adb:
         self.zalegle: list[str] = []                    # zaległe przywrócenia, których nie udało się wykonać
 
     def run(self, *args: str, timeout: int = 60, binarnie: bool = False):
+        # własna grupa: Ctrl+C w terminalu dostaje ten program, a nie polecenie adb, które właśnie przywraca ustawienie
+        grupa = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
         try:
-            r = subprocess.run([self.adb, "-s", self.serial, *args], capture_output=True, timeout=timeout, env=self.env)
+            r = subprocess.run([self.adb, "-s", self.serial, *args], capture_output=True, timeout=timeout, env=self.env,
+                               **grupa)
         except subprocess.TimeoutExpired:
             raise RuntimeError(f"adb {' '.join(args)[:120]}: brak odpowiedzi po {timeout} s (telefon odłączony?)") from None
         except OSError as e:
             raise RuntimeError(f"adb: nie uruchomię {self.adb} ({e.strerror or e})") from None
-        if r.returncode != 0 and not binarnie:
+        if r.returncode != 0:
             raise RuntimeError(f"adb {' '.join(args)}: {r.stderr.decode(errors='replace').strip()[:300]}")
         return r.stdout if binarnie else r.stdout.decode(errors="replace")
 
@@ -512,10 +556,10 @@ class Zmiany:
         polecenia_przywrocenia(ustawienie, wartosc)      # tylko to, co umiemy przywrócić
         wpis = {"id": uuid.uuid4().hex, "ustawienie": ustawienie, "wartosc": str(wartosc), "sprawdz": bool(sprawdz),
                 "test": self.test, "kiedy": time.strftime("%Y-%m-%dT%H:%M:%S")}
+        self.wpisy.append(wpis)                          # najpierw tu: przerwanie w trakcie zapisu też ma co przywrócić
         dane = _wczytaj_przywrocenia(self.adb.plik_przywrocen)
         dane.setdefault(self.adb.serial or "", []).append(wpis)
         _zapisz_przywrocenia(self.adb.plik_przywrocen, dane)
-        self.wpisy.append(wpis)
         try:
             for p in polecenia:
                 self.adb.sh(p)
@@ -536,9 +580,11 @@ class Zmiany:
         """Opisy ustawień, których nie przywrócił (pusta lista = urządzenie jak przed testem)."""
         if not self.wpisy:
             return []
-        nieudane = przywroc_wpisy(self.adb, self.wpisy)
-        self.wpisy = []
-        return [opis(w) for w in nieudane]
+        with bez_przerwan():
+            nieudane = [opis(w) for w in przywroc_wpisy(self.adb, self.wpisy)]
+            self.wpisy = []
+            self.adb.zalegle += nieudane
+        return nieudane
 
 
 def urzadzenie_testowe(adb: Adb) -> dict:
@@ -637,8 +683,14 @@ def awarie(adb: Adb, pakiet: str | None = None, od: int | None = None) -> list[s
 
 
 def zrzut(adb: Adb, plik: Path) -> Path:
+    """Zrzut ekranu do pliku. Obraz urwany w połowie albo komunikat zamiast obrazu to błąd, a nie plik."""
+    dane = adb.run("exec-out", "screencap", "-p", binarnie=True, timeout=30)
+    if not (dane.startswith(PNG_POCZATEK) and dane.endswith(PNG_KONIEC)):
+        co = f"obraz urwany po {len(dane)} bajtach" if dane.startswith(PNG_POCZATEK) else \
+            dane[:200].decode(errors="replace").strip()[:120] or "pusta odpowiedź"
+        raise RuntimeError(f"zrzut ekranu: telefon nie oddał całego obrazu PNG ({co})")
     plik.parent.mkdir(parents=True, exist_ok=True)
-    plik.write_bytes(adb.run("exec-out", "screencap", "-p", binarnie=True, timeout=30))
+    plik.write_bytes(dane)
     return plik
 
 
@@ -803,13 +855,22 @@ def wrogie(adb: Adb, cel: str, outdir: Path, tylko: list[str] | None = None) -> 
     if cel.startswith(("exp://", "exps://")) and not info["expo_go"]:
         raise BrakUrzadzenia("na urządzeniu nie ma Expo Go (zainstaluj: `npx expo start --android` w katalogu aplikacji)")
     urz = info["telefon"]
-    wyniki = [scenariusz(adb, s, cel, outdir, urz) for s in (tylko or SCENARIUSZE) if s in SCENARIUSZE]
+    wyniki = [scenariusz(adb, s, cel, outdir, urz) for s in tylko or SCENARIUSZE]
     licz = lambda s: sum(1 for w in wyniki if w["status"] == s)  # noqa: E731
     zmienione = [x for w in wyniki for x in w.get("nieprzywrocone", [])]
     raport = {"urzadzenie": info, "cel": cel, "wyniki": wyniki, "telefon_zmieniony": zmienione,
               "podsumowanie": f"android {info['android']}: {licz('ok')} ok, {licz('blad')} błędów, {licz('not_run')} bez pomiaru"}
     (outdir / "wrogie.json").write_text(json.dumps(raport, ensure_ascii=False, indent=2), encoding="utf-8")
     return raport
+
+
+def _testy(wartosc: str) -> list[str]:
+    """Wartość `--tylko`: nazwy testów po przecinku. Literówka to błąd z listą nazw, a nie zero testów i kod 0."""
+    nazwy = [n.strip() for n in wartosc.split(",") if n.strip()]
+    zle = [n for n in nazwy if n not in SCENARIUSZE]
+    if zle or not nazwy:
+        raise argparse.ArgumentTypeError(f"nie ma testu {', '.join(zle) or '(pusta lista)'}; testy: {', '.join(SCENARIUSZE)}")
+    return nazwy
 
 
 def _komunikat_zmian(zmienione: list[str]) -> str:
@@ -832,41 +893,13 @@ def main(argv: list[str] | None = None) -> int:
     w = sub.add_parser("wrogie")
     w.add_argument("cel")
     w.add_argument("outdir")
-    w.add_argument("--tylko")
+    w.add_argument("--tylko", type=_testy, help=f"nazwy po przecinku: {', '.join(SCENARIUSZE)}")
     sub.add_parser("przywroc")
     args = ap.parse_args(argv)
     adb = Adb()
     try:
-        if args.cmd == "status":
-            info = status(adb)
-            print(json.dumps(info, ensure_ascii=False, indent=2) if args.json else
-                  f"✓ {info['serial']}: Android {info['android']} (SDK {info['sdk']}), {info['model']}, {info['ekran']} "
-                  f"@{info['gestosc']} dpi, Expo Go: {'tak' if info['expo_go'] else 'nie'}, {info['telefon']['dlaczego']}")
-            return 4 if adb.zalegle else 0
-        adb.polacz()
-        if args.cmd == "przywroc":
-            if adb.zalegle:
-                print(_komunikat_zmian(adb.zalegle), file=sys.stderr)
-                return 4
-            print("Przywrócone: " + ", ".join(adb.przywrocone_zalegle) if adb.przywrocone_zalegle else
-                  "Nic do przywrócenia: urządzenie ma ustawienia sprzed testów.")
-        elif args.cmd == "zainstaluj":
-            print(adb.run("install", "-r", "-g", args.apk, timeout=300).strip())
-        elif args.cmd == "otworz":
-            print(otworz(adb, args.cel))
-        elif args.cmd == "zrzut":
-            print(zrzut(adb, Path(args.plik)).as_posix())
-        elif args.cmd == "logi":
-            out = adb.sh("logcat -d -v brief *:W", timeout=30).splitlines()
-            print("\n".join([l for l in out if not args.pakiet or args.pakiet in l or "ReactNativeJS" in l][-args.linie:]))
-        elif args.cmd == "wrogie":
-            r = wrogie(adb, args.cel, Path(args.outdir), args.tylko.split(",") if args.tylko else None)
-            print(r["podsumowanie"])
-            if r["telefon_zmieniony"]:
-                print(_komunikat_zmian(r["telefon_zmieniony"]), file=sys.stderr)
-                return 4
-            return 1 if any(x["status"] == "blad" for x in r["wyniki"]) else 0
-        return 0
+        with przerwania():
+            return _polecenie(args, adb)
     except BrakUrzadzenia as e:
         zalegle = [opis(x) for x in zalegle_przywrocenia(adb)] if adb.serial else []
         print(f"✗ {e}" + (f"\nUwaga: zaległe przywrócenia ustawień z przerwanego testu ({', '.join(zalegle)}) wykona "
@@ -879,8 +912,43 @@ def main(argv: list[str] | None = None) -> int:
         print(f"✗ {e}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print("\nPrzerwane (zmienione ustawienia przywrócone albo zapisane w dzienniku przywróceń).", file=sys.stderr)
+        zalegle = [opis(x) for x in zalegle_przywrocenia(adb)] or adb.zalegle
+        print("\nPrzerwane. " + (_komunikat_zmian(zalegle) if zalegle else "Urządzenie ma ustawienia sprzed testu."),
+              file=sys.stderr)
         return 130
+
+
+def _polecenie(args: argparse.Namespace, adb: Adb) -> int:
+    if args.cmd == "status":
+        info = status(adb)
+        print(json.dumps(info, ensure_ascii=False, indent=2) if args.json else
+              f"✓ {info['serial']}: Android {info['android']} (SDK {info['sdk']}), {info['model']}, {info['ekran']} "
+              f"@{info['gestosc']} dpi, Expo Go: {'tak' if info['expo_go'] else 'nie'}, {info['telefon']['dlaczego']}")
+        return 4 if adb.zalegle else 0
+    adb.polacz()
+    if args.cmd == "przywroc":
+        if adb.zalegle:
+            print(_komunikat_zmian(adb.zalegle), file=sys.stderr)
+            return 4
+        print("Przywrócone: " + ", ".join(adb.przywrocone_zalegle) if adb.przywrocone_zalegle else
+              "Nic do przywrócenia: urządzenie ma ustawienia sprzed testów.")
+    elif args.cmd == "zainstaluj":
+        print(adb.run("install", "-r", "-g", args.apk, timeout=300).strip())
+    elif args.cmd == "otworz":
+        print(otworz(adb, args.cel))
+    elif args.cmd == "zrzut":
+        print(zrzut(adb, Path(args.plik)).as_posix())
+    elif args.cmd == "logi":
+        out = adb.sh("logcat -d -v brief *:W", timeout=30).splitlines()
+        print("\n".join([l for l in out if not args.pakiet or args.pakiet in l or "ReactNativeJS" in l][-args.linie:]))
+    elif args.cmd == "wrogie":
+        r = wrogie(adb, args.cel, Path(args.outdir), args.tylko)
+        print(r["podsumowanie"])
+        if r["telefon_zmieniony"]:
+            print(_komunikat_zmian(r["telefon_zmieniony"]), file=sys.stderr)
+            return 4
+        return 1 if any(x["status"] == "blad" for x in r["wyniki"]) else 0
+    return 0
 
 
 if __name__ == "__main__":

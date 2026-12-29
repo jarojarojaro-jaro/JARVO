@@ -14,7 +14,9 @@ Szablon: `$HERMES_HOME/templates/expo-jarvo` (Expo SDK 57, expo-router, elementy
 dnia). Profil zgodności: `zgodnosc.py`. Kolory: z koloru marki powstaje paleta jasna i ciemna z kontrastem WCAG AA
 (4,5:1) dla tekstu i przycisków. Ikony i ekran startowy: `ikony.cjs` (sharp) z logo albo z inicjałów.
 
-Kod wyjścia: 0 = OK, 1 = błąd albo nieudana kontrola, 2 = złe wejście.
+Nieudane albo przerwane `nowa` (konfiguracja, ikony, npm install) sprząta po sobie: następna próba zaczyna od zera.
+
+Kod wyjścia: 0 = OK, 1 = błąd albo nieudana kontrola, 2 = złe wejście, 130 = przerwane.
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mobile_lib as ml  # noqa: E402
 import paczki  # noqa: E402
 import zgodnosc  # noqa: E402
+from urzadzenie import bez_przerwan, przerwania  # noqa: E402
 
 TU = Path(__file__).resolve().parent
 SZABLON = TU.parent / "templates" / "expo-jarvo"
@@ -192,9 +195,7 @@ def jarvo_app(a: dict, kz: dict) -> dict:
 
 
 def _uruchom(cmd: list[str], cwd: Path, env: dict | None = None, timeout: int = 1200) -> subprocess.CompletedProcess:
-    return subprocess.run(ml.polecenie(cmd), cwd=cwd,
-                          env={**os.environ, "CI": "1", "EXPO_NO_TELEMETRY": "1", **(env or {})},
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    return ml.uruchom(cmd, cwd, {**os.environ, "CI": "1", "EXPO_NO_TELEMETRY": "1", **(env or {})}, timeout)
 
 
 def ustaw(kat: Path, a: dict, zg: dict, logo: str | None = None) -> dict:
@@ -306,29 +307,37 @@ def nowa(kat: Path, a: dict, zg: dict, logo: str | None, instaluj: bool) -> dict
     if bledy:
         raise Blad("konfiguracja aplikacji: " + "; ".join(bledy))
     istnial = kat.exists()
-    shutil.copytree(SZABLON, kat, dirs_exist_ok=True, ignore=shutil.ignore_patterns("node_modules", ".expo", "dist*"))
     try:
+        shutil.copytree(SZABLON, kat, dirs_exist_ok=True, ignore=shutil.ignore_patterns("node_modules", ".expo", "dist*"))
         wynik = ustaw(kat, a, zg, logo)
-    except Exception:
+        if instaluj:
+            _zainstaluj_paczki(kat, wynik["zgodnosc"]["konfiguracja"]["paczki"])
+    except BaseException:                                     # także Ctrl+C w połowie npm install
         # sprzątamy tylko to, co sami założyliśmy przed chwilą (katalog był pusty albo go nie było)
-        if istnial:
-            for x in kat.iterdir():
+        with bez_przerwan():
+            for x in kat.iterdir() if kat.exists() else ():
                 shutil.rmtree(x) if x.is_dir() else x.unlink()
-        else:
-            shutil.rmtree(kat)
+            if not istnial and kat.exists():
+                kat.rmdir()
         raise
-    if instaluj:
-        r = _uruchom(["npm", "install", "--no-audit", "--no-fund", "--loglevel=error"], kat)
-        if r.returncode != 0:
-            raise Blad(f"npm install: {r.stderr.strip()[-800:]}")
-        paczki = wynik["zgodnosc"]["konfiguracja"]["paczki"]
-        if paczki:
-            r = _uruchom(["npx", "expo", "install", *paczki], kat)
-            if r.returncode != 0:
-                raise Blad(f"expo install {' '.join(paczki)}: {r.stderr.strip()[-800:]}")
     if shutil.which("git") and not (kat / ".git").exists():
         _uruchom(["git", "init", "-q"], kat, timeout=30)
     return wynik
+
+
+def _zainstaluj_paczki(kat: Path, dodatkowe: list[str]) -> None:
+    kroki = [("npm install", ["npm", "install", "--no-audit", "--no-fund", "--loglevel=error"])]
+    if dodatkowe:
+        kroki.append((f"expo install {' '.join(dodatkowe)}", ["npx", "expo", "install", *dodatkowe]))
+    for nazwa, cmd in kroki:
+        try:
+            r = _uruchom(cmd, kat)
+        except subprocess.TimeoutExpired as e:
+            raise Blad(f"{nazwa}: brak końca po {e.timeout:.0f} s") from None
+        except OSError as e:
+            raise Blad(f"{nazwa}: nie uruchomię {cmd[0]} ({e.strerror or e})") from None
+        if r.returncode != 0:
+            raise Blad(f"{nazwa}: {(r.stderr.strip() or r.stdout.strip())[-800:]}")
 
 
 # ------------------------------------------------------------------ kontrole
@@ -461,9 +470,10 @@ class _Spa(SimpleHTTPRequestHandler):
         sciezka = urllib.parse.unquote(urllib.parse.urlsplit(path).path)
         if self.prefiks and sciezka.startswith(self.prefiks):
             sciezka = sciezka[len(self.prefiks):] or "/"
-        plik = Path(self.katalog) / sciezka.lstrip("/")
-        if not plik.is_file():
-            plik = Path(self.katalog) / "index.html"
+        korzen = Path(self.katalog).resolve()
+        plik = (korzen / sciezka.lstrip("/")).resolve()
+        if not plik.is_relative_to(korzen) or not plik.is_file():      # „..” (też %2e%2e) nie wychodzi poza dist-web
+            plik = korzen / "index.html"
         return str(plik)
 
 
@@ -479,6 +489,7 @@ def serwer_spa(katalog: Path, prefiks: str) -> tuple[ThreadingHTTPServer, int]:
 
 def zrzuty(url_bazowy: str, out: Path, trasy: list[str]) -> dict:
     out.mkdir(parents=True, exist_ok=True)
+    (out / "zrzuty.json").unlink(missing_ok=True)             # raport poprzednich zrzutów nie udaje nowych
     r = _uruchom(["node", str(TU / "zrzuty.cjs"), url_bazowy, str(out), "--trasy", ",".join(trasy)], out, timeout=600)
     if r.returncode not in (0, 1) or not (out / "zrzuty.json").exists():
         raise Blad(f"zrzuty.cjs: {(r.stdout + r.stderr).strip()[-1200:]}")
@@ -618,49 +629,57 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--wiadomosc", default="podgląd Twórcy aplikacji")
     args = ap.parse_args(argv)
     try:
-        if args.cmd == "konfiguracja":
-            print(KONFIGURACJA, end="")
-            return 0
-        kat = Path(args.katalog).resolve()
-        if args.cmd in ("nowa", "ustaw"):
-            a, zg = wczytaj_yaml(args.aplikacja), zgodnosc.wczytaj(args.zgodnosc)
-            if args.cmd == "nowa":
-                w = nowa(kat, a, zg, args.logo, not args.bez_instalacji)
-            else:
-                w = ustaw(kat, a, zg, args.logo)
-            md = zgodnosc.raport_md(w["zgodnosc"])
-            (kat / "ZGODNOSC.md").write_text(md, encoding="utf-8")
-            print(f"✓ {kat} ({args.cmd}): paleta {json.dumps(w['paleta']['kontrasty'], ensure_ascii=False)}; "
-                  f"moduły: {', '.join(w['zgodnosc']['konfiguracja']['paczki']) or 'szablon'}; ZGODNOSC.md")
-            for u in w.get("uwagi") or []:
-                print(f"⚠ ikony: {u}")
-            return 0
-        if args.cmd == "sprawdz":
-            w = sprawdz(kat, not args.bez_sieci)
-            out = kat / "out" / "jakosc"
-            out.mkdir(parents=True, exist_ok=True)
-            (out / "sprawdz.json").write_text(json.dumps(w, ensure_ascii=False, indent=2), encoding="utf-8")
-            if args.json:
-                print(json.dumps(w, ensure_ascii=False, indent=2))
-            else:
-                for k in w["kontrole"]:
-                    znak = "⚠" if k.get("ostrz") else ("✓" if k["ok"] else "✗")
-                    print(f"{znak} {k['id']}: {k['opis']}" + ("" if k["ok"] else f"\n    {k.get('wyjscie', '')[-400:]}"))
-                print(w["podsumowanie"])
-            return 0 if w["ok"] else 1
-        if args.cmd == "eksport":
-            print(eksport(kat, args.baza))
-            return 0
-        if args.cmd == "podglad":
-            w = podglad(kat, args.trasy, not args.bez_eksportu)
-            print(json.dumps({k: v for k, v in w.items() if k != "wynik"}, ensure_ascii=False, indent=2))
-            return 0 if (w["wynik"].get("bledy_lacznie", 0) == 0) else 1
-        if args.cmd == "expo-go":
-            print(json.dumps(expo_go(kat, args.kanal, args.wiadomosc), ensure_ascii=False, indent=2))
-            return 0
+        with przerwania():
+            return _polecenie(args)
     except Blad as e:
         print(f"✗ {e}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("\nPrzerwane.", file=sys.stderr)
+        return 130
+
+
+def _polecenie(args: argparse.Namespace) -> int:
+    if args.cmd == "konfiguracja":
+        print(KONFIGURACJA, end="")
+        return 0
+    kat = Path(args.katalog).resolve()
+    if args.cmd in ("nowa", "ustaw"):
+        a, zg = wczytaj_yaml(args.aplikacja), zgodnosc.wczytaj(args.zgodnosc)
+        if args.cmd == "nowa":
+            w = nowa(kat, a, zg, args.logo, not args.bez_instalacji)
+        else:
+            w = ustaw(kat, a, zg, args.logo)
+        md = zgodnosc.raport_md(w["zgodnosc"])
+        (kat / "ZGODNOSC.md").write_text(md, encoding="utf-8")
+        print(f"✓ {kat} ({args.cmd}): paleta {json.dumps(w['paleta']['kontrasty'], ensure_ascii=False)}; "
+              f"moduły: {', '.join(w['zgodnosc']['konfiguracja']['paczki']) or 'szablon'}; ZGODNOSC.md")
+        for u in w.get("uwagi") or []:
+            print(f"⚠ ikony: {u}")
+        return 0
+    if args.cmd == "sprawdz":
+        w = sprawdz(kat, not args.bez_sieci)
+        out = kat / "out" / "jakosc"
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "sprawdz.json").write_text(json.dumps(w, ensure_ascii=False, indent=2), encoding="utf-8")
+        if args.json:
+            print(json.dumps(w, ensure_ascii=False, indent=2))
+        else:
+            for k in w["kontrole"]:
+                znak = "⚠" if k.get("ostrz") else ("✓" if k["ok"] else "✗")
+                print(f"{znak} {k['id']}: {k['opis']}" + ("" if k["ok"] else f"\n    {k.get('wyjscie', '')[-400:]}"))
+            print(w["podsumowanie"])
+        return 0 if w["ok"] else 1
+    if args.cmd == "eksport":
+        print(eksport(kat, args.baza))
+        return 0
+    if args.cmd == "podglad":
+        w = podglad(kat, args.trasy, not args.bez_eksportu)
+        print(json.dumps({k: v for k, v in w.items() if k != "wynik"}, ensure_ascii=False, indent=2))
+        return 0 if (w["wynik"].get("bledy_lacznie", 0) == 0) else 1
+    if args.cmd == "expo-go":
+        print(json.dumps(expo_go(kat, args.kanal, args.wiadomosc), ensure_ascii=False, indent=2))
+        return 0
     return 2
 
 

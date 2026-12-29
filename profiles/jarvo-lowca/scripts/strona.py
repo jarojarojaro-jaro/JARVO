@@ -10,6 +10,8 @@ Szanuje `robots.txt`, przedstawia się uczciwie (User-Agent jarvo-lowca), odmowa
 Po blokadzie ochrony jedna strona może przyjść z zapasowej przeglądarki (skill `ostrozna-przegladarka`:
 `ostrozna.py <url> --html -o plik.html`, robots.txt sprawdzony tam): `--z-html plik.html` analizuje tylko ją, bez sieci
 i bez podstron, a wynik ma `"odczyt": "camoufox"`.
+Odmowa dopiero na podstronie nie odbiera tego, co strona oddała wcześniej: wynik ma pole `blokada` (adres i powód),
+a skrypt nie pyta już o następne strony. Kod 3 = odmówiła pierwsza strona i nie ma czego oddać.
 Każdy e-mail i telefon ma adres strony, na której jest opublikowany, i krótki kontekst (np. „Anna Nowak, dyrektor
 sprzedaży”). Adresów nie zgadujemy. Typ e-maila: ogolny (biuro@), rolowy (sprzedaz@), osobowy (imię, skrzynka darmowa).
 
@@ -295,14 +297,15 @@ def dolacz_ukryte(wynik: dict, z: dict, skad: str, url: str) -> None:
 
 
 def kontakt(start: str, max_stron: int = 8, z_html: str | None = None) -> dict:
-    """z_html: HTML strony `start` przeczytanej już przez ostrozna.py (tylko ta strona, bez sieci)."""
+    """z_html: HTML strony `start` przeczytanej już przez ostrozna.py (tylko ta strona, bez sieci). `blokada` w wyniku:
+    serwer odmówił w trakcie, więc kontakt jest niepełny."""
     if "://" not in start:
         start = "https://" + start
     dom = ll.domena(start)
     rp = robots(start) if z_html is None else None
     wynik = {"domena": dom, "url": start, "tytul": "", "opis": "", "strony": [], "emaile": [], "telefony": [],
              "formularz": None, "kariera": None, "technologie": [], "nip": [], "social": {}, "odcisk": None,
-             "nazwa": None, "adres": None, "ukryte": [], "pominiete_robots": [], "bledy": []}
+             "nazwa": None, "adres": None, "ukryte": [], "pominiete_robots": [], "blokada": None, "bledy": []}
     if z_html is not None:
         wynik["odczyt"], max_stron = "camoufox", 1
     kolejka, widziane = [start.split("#")[0]], set()
@@ -323,6 +326,11 @@ def kontakt(start: str, max_stron: int = 8, z_html: str | None = None) -> dict:
         except ConnectionError as e:
             wynik["bledy"].append(str(e))
             continue
+        except ll.Blokada as e:
+            if not wynik["strony"]:
+                raise
+            wynik["blokada"] = f"{url}: {e}"
+            break
         wynik["strony"].append(url)
         caly = html.unescape("".join(c.tekst))
         tekst = caly.replace(ODSTEP, " ")
@@ -385,6 +393,9 @@ def main(argv: list[str] | None = None) -> int:
     if not w["strony"]:
         print(f"✗ {a.url}: nie udało się pobrać strony ({'; '.join(w['bledy'] or w['pominiete_robots']) or 'brak'})", file=sys.stderr)
         return 1
+    if w["blokada"]:
+        print(f"⚠ blokada: {w['blokada']}. Kontakt z przeczytanych stron ({len(w['strony'])}) zostaje, dalej nie pytam",
+              file=sys.stderr)
     if a.cmd == "zmiana":
         baza = Path(a.baza)
         stare = json.loads(baza.read_text(encoding="utf-8")) if baza.is_file() else {}

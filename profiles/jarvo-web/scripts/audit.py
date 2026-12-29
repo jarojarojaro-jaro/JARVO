@@ -8,6 +8,10 @@ każdego narzędzia na stderr. Raporty narzędzi leżą obok: lighthouse-{mobile
 links.json, seo.json, security.json, screenshots/ i <narzędzie>.log z wyjściem. `security_check.py url` tylko na podglądzie
 na tym komputerze (localhost); każdy inny adres dostaje `security_check.py naglowki`: jedno żądanie na domenę.
 
+Raporty poprzedniego audytu w tym samym katalogu znikają na starcie, więc pole narzędzia, które teraz padło, jest
+w summary.json puste, a `nieudane` mówi, które to i dlaczego. Kod wyjścia: 0 = każde narzędzie oddało wynik (także ze
+znaleziskami), 1 = któreś nie, 2 = brak adresu.
+
 Ta sama logika co dawny audit.sh, ale w Pythonie (bash 3.2 na macOS nie zna tablic asocjacyjnych, a Windows nie ma
 basha poza Git Bash; docs/NATYWNIE.md F02). Narzędzia npm (lighthouse, linkinator) uruchamia Node na skrypcie `bin`
 z package.json paczki znalezionej w NODE_PATH, a nie przez nakładki z node_modules/.bin: na Windows to pliki .cmd,
@@ -88,6 +92,9 @@ def program_npm(pakiet: str, nazwa: str | None = None) -> list[str] | None:
 
 # ------------------------------------------------------------------ audyt
 
+NARZEDZIA = ("lighthouse-mobile", "lighthouse-desktop", "axe", "links", "seo", "security", "screenshots")
+
+
 class Audyt:
     def __init__(self, url: str, out: Path):
         self.url, self.out = url, out
@@ -124,14 +131,23 @@ class Audyt:
         except OSError as e:
             err.write_text(f"{argv[0]}: {e}\n", encoding="utf-8")
             kod = 127
+        wynik = _json(log)
+        if isinstance(wynik, dict) and wynik.get("error"):         # seo_check: strona nie odpowiedziała, to nie znalezisko
+            self.status[nazwa] = f"błąd: {wynik['error']}"
+            return
         if kod == 0:
             self.status[nazwa] = "ok"
-        elif kod == 1 and _json(log) is not None:
+        elif kod == 1 and wynik is not None:
             self.status[nazwa] = "ok (są znaleziska)"
         else:
             self.status[nazwa] = f"błąd (zob. {log.as_posix()}, {err.as_posix()})"
-        if kopia and log.is_file():
+            return
+        if kopia:
             shutil.copyfile(log, self.out / kopia)
+
+    def nieudane(self) -> dict[str, str]:
+        """Narzędzia, które nie oddały wyniku, z przyczyną."""
+        return {k: v for k, v in self.status.items() if not v.startswith("ok")}
 
 
 def _json(p: Path):
@@ -207,13 +223,25 @@ def tryb_bezpieczenstwa(url: str) -> str:
     return "url" if urllib.parse.urlsplit(url).hostname in ("localhost", "127.0.0.1", "::1") else "naglowki"
 
 
+def usun_stare_raporty(out: Path) -> None:
+    """Raporty poprzedniego audytu w tym samym katalogu: `podsumowanie` i oglądający zrzuty wzięliby je za wynik
+    narzędzia, które teraz padło. Innych plików (notatki, wrogie/) nie rusza."""
+    stare = [out / f"lighthouse-{ff}.report.{roz}" for ff in ("mobile", "desktop") for roz in ("json", "html")]
+    stare += [out / n for n in ("axe.json", "links.json", "seo.json", "security.json", "summary.json",
+                                "screenshots/screenshots.json")]
+    stare += [out / f"{n}.{roz}" for n in NARZEDZIA for roz in ("log", "err")]
+    stare += [p for p in (out / "screenshots").glob("*.png") if p.stem.isdigit()]       # <szerokość>.png
+    for p in stare:
+        p.unlink(missing_ok=True)
+
+
 def podsumowanie(out: Path) -> dict:
     summary = {"lighthouse": {}, "axe": None, "links": None, "seo": None, "security": None, "screenshots": None}
     for ff in ("mobile", "desktop"):
         d = _json(out / f"lighthouse-{ff}.report.json")
-        if not isinstance(d, dict):
+        if not isinstance(d, dict) or (d.get("runtimeError") or {}).get("code"):       # raport z błędem ma same zera
             continue
-        cats = {k: round((v.get("score") or 0) * 100) for k, v in d.get("categories", {}).items()}
+        cats = {k: None if v.get("score") is None else round(v["score"] * 100) for k, v in d.get("categories", {}).items()}
         audits = d.get("audits", {})
         vit = {k: audits.get(k, {}).get("displayValue") for k in ("largest-contentful-paint", "cumulative-layout-shift",
                                                                    "total-blocking-time", "first-contentful-paint")}
@@ -283,6 +311,7 @@ def main(argv: list[str] | None = None) -> int:
     url = args[0]
     out = Path(args[1] if len(args) > 1 else "out/audyt")
     out.mkdir(parents=True, exist_ok=True)
+    usun_stare_raporty(out)
     chrome = chrome_path()
     if chrome:
         os.environ["CHROME_PATH"] = chrome             # Lighthouse (chrome-launcher) i skrypty .cjs biorą ją z env
@@ -311,12 +340,17 @@ def main(argv: list[str] | None = None) -> int:
     a.run("screenshots", node and [node, str(HERE / "screenshots.cjs"), url, str(out / "screenshots")])
 
     summary = podsumowanie(out)
+    nieudane = a.nieudane()
+    if nieudane:
+        summary["nieudane"] = nieudane
     (out / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=1))
     print("Status narzędzi:", file=sys.stderr)
     for k, v in a.status.items():
         print(f"  {k}: {v}", file=sys.stderr)
-    return 0
+    if nieudane:
+        print(f"✗ Audyt niepełny, bez wyniku: {', '.join(nieudane)}", file=sys.stderr)
+    return 1 if nieudane else 0
 
 
 if __name__ == "__main__":

@@ -95,7 +95,7 @@ class FakeAdb(ur.Adb):
 
     def run(self, *args, timeout=60, binarnie=False):
         if binarnie:
-            return b"\x89PNG fake"
+            return b"\x89PNG\r\n\x1a\n fake IEND\xaeB`\x82"
         return self.sh(" ".join(args[1:]) if args and args[0] == "shell" else " ".join(args))
 
     def sh(self, p, timeout=60):
