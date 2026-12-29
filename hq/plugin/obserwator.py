@@ -103,11 +103,15 @@ def postep_podagenta(dziennik: Path) -> dict:
     with _DZIENNIKI_ZAMEK:
         st = _DZIENNIKI_PODAGENTOW.get(klucz)
         try:
-            rozmiar = dziennik.stat().st_size
+            s = dziennik.stat()
         except OSError:
-            rozmiar = 0
-        if st is None or rozmiar < st["poz"]:
+            _DZIENNIKI_PODAGENTOW.pop(klucz, None)
+            return {"czynnosc": "", "narzedzia": 0, "bledy": 0, "wynik": "", "czas_s": None}
+        rozmiar = s.st_size
+        if (st is None or st["ino"] != s.st_ino or rozmiar < st["rozmiar"]
+                or rozmiar == st["rozmiar"] and s.st_mtime_ns != st["mtime"]):
             st = {"poz": 0, "czynnosc": "", "narzedzia": 0, "bledy": 0, "wynik": "", "czas_s": None}
+        st.update(ino=s.st_ino, rozmiar=rozmiar, mtime=s.st_mtime_ns)
         if rozmiar > st["poz"]:
             try:
                 with dziennik.open("rb") as f:

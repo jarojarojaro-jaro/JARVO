@@ -513,8 +513,17 @@ def czekajace(w: Wpis) -> list[Path]:
 def plik_sesji(w: Wpis) -> Path | None:
     if w.sesje is None or not w.sesja:
         return None
-    pliki = sorted(w.sesje.glob(f"*_{w.sesja}*.jsonl")) or sorted(w.sesje.glob(f"*{w.sesja}*.jsonl"))
-    return pliki[-1] if pliki else None
+    # Skrót identyfikatora wolno rozwinąć tylko jednoznacznie. Fragment w środku nazwy
+    # lub prefiks dwóch sesji nie wskazuje właściciela transkryptu.
+    pasujace = {}
+    for p in w.sesje.glob(f"*{w.sesja}*.jsonl"):
+        ident = p.stem.rsplit("_", 1)[-1]
+        if ident.startswith(w.sesja) and not p.is_symlink() and p.is_file():
+            if ident not in pasujace or p.name > pasujace[ident].name:
+                pasujace[ident] = p
+    if w.sesja in pasujace:
+        return pasujace[w.sesja]
+    return next(iter(pasujace.values())) if len(pasujace) == 1 else None
 
 
 def ostatni_ruch_s(w: Wpis) -> float:
@@ -1004,49 +1013,80 @@ def _bez_tury(nowe: list, wynik: dict) -> str:
     return "pracuje" if wynik.get("najstarsza_s", 0) < START_S else "kolejka"
 
 
-def w_tle(w: Wpis) -> list[dict]:
-    """Praca sesji w tle bez tury (czujka testów i wgrania, długi skrypt): `<skrzynka>/w-tle/<pid>.json`
-    `{"pid", "opis", "od"}` zapisuje polecenie `w-tle`; wolna sesja z żywym wpisem to `w_tle`, a nie `wolny`
-    (7.12 właściciel: „nie jesteś wolny, tylko czekasz”). Wpis martwego procesu znika przy odczycie."""
+def _proces_tla(pid, zapis: float) -> str | None:
+    """Znacznik startu chroni przed ponownym użyciem PID-u. Zombie już nie pracuje."""
+    if type(pid) is not int or not 0 < pid < 2**31 or not zyje(pid):
+        return None
+    if not sys.platform.startswith("linux"):
+        return ""
+    try:
+        pola = Path(f"/proc/{pid}/stat").read_text(errors="replace").rsplit(")", 1)[1].split()
+        start = int(pola[19])
+        od = time.time() - time.clock_gettime(time.CLOCK_BOOTTIME) + start / os.sysconf("SC_CLK_TCK")
+        return None if pola[0] in ("Z", "X") or od > zapis + 1 else str(start)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return ""
+
+
+def _wpisy_tla(w: Wpis):
+    """Wspólne źródło stanu rozmówcy i paska; `praca` to proces obserwowany przez czujkę `pid`."""
     if w.skrzynka is None or not (k := w.skrzynka / "w-tle").is_dir():
-        return []
-    out = []
+        return
     for p in sorted(k.glob("*.json")):
+        if not p.stem.isdigit() or p.is_symlink():
+            continue
         try:
+            s = p.stat()
             d = json.loads(p.read_text(encoding="utf-8"))
+            if not isinstance(d, dict):
+                continue
+            pid = d.get("pid")
+            glowny = d.get("praca", pid)
+            znak = _proces_tla(pid, s.st_mtime)
+            if znak is not None and glowny != pid:
+                znak = _proces_tla(glowny, s.st_mtime)
+            if znak is None:
+                # Nie usuń nowego wpisu podmienionego przez czujkę podczas odczytu.
+                teraz = p.stat()
+                if (s.st_ino, s.st_mtime_ns) == (teraz.st_ino, teraz.st_mtime_ns):
+                    p.unlink(missing_ok=True)
+                continue
         except (OSError, ValueError):
             continue
-        if isinstance(d, dict) and zyje(d.get("pid")):
-            out.append({"opis": str(d.get("opis") or "praca w tle")[:120], "od": d.get("od")})
-        else:
-            p.unlink(missing_ok=True)
-    return out
+        yield d, glowny, znak
+
+
+def w_tle(w: Wpis) -> list[dict]:
+    return [{"opis": str(d.get("opis") or "praca w tle")[:120], "od": d.get("od")}
+            for d, _, _ in _wpisy_tla(w)]
 
 
 def pomocnicy(w: Wpis) -> list[dict]:
-    """Pomocnicy sesji z innych narzędzi (model uruchomiony poleceniem spoza omp): wpis `w-tle` z polem
-    `pomocnik` `{"nazwa", "model", "poziom", "narzedzie"}`. Ten sam kształt co podagent omp (podagenci_omp
-    `Podagent.widok`), więc panel pokazuje ich na jednej liście; żyją tak długo jak proces wpisu."""
-    if w.skrzynka is None or not (k := w.skrzynka / "w-tle").is_dir():
-        return []
-    out = []
-    for p in sorted(k.glob("*.json")):
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        pom = d.get("pomocnik") if isinstance(d, dict) else None
-        if not isinstance(pom, dict) or not zyje(d.get("pid")):
-            continue
-        widok = {"nazwa": str(pom.get("nazwa") or d.get("opis") or "pomocnik")[:60], "stan": "pracuje",
-                 "faza": "narzedzie", "narzedzie": str(pom.get("narzedzie") or "")[:40],
-                 "od": d.get("od") if isinstance(d.get("od"), (int, float)) else None, "koniec": None}
+    """Programy i pomocnicy z rejestru sesji. Czujnik usuwa pola prywatne przed publikacją."""
+    prace = {}
+    for d, pid, znak in _wpisy_tla(w):
+        pom = d.get("pomocnik")
+        agent = isinstance(pom, dict)
+        if not agent:
+            pom = {}
+        od = d.get("od")
+        if type(od) not in (int, float) or not 0 < od < 1e11:
+            od = None
+        widok = {"nazwa": str(pom.get("nazwa") or d.get("opis") or "")[:120],
+                 "id": f"p:{pid}:{znak}:{od}", "rodzaj": "agent" if agent else "program",
+                 "stan": "czeka" if d.get("zegar") else "pracuje", "faza": "narzedzie" if agent else "",
+                 "narzedzie": str(pom.get("narzedzie") or "")[:40], "od": od, "koniec": None,
+                 "_pid": pid, "_log": str(d.get("log") or "")}
         if pom.get("model"):
             widok["model"] = str(pom["model"])[:80]
             if pom.get("poziom"):
                 widok["poziom"] = str(pom["poziom"])[:20]
-        out.append(widok)
-    return sorted(out, key=lambda x: (x["od"] or 0, x["nazwa"]))
+        # Własny wpis pomocnika wygrywa z obserwującą go czujką.
+        if pid not in prace or agent or ("praca" not in d and prace[pid]["rodzaj"] == "program"):
+            prace[pid] = widok
+    return sorted(prace.values(), key=lambda x: (x["od"] or 0, x["nazwa"]))
 
 
 # ---------------------------------------------------------------- skrzynka: wysyłka, przebieg, ogon

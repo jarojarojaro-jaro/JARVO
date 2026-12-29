@@ -240,6 +240,19 @@ def test_wlasna_komenda_wpisu_dziala_od_razu_takze_w_trakcie_tury(tmp_path, monk
 
 
 
+def test_plik_sesji_tylko_jednoznaczny_prefiks(w):
+    (w.sesje / f"2026_obcy-{w.sesja}.jsonl").touch()
+    assert om.plik_sesji(w) is None
+    pierwszy = w.sesje / f"2026_{w.sesja}-a.jsonl"
+    pierwszy.touch()
+    assert om.plik_sesji(w) == pierwszy
+    (w.sesje / f"2027_{w.sesja}-b.jsonl").touch()
+    assert om.plik_sesji(w) is None
+    nasz = w.sesje / f"2025_{w.sesja}.jsonl"
+    nasz.touch()
+    assert om.plik_sesji(w) == nasz
+
+
 def test_praca_w_tle_to_nie_wolny(w):
     """Czujka testów albo wgrania sesji (`<skrzynka>/w-tle/<pid>.json`) daje stan „czeka w tle” z opisem; martwy
     proces znika i sesja wraca do „wolny” (7.12 właściciel: „nie jesteś wolny, tylko czekasz”)."""

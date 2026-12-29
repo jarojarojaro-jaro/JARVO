@@ -172,6 +172,17 @@ def test_restart_bramy_konczy_podagentow_bez_konca_w_manifescie_i_budzi_agenta(t
     assert db.wpisy[0]["tekst"] == "Podagenci przerwani restartem: 3 z 3 skończonych"
 
 
+def test_po_podmianie_logu_nie_zostaje_wynik_poprzedniej_pracy(tmp_path):
+    p = tmp_path / "task-1.log"
+    p.write_text("11:00:00 final | status=completed duration=4s summary: poprzedni\n")
+    assert obserwator.postep_podagenta(p)["wynik"] == "poprzedni"
+    nowy = tmp_path / "nowy.log"
+    nowy.write_text("12:00:00 tool | -> read(plik)\n12:00:01 tool | -> write(nowy dokument)\n")
+    nowy.replace(p)
+    d = obserwator.postep_podagenta(p)
+    assert (d["wynik"], d["czas_s"], d["narzedzia"], d["czynnosc"]) == ("", None, 2, "write: nowy dokument")
+
+
 def test_postep_i_wyrozniki_podagentow_z_dziennika_i_pelnych_celow(tmp_path):
     """12.12 właściciel o liście podagentów: „to jest tragedia”: manifest Hermesa ucina cel do 300 znaków, trzy cele
     Jarva były w nim identyczne, a wiersz nie mówił, co podagent robi. Wiersz dostaje wyróżnik z pełnych celów

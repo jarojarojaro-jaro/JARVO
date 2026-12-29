@@ -534,7 +534,7 @@ class Zbieracz:
             if "t:" not in self._stan_zrodel:
                 for stary in self._otwarte("t:"):
                     if stary["stan"] == "w_toku":
-                        self._zapisz({**stary, "zasoby": _json(stary["zasoby"], []), "stan": "gotowe",
+                        self._zapisz({**stary, "zasoby": _json(stary["zasoby"], []), "stan": "przerwane",
                                       "koniec_at": teraz}, stary, stary_znany=True)
                         db.execute("DELETE FROM stan WHERE klucz = ?", (f"tg:{stary['id']}",))
                 db.commit()

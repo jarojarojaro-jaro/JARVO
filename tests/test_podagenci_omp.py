@@ -83,7 +83,7 @@ def test_praca_narzedzie_koniec_i_znikniecie(katalog, inotify):
     dopisz(p, linia("narzedzie", teraz - 5, nazwa="bash"))
     assert k.tik(teraz) is True
     assert k.lista() == [{"nazwa": "PisanieNaZywo", "stan": "pracuje", "faza": "narzedzie", "narzedzie": "bash",
-                          "od": pytest.approx(teraz - 30, abs=0.01), "koniec": None}]
+                          "od": pytest.approx(teraz - 30, abs=0.01), "koniec": None, "kroki": 1}]
     assert k.tik(teraz) is False                                   # bez zmian: nic
     dopisz(p, linia("wynik", teraz - 4))
     assert k.tik(teraz) is True and k.lista()[0]["faza"] == "model"
@@ -311,9 +311,235 @@ def test_pomocnik_z_innego_narzedzia_stoi_na_liscie_podagentow(tmp_path):
     (z,) = cz.tik()
     assert [(p["nazwa"], p["stan"], p.get("model"), p.get("poziom"), p["narzedzie"]) for p in z["podagenci"]] == [
         ("RustCzesc1", "pracuje", None, None, "bash"), ("Neon: przegląd", "pracuje", "gemini-4-neon", "high", "agy")]
+    assert z["podagenci"][1]["rodzaj"] == "agent"  # czujka i pomocnik dotyczą jednego PID-u
     assert omp_sesje.w_tle(w) and len(omp_sesje.w_tle(w)) == 2      # stan „w tle” rozmówcy dalej liczy oba wpisy
     wpis.unlink()
     czas[0] += po.POMOCNICY_S + 0.1
     (z,) = cz.tik()
-    assert [p["nazwa"] for p in z["podagenci"]] == ["RustCzesc1"]
+    assert [p["nazwa"] for p in z["podagenci"]] == ["RustCzesc1", "czujka testów"]
+    assert z["podagenci"][1]["rodzaj"] == "program"
     cz.zamknij()
+
+
+@pytest.fixture
+def flota(tmp_path):
+    from hq.plugin import ochrona, omp_sesje, rozmowy
+
+    t = [time.time()]
+    sesje = tmp_path / "sesje"
+    sesje.mkdir()
+    wpisy = {}
+    hub = Hub()
+    db = rozmowy.Rozmowy(tmp_path / "rozmowy.db", zegar=lambda: t[0])
+    db.migruj()
+    for nazwa in ("operator", "kernel"):
+        skrzynka = tmp_path / nazwa
+        (skrzynka / "w-tle").mkdir(parents=True)
+        wpisy[nazwa] = SimpleNamespace(klucz=nazwa, sesje=sesje, sesja=nazwa, skrzynka=skrzynka)
+        (sesje / f"2026_{nazwa}.jsonl").touch()
+        (sesje / f"2026_{nazwa}").mkdir()
+    db.zsynchronizuj_rozmowcow([dict(klucz=f"s:{n}", zaplecze="omp", wpis=n) for n in wpisy])
+
+    def nowy_czujnik():
+        return po.Czujnik(hub, lambda: wpisy, omp_sesje.plik_sesji, pomocnicy=omp_sesje.pomocnicy, db=db,
+                          utajnij=ochrona.utajnij_krok, poufny=ochrona.poufny_krok, zegar=lambda: t[0],
+                          log=pytest.fail)
+
+    def wyniki(n):
+        return [w["dane"] for w in db.wpisy(db.rozmowca("s:" + n)["watek_id"])]
+
+    try:
+        yield nowy_czujnik, t, sesje, wyniki, hub
+    finally:
+        db.zamknij()
+
+
+def odpowiedz(t, stop, koszt, wynik):
+    wpis = json.loads(linia("asystent", t, stop=stop, tekst=wynik))
+    wpis["message"].update(model="model-a", usage={"cost": {"total": koszt}})
+    wpis["message"]["content"].insert(0, {"type": "thinking", "thinking": "nie do pokazania"})
+    return json.dumps(wpis) + "\n"
+
+
+def test_wynik_raz_w_swojej_rozmowie_i_koszt_sprzed_ogona(flota):
+    czujnik, czas, sesje, wyniki, hub = flota
+    t = czas[0]
+    p = nowy(sesje / "2026_operator", "Raport", t - 60)
+    dopisz(p, odpowiedz(t - 59, "toolUse", 0.125, ""), linia("narzedzie", t - 58, nazwa="read"),
+           linia("wynik", t - 57, dlugosc=po.OKNO_START * 2), linia("narzedzie", t - 20, nazwa="edit"))
+    k = nowy(sesje / "2026_kernel", "Raport", t - 20)
+    dopisz(k, linia("narzedzie", t - 10, nazwa="bash"))
+    cz = czujnik()
+    cz.tik()
+    (w,) = cz.stan("s:operator")["podagenci"]
+    assert (w["model"], w["kroki"], w["koszt"]) == ("model-a", 2, 0.125)
+    (w,) = cz.stan("s:kernel")["podagenci"]
+    assert w["narzedzie"] == "bash" and "koszt" not in w
+    dopisz(p, odpowiedz(t, "stop", 0.25, "Raport gotowy"))
+    cz.tik()
+    cz.zamknij()
+    cz = czujnik()
+    cz.tik()
+    assert len([r for r in hub.ramki if r[0] == "watek.wpis"]) == 1
+    (koniec,) = wyniki("operator")
+    assert (koniec["stan"], koniec["wynik"], koniec["koszt"]) == ("gotowe", "Raport gotowy", 0.375)
+    assert not wyniki("kernel") and "nie do pokazania" not in str(hub.ramki)
+    czas[0] += po.PO_KONCU_S + 1
+    cz.tik()
+    assert not cz.stan("s:operator")["podagenci"]
+    cz.zamknij()
+
+
+def test_koniec_gdy_panel_wylaczony_i_szybkie_wznowienie(flota):
+    czujnik, czas, sesje, wyniki, _ = flota
+    t = czas[0]
+    p = nowy(sesje / "2026_kernel", "Plan", t - 20)
+    cz = czujnik()
+    cz.tik()
+    dopisz(p, linia("wyjscie", t, kind="signal"))
+    cz.tik()
+    czas[0] += 1
+    dopisz(p, linia("dopisek", czas[0]))
+    cz.tik()
+    czas[0] += 4
+    cz.tik()
+    assert not wyniki("kernel")
+    cz.zamknij()
+    dopisz(p, odpowiedz(czas[0], "stop", 0.05, "Nowy plan"))
+    czas[0] += po.PO_KONCU_S + 20
+    cz = czujnik()
+    cz.tik()
+    (wynik,) = wyniki("kernel")
+    assert wynik["wynik"] == "Nowy plan" and wynik["stan"] == "gotowe"
+    cz.zamknij()
+
+
+@pytest.mark.posix_only
+def test_program_zmiana_logu_pid_i_restart_bez_kodu(flota, tmp_path):
+    import subprocess
+
+    czujnik, czas, _, wyniki, hub = flota
+    log = tmp_path / "zadanie.log"
+    log.write_text("start\n\x1b[32m20%\x1b[0m\n")
+    wpis = tmp_path / "operator" / "w-tle" / "1.json"
+
+    def zglos(pid, plik):
+        wpis.write_text(json.dumps(dict(pid=pid, log=str(plik), od=czas[0], opis="Budowa")))
+
+    with subprocess.Popen(["cat"], stdin=subprocess.PIPE) as proces:
+        zglos(proces.pid, log)
+        cz = czujnik()
+        cz.tik()
+        (w,) = cz.stan("s:operator")["podagenci"]
+        assert (w["teraz"], w["rodzaj"]) == ("20%", "program") and not cz.stan("s:kernel")["podagenci"]
+        nowy_log = tmp_path / "inny.log"
+        nowy_log.write_text("40%\n")
+        nowy_log.replace(log)
+        czas[0] += 3
+        assert cz.tik()[0]["podagenci"][0]["teraz"] == "40%"
+        nowy_log.write_text("60%\n")
+        wpis.write_text(json.dumps(dict(pid=proces.pid, log=str(nowy_log), od=w["od"], opis="Budowa")))
+        czas[0] += 3
+        assert cz.tik()[0]["podagenci"][0]["teraz"] == "60%"
+        assert not wyniki("operator") and str(tmp_path) not in str(hub.ramki)
+        proces.terminate()
+        proces.wait()
+        zglos(os.getpid(), log)
+        czas[0] += 3
+        (nowy_wpis,) = cz.tik()[0]["podagenci"]
+        assert nowy_wpis["id"] != w["id"] and nowy_wpis["teraz"] == "40%"
+        assert wyniki("operator")[0]["stan"] == "przerwany"
+        cz.zamknij()
+    wpis.unlink()
+    czas[0] += 3
+    for _ in range(2):
+        cz = czujnik()
+        cz.tik()
+        assert cz.stan("s:operator")["podagenci"] == []
+        cz.zamknij()
+    assert [w["stan"] for w in wyniki("operator")] == ["przerwany", "przerwany"]
+    assert not wyniki("kernel")
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="deskryptory /proc")
+@pytest.mark.parametrize("restart", [False, True])
+def test_transkrypt_osobnego_procesu_i_wynik_po_zamknieciu(flota, tmp_path, restart):
+    import subprocess
+
+    czujnik, czas, _, wyniki, _ = flota
+    p = nowy(tmp_path, "Sesja", czas[0] - 3)
+    dopisz(p, linia("narzedzie", czas[0], nazwa="edit"))
+    program = tmp_path / "omp"
+    program.write_text('#!/bin/sh\nexec 7>>"$1"\necho start\nread wiersz\n')
+    program.chmod(0o700)
+    with subprocess.Popen([program, p], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proces:
+        assert proces.stdout.readline() == b"start\n"
+        wpis = tmp_path / "kernel" / "w-tle" / f"{proces.pid}.json"
+        wpis.write_text(json.dumps({"pid": proces.pid, "opis": "Raport", "od": czas[0]}))
+        cz = czujnik()
+        cz.tik()
+        (praca,) = cz.stan("s:kernel")["podagenci"]
+        assert (praca["rodzaj"], praca["narzedzie"], praca["kroki"]) == ("agent", "edit", 1)
+        if restart:
+            cz.zamknij()
+            cz = czujnik()
+        dopisz(p, odpowiedz(czas[0] + 1, "stop", 0.125, "Test zakończony"))
+        proces.communicate(b"\n", timeout=3)
+    czas[0] += 3
+    cz.tik()
+    assert not wpis.exists() and not cz.stan("s:kernel")["podagenci"]
+    (koniec,) = wyniki("kernel")
+    assert (koniec["stan"], koniec["wynik"], koniec["koszt"]) == ("gotowe", "Test zakończony", 0.125)
+    assert not wyniki("operator")
+    cz.zamknij()
+
+
+@pytest.mark.parametrize("inotify", TRYBY)
+def test_po_chwilowym_bledzie_odczytu_wynik_bez_dopisku(katalog, inotify, monkeypatch):
+    t = time.time()
+    p = nowy(katalog, "Plan", t - 20)
+    dopisz(p, linia("narzedzie", t - 10, nazwa="read"))
+    k = po.Katalog(katalog, inotify=inotify)
+    k.tik(t)
+    dopisz(p, odpowiedz(t, "stop", 0.1, "Koniec"), linia("wyjscie", t))
+
+    def odmowa(*args):
+        raise PermissionError()
+
+    with monkeypatch.context() as m:
+        m.setattr(po, "open", odmowa, raising=False)
+        k.tik(t)
+        assert k.lista()[0]["stan"] == "pracuje"
+    k.tik(t + 1)
+    (w,) = k.lista()
+    assert (w["stan"], w["kroki"], w["koszt"], w["wynik"]) == ("gotowe", 1, 0.1, "Koniec")
+    k.zamknij()
+
+
+def test_koszt_i_postep_po_kolejnym_zleceniu(katalog):
+    t = time.time()
+    p = nowy(katalog, "Plan", t - 100)
+    dopisz(p, linia("narzedzie", t - 20, nazwa="bash"), odpowiedz(t - 15, "stop", 1.0, "A"),
+           linia("dopisek", t - 10), linia("narzedzie", t - 5, nazwa="read"),
+           odpowiedz(t, "stop", 0.1, "B" * (po.OKNO_START * 2)), linia("wyjscie", t))
+    k = po.Katalog(katalog, inotify=False)
+    k.tik(t)
+    (w,) = k.lista()
+    assert (w["stan"], w["kroki"], w["koszt"], w["wynik"][:1]) == ("gotowe", 1, 0.1, "B")
+    assert w["od"] == pytest.approx(t - 10, abs=0.01)
+    k.zamknij()
+
+
+@pytest.mark.parametrize("inotify", TRYBY)
+def test_podmiana_transkryptu_bez_starego_wyniku_i_modelu(katalog, inotify):
+    t = time.time()
+    p = nowy(katalog, "Plan", t - 20)
+    dopisz(p, odpowiedz(t - 2, "stop", 0.05, "Poprzedni wynik"))
+    k = po.Katalog(katalog, inotify=inotify)
+    k.tik(t)
+    nowy(katalog, "Nowy", t).replace(p)
+    k.tik(t + 1)
+    (w,) = k.lista()
+    assert w["stan"] == "pracuje" and w["od"] == pytest.approx(t, abs=0.01)
+    assert "model" not in w and "koszt" not in w and "wynik" not in w
+    k.zamknij()

@@ -263,7 +263,7 @@ def test_zamyka_otwarty_wpis_telegrama(swiat):
     assert [w["id"] for w in s.z.zbierz() if w["id"].startswith("t:")] == [id_]
     w = _w(s, id_)
     assert (w["stan"], w["koniec_at"], w["prompt"], w["zasoby"]) == (
-        "gotowe", s.zegar[0], "Sprawdź pocztę", ["telefon:second"])
+        "przerwane", s.zegar[0], "Sprawdź pocztę", ["telefon:second"])
     assert not s.z._znak(f"tg:{id_}")
     s.zegar[0] += 60
     assert not any(w["id"].startswith("t:") for w in s.z.zbierz())

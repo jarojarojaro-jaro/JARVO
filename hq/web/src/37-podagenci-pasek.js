@@ -1,19 +1,16 @@
 // Pasek podagentów sesji omp nad kompozytorem rozmowy (pakiet „podagenci”, wejście w rdzeniu: PasekPodagentow
 // w 37-podagenci.js): „3 podagentów pracuje” z nazwami, klik = lista (nazwa, stan, ostatnia czynność, model z poziomem myślenia, czas pracy).
-// Widoczny także po końcu tury, dopóki podagenci pracują; po końcu wszystkich krótko „Podagenci skończyli” (serwer
-// trzyma skończonych PO_KONCU_S, potem lista jest pusta i pasek znika). Zegar czasu pracy tyka tylko przy otwartej liście.
+// Po końcu zadania wynik zostaje na osi rozmowy. Zegar czasu pracy tyka tylko przy otwartej liście.
 
 Object.assign(SLOWNIK.pl, {
   "pod.pracuje": { one: "{n} podagent pracuje", few: "{n} podagentów pracuje", many: "{n} podagentów pracuje", other: "{n} podagenta pracuje" },
-  "pod.koniec": "Podagenci skończyli", "pod.lista": "Podagenci: {nazwa}", "pod.mysli": "myśli",
-  "pod.gotowe_n": "gotowe {n}", "pod.przerwane_n": "przerwane {n}",
-  "pod.st_pracuje": "pracuje", "pod.st_gotowe": "gotowy", "pod.st_przerwany": "przerwany", "pod.st_blad": "błąd",
+  "pod.lista": "Praca w tle: {nazwa}", "pod.mysli": "myśli",
+  "pod.st_pracuje": "pracuje", "pod.st_czeka": "czeka", "pod.tlo": "W tle: {n}",
 });
 Object.assign(SLOWNIK.en, {
   "pod.pracuje": { one: "{n} subagent working", other: "{n} subagents working" },
-  "pod.koniec": "Subagents finished", "pod.lista": "Subagents: {nazwa}", "pod.mysli": "thinking",
-  "pod.gotowe_n": "done {n}", "pod.przerwane_n": "interrupted {n}",
-  "pod.st_pracuje": "working", "pod.st_gotowe": "done", "pod.st_przerwany": "interrupted", "pod.st_blad": "error",
+  "pod.lista": "Background work: {nazwa}", "pod.mysli": "thinking",
+  "pod.st_pracuje": "working", "pod.st_czeka": "waiting", "pod.tlo": "Background: {n}",
 });
 
 // narzędzia omp słowem (ostatnia czynność); nieznane zostają nazwą narzędzia
@@ -37,6 +34,9 @@ function podsumowaniePodagentow(lista) {
 
 // ostatnia czynność jednym słowem: narzędzie w toku, „myśli” między narzędziami; skończony: ostatnie narzędzie
 function czynnoscPodagenta(p) {
+  if (p.teraz) return p.teraz;
+  if (p.rodzaj === "program") return "";
+  if (p.faza === "czeka") return T("pod.st_czeka");
   if (p.stan === "pracuje" && p.faza !== "narzedzie") return T("pod.mysli");
   const n = NARZEDZIA_PODAGENTA[p.narzedzie];
   return n ? L(n[0], n[1]) : String(p.narzedzie || "").replace(/^mcp__/, "").replace(/_/g, " ");
@@ -53,26 +53,31 @@ function PasekPodagentowOmp({ klucz, lista }) {
   const [otwarte, setOtwarte] = useState(false);
   const s = podsumowaniePodagentow(lista);
   const teraz = useTeraz(1000, otwarte && s.pracuje > 0);
-  const dodatki = [s.pracuje && s.gotowe && T("pod.gotowe_n", { n: s.gotowe }), s.przerwane && T("pod.przerwane_n", { n: s.przerwane })].filter(Boolean);
-  const pracujacy = lista.filter((p) => p.stan === "pracuje");
+  const agenci = pracujacychPodagentow(lista);
+  const tlo = lista.length - agenci;
   const id = `j-po-l-${klucz.replace(/[^\w-]/g, "_")}`;
-  return html`<section class=${cx("j-po", s.pracuje ? "is-pracuje" : "is-koniec", otwarte && "is-otwarte")} aria-label=${T("pod.lista", { nazwa })}>
+  return html`<section class=${cx("j-po", s.pracuje && "is-pracuje", otwarte && "is-otwarte")} aria-label=${T("pod.lista", { nazwa })}>
     <button type="button" class="j-po-g" aria-expanded=${String(otwarte)} aria-controls=${id} onClick=${() => setOtwarte(!otwarte)}>
       <i class="j-po-k" aria-hidden="true"></i>
-      <b class="j-po-t" aria-live="polite">${s.pracuje ? T("pod.pracuje", { n: s.pracuje }) : T("pod.koniec")}</b>
-      ${dodatki.length > 0 && html`<small class="j-po-d">${dodatki.join(" · ")}</small>`}
-      <span class="j-po-n">${(pracujacy.length ? pracujacy : lista).map((p) => p.nazwa).join(", ")}</span>
+      <b class="j-po-t" aria-live="polite">${agenci ? T("pod.pracuje", { n: agenci }) : T("pod.tlo", { n: tlo })}</b>
+      ${agenci > 0 && tlo > 0 && html`<small class="j-po-d">${T("pod.tlo", { n: tlo })}</small>`}
+      <span class="j-po-n">${lista.map(nazwaPracyOmp).join(", ")}</span>
       <${Ikona} n=${otwarte ? "up" : "down"} r=${14} klasa="j-po-s"/>
     </button>
     ${otwarte && html`<ul class="j-po-l" id=${id}>${lista.map((p) => {
       const sek = czasPodagenta(p, teraz);
-      return html`<li key=${p.nazwa} class=${`is-${p.stan}`}>
+      const opis = [metrykiPracyOmp(p), czynnoscPodagenta(p)].filter(Boolean).join(" · ");
+      return html`<li key=${p.id || p.nazwa} class=${`is-${p.stan}`}>
         <i class="j-po-k" aria-hidden="true"></i>
-        <b class="j-po-nazwa">${p.nazwa}</b>
+        <b class="j-po-nazwa" title=${nazwaPracyOmp(p)}>${nazwaPracyOmp(p)}</b>
         <em class="j-po-st">${T(`pod.st_${p.stan}`)}</em>
-        <span class="j-po-cz" title=${p.narzedzie || ""}>${czynnoscPodagenta(p)}</span>
+        <span class="j-po-cz" title=${opis}>${opis}</span>
         ${p.model && html`<span class="j-po-m" title=${p.model}>${modelPodagenta(p)}</span>`}
-        <time class="j-po-czas">${sek == null ? "" : Czas.trwanie(sek)}</time></li>`;
+        <time class="j-po-czas">${sek == null || p.stan === "czeka" ? "" : Czas.trwanie(sek)}</time>
+        ${(p.dziennik || p.koszt != null || p.kroki > 0) && html`<details style=${{ gridColumn: "2 / -1", overflowWrap: "anywhere" }}>
+          <summary>${L("Postęp", "Progress")}</summary>
+          ${metrykiPracyOmp(p)}${p.koszt != null && html`<small> · ${L("Koszt według cen API", "Cost at API prices")}</small>`}
+          ${p.dziennik && html`<div style=${{ whiteSpace: "pre-wrap" }}>${p.dziennik}</div>`}</details>`}</li>`;
     })}</ul>`}
   </section>`;
 }
