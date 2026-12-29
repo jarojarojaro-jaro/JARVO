@@ -1440,7 +1440,8 @@ class Wykonawca:
             nazwa, rodzaj = opisy.get(slug) or DOSTAWCY_OPIS.get(sl_g, (nazwy.get(slug) or slug, ""))
             if not rodzaj:
                 rodzaj = ("lokalny" if sl_g in LOKALNI_DOSTAWCY or sl_g.startswith(f"{LOKALNY}@")
-                          else "zewnetrzny" if czy_zewnetrzny(slug)
+                          else "zewnetrzny" if slug in zewnetrzni or czy_zewnetrzny(slug)
+                          else "wlasny" if slug.lower().partition(":")[0] == "custom"
                           else "klucz" if sl_g.endswith("-api") else "subskrypcja")
             wpis: dict[str, Any] = {"slug": slug, "nazwa": nazwa, "rodzaj": rodzaj}
             if slug in zewnetrzni or czy_zewnetrzny(slug):
@@ -1455,6 +1456,7 @@ class Wykonawca:
             nazwa, rodzaj = DOSTAWCY_OPIS.get(sl_n, (n.get("nazwa") or slug, ""))
             if not rodzaj:
                 rodzaj = ("lokalny" if sl_n in LOKALNI_DOSTAWCY else "zewnetrzny" if n.get("zewnetrzny")
+                          else "wlasny" if slug.lower().partition(":")[0] == "custom"
                           else "klucz" if n.get("sposob") == "klucz" else "subskrypcja")
             wpis = {"slug": slug, "nazwa": nazwa, "rodzaj": rodzaj, "zalogowany": False,
                     "powod": "serwer" if n.get("sposob") == "lokalny" else "zaloguj"}

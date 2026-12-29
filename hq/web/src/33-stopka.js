@@ -178,6 +178,7 @@ function ModelWybor({ o, onWybierz, plany, dodatek = null, onDodaj = null, onLok
             <span class=${cx("j-wm-rodzaj", g.rodzaj === "klucz" && "is-klucz", g.rodzaj === "lokalny" && "is-lokalny", zewn && "is-zewn")}>${zewn
               ? L("zewnętrzny agent", "external agent") : g.rodzaj === "klucz"
               ? L("klucz API · za tokeny", "API key · per token") : g.rodzaj === "lokalny" ? L("bez opłat", "free")
+              : g.rodzaj === "wlasny" ? L("własny serwer", "custom server")
               : g === grupa && plan ? plan : g === grupa ? L("wybrany", "selected") : L("subskrypcja", "subscription")}</span>
             <span class="j-rozpych"></span><span class="j-wm-ile">${lista.length}</span></button>
           ${g.blad_konta && html`<p class="j-wm-uwaga" role="note">${L("Dostawca odmówił dostępu. Sprawdź konto i klucz.", "The provider denied access. Check your account and key.")}</p>`}

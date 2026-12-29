@@ -662,6 +662,29 @@ def test_okno_model_cala_lista_dostawcy_i_odswiezenie_katalogu_w_tle():
     assert wolania.count(True) == 1
 
 
+def test_wlasny_serwer_nie_jest_abonamentem_ani_zewnetrznym_agentem():
+    class Brama:
+        async def opcje_modeli(self, _agent, odswiez=False):
+            return {"providers": [
+                {"slug": "custom", "name": "Studio", "models": ["alfa"], "is_current": True},
+                {"slug": "custom:team", "name": "Team", "models": ["beta"]},
+                {"slug": "custom:stary", "name": "Old", "models": ["gamma"]},
+                {"slug": "custom:narzedzia", "name": "Tools", "models": ["delta"], "auth_type": "external_process"},
+            ]}
+
+    wyk = K.Wykonawca(m=M, okno=lambda _p, _w: {"model": "alfa", "provider": "custom", "okno": 0},
+                      opcje_profilu=lambda _a: None, rejestr=lambda: [],
+                      sprawdz_dostawce=lambda _, slug, w: {"dziala": slug != "custom:stary"})
+    k = K.Kontekst(sil=SimpleNamespace(brama=Brama()), watek=None, agent="jarvo", nazwa="Jarvo", zaplecze="hermes")
+    opcje = asyncio.run(wyk.opcje(k))
+    grupy = {g["slug"]: g for g in opcje["grupy"]}
+    for slug in ("custom", "custom:team", "custom:stary"):
+        assert grupy[slug]["rodzaj"] == "wlasny" and not grupy[slug].get("zewnetrzny")
+    assert grupy["custom:stary"]["zalogowany"] is False
+    assert grupy["custom:narzedzia"]["rodzaj"] == "zewnetrzny"
+    assert [m["grupa"] for m in opcje["modele"] if m["biezacy"]] == ["custom"]
+
+
 def test_okno_model_niezalogowany_dostawca_wyszarzony_i_zewnetrzny_acp():
     """8.12 A i C: dostawca bez ważnego tokenu OAuth (nawet gdy Hermes zwrócił authenticated=True ze starego wpisu
     albo jest bieżący w config.yaml) NIE pojawia się jako klikalny model, tylko stoi wyszarzony z `zalogowany: False`
