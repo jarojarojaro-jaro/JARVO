@@ -267,6 +267,7 @@ PLIK_KLUCZY = ".klucze.json"
 # notatka firmy, która zaczęła się od innego tematu, musi mieć miejsce na pytania o fakty dopisane później
 MAX_PYTAN_KLUCZY, MAX_ZNAKOW_PYTANIA = 12, 200
 MAX_SLOW_KLUCZY, MAX_ZNAKOW_SLOWA = 20, 60      # słowo albo krótka fraza
+MAX_DOPISKOW_KLUCZY = 13                     # ostatnie 5 pytań i 8 synonimów, gdy podstawowy wpis jest pełny
 # waga kolumny `klucze` w bm25 (Indeks._bm25; tytuł 3, streszczenie 2, treść 1, tagi 1,5): start od wagi treści, bo pomiar
 # 14.12 (żywy skarbiec, 955 notatek, 143 pytania; pytania modelu w treści, słowa w tagach) dał w pierwszej piątce 72 → 91
 WAGA_KLUCZY = 1.0
@@ -397,23 +398,37 @@ def zadanie_z_zapasem(task: str, **kw) -> Any:
         return call_llm(task=task, **kw)
     cfg = load_config_readonly() or {}
     zadanie = (cfg.get("auxiliary") or {}).get(task) or {}
-    glowny = str(zadanie.get("provider") or "")
+    model_profilu = cfg.get("model")
+    dziedziczony = model_profilu.get("provider") if isinstance(model_profilu, dict) else None
+    glowny = str(zadanie.get("provider") or dziedziczony or "")
     proby: list[tuple[str, dict]] = [(glowny, {})]
     for wpis in cfg.get("fallback_providers") or []:
         dostawca, model = str((wpis or {}).get("provider") or ""), str((wpis or {}).get("model") or "")
         if dostawca and model and dostawca != glowny:
             proby.append((dostawca, {"provider": dostawca, "model": model}))
-    wlasny_wysilek = bool(zadanie.get("reasoning_effort")) or any("reasoning" in k for k in zadanie.get("extra_body") or {})
+    wlasny_wysilek = ("reasoning_effort" in kw or "extra_body" in kw or zadanie.get("reasoning_effort") is not None
+                      or any("reasoning" in k for k in zadanie.get("extra_body") or {}))
     bledy: list[Exception] = []
     pusta = None
     for i, (dostawca, wybor) in enumerate(proby):
         ustawienia: dict[str, Any] = {}
         if not wlasny_wysilek:                             # Command Code myśli mimo „none”; „off” zna tylko on
             ustawienia["extra_body"] = {"reasoning_effort": "off" if dostawca.startswith("commandcode") else "none"}
-        if i < len(proby) - 1 and dostawca != "local-ai":
+        if i < len(proby) - 1 and dostawca not in ("local-ai", "ollama"):
             ustawienia["timeout"] = CISZA_DOSTAWCY_S
+        parametry = {**ustawienia, **wybor, **kw}
         try:
-            odp = call_llm(task=task, **{**ustawienia, **wybor, **kw})
+            try:
+                odp = call_llm(task=task, **parametry)
+            except Exception as e:
+                # Tylko jedno ponowienie bez naszego pola. Nie zmieniaj ustawień właściciela ani źle sformatowanej prośby.
+                if (wlasny_wysilek or getattr(e, "status_code", None) not in (400, 422) or brak_kredytow(e)
+                        or not re.search(r"\breasoning[ _.-]?effort\b", str(e), re.I)
+                        or not re.search(r"unsupported|not supported|unknown|unrecognized|not (?:allowed|permitted)|extra_forbidden",
+                                         str(e), re.I)):
+                    raise
+                del parametry["extra_body"]
+                odp = call_llm(task=task, **parametry)
         except Exception as e:                             # noqa: BLE001  klasę błędu daje dostawca
             if not i and getattr(e, "status_code", None) in ZLA_PROSBA and not brak_kredytow(e):
                 raise
@@ -935,7 +950,7 @@ def wiersze_tabeli(tresc: str, ile: int = 2) -> str:
 
 MIN_SLOW_SEKCJI_NOTATKI = 300       # notatka dłuższa, z co najmniej MIN_SEKCJI sekcjami `## `: sekcje w indeksie osobno
 MIN_SEKCJI = 3
-BEZ_SEKCJI = ("Powiązane", "Notatki (lista automatyczna)")
+BEZ_SEKCJI = ("Powiązane", "Related", "Notatki (lista automatyczna)")
 
 
 def sekcje_notatki(n: "Notatka") -> list[tuple[str, str]]:
@@ -1274,7 +1289,7 @@ class Skarbiec:
 
 # ------------------------------------------------------------------------------------------------ klucze notatek
 
-def klucze_wpisu(pytania, slowa) -> dict | None:
+def klucze_wpisu(pytania, slowa, dopiski=None) -> dict | None:
     """Klucze jednej notatki w limitach pliku kluczy: {"pytania", "slowa"} z samych tekstów, odstępy scalone, bez
     powtórzeń (wielkość liter i ogonki bez znaczenia), do MAX_PYTAN_KLUCZY pytań po MAX_ZNAKOW_PYTANIA znaków
     i MAX_SLOW_KLUCZY słów albo krótkich fraz po MAX_ZNAKOW_SLOWA; None = nic nie zostało."""
@@ -1286,19 +1301,38 @@ def klucze_wpisu(pytania, slowa) -> dict | None:
                 out.setdefault(bez_ogonkow(t).lower(), t)
         return list(out.values())[:ile]
     p, s = lista(pytania, MAX_PYTAN_KLUCZY, MAX_ZNAKOW_PYTANIA), lista(slowa, MAX_SLOW_KLUCZY, MAX_ZNAKOW_SLOWA)
-    return {"pytania": p, "slowa": s} if p or s else None
+    if not p and not s:
+        return None
+    wpis = {"pytania": p, "slowa": s}
+    if dopiski:
+        ostatnie = lista(dopiski, MAX_DOPISKOW_KLUCZY, MAX_ZNAKOW_PYTANIA)
+        if ostatnie:
+            wpis["ostatnie"] = ostatnie
+    return wpis
 
 
 def scal_klucze(nowe: dict | None, stare: dict | None) -> dict | None:
-    """Klucze notatki zmienionej przez kompilację: dotychczasowe zostają w całości, nowe zajmują wolne miejsca do
-    limitu, bez powtórzeń. Notatka z pełnym wpisem nie traci żadnego klucza, po którym była znajdowana."""
-    n, s = nowe or {}, stare or {}
-    return klucze_wpisu([*s.get("pytania", []), *n.get("pytania", [])], [*s.get("slowa", []), *n.get("slowa", [])])
+    """Stałe klucze zostają. Po ich wypełnieniu zachowaj dodatkowo najnowsze różne określenia z aktualizacji."""
+    if not nowe or not stare:
+        return nowe or stare
+    wpis = klucze_wpisu(stare["pytania"] + nowe["pytania"], stare["slowa"] + nowe["slowa"])
+    if (len(wpis["pytania"]) == MAX_PYTAN_KLUCZY or len(wpis["slowa"]) == MAX_SLOW_KLUCZY):
+        stale = {bez_ogonkow(t).lower() for t in wpis["pytania"] + wpis["slowa"]}
+        dodatkowe = {}
+        for t in nowe["pytania"] + nowe["slowa"] + stare.get("ostatnie", []):
+            klucz = bez_ogonkow(t).lower()
+            if klucz not in stale:
+                dodatkowe.setdefault(klucz, t)
+                if len(dodatkowe) == MAX_DOPISKOW_KLUCZY:
+                    break
+        if dodatkowe:
+            wpis["ostatnie"] = list(dodatkowe.values())
+    return wpis
 
 
 def tekst_kluczy(wpis: dict) -> str:
     """Tekst kolumny `klucze` indeksu słów: pytania, potem słowa, każde w osobnej linii."""
-    return "\n".join([*wpis["pytania"], *wpis["slowa"]])
+    return "\n".join([*wpis["pytania"], *wpis["slowa"], *wpis.get("ostatnie", ())])
 
 
 def _odcisk_kluczy(tekst: str) -> str:
@@ -1329,7 +1363,7 @@ def czytaj_klucze(sk: "Skarbiec", *, do_zapisu: bool = False) -> dict[str, dict]
         return {}
     out = {}
     for rel, v in dane.items():
-        wpis = klucze_wpisu(v.get("pytania"), v.get("slowa")) if isinstance(v, dict) else None
+        wpis = klucze_wpisu(v.get("pytania"), v.get("slowa"), v.get("ostatnie")) if isinstance(v, dict) else None
         if wpis:
             out[rel] = wpis
     return out
@@ -1344,7 +1378,7 @@ def zapisz_klucze(sk: "Skarbiec", zmiany: dict[str, dict | None]) -> list[str]:
     dane = czytaj_klucze(sk, do_zapisu=True)
     odrzucone = []
     for rel, v in zmiany.items():
-        wpis = klucze_wpisu(v.get("pytania"), v.get("slowa")) if v else None
+        wpis = klucze_wpisu(v.get("pytania"), v.get("slowa"), v.get("ostatnie")) if v else None
         if wpis is None:
             dane.pop(rel, None)
         elif sekret_pamieci(tekst_kluczy(wpis)):
@@ -3638,7 +3672,7 @@ def popraw_hub(sk: "Skarbiec", rel: str, tekst: str, znane: dict | None = None, 
     m = next((x for x in linie if rozw(x.group(2)) == stary_hub), None) if stary_hub else None
     m = m or (linie[0] if linie else None)
     if m is None:
-        pow_ = re.search(r"^## Powiązane[ \t]*\n", body, re.M)
+        pow_ = re.search(r"^## (?:Powiązane|Related)[ \t]*\n", body, re.M)
         return naglowek + body[:pow_.end()] + f"- hub: [[{hub}]]\n" + body[pow_.end():] if pow_ else tekst
     dawny = rozw(m.group(2))
     etykieta = f"|{sk.wczytaj(hub).tytul}" if m.group(4) is not None else ""
@@ -4666,7 +4700,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"✗ brak dostępu do modelu Hermesa ({type(e).__name__}: {e}); uruchom `jarvo wiedza klucze` (Python z venvu "
                   "Hermesa, HERMES_HOME profilu jarvo)", file=sys.stderr)
             return 2
-        r = nadrob_klucze(sk, model, komp.SYSTEM_KLUCZE, limit=a.limit, watki=a.watki,
+        r = nadrob_klucze(sk, model, komp.system_kluczy(sk), limit=a.limit, watki=a.watki,
                           wypisz=lambda s: print(s, flush=True))
         return 1 if r["bledy"] or r["niezapisane"] else 0
     ix = Indeks(sk)

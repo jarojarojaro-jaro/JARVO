@@ -32,7 +32,9 @@ _PROSBA = re.compile(
     r"obliczyc|zredagowac|sformulowac|strescic|wygenerowac|zaproponowac|wyjasnic|wytlumaczyc|opowiedziec|przypomniec|"
     r"write|draft|compose|translate|convert|calculate|compute|work out|summari[sz]e|explain|describe|tell me|give me|"
     r"come up with|think of|make up|suggest|recommend|propose|generate|rewrite|rephrase|reword|proofread|brainstorm|"
-    r"remind me)\b(?! (?:is|was|(?:\w+ )?down)\b)")
+    r"wyslij|wyslac|przygotuj|przygotowac|zrob|opublikuj|send|prepare|post|tell|remind me)\b(?! (?:is|was|(?:\w+ )?down)\b)")
+_GODZINY = re.compile(r"\b(?:zamkniet\w*|otwart\w*|czynn\w*|closed|opens?|closes?|opening hours)\b")
+_ZAPAMIETAJ = re.compile(r"^(?:zapisz|zapamietaj|remember|write down)\b")
 
 MIN_ZNAKOW_Z_FAKTEM = 80      # tyle znaków jednej wiadomości, w której poza prośbą stoi fakt…
 MIN_ZNAKOW_FAKTU = 25         # …czyli zdanie tej długości, a z liczbą („w wigilię do 13”) wystarcza krótsze
@@ -61,15 +63,26 @@ def fakt_i_prosba(lib, wiadomosc: str, min_faktu: int) -> tuple[bool, bool]:
         gdzie = next((i for i in range(len(czesci)) if prosba(lib, ",".join(czesci[i:]))), None)
         poprosil = poprosil or gdzie is not None
         reszta = ",".join(czesci[:gdzie]).strip()
+        if gdzie == 0:
+            # W poleceniu przekazania godzin fakt jest po „że”, a nie w samej prośbie o tekst.
+            opis = re.split(r"\b(?:ze|that)\b", lib.bez_ogonkow(z).lower(), maxsplit=1)
+            if (len(opis) == 2 and re.search(r"\b(?:e-?mail\w*|mail\w*|klient\w*|customers?)\b", opis[0])
+                    and _GODZINY.search(opis[1]) and re.search(r"\d", opis[1])):
+                fakt = True
         fakt = fakt or len(reszta) >= (MIN_ZNAKOW_FAKTU_Z_LICZBA if re.search(r"\d", reszta) else min_faktu)
     return fakt, poprosil
 
 
 def mowi_fakt(lib, wiadomosc: str) -> bool:
     """Jedna krótka wiadomość warta wyciągu: „wigilia do 13, 25 i 26 zamknięte, napisz maila do klientów”. Agent zajęty
-    prośbą sam takiego faktu nie zapisuje. Fakt bez prośby liczy się od MIN_ZNAKOW_Z_FAKTEM znaków."""
+    prośbą sam takiego faktu nie zapisuje. Krótsze samodzielne ustalenia: godziny i jawna prośba o zapamiętanie."""
     fakt, poprosil = fakt_i_prosba(lib, wiadomosc, MIN_ZNAKOW_FAKTU)
-    return fakt and (poprosil or len(wiadomosc.strip()) >= MIN_ZNAKOW_Z_FAKTEM)
+    if not fakt:
+        return False
+    if poprosil or len(wiadomosc.strip()) >= MIN_ZNAKOW_Z_FAKTEM:
+        return True
+    t = lib.bez_ogonkow(wiadomosc).lower().strip()
+    return bool(_ZAPAMIETAJ.match(t) or (_GODZINY.search(t) and re.search(r"\d", t)))
 
 
 def numer_sekcji(naglowek: str) -> int | None:

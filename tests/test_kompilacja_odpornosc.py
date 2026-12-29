@@ -47,7 +47,7 @@ def dostawcy(monkeypatch):
     dzialanie, wolania = {}, []
 
     def call_llm(task=None, provider=None, model=None, **kw):
-        kto = provider or cfg["auxiliary"][task]["provider"]
+        kto = provider or cfg["auxiliary"][task].get("provider") or cfg["model"]["provider"]
         wolania.append((kto, kw))
         if isinstance(dzialanie[kto], Exception):
             raise dzialanie[kto]
@@ -71,6 +71,45 @@ def test_model_w_tle_nie_mysli_a_po_ciszy_pyta_nastepnego(dostawcy):
     d.cfg["fallback_providers"] = []
     d.dzialanie["nowy"] = "od nowego"
     assert d.pytaj() == "od nowego" and d.wolania == [("nowy", {"messages": []})]
+
+
+@pytest.mark.parametrize("provider,wysilek", [("commandcode", "off"), ("ollama", "none")])
+def test_tlo_dziedziczy_dostawce_i_czas_modelu_lokalnego(dostawcy, provider, wysilek):
+    d = dostawcy
+    d.cfg["model"] = {"provider": provider, "default": "profil"}
+    del d.cfg["auxiliary"]["jarvo_wiedza"]["provider"]
+    d.dzialanie[provider] = "z profilu"
+    assert d.pytaj() == "z profilu"
+    assert d.wolania[0][1]["extra_body"]["reasoning_effort"] == wysilek
+    assert ("timeout" in d.wolania[0][1]) == (provider == "commandcode")
+
+
+@pytest.mark.parametrize("status", [400, 422])
+def test_odmowa_automatycznego_wysilku_bez_zmiany_ustawien_wlasciciela(dostawcy, monkeypatch, status):
+    proby = []
+
+    def model(**kw):
+        proby.append(kw)
+        if "extra_body" in kw:
+            raise Blad("Unsupported field: reasoning_effort", status)
+        return odpowiedz("wynik")
+
+    monkeypatch.setattr(sys.modules["agent.auxiliary_client"], "call_llm", model)
+    assert dostawcy.pytaj() == "wynik"
+    assert len(proby) == 2 and proby[0]["extra_body"] == {"reasoning_effort": "off"}
+    assert proby[1] == {k: v for k, v in proby[0].items() if k != "extra_body"}
+    with pytest.raises(Blad, match="reasoning_effort"):
+        w.zadanie_z_zapasem("jarvo_wiedza", messages=[], extra_body={"reasoning_effort": "high"})
+    assert len(proby) == 3 and proby[2]["extra_body"] == {"reasoning_effort": "high"}
+
+
+@pytest.mark.parametrize("status,komunikat", [(413, "Unsupported field: reasoning_effort"),
+                                              (400, "Invalid messages in request with reasoning_effort")])
+def test_blad_wiadomosci_nie_powtarza_zadania(dostawcy, status, komunikat):
+    dostawcy.dzialanie["commandcode"] = Blad(komunikat, status)
+    with pytest.raises(Blad, match=komunikat):
+        dostawcy.pytaj()
+    assert len(dostawcy.wolania) == 1
 
 
 def test_limit_konta_wychodzi_mimo_bledu_zapasowego(dostawcy):
@@ -265,7 +304,8 @@ def test_niedostepny_plik_kluczy_nie_kasuje_kluczy_ani_notatki(sk):
     assert w.czytaj_klucze(sk)["pojecia/audyt strony"]["pytania"] == ["kto sprawdza strony"]
 
 
-def test_nowy_fakt_w_notatce_firmy_ma_wlasne_pytania(sk):
+@pytest.mark.parametrize("pelny", [False, True])
+def test_nowy_fakt_w_notatce_firmy_ma_wlasne_pytania(sk, pelny):
     """Notatka firmy zaczęła się od pieca i ma o nim komplet pytań; fakt o Wigilii wraca na potoczne pytanie o święta."""
     cel = "podmioty/zakwas i spółka"
     notatka(sk, cel, "Zakwas i spółka", "Piekarnia, w której piec nr 2 czeka na termostat.", typ="podmiot",
@@ -273,18 +313,41 @@ def test_nowy_fakt_w_notatce_firmy_ma_wlasne_pytania(sk):
     o_piecu = {"pytania": ["co z piecem", "kiedy bedzie termostat", "kto naprawia piec", "czy piec dziala",
                            "kto serwisuje piec", "co mowil marek"],
                "slowa": ["bakery", "oven", "awaria", "serwis", "naprawa", "termostat", "grzanie", "czesc", "marek", "piecyk"]}
+    if pelny:
+        o_piecu["pytania"].extend(f"czy dostali czesc {i}" for i in range(w.MAX_PYTAN_KLUCZY - len(o_piecu["pytania"])))
+        o_piecu["slowa"].extend(f"czesc{i}" for i in range(w.MAX_SLOW_KLUCZY - len(o_piecu["slowa"])))
     w.zapisz_klucze(sk, {cel: o_piecu})
     szkic(sk, "fakt", "Wigilia do 13", "W Wigilię piekarnia Zakwas i spółka jest otwarta do 13:00.")
     k.Kompilacja(sk, model_z([wynik(decyzja="aktualizacja", sciezka=cel, typ="podmiot", tytul="Zakwas i spółka",
                                     tresc="W Wigilię piekarnia jest otwarta do 13:00.", pytania=["do ktorej w swieta"],
                                     slowa=["boze narodzenie"])])).uruchom()
-    assert w.czytaj_klucze(sk)[cel]["pytania"] == [*o_piecu["pytania"], "do ktorej w swieta"]
+    zapis = w.czytaj_klucze(sk)[cel]
+    assert zapis["pytania"][:len(o_piecu["pytania"])] == o_piecu["pytania"]
+    assert zapis["slowa"][:len(o_piecu["slowa"])] == o_piecu["slowa"]
     ix = w.Indeks(sk)
     try:
         ix.odswiez()
         assert ix.szukaj("post o swietach na boze narodzenie")[0]["sciezka"] == cel
+        assert ix.szukaj("do ktorej w swieta")[0]["sciezka"] == cel
+        assert ix.szukaj("kto serwisuje piec")[0]["sciezka"] == cel
     finally:
         ix.zamknij()
+
+
+def test_najnowsze_okreslenia_po_wielu_zmianach_sa_ograniczone_i_bez_sekretow(sk):
+    cel = "podmioty/piekarnia"
+    notatka(sk, cel, "Bakery", "Family bakery.", typ="podmiot", linki=["podmioty/_hub-podmioty"])
+    stale = w.klucze_wpisu([], [f"oven{i}" for i in range(w.MAX_SLOW_KLUCZY)])
+    w.zapisz_klucze(sk, {cel: stale})
+    for i in range(20):
+        nowe = w.klucze_wpisu([], [f"holiday{i}", f"HOLIDAY{i}", "oven0"])
+        w.zapisz_klucze(sk, {cel: w.scal_klucze(nowe, w.czytaj_klucze(sk)[cel])})
+    zapis = w.czytaj_klucze(sk)[cel]
+    assert zapis["slowa"] == stale["slowa"]
+    assert zapis["ostatnie"] == [f"holiday{i}" for i in range(19, 19 - w.MAX_DOPISKOW_KLUCZY, -1)]
+    poufne = w.klucze_wpisu([], ["PIN for delivery 4321"])
+    assert w.zapisz_klucze(sk, {cel: w.scal_klucze(poufne, zapis)}) == [cel]
+    assert w.czytaj_klucze(sk)[cel] == zapis
 
 
 def test_notatki_po_angielsku(sk):
@@ -307,6 +370,9 @@ def test_notatki_po_angielsku(sk):
     assert all("JĘZYK WŁAŚCICIELA: ANGIELSKI" in s for s in systemy)
     assert "Previously: The bakery closes at 5 pm" in tresc and "does not close at 5 pm" in tresc
     assert "## Contradiction (2026-09-30)" in tresc and "Another source says" in tresc and "Wcześniej" not in tresc
+    assert tresc.count("## Related") == 1 and "## Powiązane" not in tresc
+    assert tresc.index("## Contradiction") < tresc.index("## Related")
+    assert "## Related" not in k.bez_ramy(tresc)
 
 
 # ---------------------------------------------------------------- indeks
@@ -527,6 +593,16 @@ def test_ta_sama_sesja_po_koncu_nie_nadpisuje_zrodla(srodowisko, monkeypatch):
 
 @pytest.mark.parametrize("wiadomosc,fakt", [
     ("Wigilia do 13, 25 i 26 zamknięte. Napisz maila do klientów.", True),
+    ("Wigilia do 13, 25 i 26 zamknięte. Wyślij maila do klientów.", True),
+    ("We're closed Dec 25 and 26. Send an email to customers.", True),
+    ("Wigilia do 13, 25 i 26 zamknięte.", True),
+    ("Zapisz: w Wigilię otwarte do 13, 25 i 26 zamknięte.", True),
+    ("Napisz maila do klientów, że w Wigilię otwarte do 13, 25 i 26 zamknięte.", True),
+    ("Tell customers that we are closed on Dec 25.", True),
+    ("Czy w Wigilię jest otwarte do 13?", False),
+    ("Send a message to 20 customers.", False),
+    ("Wyślij maila do 25 klientów.", False),
+    ("Napisz do 25 klientów, że jesteśmy otwarci na propozycje.", False),
     ("w wigilię otwarte do 13, napisz maila do klientów", True),
     ("We're closed on Friday and Saturday. Write an email to customers.", True),
     ("Dostawca mąki zmienił się na Młyn Kowalski, zamawiamy u niego w poniedziałki do południa.", True),

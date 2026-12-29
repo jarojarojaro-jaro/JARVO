@@ -28,13 +28,14 @@ TWOJE_EN = {"sesja": "your other conversation", "karta": "your card"}
 OBRAZ_S = 60.0                       # starszy obraz panelu nic już nie mówi o zajętości serwera
 
 
-def _angielski(baza: Path) -> bool:
-    """Język właściciela z `knowledge/user/USER.md` obok katalogu stanu, ten sam wzór co tematy.py `angielski`."""
+def _angielski(skarbiec: Path) -> bool:
+    """Język z tego samego skarbca, z którego agent bierze przypomnienia."""
     try:
-        profil = (baza.parent.parent / "knowledge" / "user" / "USER.md").read_text(encoding="utf-8", errors="replace")
+        profil = (skarbiec / "user" / "USER.md").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
-    return bool(re.search(r"^\s*-?\s*(?:Język|Language):\s*(?:angielski|english|en)\b", profil[:20000], re.I | re.M))
+    return bool(re.search(r"^[ \t]*-?[ \t]*(?:Język|Language):[ \t]*(?:angielski|english|en)\b",
+                          profil[:20000].replace("**", ""), re.I | re.M))
 
 
 def _godz(ts) -> str:
@@ -111,11 +112,12 @@ def maszyna(obraz: Path, wlasne: set[str], teraz: float, en: bool = False) -> st
             "miejsce, a gdy nie ma, powie, kto pracuje i dokąd iść.")
 
 
-def blok(baza: Path, telefony: Path, profil: str, wlasne: set[str], teraz: Optional[float] = None) -> str:
+def blok(baza: Path, telefony: Path, profil: str, wlasne: set[str], teraz: Optional[float] = None, *,
+         skarbiec: Path | None = None) -> str:
     """Tekst bloku albo "" (nic innego w toku, urządzenia i serwer wolne). `wlasne`: klucze bieżącego zadania
     (`sesja:<session_id>`, `karta:<task_id>`); wpis tego samego profilu z innym kluczem dostaje dopisek."""
     teraz = time.time() if teraz is None else teraz
-    en = _angielski(baza)
+    en = _angielski(skarbiec or baza.parent.parent / "knowledge")
     zadania = w_toku(baza, wlasne, teraz)
     urzadzenia = zajete(telefony, wlasne, teraz)
     linie = []

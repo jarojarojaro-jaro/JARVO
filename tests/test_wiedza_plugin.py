@@ -2281,6 +2281,14 @@ def test_teraz_we_flocie_hakiem(tmp_path, monkeypatch):
     assert "jarvo (twoja inna rozmowa) · Test OLX · od " in tekst      # ten sam profil, inna sesja
     assert "telefon:first · zajęty przez inne zadanie (sesja:obca)" in tekst
     assert "Własna rozmowa" not in tekst and "telefon:second" not in tekst
+    skarbiec = tmp_path / "osobne-notatki"
+    (skarbiec / "user").mkdir(parents=True)
+    (skarbiec / "user/USER.md").write_text("- **Language:** English\n", encoding="utf-8")
+    monkeypatch.setenv("JARVO_KNOWLEDGE_DIR", str(skarbiec))
+    monkeypatch.setenv("JARVO_STATE_DIR", str(state))
+    blok = pl.teraz_we_flocie(session_id="s1")["context"]
+    assert blok.startswith("The fleet right now") and "jarvo (your other conversation)" in blok
+    assert "telefon:first · used by another task" in blok
 
 
 def test_bufor_tur_przezywa_restart_bramy_i_kompresje(srodowisko, monkeypatch):

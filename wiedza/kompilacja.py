@@ -170,6 +170,13 @@ SYSTEM_KLUCZE = ("Dostajesz jedną notatkę ze skarbca wiedzy floty agentów Jar
                  'JSON bez komentarzy: {"pytania": ["…"], "slowa": ["…"]}')
 
 
+def system_kluczy(sk) -> str:
+    if not _angielski(sk):
+        return SYSTEM_KLUCZE
+    return SYSTEM_KLUCZE + ("\nWrite all questions and search terms in English, using the owner's everyday language. "
+                            "Keep the JSON field names pytania and slowa.")
+
+
 def _wpisy_lustra(tresc: str) -> List[str]:
     """Wpisy ze szkicu lustra pamięci: punkt listy `- ...` wraz z wciętymi liniami kontynuacji."""
     out: List[str] = []
@@ -228,7 +235,7 @@ def bez_ramy(t: str) -> str:
     a model w „tresc” bywa, że zwraca całą notatkę (11.11: streszczenie dwa razy w notatce o telefonach)."""
     t = re.sub(r"^\s*# [^\n]*\n", "", t, count=1)
     t = re.sub(r"^\s*\*\*[^\n]*\*\*\s*\n", "", t, count=1)
-    return re.split(r"^## Powiązane\s*$", t, maxsplit=1, flags=re.M)[0].strip()
+    return re.split(r"^## (?:Powiązane|Related)\s*$", t, maxsplit=1, flags=re.M)[0].strip()
 
 
 
@@ -607,8 +614,9 @@ class Kompilacja:
     # ---- zapis
     def _tresc_notatki(self, tytul: str, streszczenie: str, tresc: str, linki: List[str], dodatek: str = "") -> str:
         s = " ".join(streszczenie.split()).rstrip(".")
-        powiazane = "\n".join(f"- {'hub: ' if l.rsplit('/', 1)[-1].startswith('_hub-') else ''}[[{l}]]" for l in linki) or "- (brak)"
-        return f"# {tytul.strip()}\n\n**{s}.**\n\n{tresc.strip()}\n{dodatek}\n## Powiązane\n{powiazane}\n"
+        powiazane = "\n".join(f"- {'hub: ' if l.rsplit('/', 1)[-1].startswith('_hub-') else ''}[[{l}]]" for l in linki)
+        return (f"# {tytul.strip()}\n\n**{s}.**\n\n{tresc.strip()}\n{dodatek}\n## {self._t('Powiązane', 'Related')}\n"
+                f"{powiazane or self._t('- (brak)', '- (none)')}\n")
 
     # ---- strażnik duplikatów
     def _rdzenie(self, s: str) -> set:
@@ -803,7 +811,7 @@ class Kompilacja:
     def _zapisz_klucze(self, rel: str, wynik: dict, nowa: bool) -> None:
         """Klucze notatki z wyniku modelu (pola "pytania" i "slowa") do pliku kluczy skarbca, zaraz po zapisie notatki
         (wpis notatki, której nie ma, by przepadł): nowa notatka dostaje klucze wyniku, zmieniona zachowuje
-        dotychczasowe i dobiera nowe na wolne miejsca (bez powtórzeń, w limitach). Wynik bez kluczy niczego nie zmienia. Pod blokadą
+        stałe klucze i dopisuje nowe do limitu wraz z ostatnimi określeniami. Wynik bez kluczy niczego nie zmienia. Pod blokadą
         skarbca, którą przebieg trzyma od początku."""
         lib = self.lib
         klucze = lib.klucze_wpisu(wynik.get("pytania"), wynik.get("slowa"))
@@ -965,7 +973,7 @@ class Kompilacja:
         dodatek = (f"\n## {self._t('Sprzeczność', 'Contradiction')} ({lib.dzis()})\n"
                    f"**{self._t('Inne źródło twierdzi', 'Another source says')}:** {' '.join(streszczenie.split()).rstrip('.')}.\n{tresc}\n"
                    f"({self._t('źródło', 'source')}: {szkic['zrodlo']})\n")
-        m = re.search(r"^## Powiązane\s*$", stara.tresc, re.M)
+        m = re.search(r"^## (?:Powiązane|Related)\s*$", stara.tresc, re.M)
         body = (stara.tresc[:m.start()].rstrip("\n") + "\n" + dodatek + "\n" + stara.tresc[m.start():]) if m else stara.tresc.rstrip("\n") + "\n" + dodatek
         if not self.na_sucho:
             self.sk.zapisz_plik(cel, lib.sklej(fm, body))

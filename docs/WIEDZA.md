@@ -467,7 +467,8 @@ pilnuje, żeby z ośmiu profili kompilował jeden; ręcznie: `jarvo wiedza kompi
    (3 do 5 wiadomości, którymi właściciel mógłby kiedyś zapytać o notatkę, nie znając tytułu: potocznie, krótko, innymi
    słowami) i `slowa` (do 8 synonimów, nazw potocznych i odpowiedników angielskich, których w notatce nie ma); nowa notatka
    dostaje klucze wyniku, zmieniona (także po przekierowaniu do notatki podmiotu albo bliskiego tytułu) zachowuje
-   dotychczasowe, a nowe zajmują wolne miejsca do limitu, bez powtórzeń; wynik bez tych pól zapisuje notatkę bez zmian w kluczach,
+   dotychczasowe, a nowe zajmują wolne miejsca bez powtórzeń. Przy pełnym wpisie nadal można wyszukać ostatni dopisany fakt
+   nowymi słowami. Wynik bez tych pól zapisuje notatkę bez zmian w kluczach,
 3. dopisuje `LOG.md` (`## [data] kompilacja | szkic X → notatka Y (nowa/aktualizacja)`); `INDEX.md` i listy w hubach
    odświeża potem `wiedza.py indeksuj` (bez modelu, więc zawsze zgodne z plikami),
 4. przenosi szkic do `skrzynka/zrobione/` (odpowiedź modelu bez JSON: ponowienie, po 3 nieudanych próbach szkic idzie do
@@ -583,7 +584,8 @@ Ta zmiana kolejności dotyczy przypomnień i ich oceny, nie wyszukiwania przy sc
 
 **Klucze notatek (od 2026-12-14).** Notatka ma w `<skarbiec>/.klucze.json` pytania, którymi właściciel mógłby o nią zapytać
 swoim językiem, i słowa, których w niej nie ma (`{"ścieżka bez .md": {"pytania": […], "slowa": […]}}`, posortowany po
-ścieżce, do 12 pytań po 200 znaków i 20 słów albo fraz po 60, wpis z sekretem odrzucony; plik z kropką, więc przegląd
+ścieżce, do 12 stałych pytań po 200 znaków i 20 słów albo fraz po 60 oraz do 13 ostatnich dodatkowych określeń
+w polu `ostatnie`; wpis z sekretem odrzucony; plik z kropką, więc przegląd
 notatek go pomija, a kopia i git skarbca go biorą). Piszą je kompilacja (§6) i nadrabianie `wiedza.py klucze [--limit N]
 [--watki K]` (`jarvo wiedza klucze`: Python venvu Hermesa, model zadania `jarvo_wiedza` jak w kompilacji) dla notatek
 wyszukiwalnych bez kluczy (bez źródeł, szkiców, archiwum, briefów i hubów): model dostaje tytuł, folder i 1800 znaków

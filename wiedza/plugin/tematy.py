@@ -40,7 +40,7 @@ def angielski(sk):
         profil = sk.plik('user/USER').read_text(encoding='utf-8', errors='replace')[:20000]
     except OSError:
         profil = ''
-    jezyk = re.search(r'^[ \t]*-?[ \t]*(?:Język|Language):[ \t]*(\w+)', profil, re.I | re.M)
+    jezyk = re.search(r'^[ \t]*-?[ \t]*(?:Język|Language):[ \t]*(\w+)', profil.replace('**', ''), re.I | re.M)
     return (jezyk[1] if jezyk else os.environ.get('JARVO_JEZYK', '')).strip().lower() in {'angielski', 'english', 'en'}
 
 

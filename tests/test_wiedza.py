@@ -1284,9 +1284,22 @@ def _skarbiec_kluczy(tmp_path, monkeypatch, model):
     sk.root.mkdir(parents=True)
     for rel in ("pojecia/_hub-pojecia", "briefy/B-2026-09-30", "zrodla/pliki/surowy plik", "skrzynka/szkic", "archiwum/pojecia/stare"):
         notatka(sk, rel, rel.rsplit("/", 1)[-1], "Poza kluczami.")
-    monkeypatch.setattr(w, "_modul_kompilacji", lambda: types.SimpleNamespace(SYSTEM_KLUCZE="SYSTEM KLUCZY",
-                                                                             model_profilu=lambda _profil: model))
+    monkeypatch.setattr(w._modul_kompilacji(), "model_profilu", lambda _profil: model)
     return sk, ["--skarbiec", str(sk.root), "--stan", str(sk.stan), "klucze"]
+
+
+def test_nadrabianie_pytan_w_jezyku_wlasciciela(tmp_path, monkeypatch):
+    prompty = []
+
+    def model(system, user):
+        prompty.append(system)
+        return json.dumps({"pytania": ["which flour"]})
+    sk, argv = _skarbiec_kluczy(tmp_path, monkeypatch, model)
+    sk.zapisz_plik("user/USER", "# User\n- **Language:** English\n")
+    notatka(sk, "pojecia/bakery", "Bakery", "Bakery notes.")
+    assert w.main(argv) == 0
+    assert w.czytaj_klucze(sk)["pojecia/bakery"]["pytania"] == ["which flour"]
+    assert prompty and all("in English" in tekst for tekst in prompty)
 
 
 def test_nadrabianie_kluczy_brakujace_limit_i_blad_jednej_notatki(tmp_path, monkeypatch, capsys):
@@ -1297,7 +1310,7 @@ def test_nadrabianie_kluczy_brakujace_limit_i_blad_jednej_notatki(tmp_path, monk
     prompty = []
 
     def model(system, user):
-        assert system == "SYSTEM KLUCZY"
+        assert system == w._modul_kompilacji().SYSTEM_KLUCZE
         prompty.append(user)
         tytul = user.split("\n", 1)[0].removeprefix("Tytuł: ")
         if tytul == "Gamma":

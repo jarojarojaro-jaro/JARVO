@@ -210,6 +210,8 @@ def test_jezyk_wlasciciela_z_wybranego_skarbca(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVO_KNOWLEDGE_DIR", str(profil.parent.parent))
     profil.write_text("- Language: English\n", encoding="utf-8")
     assert silnik.Silnik.angielski(s)
+    profil.write_text("- **Language:** English\n", encoding="utf-8")
+    assert silnik.Silnik.angielski(s)
     profil.write_text("- Język: polski\n", encoding="utf-8")
     assert not silnik.Silnik.angielski(s)
 

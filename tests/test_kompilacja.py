@@ -1026,7 +1026,8 @@ def test_aktualizacja_notatki_z_pelnym_wpisem_nie_zabiera_jej_kluczy(sk):
                                   "slowa": ["karta floty", "limit"]}]}])
     r = k.Kompilacja(sk, model).uruchom()
     assert (r["aktualizacje"], r["bledy"]) == (1, 0), r
-    assert w.czytaj_klucze(sk)[cel] == pelny
+    zapis = w.czytaj_klucze(sk)[cel]
+    assert all(zapis[pole] == wartosc for pole, wartosc in pelny.items())
     ix = w.Indeks(sk)
     try:
         ix.odswiez()

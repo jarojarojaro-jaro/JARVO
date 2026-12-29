@@ -2,6 +2,9 @@
 
 ## Niewydane
 
+- Mózg uwzględnia krótkie wiadomości o godzinach otwarcia, język z wybranego skarbca i ustawienia dostawcy odziedziczone z profilu.
+- Nowe fakty w pełnej notatce można znaleźć potocznym pytaniem bez utraty starych słów wyszukiwania.
+
 - Mózg odróżnia opisy logowania od danych dostępowych, także w tabelach, słowach do wyszukiwania i komunikatach z księgi błędów.
 
 - Niedostępny folder zachowuje słowa wyszukiwania, limit dostawcy nie zużywa próby, a odrzucony szkic z niepotwierdzonym faktem pozostaje w skarbcu.

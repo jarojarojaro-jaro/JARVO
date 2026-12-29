@@ -206,9 +206,10 @@ def teraz_we_flocie(session_id: str = "", **_kw: Any) -> Optional[Dict[str, Any]
         wlasne = {f"sesja:{session_id}"} if session_id else set()
         if karta:
             wlasne.add(f"karta:{karta}")
+        skarbiec, stan = _sciezki(home)
         tekst = _modul("jarvo_flota_teraz", "flota_teraz.py").blok(
-            _sciezki(home)[1] / "os-floty.db", _korzen(home).parent / "stan" / "telefon-zadania.json",
-            _profil(home), wlasne)
+            stan / "os-floty.db", _korzen(home).parent / "stan" / "telefon-zadania.json",
+            _profil(home), wlasne, skarbiec=skarbiec)
     except Exception as e:
         logger.debug("jarvo-wiedza: teraz we flocie: %s", e)
         return None
