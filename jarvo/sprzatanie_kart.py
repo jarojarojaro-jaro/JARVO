@@ -36,10 +36,18 @@ CZAS_NA_KONIEC = 4.0           # sekundy na SIGTERM przy odwołaniu, potem SIGKI
 GRUPY = Path("/sys/fs/cgroup/user.slice")
 
 
+def sciezki_tablic(dane: Path) -> list[Path]:
+    """Wszystkie lokalizacje, także przed założeniem bazy. Brak uprawnień nie oznacza pustej listy."""
+    try:
+        with os.scandir(dane / "kanban" / "boards") as wpisy:
+            tablice = sorted(Path(w.path) / "kanban.db" for w in wpisy if w.is_dir())
+    except FileNotFoundError:
+        tablice = []
+    return [dane / "kanban.db", *tablice]
+
+
 def bazy_kanbana(dane: Path) -> list[Path]:
-    """kanban.db tablicy domyślnej (korzeń danych) i tablic w kanban/boards/<tablica>/."""
-    bazy = [dane / "kanban.db", *sorted((dane / "kanban" / "boards").glob("*/kanban.db"))]
-    return [b for b in bazy if b.is_file()]
+    return [b for b in sciezki_tablic(dane) if b.is_file()]
 
 
 def koniec_przebiegu(bazy: list[Path], karta: str, przebieg: str) -> float | None:

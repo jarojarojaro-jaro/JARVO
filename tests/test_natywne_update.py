@@ -686,6 +686,19 @@ def test_regresja_doctora_wycofuje_a_nowe_sprawdzenie_nie(tmp_path):
     assert "nowe sprawdzenia z błędem: nowe" in log
 
 
+@pytest.mark.parametrize("kontrola", ["nadzór bramy", "zadania z listy"])
+def test_starsza_wersja_bez_kontroli_nie_przepuszcza_awarii_po_przelaczeniu(tmp_path, kontrola):
+    u, stara = _instalacja(tmp_path)
+    doc = Doctor({SHA_NOWA[:12]: [("API bramy", "ok"), (kontrola, "blad")]})
+    inst = Instalator(u)
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},
+             moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
+    kod, raport, log = _aktualizuj(u, ot, _zaplecze(strumien=inst, przechwyc=doc))
+    assert kod == 1 and raport["wynik"] == "wycofano" and raport["regresje"] == [kontrola], log
+    assert inst.aplikacje() == [SHA_NOWA[:12], SHA_STARA[:12]]
+    assert srodowisko.biezace(u)["app"] == str(stara)
+
+
 def test_rozgrzewka_uslug_nowej_wersji_to_nie_regresja(tmp_path):
     """API bramy wstaje chwilę po panelu (próba na Windows 11): błąd w pierwszym doctorze po aktualizacji, który mija
     w czasie rozgrzewki, nie wycofuje aktualizacji."""
@@ -738,13 +751,14 @@ def test_jedna_aktualizacja_naraz(tmp_path):
     assert not aktualizacja.trwa(u)
 
 
-def test_aktualizacja_czeka_na_karty_w_toku(tmp_path):
+@pytest.mark.parametrize("tablica", ["", "kanban/boards/sklep"])
+def test_aktualizacja_czeka_na_karty_w_toku(tmp_path, tablica):
     """16.11: `jarvo update` w trakcie karty Sherlocka zrestartował bramę (instalator tylko ostrzegł). Karta w toku =
     aktualizacja odmawia bez instalatora; `--mimo-kart` aktualizuje świadomie."""
     import sqlite3
     u, _ = _instalacja(tmp_path)
-    u.dane.mkdir(parents=True, exist_ok=True)
-    c = sqlite3.connect(u.dane / "kanban.db")
+    (u.dane / tablica).mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(u.dane / tablica / "kanban.db")
     c.execute("CREATE TABLE tasks (id TEXT, assignee TEXT, title TEXT, status TEXT)")
     c.execute("INSERT INTO tasks VALUES ('t_1', 'jarvo-sherlock', 'Research ankiet', 'running')")
     c.commit()
@@ -762,7 +776,7 @@ def test_aktualizacja_czeka_na_karty_w_toku(tmp_path):
     assert kod == 0 and raport["wynik"] == "zaktualizowano", log
 
 
-@pytest.mark.parametrize("plik", ["kanban.db", "jarvo/state/rozmowy.db", "jarvo/state/praca.json",
+@pytest.mark.parametrize("plik", ["kanban.db", "kanban/boards/sklep/kanban.db", "jarvo/state/rozmowy.db", "jarvo/state/praca.json",
                                  "profiles/a/cache/delegation/live/d1/manifest.json"])
 def test_nieczytelny_stan_pracy_blokuje_instalator_nawet_przy_wymuszeniu(tmp_path, plik):
     u, _ = _instalacja(tmp_path)

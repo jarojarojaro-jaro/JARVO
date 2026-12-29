@@ -1256,6 +1256,79 @@ def sprawdz_brame(u: Uklad, ot: Otoczenie, stan: dict | None) -> dict:
                   "i `jarvo up`; inny port: JARVO_API_PORT i polecenie instalacji jeszcze raz.")
 
 
+def _nadzor_bramy(u: Uklad, brama: dict) -> dict:
+    """API może odpowiadać z innego procesu, gdy Hermes wystartował bramę na żądanie."""
+    from . import nadzorca
+
+    nazwa = "nadzór bramy"  # stały identyfikator w raporcie aktualizacji, także na komputerze z angielskim
+    rada = _w_jezyku("Sprawdź `jarvo logs brama` i `jarvo status` przed ponownym uruchomieniem usługi.",
+                      "Check `jarvo logs brama` and `jarvo status` before restarting the service.")
+    if brama.get("stan") == "ponowienie":
+        return _wynik(nazwa, "blad", _w_jezyku("Nadzorca czeka na ponowny start bramy.",
+                                                "The supervisor is waiting to restart the gateway."), rada)
+    if WINDOWS:
+        # Odczyt potoku Windows może stanąć po otwarciu, tak jak w sondzie nadzorcy.
+        import threading
+        odpowiedzi = []
+        watek = threading.Thread(target=lambda: odpowiedzi.append(nadzorca.zapytaj_brame(u.dane)), daemon=True)
+        watek.start()
+        watek.join(3)
+        if not odpowiedzi:
+            return _wynik(nazwa, "blad", _w_jezyku("Brama nie potwierdziła tożsamości.",
+                                                    "The gateway did not confirm its identity."), rada)
+        kto = odpowiedzi[0]
+    else:
+        kto = nadzorca.zapytaj_brame(u.dane)
+    if kto is None and not brama:
+        return _wynik(nazwa, "ok", _w_jezyku("Brama nie działa.", "The gateway is stopped."))
+    pid = (kto or {}).get("pid")
+    if type(pid) is not int or pid <= 0:
+        return _wynik(nazwa, "blad", _w_jezyku("Brama nie potwierdziła tożsamości.",
+                                                "The gateway did not confirm its identity."), rada)
+    if (brama.get("stan") != "dziala" or (pid != brama.get("pid") and pid not in (brama.get("pidy") or []))
+            or not nadzorca._ta_sama_sciezka(kto.get("hermes_home") or "", u.dane)):
+        return _wynik(nazwa, "blad", _w_jezyku(f"Brama (PID {pid}) działa poza nadzorcą tej instalacji.",
+                                                f"The gateway (PID {pid}) runs outside this installation's supervisor."), rada)
+    return _wynik(nazwa, "ok", _w_jezyku(f"Brama (PID {pid}) działa pod nadzorcą.",
+                                         f"The supervisor owns the gateway (PID {pid})."))
+
+
+def _zadania_z_listy(u: Uklad, brama: dict) -> dict:
+    """Po starcie bramy daj Hermesowi czas na odzyskanie pracy. Nie zwalniaj przydziałów z poziomu diagnozy."""
+    from datetime import datetime
+    from . import nadzorca, sprzatanie_kart
+
+    nazwa = "zadania z listy"
+    granica = time.time() - 300
+    for pole in ("od", "gotowa_od"):
+        if brama.get(pole) and datetime.fromisoformat(brama[pole]).timestamp() > granica:
+            return _wynik(nazwa, "ok", _w_jezyku("Brama odzyskuje zadania po starcie.",
+                                                 "The gateway is recovering tasks after startup."))
+    brak = []
+    try:
+        for baza in sprzatanie_kart.bazy_kanbana(u.dane):
+            with contextlib.closing(sqlite3.connect(f"{baza.as_uri()}?mode=ro", uri=True, timeout=2)) as db:
+                if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tasks'").fetchone():
+                    continue
+                for karta, pid, od in db.execute(
+                        "SELECT id, worker_pid, worker_started_at FROM tasks WHERE status='running' AND "
+                        "max(coalesce(started_at,0),coalesce(last_heartbeat_at,0),"
+                        "CASE WHEN worker_pid IS NULL THEN coalesce(claim_expires,0) ELSE 0 END) <= ?", (granica,)):
+                    odcisk = nadzorca._odcisk(pid)
+                    if odcisk is None or (sys.platform.startswith("linux") and od not in (None, "unverified")
+                                         and str(od).rpartition("|")[2] != odcisk):
+                        brak.append(str(karta))
+    except (OSError, sqlite3.Error) as e:
+        return _wynik(nazwa, "blad", _w_jezyku(f"Nie można sprawdzić zadań: {e}", f"Cannot check tasks: {e}"),
+                      _w_jezyku("Sprawdź dostęp do listy zadań.", "Check access to the task board."))
+    if brak:
+        lista = ", ".join(brak)
+        return _wynik(nazwa, "blad", _w_jezyku(f"Ponad 5 minut bez działającego wykonawcy: {lista}",
+                                                f"No live worker for over 5 minutes: {lista}"),
+                      _w_jezyku("Sprawdź `jarvo logs brama` i stan zadań.", "Check `jarvo logs brama` and task status."))
+    return _wynik(nazwa, "ok", _w_jezyku("Nie ma porzuconych zadań.", "No abandoned tasks."))
+
+
 def zbierz_diagnoze(u: Uklad, ot: Otoczenie) -> dict:
     app = instalator.katalog_aplikacji(u)
     stan, _ = stan_serwisu(u, ot)
@@ -1264,7 +1337,8 @@ def zbierz_diagnoze(u: Uklad, ot: Otoczenie) -> dict:
               *sprawdz_narzedzia(u), sprawdz_chrome(ot), sprawdz_autostart(u, ot), sprawdz_polecenie(u, ot),
               sprawdz_git(u, ot)]
     if _zainstalowane(u):                       # lekka instalacja: brak dodatku to informacja (jarvo dodatki)
-        wyniki.append(_dodatki().sprawdzenie(u))
+        brama = instalator.usluga_nadzorcy(stan, "brama")
+        wyniki.extend((_nadzor_bramy(u, brama), _zadania_z_listy(u, brama), _dodatki().sprawdzenie(u)))
     if (u.dane / "profiles").is_dir() or (u.build / "BUILD.json").is_file():
         from . import wiedza_cli, zgody_cli
         wyniki += wiedza_cli.sprawdzenia(u, ot)

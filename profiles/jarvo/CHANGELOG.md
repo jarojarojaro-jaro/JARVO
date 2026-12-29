@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Aktualizacja sprawdza pracę na wszystkich tablicach i wycofuje zmianę, gdy po rozruchu odpowiada brama poza nadzorcą albo zadanie straciło wykonawcę.
 - Zawieszony pomiar maszyny nie blokuje sprawdzania pozostałych, a brak wiarygodnego pomiaru obciążenia nie oznacza wolnego miejsca.
 - Komputer zatrzymuje dalsze kroki, gdy strona doklei cyfry przed kwotą, a numer kierunkowy rozpoznaje tylko w polu telefonu.
 - Po wybraniu zdjęcia strzałki reagują już podczas ładowania podglądu, a zamykany pasek telefonu nie przechwytuje dotknięć kolejnego ekranu.

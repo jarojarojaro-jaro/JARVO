@@ -103,7 +103,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import (agenci, angielski, flota, instalator, manifest, pobieracz, proces, przenosne, przy_uzyciu, sciezki,
-               srodowisko, venvy, zmiany_hosta)
+               sprzatanie_kart, srodowisko, venvy, zmiany_hosta)
 from .instalator import Otoczenie
 from .odinstalowanie import (MAGAZYN_KLUCZA, Proces, Zaplecze, env_podprocesu, rozmiar, uklad_instalacji, usun_drzewo,
                              uzywaja, zawiera_sciezke)
@@ -894,13 +894,14 @@ def opis_liczby_zmian(n: int, pelna: bool = True) -> str:
 
 def regresje(przed: dict | None, po: dict | None) -> tuple[list[str], list[str]]:
     """(regresje, nowe błędy): sprawdzenia `jarvo doctor`, które przed aktualizacją nie były błędem, a teraz są /
-    błędy w sprawdzeniach, których przed nią nie było (nowe sprawdzenie nowej wersji: uwaga, bez wycofania)."""
+    błędy w sprawdzeniach, których przed nią nie było. Niesprawna brama lub porzucone zadania blokują także
+    przejście ze starszej wersji, która nie umiała tego sprawdzić."""
     def stany(d: dict | None) -> dict[str, str]:
         return {str(w.get("nazwa")): str(w.get("stan")) for w in (d or {}).get("wyniki") or [] if isinstance(w, dict)}
     a, b = stany(przed), stany(po)
-    reg = sorted(n for n, s in b.items() if s == "blad" and n in a and a[n] != "blad")
-    nowe = sorted(n for n, s in b.items() if s == "blad" and n not in a)
-    return reg, nowe
+    bledy = {n for n, s in b.items() if s == "blad" and a.get(n) != "blad"}
+    nowe = bledy.difference(a, {"nadzór bramy", "zadania z listy"})
+    return sorted(bledy - nowe), sorted(nowe)
 
 
 def zmiany_nakladki(u: Uklad, env: dict) -> list[dict]:
@@ -958,8 +959,13 @@ def karty_w_toku(u: Uklad) -> list[str]:
     <tytuł>”. Brak bazy = []."""
     import sqlite3
     wynik: list[str] = []
+    try:
+        tablice = sprzatanie_kart.sciezki_tablic(u.dane)
+    except OSError as e:
+        raise BladAktualizacji(f"Nie można sprawdzić pracy agentów: {e}.") from e
+    pytanie = "SELECT id, assignee, title FROM tasks WHERE status = 'running' ORDER BY id"
     for db, zapytanie, arg in (
-            (u.dane / "kanban.db", "SELECT id, assignee, title FROM tasks WHERE status = 'running' ORDER BY id", ()),
+            *((b, pytanie, ()) for b in tablice),
             (u.dane / "jarvo" / "state" / "rozmowy.db",
              f"SELECT id, agent, 'tura rozmowy w panelu' FROM przebiegi WHERE zaplecze = 'hermes' AND stan IN "
              f"({','.join('?' * len(PRZEBIEGI_W_TOKU))}) AND COALESCE(ostatnie_zdarzenie_at, utworzony_at) > ? "
@@ -973,7 +979,8 @@ def karty_w_toku(u: Uklad) -> list[str]:
         try:
             conn = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=3)
             try:
-                wynik += [f"{i} {a or '?'}: {(t or '')[:70]}" for i, a, t in conn.execute(zapytanie, arg)]
+                tablica = f"{db.parent.name}/" if db.name == "kanban.db" and db.parent != u.dane else ""
+                wynik += [f"{tablica}{i} {a or '?'}: {(t or '')[:70]}" for i, a, t in conn.execute(zapytanie, arg)]
             finally:
                 conn.close()
         except sqlite3.OperationalError as e:
@@ -1336,7 +1343,7 @@ class _Aktualizacja:
         koniec = self.ot.zegar() + float(self.ot.env.get("JARVO_UPDATE_ROZGRZEWKA") or CZAS_ROZGRZEWKI)
         while True:
             po = self._doctor(app, "po aktualizacji")
-            reg, nowe = regresje(przed, po) if przed is not None and po is not None else ([], [])
+            reg, nowe = regresje(przed, po)
             if po is not None and not reg:
                 return po, reg, nowe
             if self.ot.zegar() >= koniec:
