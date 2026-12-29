@@ -20,6 +20,7 @@ import http.server
 import json
 import os
 import re
+import shlex
 import signal
 import shutil
 import socket
@@ -31,6 +32,8 @@ import threading
 import time
 import urllib.request
 from pathlib import Path
+
+import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(REPO), str(REPO / "tests")]
@@ -50,6 +53,7 @@ class Model(http.server.BaseHTTPRequestHandler):
     """Odpowiedź przez ok. 1,2 s; `NARZEDZIE` w zleceniu = najpierw krok, `PETLA` = to samo nieudane wywołanie w kółko."""
     protocol_version = "HTTP/1.1"
     petla: list[str] = []
+    slad: Path
 
     def log_message(self, *a):
         pass
@@ -93,7 +97,11 @@ class Model(http.server.BaseHTTPRequestHandler):
             wyniki = [tekst(m) for m in wiad if m["role"] == "tool"]
             if "PETLA" in ostatnia and d.get("tools") and len(wyniki) < KROKI_PETLI:
                 Model.petla = wyniki
-                narzedzie("cat /nie/ma/takiego/pliku")
+                # Wywołania proponowane przez model to nie liczba wykonań. Liczymy skutki prawdziwego polecenia.
+                if len(wyniki) < 6:
+                    narzedzie(f"printf x >> {shlex.quote(str(Model.slad))}; false")
+                else:
+                    narzedzie(f"printf '%s,' {len(wyniki)} >> {shlex.quote(str(Model.slad.with_suffix('.dalej')))}")
             elif "NARZEDZIE" in ostatnia and wiad[-1]["role"] == "user" and d.get("tools"):
                 narzedzie("sleep 0.5")
             else:
@@ -139,9 +147,11 @@ class Swiat(T.Swiat):
         dostawca = {"proba": {"name": "proba", "api": adres, "base_url": adres, "api_key": "x",
                               "transport": "chat_completions", "models": {"proba": {"context_length": 200000}}}}
         # wartość z profilu, który idzie do właściciela, a nie przepisana do próby
-        kroki = re.search(r"^  max_turns: (.+)$", (REPO / "profiles/jarvo/config.yaml").read_text(encoding="utf-8"), re.M)[1]
+        profil = yaml.safe_load((REPO / "profiles/jarvo/config.yaml").read_text(encoding="utf-8"))
+        kroki = profil["agent"]["max_turns"]
         konfig = {"_config_version": 60, "model": {"provider": "proba", "default": "proba", "context_length": 200000},
                   "providers": dostawca, "agent": {"max_turns": kroki},
+                  "tool_loop_guardrails": profil.get("tool_loop_guardrails", {}),
                   "gateway": {"multiplex_profiles": True, "profile_routes": []},
                   "platforms": {"telegram": {"enabled": False}},
                   "plugins": {"enabled": ["jarvo-sesje"], "stream_reasoning_deltas": True, "load_timeout_seconds": 240},
@@ -272,16 +282,18 @@ def restart(s):
 
 def limit(s):
     wynik = {}
-    for profil, adresat in (("jarvo", ""), ("test-e2e-a", "@teste2ea ")):
+    for nazwa, polecenie in (("pl", "PETLA sprawdź i spróbuj inaczej"), ("en", "PETLA check and try another way"),
+                              ("kontrola", "@teste2ea PETLA")):
         Model.petla = []
-        wid, pid = s.zacznij(f"{adresat}PETLA", "l-" + profil)
+        Model.slad = s.kat / ("wykonania-" + nazwa)
+        wid, pid = s.zacznij(polecenie, "l-" + nazwa)
         s.cisza(wid)
-        wynik[profil] = (len(Model.petla), s.p(pid)["stan"], [i + 1 for i, t in enumerate(Model.petla)
-                         if re.search(r"loop|identical|same (?:call|command|arguments)|change|different", t, re.I)])
-    print(f"limit: kroków, stan i wyniki z upomnieniem strażnika: {wynik}", flush=True)
-    kroki, stan, upomnienia = wynik["jarvo"]
-    # bez limitu model doszedł do końca swojej pętli, a upomnienie przyszło najpóźniej przy piątym powtórzeniu
-    return kroki == KROKI_PETLI and stan == "gotowe" and upomnienia and upomnienia[0] <= 5 and wynik["test-e2e-a"][0] <= 6
+        dalej = Model.slad.with_suffix(".dalej")
+        wynik[nazwa] = (len(Model.petla), s.p(pid)["stan"], Model.slad.read_text() if Model.slad.exists() else "",
+                        dalej.read_text() if dalej.exists() else "")
+    print(f"limit: propozycje, stan, niepowodzenia i wykonane inne kroki: {wynik}", flush=True)
+    poprawnie = (KROKI_PETLI, "gotowe", "xxx", "".join(f"{i}," for i in range(6, KROKI_PETLI)))
+    return wynik["pl"] == wynik["en"] == poprawnie and 0 < wynik["kontrola"][0] <= 6 and not wynik["kontrola"][3]
 
 
 def main():
@@ -290,6 +302,7 @@ def main():
     p.add_argument("--python", required=True)
     p.add_argument("--momentow", type=int, default=24)
     p.add_argument("--krok-ms", type=int, default=100)
+    p.add_argument("--tylko-petla", action="store_true", help="zmierz same wykonania powtarzanego kroku i zmianę drogi")
     o = p.parse_args()
     with tempfile.TemporaryDirectory(prefix="dopisek-", ignore_cleanup_errors=True) as k:
         s = None
@@ -297,6 +310,8 @@ def main():
             s = Swiat(Path(k), o)
             wid, _ = s.zacznij("ROZGRZEWKA", "rozgrzewka")      # pierwsza tura ładuje biblioteki
             s.cisza(wid, 180)
+            if o.tylko_petla:
+                return 0 if limit(s) else 1
             dobrze = [konce(s, "tekst", "ZLECENIE", "jarvo", o.momentow, o.krok_ms),
                       konce(s, "krok", "ZLECENIE NARZEDZIE", "jarvo", o.momentow, o.krok_ms)]
             s.sil.rejestr.wybierz_tryb = lambda *a: {"tryb": "lekki", "powod": "Tryb lekki", "powod_en": "Light mode"}

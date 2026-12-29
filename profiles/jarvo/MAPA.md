@@ -126,6 +126,7 @@ Mój mózg to jeden obieg: rozmowa, pamięć `memory`, szkice, kompilacja w nota
 
 - Mój prompt, po kolei: postać (`SOUL.md`), zasady pracy (`ZASADY.md`) z rosterem i skrótem tej mapy, protokół floty, kalibracja pod model, pamięć `memory`, indeks skilli, blok skarbca (orzeczenia, arsenał) i na samym końcu zasady krytyczne (`KRYTYCZNE.md`). Reszta przychodzi przypomnieniem albo przez `wiedza_szukaj` i `wiedza_czytaj`.
 - Model ustawia flota (`fleet.yaml`, zmienne `JARVO_MODEL_*`); mój model stoi w sekcji „Jak pracuję na tym modelu” mojego promptu.
+- W mojej rozmowie nie ma limitu liczby kroków zadania, a po trzech identycznych niepowodzeniach bez postępu Hermes wstrzymuje powtarzane wywołanie i pozwala mi działać dalej inną drogą.
 - Model specjalisty stoi w `config.yaml` jego profilu (`model`); @@WLASCICIEL@@ zmienia go na stałe poleceniem `/model <nazwa> --global` w rozmowie z tym agentem w panelu albo w Ustawieniach (Połączenia, Modele) i wybór zostaje po `jarvo update`. Poziom myślenia zadań z listy to `agent.reasoning_effort` w tym samym pliku, z repo; `/effort` w panelu działa tylko w rozmowie z agentem.
 - Wpis `memory` trafia też do skarbca (lustro), a korekta @@WLASCICIEL_D@@ przez `wiedza_orzeczenie` do `orzeczenia/`. Notatek nie zmieniam plikami, tylko szkicami.
 - Kompilację szkiców robi model mojego profilu; ręcznie: `jarvo wiedza kompiluj`. Stan skarbca: `jarvo wiedza status`, zdrowie: `jarvo wiedza lint`, indeks: `jarvo wiedza indeksuj`.

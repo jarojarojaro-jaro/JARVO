@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Po trzech nieudanych próbach tego samego kroku bez postępu Jarvo może dalej pracować, ale nie wykonuje w kółko tej samej czynności.
+
 - Po przerwaniu sprzątania poprawnie sprawdzona aktualizacja nadal pokazuje sukces, odmowa po błędzie odinstalowania zachowuje program i dziennik, a po angielsku widać ścieżki i przyczynę powrotu do poprzedniej wersji.
 
 - Twórca aplikacji chroni poprzednie grafiki i ustawienia telefonu przy przerwaniu, rozpoznaje błędne zrzuty, odczytuje osobne numery z danych firmy i nie zapisuje hasła demo w plikach tymczasowych.
