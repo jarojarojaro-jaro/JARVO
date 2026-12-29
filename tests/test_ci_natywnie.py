@@ -552,6 +552,18 @@ def test_bez_sekretow_maskuje(e2e, monkeypatch):
     assert "API_SERVER_KEY=<ukryty>" in wynik and "Bearer <ukryty>" in wynik and "max_tokens: 4096" in wynik
 
 
+def test_przegladarka_wymaga_odczytu_dla_wlasnej_sesji(e2e):
+    wynik = dict(success=True, exit_code=0, session="e2e-karta", output="new_tab: id42 data:text/html,...\nJarvo-karta\n")
+    assert e2e._odczyt_strony(json.dumps(wynik), "karta")
+    ramka = '<untrusted_tool_result source="browser_exec">\nExternal source.\n\n' + json.dumps(wynik) + '\n</untrusted_tool_result>'
+    assert e2e._odczyt_strony(ramka, "karta") and not e2e._odczyt_strony(ramka[10:], "karta")
+    assert not e2e._odczyt_strony(json.dumps(wynik), "rozmowa")
+    assert not e2e._odczyt_strony("Chromium is not installed", "karta")
+    for zmiana in (dict(success=False), dict(exit_code=1), dict(error="BLOCKED"), dict(output="print('Jarvo-karta')"),
+                   dict(output="Chromium is not installed"), dict(output="BLOCKED\nJarvo-karta")):
+        assert not e2e._odczyt_strony(json.dumps(wynik | zmiana), "karta")
+
+
 def test_atrapa_dla_pracownika_kanbana(e2e):
     dalej = []
 

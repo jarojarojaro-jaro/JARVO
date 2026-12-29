@@ -87,7 +87,6 @@ PROFIL_CZAT = "test-e2e-czat"          # rozmowa i zgody (wtyczka jarvo-zgody, t
 PROFIL_SPEC = "test-e2e-spec"          # specjalista: pracownik kanbana na atrapie
 PROFIL_PRZEGL = "test-e2e-przegl"      # agent z przeglądarką: zgody jak we flocie (smart, bez człowieka: deny)
 MODEL_PRZEGL = "atrapa-przegl"         # po tej nazwie modelu atrapa każe pracownikowi karty użyć browser_exec
-KOD_PRZEGL = "print(6 * 7)"            # kod browser_exec z testu: wynik 42 bez otwierania strony
 PROFIL_OR = "test-e2e-or"              # prawdziwy model przez OpenRouter (opcjonalny krok)
 WTYCZKA_ZGOD = "jarvo-zgody"
 PORT_API = 8642                        # API bramy Hermesa (H05); inny: API_SERVER_PORT
@@ -964,6 +963,25 @@ def aktywni_agenci(fleet_yaml: Path) -> list[str]:
 
 # ---------------------------------------------------------------- atrapa modelu i profile testowe
 
+def _proba_przegladarki(tryb: str) -> dict:
+    # Tekst w całości pojawia się dopiero po odczytaniu DOM, nigdy w poleceniu.
+    kod = (f"new_tab('data:text/html,<main>Jarvo-<span>{tryb}</span></main>')\n"
+           "wait_for_load()\n"
+           "print(js(\"document.querySelector('main').textContent\"))")
+    return {"narzedzie": ("browser_exec", {"code": kod, "session": f"e2e-{tryb}"})}
+
+
+def _odczyt_strony(tekst: str, tryb: str) -> bool:
+    ramka = re.fullmatch(r'<untrusted_tool_result source="browser_exec">\n[^\n]+\n\n([^\n]+)\n</untrusted_tool_result>', tekst.strip())
+    try:
+        d = json.loads(ramka[1] if ramka else tekst)
+    except ValueError:
+        return False
+    return (isinstance(d, dict) and d.get("success") is True and d.get("exit_code") == 0 and not d.get("error")
+            and "BLOCKED" not in tekst and "runs arbitrary local Python" not in tekst
+            and d.get("session") == f"e2e-{tryb}" and str(d.get("output")).rstrip().rpartition("\n")[2] == f"Jarvo-{tryb}")
+
+
 def odpowiedz_e2e(wiadomosci: list[dict], model: str, dalej: Callable[[list[dict], str], dict]) -> dict:
     """Atrapa modelu z jednym dodatkiem: pracownik kanbana („work kanban task <id>”) woła kanban_complete, więc karta
     kończy się jak u prawdziwego specjalisty. Po wyniku narzędzia i w każdej innej rozmowie: zwykła atrapa."""
@@ -973,8 +991,8 @@ def odpowiedz_e2e(wiadomosci: list[dict], model: str, dalej: Callable[[list[dict
         if isinstance(tekst, list):
             tekst = " ".join(str(c.get("text", "")) for c in tekst if isinstance(c, dict))
         m = PRACA_KANBAN.search(str(tekst or ""))
-        if m and model == MODEL_PRZEGL:              # pracownik karty z przeglądarką: najpierw browser_exec
-            return {"narzedzie": ("browser_exec", {"code": KOD_PRZEGL, "session": "e2e-karta"})}
+        if model == MODEL_PRZEGL and (m or "[przegladarka-e2e]" in str(tekst)):
+            return _proba_przegladarki("karta" if m else "rozmowa")
         if m:
             karta = m.group(1).rstrip(".")
             return {"narzedzie": ("kanban_complete",
@@ -1454,26 +1472,21 @@ def _test_czatu_i_floty(inst: Instalacja, rap: Raport, art: Path, czas_karty: fl
                       + (f"; przebiegi: {' | '.join(bledy_przebiegow)}" if bledy_przebiegow and not ok else "")
                       + (f"; podsumowanie: {skrot(str(d.get('latest_summary') or ''), 160)}" if ok else ""))
 
-        # 4. przeglądarka agenta (Hermes 1.0: browser_exec): w rozmowie bez pytania o zgodę, w zadaniu z listy bez
-        #    odmowy „BLOCKED” strażnika kodu Hermesa; z przeglądarką na maszynie wynik kodu (42) wraca do agenta
-        def wynik_przegladarki(tekst: str) -> tuple[bool, str]:
-            zly = "BLOCKED" in tekst or "runs arbitrary local Python" in tekst
-            return (not zly and ("42" in tekst if chrome else True)), skrot(tekst, 300)
-
+        # 4. Odczyt strony przez browser_exec w dwóch niezależnych sesjach.
         gotowa, opis = brama.gotowa(PROFIL_PRZEGL, klucz_przegl)
         nazwa = "browser_exec w rozmowie: bez pytania o zgodę i bez odmowy"
         if not gotowa:
             rap.punkt("przegladarka-rozmowa", nazwa, False, f"brama niegotowa: {opis}")
         else:
             try:
-                w = brama.przebieg(PROFIL_PRZEGL, klucz_przegl,
-                                   "[narzedzie:browser_exec " + json.dumps({"code": KOD_PRZEGL, "session": "e2e-rozmowa"}) + "]")
-                wyniki = [str(m.get("content") or "") for z in atrapa.zapytania(PROFIL_PRZEGL)
-                          for m in z.get("messages") or [] if m.get("role") == "tool"]
-                ok, pokaz = wynik_przegladarki(wyniki[-1] if wyniki else "")
-                rap.punkt("przegladarka-rozmowa", nazwa, w["status"] == "completed" and bool(wyniki) and ok,
+                od = len(atrapa.zapytania(PROFIL_PRZEGL))
+                w = brama.przebieg(PROFIL_PRZEGL, klucz_przegl, "[przegladarka-e2e]")
+                wynik = next((str(m.get("content") or "") for z in reversed(atrapa.zapytania(PROFIL_PRZEGL)[od:])
+                              for m in reversed(z.get("messages") or []) if m.get("role") == "tool"), "")
+                rap.punkt("przegladarka-rozmowa", nazwa,
+                          w["status"] == "completed" and not w["prosby"] and _odczyt_strony(wynik, "rozmowa"),
                           f"{w['status']}, próśb {len(w['prosby'])}, przeglądarka: {chrome or 'brak na maszynie'}; "
-                          f"wynik narzędzia: {pokaz or 'BRAK'}")
+                          f"wynik narzędzia: {skrot(wynik, 300) or 'BRAK'}")
             except BladE2E as e:
                 rap.punkt("przegladarka-rozmowa", nazwa, False, str(e))
         nazwa = "browser_exec w zadaniu z listy: bez odmowy strażnika Hermesa"
@@ -1491,10 +1504,10 @@ def _test_czatu_i_floty(inst: Instalacja, rap: Raport, art: Path, czas_karty: fl
             zadanie = d.get("task") if isinstance(d.get("task"), dict) else {}
             zapisz_json(art / f"kanban-{ident}.json", json.loads(bez_sekretow(json.dumps(d, ensure_ascii=False))))
             podsumowanie = str(d.get("latest_summary") or "")
-            ok, pokaz = wynik_przegladarki(podsumowanie)
+            narzedzie, _, wynik = podsumowanie.partition(":")
             rap.punkt("przegladarka-karta", nazwa,
-                      zadanie.get("status") == "done" and podsumowanie.startswith("browser_exec:") and ok,
-                      f"karta {ident}: {zadanie.get('status') or 'brak stanu'}; podsumowanie: {pokaz or 'BRAK'}")
+                      zadanie.get("status") == "done" and narzedzie == "browser_exec" and _odczyt_strony(wynik, "karta"),
+                      f"karta {ident}: {zadanie.get('status') or 'brak stanu'}; podsumowanie: {skrot(podsumowanie, 300) or 'BRAK'}")
     finally:
         if karty:                                   # dyspozytor nie będzie ponawiał karty profilu, który zaraz znika
             inst.hermes("kanban", "archive", *karty, czas=120)
