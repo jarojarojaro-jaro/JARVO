@@ -514,8 +514,9 @@ def test_opcje_startu_przed_rozmowa(swiat):
     """`GET /opcje?agent=` (wybór modelu na ekranie startu): ta sama lista co stopka rozmowy, przed założeniem rozmowy;
     bieżący = domyślny model agenta, na którym rozmowa i tak by poszła; odczyt tylko z panelu."""
     krotko = swiat.k.get(f"{P}/opcje", params={"agent": "jarvo", "tylko": "model"}).json()["opcje"]
-    assert krotko == {"model": "gpt-5.4", "dostawca": "openai-codex"}
+    assert krotko["model"] == "gpt-5.4" and krotko["dostawca"] == "openai-codex"
     o = swiat.k.get(f"{P}/opcje", params={"agent": "jarvo"}).json()["opcje"]
+    assert krotko["poziomy"] == o["poziomy"] and "high" in krotko["poziomy"]
     assert o["model"] == "gpt-5.4" and o["zaplecze"] == "hermes"
     assert [m["model"] for m in o["modele"] if m["biezacy"]] == ["gpt-5.4"]
     assert {m["grupa"] for m in o["modele"]} >= {"openai-codex", "anthropic"}

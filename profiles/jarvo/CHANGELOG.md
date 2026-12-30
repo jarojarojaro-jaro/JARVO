@@ -2,6 +2,7 @@
 
 ## Niewydane
 
+- W nowej rozmowie można ustawić wysiłek myślenia już dla pierwszej odpowiedzi, a ponowienie wiadomości zachowuje wybrany model i wysiłek.
 - Po awarii podczas zapisywania gotowej odpowiedzi Operator i Kernel zachowują ją razem z dopiskami bez ponownego wykonywania zlecenia.
 - Po przerwaniu próby na Androidzie kolejne przerwanie nie zatrzymuje przywracania ustawień telefonu.
 - Podgląd montażu szybciej odczytuje stan katalogu z wieloma plikami.

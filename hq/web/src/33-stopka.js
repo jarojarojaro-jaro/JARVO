@@ -249,6 +249,10 @@ function TarczaPodzialka({ n, czerwone }) {
   });
 }
 
+const wysilekWModelu = (poziom, setMenu) => html`<button type="button" class="j-wm-wys" onClick=${() => setMenu((m) => m && { ...m, co: "wysilek" })}>
+  <${Slupki} poziom=${poziom}/><span>${L("Wysiłek myślenia", "Thinking effort")}</span><span class="j-rozpych"></span>
+  <b>${nazwaWysilku(poziom)}</b><${Ikona} n="right" r=${12}/></button>`;
+
 function WysilekWybor({ poziomy, biezacy, onWybierz }) {
   const n = poziomy.length;
   const i0 = poziomy.indexOf(biezacy);
@@ -701,9 +705,7 @@ function Stopka({ watek }) {
       ${o ? html`<${ModelWybor} o=${o} plany=${limity?.plany} onWybierz=${wybierz} onZamknij=${zamknij}
           onDodaj=${o.sesja ? () => setMenu((m) => m && { ...m, co: "klucz" }) : null}
           onLokalny=${o.zaplecze === "omp" ? null : () => setMenu((m) => m && { ...m, co: "lokalny" })}
-          dodatek=${telefon && html`<button type="button" class="j-wm-wys" onClick=${() => setMenu((m) => m && { ...m, co: "wysilek" })}>
-            <${Slupki} poziom=${d.wysilek}/><span>${L("Wysiłek myślenia", "Thinking effort")}</span><span class="j-rozpych"></span>
-            <b>${nazwaWysilku(d.wysilek)}</b><${Ikona} n="right" r=${12}/></button>`}/>`
+          dodatek=${telefon && wysilekWModelu(d.wysilek, setMenu)}/>`
         : bladListy ? BLAD_LISTY() : wczytuje(L("Wybrany model", "Selected model"), [d.dostawca, krotkiModel(d.model)].filter(Boolean).join(" · "))}</${Wysuwka}>`}
     ${menu && menu.co === "klucz" && o && o.sesja && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Klucz API sesji", "Session API key")} klasa="is-model is-klucz">
       <${Leniwy} pakiet="kluczomp" nazwa="KluczOmp" sesja=${o.sesja} zastepczy=${wczytuje(L("Klucz API", "API key"), o.sesja.nazwa)}
@@ -742,8 +744,10 @@ function ModelStartu({ agent }) {
   // {model, dostawca} potwierdzone przez serwer. Domyślny model mógł się zmienić na innym urządzeniu, więc do
   // odpowiedzi pigułka nie podaje nazwy z pamięci: pierwsza wiadomość poszłaby na innym modelu, niż widać
   const [o, setO] = useState(null);
-  const [menu, setMenu] = useState(null);              // {kotwica, co: "model"|"lokalny"}
+  const [menu, setMenu] = useState(null);
+  const telefon = useTelefon();
   const wybor = useSklep((s) => s.model_startu || null);
+  const wysilek = useSklep((s) => s.wysilek_startu || "");
   const url = `/opcje?agent=${encodeURIComponent(agent || "")}`;
   const { lista: zPamieci, nowa, blad: bladListy, wczytaj } = useListaOpcji(url, () => listaOpcji(url, () => zadanie("GET", url)),
     !!(menu && menu.co === "model"), () => true);
@@ -761,7 +765,7 @@ function ModelStartu({ agent }) {
   useEffect(() => {
     sprawdzNazwe();
     wczytaj();
-    return () => { pytanie.current++; numerWyboru.current++; setO(null); setMenu(null); sklep.ustaw({ model_startu: null }); };
+    return () => { pytanie.current++; numerWyboru.current++; setO(null); setMenu(null); sklep.ustaw({ model_startu: null, wysilek_startu: "" }); };
   }, [agent]);
   // lista prosto z serwera też niesie bieżący domyślny model
   useEffect(() => { if (nowa && nowa.model) { pytanie.current++; setBladNazwy(false); setO(nowa); } }, [nowa]);
@@ -771,6 +775,7 @@ function ModelStartu({ agent }) {
   useEffect(() => { if (inny) { odnowOpcje(url); wczytaj(); } }, [inny, url]);
   if (o && !o.model && !(wybor && wybor.model)) return html`<span class="j-rozpych"></span>`;
   const model = wybor ? wybor.model : o ? o.model : "";
+  const poziomy = o?.poziomy || lista?.poziomy;
   const napis = model ? krotkiModel(model) : bladNazwy ? L("Model niepotwierdzony", "Model not confirmed") : L("Sprawdzam model…", "Checking model…");
   const zamknij = () => setMenu(null);
   const otworz = (e) => {
@@ -795,11 +800,22 @@ function ModelStartu({ agent }) {
   };
   const wczytuje = (tytul) => html`<div class="j-wys-g"><span class="j-wys-t">${tytul}</span></div>
     <p class="j-wm-pusto" role="status">${L("Wczytuję…", "Loading…")}</p>`;
-  return html`<span class="j-pig-w"><button type="button" class=${cx("j-pig", menu && "is-otw")} aria-haspopup="dialog"
-      aria-expanded=${String(!!menu)} title=${`${model || napis}: ${L("kliknij, żeby zmienić model", "click to change the model")}`}
-      onPointerDown=${wczytaj} onClick=${otworz}>${napis}</button></span><span class="j-rozpych"></span>
+  return html`<span class="j-pig-w"><button type="button" class=${cx("j-pig", menu?.co === "model" && "is-otw")} aria-haspopup="dialog"
+      aria-expanded=${String(menu?.co === "model")} title=${`${model || napis}: ${L("kliknij, żeby zmienić model", "click to change the model")}`}
+      onPointerDown=${wczytaj} onClick=${otworz}>${napis}</button>
+    ${poziomy?.length > 0 && html`<button type="button" class=${cx("j-pig is-zb", menu?.co === "wysilek" && "is-otw")}
+      title=${L("Wysiłek myślenia: kliknij, żeby zmienić", "Thinking effort: click to change")}
+      aria-haspopup="dialog" aria-expanded=${String(menu?.co === "wysilek")}
+      onClick=${(e) => setMenu({ kotwica: e.currentTarget, co: "wysilek" })}>
+      <${Slupki} poziom=${wysilek}/><span>${wysilek || L("domyślne", "default")}</span></button>`}
+    </span><span class="j-rozpych"></span>
+    ${menu?.co === "wysilek" && poziomy?.length > 0 && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij}
+      etykieta=${L("Wysiłek myślenia", "Thinking effort")} klasa="is-wysilek">
+      <${WysilekWybor} poziomy=${poziomy} biezacy=${wysilek} onWybierz=${(p) => { sklep.ustaw({ wysilek_startu: p }); zamknij(); }}/>
+    </${Wysuwka}>`}
     ${menu && menu.co === "model" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Wybór modelu", "Model picker")} klasa="is-model">
       ${lista ? html`<${ModelWybor} o=${listaStartu(lista, wybor)} plany=${limity?.plany} onWybierz=${wybierz} onZamknij=${zamknij}
+        dodatek=${telefon && poziomy?.length > 0 && wysilekWModelu(wysilek, setMenu)}
         onLokalny=${lista.zaplecze === "omp" ? null : () => setMenu((m) => m && { ...m, co: "lokalny" })}/>`
         : bladListy ? BLAD_LISTY() : wczytuje(L("Wybór modelu", "Model picker"))}</${Wysuwka}>`}
     ${menu && menu.co === "lokalny" && html`<${Wysuwka} kotwica=${menu.kotwica} onZamknij=${zamknij} etykieta=${L("Model na tym komputerze", "Model on this computer")} klasa="is-model is-klucz">

@@ -532,7 +532,7 @@ def test_nowa_rozmowa_powtorzenie_nie_zmienia_modelu_ani_trybu(swiat):
     body = {"wiadomosc": {"tekst": "@teste2ea pierwsza", "klucz": "wybor-startu"}}
     r = swiat.k.post(url, json=body)
     assert r.status_code == 201
-    for zmiana in ({"czat": True}, {"model": {"model": "inny", "provider": "inny"}}):
+    for zmiana in ({"czat": True}, {"model": {"model": "inny", "provider": "inny"}}, {"wysilek": "high"}):
         konflikt = swiat.k.post(url, json={**body, **zmiana})
         assert konflikt.status_code == 409 and konflikt.json()["blad"]["kod"] == "klucz_zajety"
     assert swiat.k.post(url, json=body).json()["watek"]["id"] == r.json()["watek"]["id"]
@@ -1028,6 +1028,27 @@ def test_nowa_rozmowa_z_modelem_ze_startu(swiat):
     r = swiat.k.post(f"{P}/rozmowy", json={"model": {"model": "nie-ma-takiego", "provider": "anthropic"},
                                            "wiadomosc": {"tekst": "hej", "klucz": "k-model-zly"}})
     assert r.status_code == 422 and r.json()["blad"]["kod"] == "nieznany_model" and len(_watki(swiat)) == ile
+
+
+@pytest.mark.parametrize("czat,tekst", [(False, "Jak działa światło?"), (True, "How does light work?")])
+def test_wysilek_startu_dotyczy_pierwszej_tury_i_tylko_tej_rozmowy(swiat, czat, tekst):
+    url = f"{P}/rozmowy"
+    body = {"czat": czat, "wiadomosc": {"klucz": "wybrany-wysilek", "tekst": tekst}, "wysilek": "high"}
+    if czat:
+        body["model"] = {"model": "gpt-5.4", "provider": "openai-codex"}
+    zly = swiat.k.post(url, json={**body, "wysilek": "nieznany"})
+    assert zly.status_code == 422 and not _watki(swiat)
+    r = swiat.k.post(url, json=body)
+    assert r.status_code == 201, r.text
+    wid = r.json()["watek"]["id"]
+    swiat.do_stanu(r.json()["przebiegi"][0]["id"], "gotowe")
+    assert swiat.brama.runs("jarvo")[0]["cialo"]["model_options"]["reasoning_effort"] == "high"
+    assert swiat.k.post(url, json=body).json()["watek"]["id"] == wid
+    assert swiat.k.post(url, json={**body, "wysilek": "low"}).status_code == 409
+    inny = swiat.k.post(url, json={"wiadomosc": {"klucz": "bez-wyboru", "tekst": tekst}})
+    swiat.do_stanu(inny.json()["przebiegi"][0]["id"], "gotowe")
+    pierwsza, druga = swiat.brama.runs("jarvo")
+    assert "reasoning_effort" not in druga["cialo"].get("model_options", {})
 
 
 def test_agenci_z_uchwytami_i_testowymi(swiat):

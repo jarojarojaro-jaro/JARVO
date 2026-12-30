@@ -1233,7 +1233,8 @@ innych kanałów etap 6.
   Testy: `tests/test_proba.py` (z `JARVO_TEST_HERMES=<katalog Hermesa>` na prawdziwej bramie i kanbanie),
   `tests/proba_chromium.py`.
 - **Wybór modelu:** na górze widać wybrany model i dostawcę rozmowy, a plan pochodzi z właściwego konta Hermesa albo omp. Wybór nie potwierdza, że ostatnią odpowiedź obsłużył główny dostawca. Po zapisie w **Mózgu floty** można sprawdzić użycie lub zmienić dostawcę.
-- **Model na starcie** (1.12 właściciel: „chcę wysłać lokalnemu modelowi, a nie mogę wybrać”): na starcie i w `#/nowa`
+- **Model i wysiłek na starcie**: wybór wysiłku przed pierwszą wiadomością dotyczy tylko tej rozmowy. Na telefonie
+  otworzysz go także z listy modeli. „Ponów” zachowuje oba ustawienia z chwili wysłania. Na starcie i w `#/nowa`
   obok „Do:” pigułka modelu (`ModelStartu` w pakiecie „stopka”, ten sam `ModelWybor` i ta sama wysuwka co w stopce
   rozmowy; w rdzeniu tylko wejście `Leniwy`). Lista z `GET /opcje?agent=<koordynator>` (komendy.py: `Wykonawca.opcje`
   bez rozmowy, jak `GET /rozmowy/{id}/opcje`, z Local AI z llama-swap), pigułka pokazuje domyślny model agenta, na

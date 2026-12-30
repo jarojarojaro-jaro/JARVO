@@ -2069,7 +2069,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, hub, log: Cal
         k, _ = await asyncio.to_thread(kontekst, sil, None, agent or None)
         if tylko == "model":
             d = await sil.wykonaj(wyk.licznik(k))
-            return {"opcje": {"model": d["model"], "dostawca": d["dostawca"]}}
+            return {"opcje": {pole: d[pole] for pole in ("model", "dostawca", "wysilek", "poziomy")}}
         return {"opcje": await sil.wykonaj(wyk.opcje(k))}
 
     @trasa("POST", "/komendy")

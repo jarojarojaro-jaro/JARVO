@@ -301,7 +301,9 @@ const akcje = {
     if (przyjmij && !przyjmij()) return null;
     const k = Pisanie.kluczPola(watek, proba);
     const klucz = dane.klucz || Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16)));
-    const o = { watek, klucz, tekst, pliki, obrazy, adresaci, koordynator, czat, proba, ts: Date.now() / 1000, stan: "wysylanie", blad: null };
+    // „Ponów” ma wysłać pierwotny wybór, nawet jeśli właściciel w międzyczasie przestawił stopkę.
+    const opcjeStartu = watek ? null : dane.opcjeStartu || { model: sklep.stan().model_startu, wysilek: sklep.stan().wysilek_startu || undefined };
+    const o = { watek, klucz, tekst, pliki, obrazy, adresaci, koordynator, czat, proba, opcjeStartu, ts: Date.now() / 1000, stan: "wysylanie", blad: null };
     const zmienO = (s, f) => ({ ...s.wysylane, [k]: (s.wysylane[k] || []).flatMap((x) => (x.klucz === klucz ? f(x) : [x])) });
     sklep.ustaw((s) => ({ ...s, wysylane: { ...s.wysylane, [k]: (s.wysylane[k] || []).filter((x) => x.klucz !== klucz).concat([o]) } }));
     if (window.performance && performance.mark) performance.mark("jarvo:babel");
@@ -311,7 +313,7 @@ const akcje = {
     try {
       if (!watek) {
         // czat: zwykła rozmowa (wiadomość bez wzmianki do modelu, bez roli koordynatora); model: wybór ze startu (33-stopka.js)
-        const odp = await api.rozmowy.utworz({ tytul: "", koordynator, czat, ...(proba ? { proba } : {}), model: sklep.stan().model_startu, wiadomosc: cialo });
+        const odp = await api.rozmowy.utworz({ tytul: "", koordynator, czat, ...(proba ? { proba } : {}), ...opcjeStartu, wiadomosc: cialo });
         const id = odp.watek.id;
         sklep.ustaw((s) => ({ ...s, wysylane: zmienO(s, () => []),
           watki: { ...s.watki, [id]: odp.watek },

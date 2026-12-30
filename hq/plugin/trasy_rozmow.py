@@ -238,6 +238,7 @@ class NowyWatekBody(_Model):
     czat: bool = False                  # zwykła rozmowa: wiadomość bez wzmianki do modelu, bez roli koordynatora
     proba: bool = False                 # rozmowa próbna: nic z niej nie zostaje w pamięci, usunięcie zabiera wszystko
     model: ModelStartuBody | None = None   # model wybrany na starcie: model rozmowy koordynatora od pierwszej tury
+    wysilek: str = Field("", max_length=16)
     wiadomosc: WyslijBody | None = None
 
 
@@ -784,8 +785,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
 
     def odcisk(body: WyslijBody | NowyWatekBody | DopiszBody) -> str:
         # Nie zapisuj ponownie treści obrazów. Klucz identyfikuje też adresatów, pliki i tryb wysyłki.
-        # Bez pola `proba` zwykłej rozmowy: odcisk zgadza się z zapisanym przed aktualizacją panelu.
-        pomin = None if getattr(body, "proba", False) else {"proba"}
+        # Domyślne pola dodane po wydaniu panelu nie zmieniają odcisku przy ponowieniu starszego żądania.
+        pomin = {k for k in ("proba", "wysilek") if not getattr(body, k)} if isinstance(body, NowyWatekBody) else None
         return hashlib.sha256(body.model_dump_json(exclude=pomin).encode()).hexdigest()
 
     def sprawdz_powtorke(wynik, body: WyslijBody, podpis: str) -> None:
@@ -1018,6 +1019,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             if not agenci.moze_koordynowac(koord):
                 raise BladTrasy(422, "zly_koordynator", "Tej rozmowy nie może prowadzić ten agent.",
                                 "This agent cannot lead a conversation.")
+            if body.wysilek and body.wysilek not in przebiegi.WYSILKI_HERMESA:
+                raise BladTrasy(422, "zly_wysilek", "Nieznany poziom wysiłku myślenia.", "Unknown thinking effort level.")
             if body.wiadomosc:
                 rez_wpis = sprawdz_tempo(request)
                 podpis = await asyncio.to_thread(odcisk, body)
@@ -1043,6 +1046,8 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                                                 tytul_zrodlo="wlasciciel" if body.tytul.strip() else None)
                         if cel:
                             sil.db.ustaw_model_czlonka(w["id"], koord, cel)
+                        if body.wysilek:
+                            przebiegi.ustaw_opcje_czlonka(sil.db, w["id"], koord, wysilek=body.wysilek)
                 except sqlite3.Error as e:
                     raise BladTrasy(503, "zapis_wysylki", "Nie potwierdzono zapisu rozmowy. Sprawdź listę rozmów.",
                                     "Conversation storage was not confirmed. Check the conversation list.") from e

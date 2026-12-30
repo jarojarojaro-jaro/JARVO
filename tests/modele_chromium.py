@@ -127,7 +127,11 @@ def _strona(s, w, **kw):
     with sync_playwright() as pw:
         przegladarka = pw.chromium.launch(executable_path=os.environ.get("CHROME") or shutil.which("chromium"))
         try:
-            page = przegladarka.new_page(viewport={"width": 1280, "height": 860}, timezone_id="Europe/Warsaw")
+            szer = kw.get("szerokosc", 1280)
+            page = przegladarka.new_page(viewport={"width": szer, "height": 860}, timezone_id="Europe/Warsaw",
+                                         has_touch=szer < 640, is_mobile=szer < 640)
+            if "jezyk" in kw:
+                page.add_init_script(f"localStorage.setItem('hermes-locale', {json.dumps(kw['jezyk'])})")
             page.set_default_timeout(8000)
             for wzor, trasa in kw.get("trasy", {}).items():
                 page.route(wzor, trasa)
@@ -374,6 +378,53 @@ def _opcje_agenta(model, *modele):
             "grupy": [{"slug": "anthropic", "nazwa": "Claude", "rodzaj": "subskrypcja"}],
             "modele": [{"model": m, "provider": "anthropic", "grupa": "anthropic", "nazwa": m, "okno": 0, "myslenie": False,
                         "biezacy": m == model} for m in modele]}
+
+
+@pytest.mark.parametrize("jezyk", ["pl", "en"])
+@pytest.mark.parametrize("szerokosc", [390, 1280])
+def test_wysilek_przed_pierwsza_wiadomoscia_podczas_odswiezania(s, jezyk, szerokosc):
+    """Wybór obu ustawień działa z poprzedniej listy, zanim dojdzie następna."""
+    oczekuje = []
+    opcje = _opcje_agenta("claude-opus-5", "claude-opus-5", "claude-sonnet-5")
+    opcje.update(odswiezana=True, poziomy=["none", "low", "medium", "high"])
+
+    def lista(r):
+        if "tylko=model" in r.request.url:
+            r.fulfill(json={"opcje": {k: opcje[k] for k in ("model", "dostawca", "poziomy")}})
+        elif not oczekuje:
+            oczekuje.append(None)
+            r.fulfill(json={"opcje": opcje})
+        else:
+            oczekuje.append(r)
+
+    with _strona(s, "", szerokosc=szerokosc, jezyk=jezyk, trasy={"**/opcje?agent=*": lista}) as page:
+        model = page.locator(".j-pig-w .j-pig").first
+        page.locator(".j-pig-w .is-zb").wait_for(state="attached")
+        _do(page, lambda: len(oczekuje) > 1)
+        pierwszy = _otworz_mierzac(page, model, ".j-wm-m")
+        page.locator('.j-wm-m[title="claude-sonnet-5"]').click()
+        page.locator('.j-pig-w button[title^="claude-sonnet-5:"]').wait_for()
+        if szerokosc < 640:
+            model.tap()
+            wysilek = page.locator(".j-wm-wys")
+        else:
+            wysilek = page.locator(".j-pig-w .is-zb")
+        drugi = _otworz_mierzac(page, wysilek, ".j-ww-zegar")
+        print(jezyk, szerokosc, pierwszy, drugi)
+        assert all(w["ms"] < 300 and not w["wczytywanie"] for w in (pierwszy, drugi))
+        suwak = page.locator(".j-ww-suwak")
+        suwak.press("End")
+        page.locator('.j-ww-suwak[aria-valuetext="high"]').wait_for(state="attached")
+        if os.environ.get("JARVO_ZRZUT"):
+            page.screenshot(path=Path(os.environ["JARVO_ZRZUT"]) / f"wysilek-{jezyk}-{szerokosc}.png")
+        suwak.press("Enter")
+        page.locator(".j-wys").wait_for(state="detached")
+        page.locator(".j-komp-pole").fill("Ile to dwa razy trzy?" if jezyk == "pl" else "What is two times three?")
+        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/rozmowy")) as wysylka:
+            page.locator(".j-wyslij").click()
+        dane = wysylka.value.post_data_json
+        assert dane["model"] == {"model": "claude-sonnet-5", "provider": "anthropic"}
+        assert dane["wysilek"] == "high"
 
 
 def test_spozniona_odpowiedz_poprzedniego_agenta_nie_zawiesza_okna(s):
