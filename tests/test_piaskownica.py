@@ -118,6 +118,53 @@ def test_czysta_flota_nie_kasuje_cudzego_katalogu(tmp_path):
         pk.czysta_baza(u, plik)
 
 
+def test_sprzatanie_wybiera_tylko_wlasna_zakonczona_kopie(tmp_path, monkeypatch):
+    monkeypatch.setattr(pk, "KATALOG", tmp_path)
+    cele = []
+    monkeypatch.setattr(pk, "_skasuj", cele.append)
+    cudzy = tmp_path / (pk.PRZEDROSTEK + "0123456789ab")
+    cudzy.mkdir(mode=0o700)
+    (cudzy / "projekt").touch()
+    stary = tmp_path / (pk.PRZEDROSTEK + "niedokonczony")
+    stary.mkdir(mode=0o700)
+    (stary / "zamek").touch()
+    wzorzec = tmp_path / (pk.PRZEDROSTEK + "staly")
+    wzorzec.mkdir(mode=0o700)
+    (wzorzec / "gotowe").write_text("1", encoding="utf-8")
+    with pk._miejsce() as aktywny:
+        (tmp_path / (pk.PRZEDROSTEK + "link")).symlink_to(aktywny, target_is_directory=True)
+        shutil.copytree(aktywny, tmp_path / (pk.PRZEDROSTEK + "przeniesiony"))
+        pk.posprzataj_porzucone()
+        assert not cele and {p.name for p in cudzy.iterdir()} == {"projekt"}
+    assert cele == [aktywny]
+    cele.clear()  # rejestrator pozostawił oryginał na dysku jak po SIGKILL
+    pk.posprzataj_porzucone()
+    assert cele == [aktywny]
+
+
+def test_stary_zamek_nie_upowaznia_do_przebudowy_floty(tmp_path, monkeypatch):
+    u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "root")})
+    katalog = tmp_path / "warsztat"
+    (katalog / "dane").mkdir(parents=True)
+    (katalog / "zamek").touch()
+    (katalog / "dane" / "projekt").touch()
+    cele = []
+    monkeypatch.setattr(pk, "_skasuj", cele.append)
+    with pytest.raises(pk.BladPiaskownicy, match="są już inne pliki"):
+        pk.czysta_baza(u, katalog)
+    assert not cele and {p.name for p in katalog.iterdir()} == {"dane", "zamek"}
+
+
+def test_czysta_baza_nie_zajmuje_zywego_katalogu_ani_odnosnika_do_niego(tmp_path):
+    u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "root")})
+    u.jarvo_dane.mkdir(parents=True)
+    (tmp_path / "skrot").symlink_to(u.jarvo_dane)
+    for p in (u.jarvo_dane, u.root, tmp_path, tmp_path / "skrot" / "projekt"):
+        with pytest.raises(pk.BladPiaskownicy, match="zawiera pliki Jarva"):
+            pk.czysta_baza(u, p)
+    assert not list(u.jarvo_dane.iterdir())
+
+
 def test_zapis_nie_odslania_zywych_danych(tmp_path, capsys):
     u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "root")})
     u.jarvo_dane.mkdir(parents=True)
@@ -352,6 +399,26 @@ def test_caly_jarvo_na_kopii(inst):
     (inst.root / "stan" / "padnij").touch()
     r = inst.wynik("--serwis", str(port))
     assert r.returncode == 2 and "zakończyły się przy starcie (kod 4)" in r.stderr
+
+
+def test_wzorzec_zostaje_a_podmiana_katalogu_zatrzymuje_przebudowe(inst):
+    baza = inst.kat / "czysta-trwala"
+    args = ("--czysto", str(baza), "--", "true")
+    pierwsza = inst.wynik(*args)
+    assert pierwsza.returncode == 0, pierwsza.stderr
+    plik = baza / "build" / "BUILD.json"
+    identyfikator = plik.stat()
+    druga = inst.wynik(*args)
+    assert druga.returncode == 0 and os.path.samestat(identyfikator, plik.stat()), druga.stderr
+    (baza / "gotowe").write_text("stara", encoding="utf-8")
+    (baza / "stan").rename(inst.kat / "stan-wzorca")
+    projekt = inst.obok("projekt")
+    (projekt / "notatka").write_text("Zostaje.", encoding="utf-8")
+    (baza / "stan").symlink_to(projekt, target_is_directory=True)
+    wynik = inst.wynik(*args)
+    assert wynik.returncode == 2 and "są już inne pliki" in wynik.stderr
+    assert (projekt / "notatka").read_text(encoding="utf-8") == "Zostaje."
+    assert os.path.samestat(identyfikator, plik.stat())
 
 
 def test_czysta_flota_bez_danych_i_domu_wlasciciela(inst):

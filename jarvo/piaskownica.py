@@ -11,8 +11,8 @@ Plików z poświadczeniami piaskownica nie czyta ani nie kopiuje: podpina żywe 
 odczytu. Wyjątkiem jest magazyn logowań Hermesa: odnowiony token musi trafić do żywego pliku (pod tą samą blokadą),
 bo dostawca unieważnia poprzedni i żywy Jarvo straciłby konto.
 
-Kopia leży w /var/tmp pod blokadą procesu, który ją zrobił. Blokada puszczona = właściciel nie żyje (kill -9, restart
-komputera), a kopię kasuje następne uruchomienie.
+Kopia leży w /var/tmp pod blokadą katalogu. Po przerwaniu procesu następne uruchomienie rozpoznaje wyłącznie
+własne, oznaczone kopie jednorazowe. Stały wzorzec z --czysto nigdy nie trafia do tego sprzątania.
 """
 from __future__ import annotations
 
@@ -21,13 +21,13 @@ import contextlib
 import json
 import os
 import re
-import secrets
 import shutil
 import socket
 import sqlite3
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path, PurePosixPath
@@ -39,7 +39,6 @@ from .sciezki import LINUX, Uklad
 
 KATALOG = Path("/var/tmp")
 PRZEDROSTEK = "jarvo-piaskownica-"
-ZAMEK = "zamek"
 MAKS_PLIK = 50 << 20
 POMOC = """Polecenie albo cały Jarvo na świeżej kopii danych, która po końcu znika (też po Ctrl+C). Tylko Linux z bubblewrap.
 
@@ -195,13 +194,17 @@ class Opcje:
 
 
 def _bez_zywych(o: Opcje, u: Uklad) -> None:
-    """`--zapis` odsłaniałby żywy katalog na kopii, gdyby leżał w Jarvie albo go zawierał."""
     for p in o.zapis:
-        for k in (u.root, u.dane, u.stan, u.logi, u.cache, u.program, u.build):
-            k = Path(os.path.realpath(k))
-            if p.is_relative_to(k) or k.is_relative_to(p):
-                raise BladPiaskownicy(f"--zapis {p}: ten katalog zawiera pliki Jarva ({k}); podaj inny",
-                                      f"--zapis {p}: this folder holds Jarvo's files ({k}); give another one")
+        _poza_instalacja(u, p, "--zapis")
+
+
+def _poza_instalacja(u: Uklad, p: Path, opcja: str) -> None:
+    p = Path(os.path.realpath(p))
+    for k in (u.root, u.dane, u.stan, u.logi, u.cache, u.program, u.build):
+        k = Path(os.path.realpath(k))
+        if p.is_relative_to(k) or k.is_relative_to(p):
+            raise BladPiaskownicy(f"{opcja} {p}: ten katalog zawiera pliki Jarva ({k}); podaj inny",
+                                  f"{opcja} {p}: this folder holds Jarvo's files ({k}); give another one")
 
 
 # ---------------------------------------------------------------- kopia danych
@@ -333,28 +336,53 @@ def _skasuj(p: Path) -> None:
 
 
 @contextlib.contextmanager
-def _miejsce() -> Iterator[Path]:
-    """Katalog kopii pod blokadą. Pod właściwą nazwą pojawia się już zablokowany, więc sprzątanie nigdy go nie trafi
-    między założeniem a blokadą."""
-    nazwa = PRZEDROSTEK + secrets.token_hex(6)
-    nowy, katalog = KATALOG / f".{nazwa}", KATALOG / nazwa
-    nowy.mkdir(mode=0o700)
+def _blokada(katalog: Path, rodzaj: str, *, czekaj: bool = False) -> Iterator[Path]:
+    """Linux: blokada samego katalogu, także przy oglądaniu cudzych plików nic nie tworzymy."""
+    import fcntl
+
+    fd = os.open(katalog, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
     try:
-        with przenosne.Zamek(nowy / ZAMEK, czekaj=False):
-            nowy.rename(katalog)
-            yield katalog
+        meta = os.fstat(fd)
+        if meta.st_uid != os.geteuid() or meta.st_mode & 0o022:
+            raise PermissionError(katalog)
+        fcntl.flock(fd, fcntl.LOCK_EX | (0 if czekaj else fcntl.LOCK_NB))
+        if not os.path.samestat(meta, katalog.lstat()):
+            raise FileNotFoundError(katalog)
+        yield katalog / f".jarvo-{rodzaj}-v1-{meta.st_dev}-{meta.st_ino}"
     finally:
-        _skasuj(katalog if katalog.is_dir() else nowy)
+        os.close(fd)
+
+
+def _oznaczony(znak: Path) -> bool:
+    try:
+        kat = znak.parent.lstat()
+        if not stat.S_ISDIR(kat.st_mode) or not znak.name.endswith(f"-{kat.st_dev}-{kat.st_ino}"):
+            return False
+        meta = znak.lstat()
+    except FileNotFoundError:
+        return False
+    return stat.S_ISREG(meta.st_mode) and meta.st_uid == os.geteuid() and meta.st_nlink == 1 and meta.st_size == 0
+
+
+@contextlib.contextmanager
+def _miejsce() -> Iterator[Path]:
+    katalog = Path(tempfile.mkdtemp(prefix=PRZEDROSTEK, dir=KATALOG))
+    with _blokada(katalog, "kopia", czekaj=True) as znak:
+        znak.touch(mode=0o600, exist_ok=False)
+        try:
+            yield katalog
+        finally:
+            if _oznaczony(znak):
+                _skasuj(katalog)
 
 
 def posprzataj_porzucone() -> None:
-    """Kopie po procesach, których już nie ma."""
+    """Sama nazwa, plik zamka ani jego brak nie dowodzą, że to nasza tymczasowa kopia."""
     for p in KATALOG.glob(f"{PRZEDROSTEK}*"):
-        with contextlib.suppress(OSError):               # cudza albo zajęta (BlockingIOError)
-            if p.is_symlink() or p.stat().st_uid != os.geteuid():
-                continue
-            with przenosne.Zamek(p / ZAMEK, czekaj=False):
-                _skasuj(p)
+        with contextlib.suppress(OSError):  # obcy, zajęty lub przeniesiony katalog
+            with _blokada(p, "kopia") as znak:
+                if _oznaczony(znak):
+                    _skasuj(p)
 
 
 # ---------------------------------------------------------------- sieć
@@ -519,17 +547,32 @@ def _wykonaj(argv: list[str], env: dict[str, str], **kw) -> int:
 def czysta_baza(u: Uklad, katalog: Path) -> Uklad:
     """Świeża flota z kodu instalacji w `katalog` (dane, stan, build): budowana raz na wersję kodu tymi samymi krokami
     co instalator (`jarvo agent wdroz`), na pustych danych i bez nakładki właściciela."""
+    _poza_instalacja(u, katalog, "--czysto")
     katalogi = {n: katalog / n for n in ("dane", "stan", "logi", "cache", "build")}
     baza = Uklad(root=katalog, program=u.program, **katalogi)
     app = instalator.katalog_aplikacji(u)
     wersja = os.path.basename(os.path.realpath(app))
-    # niżej znikają podkatalogi o zwykłych nazwach (`build`, `dane`), więc katalog musi być nasz albo pusty
-    if os.path.lexists(katalog) and not (katalog / ZAMEK).exists() and (not katalog.is_dir() or any(katalog.iterdir())):
-        raise BladPiaskownicy(f"--czysto {katalog}: w tym katalogu są już inne pliki. Podaj pusty albo nowy katalog.",
-                              f"--czysto {katalog}: this folder already has other files in it. Give an empty or a new one.")
+    def obcy() -> BladPiaskownicy:
+        return BladPiaskownicy(f"--czysto {katalog}: w tym katalogu są już inne pliki. Podaj pusty albo nowy katalog.",
+                               f"--czysto {katalog}: this folder already has other files in it. Give an empty or a new one.")
+
+    if os.path.lexists(katalog) and (katalog.is_symlink() or not katalog.is_dir() or katalog.stat().st_mode & 0o022):
+        raise obcy()
     katalog.mkdir(mode=0o700, parents=True, exist_ok=True)
     gotowe = katalog / "gotowe"
-    with przenosne.Zamek(katalog / ZAMEK):
+    with _blokada(katalog, "wzorzec", czekaj=True) as znak:
+        if not any(katalog.iterdir()):
+            znak.touch(mode=0o600, exist_ok=False)
+        elif not _oznaczony(znak):
+            raise obcy()
+        for p in katalog.iterdir():
+            if p == znak:
+                continue
+            if p.name in katalogi:
+                if p.is_symlink() or not p.is_dir() or p.is_mount():
+                    raise obcy()
+            elif p.name not in ("gotowe", "budowa.log") or not p.is_file() or p.is_symlink() or p.stat().st_nlink != 1:
+                raise obcy()
         if gotowe.is_file() and gotowe.read_text(encoding="utf-8") == wersja:
             return baza
         _powiedz(f"buduję czystą flotę z kodu {wersja} w {katalog}", f"building a fresh team from code {wersja} in {katalog}")

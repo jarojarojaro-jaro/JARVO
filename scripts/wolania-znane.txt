@@ -532,6 +532,7 @@ is_disabled
 is_file
 is_integer
 is_minimized
+is_mount
 is_relative_to
 is_set
 is_socket

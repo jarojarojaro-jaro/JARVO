@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Piaskownica sprząta tylko własne kopie jednorazowe, a przy tworzeniu czystej floty odmawia użycia katalogu instalacji lub cudzego projektu.
+
 - Pierwsze spotkanie rozróżnia brak opowieści od błędu odczytu i zachowuje nowszy tekst z innego urządzenia.
 
 - Pamięć dostaje cały szkic, nie zapisuje nieaktualnej odpowiedzi po ponowieniu i zachowuje oryginał, gdy potwierdziła tylko część informacji.
