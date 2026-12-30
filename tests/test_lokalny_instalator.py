@@ -1294,6 +1294,8 @@ def test_mlx_sprawdz_odpowiedz_reasoning_i_samonaprawa(tmp_path, monkeypatch):
         {"choices": [{"message": {"role": "assistant", "content": None, "reasoning": None}}]},
         {"choices": [None]}, {"choices": [{}]}, {"choices": [{"message": []}]},
         {"choices": [{"message": {"content": 1}}]}, {"choices": [{"message": {"tool_calls": [{}]}}]},
+        {"choices": [{"message": {"reasoning": " \n\t"}}]}, {"choices": [{"text": " "}]},
+        {"choices": [{"message": {"tool_calls": [{"id": "bez funkcji"}]}}]},
         {"choices": [{"text": "OK"}]},
     ]
     zadania = []

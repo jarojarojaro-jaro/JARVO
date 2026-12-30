@@ -2181,31 +2181,32 @@ def _pobierz_git_blob_hf(url: str, cel: Path, git_oid: str, rozmiar: int, *, naz
                 r = int(rozmiar or cel.stat().st_size)
                 postep(r, r, nazwa)
             return cel
-        if not git_oid and rozmiar > 0 and cel.stat().st_size == rozmiar:
-            if postep is not None:
-                postep(rozmiar, rozmiar, nazwa)
-            return cel
     cel.parent.mkdir(parents=True, exist_ok=True)
     prosba = urllib.request.Request(url, headers={"User-Agent": pobieracz.AGENT})
     otwieracz = (urllib.request.build_opener(_TylkoHFHttps) if url.startswith("https://")
                  else _BEZ_PROXY_OPENER)
     try:
         with otwieracz.open(prosba, timeout=60) as odp:
+            etag = odp.headers.get("ETag", "")
             dane = odp.read(rozmiar + 1)
         # Małe pliki konfiguracyjne nie zawsze mają git-oid ani Content-Length.
         # Nie publikuj fragmentu ani znacznika instalacji, nawet gdy serwer milcząco kończy odpowiedź.
         if 0 < len(dane) < rozmiar:
             dane = bytearray(dane)
+            if etag.startswith('"'):
+                prosba.add_header("If-Range", etag)
             while len(dane) < rozmiar:
                 prosba.add_header("Range", f"bytes={len(dane)}-")
                 with otwieracz.open(prosba, timeout=60) as odp:
                     if odp.status == 200:                      # serwer nie obsługuje Range
                         dane = odp.read(rozmiar + 1)
                         break
-                    if odp.status != 206 or not odp.headers.get("Content-Range", "").startswith(f"bytes {len(dane)}-"):
+                    zakres = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", odp.headers.get("Content-Range", ""))
+                    if (odp.status != 206 or not zakres or zakres[1] != str(len(dane)) or zakres[3] != str(rozmiar)
+                            or etag and odp.headers.get("ETag", etag) != etag):
                         break
                     reszta = odp.read(rozmiar - len(dane) + 1)
-                    if not reszta:
+                    if not reszta or zakres[2] != str(len(dane) + len(reszta) - 1):
                         break
                     dane.extend(reszta)
     except (OSError, http.client.HTTPException) as e:
@@ -2532,7 +2533,7 @@ def _procesy_na_porcie(port: int = PORT) -> list[tuple[int, str]]:
     return sorted(set(wynik))
 
 
-def _nasze_polecenie(polecenie: str, argv: list[str]) -> bool:
+def _nasze_polecenie(polecenie: str, argv: list[str], program: str) -> bool:
     """Sama binarka (np. Python MLX) lub same argumenty nie identyfikują naszej usługi.
     Na POSIX przed pełnym poleceniem skryptu system może dopisać jego interpreter."""
     if not isinstance(argv, list) or not argv or not argv[0] or not all(isinstance(a, str) for a in argv):
@@ -2540,7 +2541,17 @@ def _nasze_polecenie(polecenie: str, argv: list[str]) -> bool:
     if os.name == "nt":
         return polecenie == subprocess.list2cmdline(argv)
     pelne = " ".join(argv)
-    return polecenie == pelne or polecenie.endswith(" " + pelne)
+    if polecenie == pelne:
+        return True
+    interpreter, _, reszta = polecenie.rpartition(" " + pelne)
+    if not interpreter or reszta:
+        return False
+    if interpreter == program:
+        return True
+    try:
+        return os.path.samefile(interpreter, program)  # np. interpreter z venv i docelowa binarka
+    except OSError:
+        return False
 
 
 def _kto_trzyma_port(port: int, argv: list[str], zatrzymywane: set[int]) -> tuple[list[int], str]:
@@ -2556,7 +2567,7 @@ def _kto_trzyma_port(port: int, argv: list[str], zatrzymywane: set[int]) -> tupl
     nasze, obcy = [], ""
     for pid, nazwa in trzyma:
         p = uzytkownika.get(pid)
-        if p is not None and _nasze_polecenie(p.polecenie, argv):
+        if p is not None and _nasze_polecenie(p.polecenie, argv, p.program):
             nasze.append(pid)
         elif p is None and not zyje(pid):
             continue
@@ -2855,8 +2866,10 @@ def sprawdz_odpowiedz_serwera(
             wiad = {}
         teksty = (wiad.get("content"), wiad.get("reasoning"), wiad.get("reasoning_content"), wybor0.get("text"))
         narzedzia = wiad.get("tool_calls")
-        if not (any(isinstance(t, str) and t for t in teksty)
-                or (isinstance(narzedzia, list) and narzedzia and all(isinstance(n, dict) and n for n in narzedzia))):
+        if not (any(isinstance(t, str) and t.strip() for t in teksty)
+                or (isinstance(narzedzia, list) and narzedzia and all(
+                    isinstance(n, dict) and isinstance(n.get("function"), dict)
+                    and isinstance(n["function"].get("name"), str) and n["function"]["name"].strip() for n in narzedzia))):
             raise BladInstalacjiLokalnej(
                 "serwer_blad",
                 "Serwer modelu zwrócił pustą lub nieprawidłową odpowiedź na próbnej wiadomości.",

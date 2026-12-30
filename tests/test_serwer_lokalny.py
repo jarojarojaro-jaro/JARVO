@@ -17,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -467,6 +468,28 @@ def test_mlx_bez_oid_i_dlugosci_nie_zapisuje_fragmentu_ani_znacznika(tmp_path):
     assert plik.read_bytes() == dane and LI._model_mlx_gotowy(kat, wpis)
 
 
+@pytest.mark.parametrize('zakres,etykieta', [('bytes 3-5/9', 'a'), ('bytes 3-4/6', 'a'), ('bytes 3-5/6', 'b')])
+def test_mlx_zmiana_rewizji_lub_niespojny_zakres_nie_zastepuje_pliku(tmp_path, zakres, etykieta):
+    cel = tmp_path / 'config.json'
+    cel.write_bytes(b'stary!')
+    zadania = []
+
+    def pobranie(h):
+        zadania.append(h.headers.get('If-Range'))
+        wznowienie = h.headers.get('Range') is not None
+        h.send_response(206 if wznowienie else 200)
+        if wznowienie:
+            h.send_header('Content-Range', zakres)
+        h.send_header('ETag', f'"{etykieta}"' if wznowienie else '"a"')
+        h.end_headers()
+        h.wfile.write(b'123' if wznowienie else b'abc')
+
+    with serwer(pobranie) as adres, pytest.raises(LI.BladInstalacjiLokalnej) as blad:
+        LI._pobierz_git_blob_hf(adres + '/plik', cel, '', 6, nazwa='config')
+    assert blad.value.kod == 'blad_pobierania' and cel.read_bytes() == b'stary!'
+    assert zadania == [None, '"a"']
+
+
 def test_pobieranie_bez_postepu_konczy_sie_bledem(tmp_path, monkeypatch):
     monkeypatch.setattr(pobieracz.time, "sleep", lambda _s: None)
     pytania = []
@@ -590,6 +613,7 @@ def test_czyj_jest_program_na_porcie(monkeypatch):
              P(5, 1, "/usr/bin/python3", "/usr/bin/python3 /jarvo/llama-server -m /m odel.gguf --port 8080"),
              P(6, 1, "/moje/llama-server", "/moje/llama-server -m x"),
              P(7, 1, "/jarvo/llama-server-moj", "/jarvo/llama-server-moj -m x"),
+             P(12, 1, "/usr/bin/python3", "/usr/bin/python3 /inna/usluga.py " + pelne),
              P(10, 1, argv[0], pelne.replace("m odel", "cudzy")),
              P(11, 1, "/moje/llama-server", pelne.replace("/jarvo/", "/moje/"))]
     monkeypatch.setattr(odinstalowanie, "procesy", lambda: lista)
@@ -599,6 +623,7 @@ def test_czyj_jest_program_na_porcie(monkeypatch):
             (1, argv, set(), ([1], "")), (5, argv, set(), ([5], "") if os.name != "nt" else ([], "python3")),
             (2, argv, set(), ([], "ollama")), (2, argv, {2}, ([], "ollama")),
             (10, argv, set(), ([], "llama-server")), (11, argv, set(), ([], "llama-server")),
+            (12, argv, set(), ([], "python3")),
             (6, argv, set(), ([], "llama-server")), (7, argv, set(), ([], "llama-server-moj")),
             (3, argv, set(), konczy), (4, argv, set(), konczy if os.name != "nt" else ([], "(llama-server)")),
             (3, argv, {3}, ([], "")), (9, argv, set(), ([], "")),
@@ -687,53 +712,89 @@ def test_nieudana_instalacja_oddaje_poprzedni_model(u, monkeypatch):
 @linux
 @pytest.mark.parametrize("etap", ["przed_startem", "w_trakcie_zapisu", "po_zapisie", "uszkodzona_proba"])
 def test_przerwana_instalacja_zatrzymuje_nowy_serwer_i_uruchamia_poprzedni(u, monkeypatch, bez_systemd, etap):
-    """313/113: Ctrl+C przed zapisem nowej usługi i między jej zapisem a podpięciem do agentów."""
-    monkeypatch.setenv("PYTHONHOME", sys.base_prefix)
-    nowe = []
+    """Przez publiczny instalator: prawdziwe procesy i HTTP, lokalny pakiet bez pobierania wag."""
+    with socket.socket() as g:
+        g.bind(('127.0.0.1', 0))
+        port = g.getsockname()[1]
+    adres = f'http://127.0.0.1:{port}/v1'
+    monkeypatch.setattr(LI, 'PORT', port)
+    monkeypatch.setattr(LI, 'ADRES', adres)
+    sprawdz_port = LI.odmow_zajetego_portu
+    monkeypatch.setattr(LI, 'odmow_zajetego_portu', lambda u, port=port: sprawdz_port(u, port))
+    monkeypatch.setattr(LI, 'polecenie_serwera', partial(LI.polecenie_serwera, port=port))
+    stara, nowa = (u.program / nazwa / 'llama-server' for nazwa in ('stara', 'nowa'))
+    for binarka in (stara, nowa):
+        binarka.parent.mkdir()
+        binarka.write_text(f"""#!{sys.executable}
+import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def odp(self, wynik):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps(wynik).encode())
+    def do_GET(self):
+        self.odp({{'data':[{{'id':'{binarka.parent.name}'}}]}})
+    def do_POST(self):
+        self.rfile.read(int(self.headers['Content-Length']))
+        self.odp({{'choices':[{{'text':'{binarka.parent.name}'}}]}})
+HTTPServer(('127.0.0.1', int(sys.argv[sys.argv.index('--port')+1])), H).serve_forever()
+""", encoding='utf-8')
+        binarka.chmod(0o700)
 
-    with program(u.program / "llama-server") as (_proces, port, argv):
-        stary = {"argv": argv, "binarka": argv[0], "port": port, "wlaczony": True, "nazwa": "Stary",
-                 "log_plik": argv[-1]}
-        LI.zapisz_stan_uslugi(u, stary)
-        nowy = [str(u.program / "nowy" / "llama-server"), *argv[1:]]
-        Path(nowy[0]).parent.mkdir()
-        shutil.copy2(argv[0], nowy[0])
+    def model(_mid, wpis, baza, **_kw):
+        kat = LI.modele.katalog(baza, wpis)
+        kat.mkdir(parents=True, exist_ok=True)
+        for plik in wpis['pliki']:
+            (kat / plik['cel']).write_bytes(b'GGUF')
 
-        def przerwana(_u, _app):
-            LI.zatrzymaj_poprzedni_serwer(_u)
-            if etap != "przed_startem":
-                nowe.append(LI._uruchom_proces_w_tle(_u, nowy, Path(nowy[0]).parent))
-                czekaj_na(lambda: LI._procesy_na_porcie(port))
-                stan = {**stary, "argv": nowy, "binarka": nowy[0], "nazwa": "Nowy"}
-                if etap == "w_trakcie_zapisu":
-                    zapisz = LI.zapisz_stan_uslugi
+    monkeypatch.setattr(pobieracz, 'zainstaluj', lambda *_a, **_kw: nowa.parent)
+    monkeypatch.setattr(LI.modele, 'zainstaluj', model)
+    procesy = []
+    start = LI._uruchom_proces_w_tle
 
-                    def zapis(uklad, dane):
-                        if dane == stan:
-                            raise SystemExit
-                        return zapisz(uklad, dane)
+    def uruchom(*a, **kw):
+        p = start(*a, **kw)
+        procesy.append(p)
+        return p
 
-                    monkeypatch.setattr(LI, "zapisz_stan_uslugi", zapis)
-                LI._zapisz_probe(_u, stan, nowe[-1])
-                if etap == "uszkodzona_proba":
-                    raise LI.BladInstalacjiLokalnej("serwer_blad", "Niepoprawna odpowiedź.", "Invalid reply.")
+    monkeypatch.setattr(LI, '_uruchom_proces_w_tle', uruchom)
+    log = str(stara.parent / 'test.log')
+    argv = [str(stara), '--port', str(port), '--log-file', log]
+    stary = {'argv': argv, 'binarka': str(stara), 'port': port, 'adres': adres, 'wlaczony': True,
+             'nazwa': 'Stary', 'log_plik': log}
+    LI.zapisz_stan_uslugi(u, stary)
+    zapisz = LI.zapisz_stan_uslugi
+
+    def zapis(uklad, dane):
+        if etap == 'w_trakcie_zapisu' and dane['wlaczony'] and dane['binarka'] == str(nowa):
+            raise SystemExit
+        zapisz(uklad, dane)
+
+    def postep(dane):
+        if etap == 'przed_startem' and dane['etap'] == 'uruchamianie':
+            raise KeyboardInterrupt
+        if dane['etap'] == 'podpinanie':
+            assert 'nowa' in local_ai.modele(adres)
+            if etap == 'uszkodzona_proba':
+                raise LI.BladInstalacjiLokalnej('serwer_blad', 'Błąd', 'Error')
             raise KeyboardInterrupt
 
-        monkeypatch.setattr(LI, "_zainstaluj", przerwana)
-        try:
-            blad = {"w_trakcie_zapisu": SystemExit, "uszkodzona_proba": LI.BladInstalacjiLokalnej}.get(etap, KeyboardInterrupt)
-            if etap == "uszkodzona_proba":
-                # SLUCHACZ trzyma port, ale nie obsługuje HTTP. Start procesu zostaje prawdziwy.
-                monkeypatch.setattr(LI, "_czekaj_na_serwer", lambda *_a, **_k: {"Stary": {}})
-                monkeypatch.setattr(LI, "sprawdz_odpowiedz_serwera", lambda *_a, **_k: {})
-            with pytest.raises(blad):
-                LI.zainstaluj(u, REPO)
-            assert LI.wczytaj_stan_uslugi(u) == stary
-            czekaj_na(lambda: LI._kto_trzyma_port(port, argv, set())[0])
-            assert all(p.wait(5) is not None for p in nowe)
-        finally:
-            for pid in LI._kto_trzyma_port(port, argv, set())[0] + [p.pid for p in nowe if p.poll() is None]:
-                os.kill(pid, 9)
+    monkeypatch.setattr(LI, 'zapisz_stan_uslugi', zapis)
+    try:
+        uruchom(u, argv, stara.parent)
+        czekaj_na(lambda: 'stara' in local_ai.modele(adres))
+        blad = {'w_trakcie_zapisu': SystemExit, 'uszkodzona_proba': LI.BladInstalacjiLokalnej}.get(etap, KeyboardInterrupt)
+        with pytest.raises(blad):
+            LI.zainstaluj(u, REPO, sprzet=LI.Sprzet('linux', 'x64', 'linux-x64', 7.8, 'brak'), postep=postep)
+        czekaj_na(lambda: local_ai.modele(adres))
+        assert LI.sprawdz_odpowiedz_serwera(adres)['choices'][0]['text'] == 'stara'
+        assert procesy[0].wait(5) is not None
+        assert all(p.wait(5) is not None for p in procesy[1:-1])
+        assert LI.wczytaj_stan_uslugi(u) == stary
+    finally:
+        for p in procesy:
+            LI._zakoncz_proces(p)
 
 
 @pytest.mark.parametrize("mlx", [False, True])
