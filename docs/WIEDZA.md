@@ -444,7 +444,7 @@ błędem wywołania modelu czeka 15 min (Hermes wyłącza wtedy dostawcę na 10 
 do notatki mija więc ok. 15–25 min (10 min ciszy, 5 min spokoju skrzynki, kompilacja), a nie 30–90 min. Blokada w `state/`
 pilnuje, żeby z ośmiu profili kompilował jeden; ręcznie: `jarvo wiedza kompiluj` (samo `python3 kompilacja.py` bez modelu Hermesa w tym Pythonie przekazuje przebieg do niego;
 `--na-sucho` pokazuje szkice i kandydatów bez modelu i bez zapisu). Dla każdego szkicu:
-1. Wyciąg z rozmowy trafia do modelu w całości, także po 6000. znaku. Kompilator przetwarza wszystkie wyniki
+1. Zwykły szkic i wyciąg z rozmowy trafiają do modelu w całości, także po 6000. znaku. Kompilator przetwarza wszystkie wyniki
    odpowiedzi: podsumowanie i osobne notatki dla trwałych ustaleń.
    Kompilator wyszukuje istniejące notatki (FTS5 + INDEX; szkic z lustra pamięci osobno dla każdego wpisu) i z orzeczeniami właściciela
    (`orzeczenia/wszyscy` i plik agenta szkicu, z datami) oraz datą `zmieniono` kandydatów w prompcie decyduje: **aktualizacja**
@@ -472,7 +472,7 @@ pilnuje, żeby z ośmiu profili kompilował jeden; ręcznie: `jarvo wiedza kompi
 3. dopisuje `LOG.md` (`## [data] kompilacja | szkic X → notatka Y (nowa/aktualizacja)`); `INDEX.md` i listy w hubach
    odświeża potem `wiedza.py indeksuj` (bez modelu, więc zawsze zgodne z plikami),
 4. przenosi szkic do `skrzynka/zrobione/` (odpowiedź modelu bez JSON: ponowienie, po 3 nieudanych próbach szkic idzie do
-   `skrzynka/odrzucone/` z wpisem w LOG i tam zostaje, tak samo szkic nieczytelny i odrzucony przez model, jeśli choć jednego
+   `skrzynka/odrzucone/` z wpisem w LOG i tam zostaje, tak samo szkic nieczytelny lub przetworzony tylko częściowo, jeśli choć jednego
    faktu nie udało się potwierdzić w notatkach). Szkic zmieniony albo zabrany w czasie pracy modelu nie jest nadpisywany: poprawka czeka
    na następny przebieg. Błędny lub pusty zestaw wyników,
    sekret w wyniku albo błąd zapisu choć jednej notatki pozostawia szkic do ponowienia z tym samym limitem 3 prób.

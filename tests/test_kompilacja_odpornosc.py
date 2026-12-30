@@ -150,6 +150,38 @@ def test_odrzucony_szkic_z_choc_jednym_brakujacym_faktem_nie_podlega_sprzataniu(
     assert k.Kompilacja(sk, None).sprzatnij_zrobione() == 0 and odlozony.is_file()
 
 
+@pytest.mark.parametrize("drugi", ["Wysyłka w Pile od 16 marca.", "Shipping in London starts on March 16."])
+@pytest.mark.parametrize("komplet", [False, True])
+def test_czesciowe_potwierdzenie_nie_pozwala_usunac_oryginalu(sk, drugi, komplet):
+    rel = szkic(sk, "fakt", "Dwa miasta", FAKT + "\n" + " " * 6100 + drugi)
+    odp = wynik(typ="projekt", tytul="Magazyn", sciezka="projekty/magazyn", tresc=FAKT)
+    if komplet:
+        odp["wyniki"].extend(wynik(typ="projekt", tytul="Odbiór", sciezka="projekty/odbiór", tresc=drugi)["wyniki"])
+    k.Kompilacja(sk, model_z([odp])).uruchom()
+    assert FAKT in sk.wczytaj("projekty/magazyn").tresc
+    if komplet:
+        assert drugi in sk.wczytaj("projekty/odbiór").tresc
+    folder = "zrobione" if komplet else "odrzucone"
+    plik = sk.root / "skrzynka" / folder / (rel.rsplit("/", 1)[-1] + ".md")
+    assert drugi in plik.read_text(encoding="utf-8")
+    os.utime(plik, (time.time() - 40 * 86400,) * 2)
+    k.Kompilacja(sk, None).sprzatnij_zrobione()
+    assert plik.exists() == (not komplet)
+
+
+@pytest.mark.parametrize("ustalenie,omylka", [
+    ("Magazyn w Opolu nie działa w soboty.", "Magazyn w Opolu działa w soboty."),
+    ("The Opole store does not accept returns.", "The Opole store does accept returns."),
+    ("Transport kosztuje 250 zł.", "Transport kosztuje 1 250 zł."),
+])
+def test_podobny_zapis_o_innym_znaczeniu_nie_pozwala_usunac_zrodla(sk, ustalenie, omylka):
+    rel = szkic(sk, "fakt", "Zwroty", ustalenie)
+    odp = wynik(typ="projekt", tytul="Przesyłki", sciezka="projekty/przesyłki", tresc=omylka)
+    k.Kompilacja(sk, model_z([odp])).uruchom()
+    plik = sk.root / "skrzynka" / "odrzucone" / (rel.rsplit("/", 1)[-1] + ".md")
+    assert ustalenie in plik.read_text(encoding="utf-8")
+
+
 def test_wpis_zdjety_z_lustra_nie_jest_duplikatem(sk, tmp_path):
     profil = tmp_path / "profiles/jarvo"
     plik = profil / "memories/MEMORY.md"

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Pamięć dostaje cały szkic, nie zapisuje nieaktualnej odpowiedzi po ponowieniu i zachowuje oryginał, gdy potwierdziła tylko część informacji.
+
 - Zmiana lub wyczyszczenie pierwszego celu nie usuwa pozostałych, a starsza karta nie nadpisze nowszych celów.
 
 - Słowa z prób i zwykłego czatu nie zamykają spraw w porannej gazecie, a tytuły próbnych zadań nie trafiają do jej redaktora.

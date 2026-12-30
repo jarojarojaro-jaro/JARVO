@@ -19,7 +19,7 @@ i state/wiedza-lint.json pokazują stan po kompilacji, a raport przebiegu ma lic
 (Hermes po przekroczeniu czasu wyłącza dostawcę na 10 min, więc reszta partii padłaby od razu): szkic, przy którym padło,
 dostaje licznik `awarie` i idzie na koniec kolejki, a po 10 awariach do `skrzynka/odrzucone/`. Limit konta i dostawca
 nieosiągalny (brak sieci, odrzucony klucz) nie liczą się szkicowi wcale. Zła odpowiedź na jeden szkic (bez JSON) liczy się
-tylko jemu: po 3 próbach `skrzynka/odrzucone/`. Tam trafia też odrzucony szkic, gdy w notatkach nie udało się potwierdzić
+tylko jemu: po 3 próbach `skrzynka/odrzucone/`. Tam trafia też każdy szkic, gdy w notatkach nie udało się potwierdzić
 wszystkich jego faktów (`brakuje_faktow`). Odrzucone szkice zostają na dysku. Model aktualizuje tylko notatki z białej listy
 (`cel_kompilacji`); nieczytelny szkic nie zatrzymuje kolejki, a szkic zmieniony albo zabrany w czasie pracy modelu zostaje,
 jaki jest. Właściciel z Jarvem po angielsku dostaje notatki po angielsku (SYSTEM_PO_ANGIELSKU).
@@ -79,7 +79,7 @@ def _angielski(sk) -> bool:
 DECYZJE = ("nowa", "aktualizacja", "sprzecznosc", "odrzuc")
 LIMIT_SZKICOW = 40
 LIMIT_NOTATEK = 60
-LIMIT_TRESCI = 6000                 # znaków na wywołanie poza wyciągiem z rozmowy
+LIMIT_TRESCI = 6000                 # znaków w jednej partii lustra pamięci
 LIMIT_PROB = 3                      # złe odpowiedzi modelu na szkic, potem szkic idzie do skrzynka/odrzucone/ z wpisem w LOG
 LIMIT_AWARII = 10                   # nieudane wywołania modelu (czas, sieć, dostawca) przy tym szkicu, potem odrzucone/
 ODRZUCONE = "odrzucone"             # skrzynka/odrzucone/: szkice, których kompilacja nie przyjęła; zostają do ręcznego wglądu
@@ -239,16 +239,17 @@ def bez_ramy(t: str) -> str:
 
 
 
-def grupy_cyfr(t: str) -> set:
-    """Liczby tekstu bez zer z przodu: `23.12.2026` i `2026-12-23` mają te same."""
-    return {g.lstrip("0") or "0" for g in re.findall(r"[0-9]+", t)}
+def _szczegoly(z: str) -> list:
+    """Liczby, przeczenia i oznaczenia, których same rdzenie słów nie rozróżnią."""
+    return [m.lower() for m in re.findall(
+        r"[+-]?\d+(?:[.,:/-]\d+)*%?|\b(?i:nie|nigdy|bez|brak|not|never|no|without)\b|n['’]t\b|\b[A-Z]\b", z)]
 
 
 _POLE_CYTATU_RE = re.compile(r"\s*\|\s*(?:cytat|quote):.*?(\s\([^()]*\))?\s*$", re.I)
 
 
 def fakty_szkicu(tresc: str, rdzenie: Callable[[str], set]) -> List[tuple]:
-    """[(liczby, rdzenie słów)] zdań szkicu, także krótkich ustaleń (dwa słowa), bez nagłówków,
+    """[(szczegóły, rdzenie słów)] zdań szkicu, także krótkich ustaleń (dwa słowa), bez nagłówków,
     pól cytatu i sekcji z listą plików."""
     out: List[tuple] = []
     pomin = False
@@ -260,9 +261,9 @@ def fakty_szkicu(tresc: str, rdzenie: Callable[[str], set]) -> List[tuple]:
         if pomin or not l:
             continue
         for z in Kompilacja._zdania(_POLE_CYTATU_RE.sub(r"\1", l.lstrip("-*•").strip().replace("**", ""))):
-            cyfry, slowa = grupy_cyfr(z), rdzenie(z)
-            if len(slowa) >= 2 or cyfry and slowa:
-                out.append((cyfry, slowa))
+            dane, slowa = _szczegoly(z), rdzenie(z)
+            if len(slowa) >= 2 or dane and slowa:
+                out.append((dane, slowa))
     return out
 
 
@@ -415,7 +416,7 @@ class Kompilacja:
                  f"- skąd: {szkic.get('skad') or '-'}", f"- utworzono: {szkic.get('utworzono') or '-'}",
                  f"- tagi: {', '.join(szkic.get('tagi') or []) or '-'}",
                  *([f"- sygnatury: {' | '.join(szkic['sygnatury'])}"] if szkic.get("sygnatury") else []), "- treść:",
-                 szkic["tresc"] if szkic["typ"] == "rozmowa" else szkic["tresc"][:LIMIT_TRESCI],
+                 szkic["tresc"],
                  "", "ORZECZENIA WŁAŚCICIELA (wiążące, z datą; nowsze niż notatka rozstrzygają):"]
         if marka:
             linie[1:1] = [f"Marka agenta: {marka}. Notatki tylko w folderach: "
@@ -469,8 +470,8 @@ class Kompilacja:
         """(wyniki albo None, opis błędu, awaria): samo wywołanie modelu, bez zapisu do raportu, więc bezpieczne
         w wątku równoległego przebiegu. Awaria = błąd wywołania (czas, dostawca, sieć); zła odpowiedź to tylko opis.
         Lustro pamięci dłuższe niż LIMIT_TRESCI idzie partiami po całych wpisach (każdy wpis to osobny temat), bo zawór
-        zdejmuje z pamięci agenta wpisy, które są w szkicu: żaden nie może wypaść z promptu. Wyciąg z rozmowy idzie
-        w całości jako jeden temat, pozostałe szkice dają modelowi pierwsze LIMIT_TRESCI znaków."""
+        zdejmuje z pamięci agenta wpisy, które są w szkicu: żaden nie może wypaść z promptu. Pozostałe szkice
+        idą w całości, każdy jako jeden temat."""
         if not self.lustro_pamieci(szkic) or len(szkic["tresc"]) <= LIMIT_TRESCI:
             return self._zapytaj(szkic, kandydaci)
         wyniki: List[dict] = []
@@ -743,16 +744,12 @@ class Kompilacja:
 
     def nowe_zdania(self, n, tresc: str, *, tylko_biezace: bool = False) -> List[str]:
         """Oprócz rdzeni porównaj liczby, przeczenia i jednoliterowe oznaczenia pomijane przez _rdzenie."""
-        def szczegoly(z):
-            return [m.lower() for m in re.findall(
-                r"[+-]?\d+(?:[.,:/-]\d+)*%?|\b(?i:nie|nigdy|bez|brak|not|never|no|without)\b|n['’]t\b|\b[A-Z]\b", z)]
-
         # Datę dopisku dodaje kompilator, nie jest częścią faktu o podmiocie.
         body = "" if tylko_biezace else re.sub(r"^\d{4}-\d{2}-\d{2}: ", "", self.tresc_wlasciwa(n), flags=re.M)
-        stare = [(szczegoly(z), self._rdzenie(z)) for z in self._zdania(n.streszczenie) + self._zdania(body) if z]
+        stare = [(_szczegoly(z), self._rdzenie(z)) for z in self._zdania(n.streszczenie) + self._zdania(body) if z]
         out = []
         for z in self._zdania(tresc):
-            r, dane = self._rdzenie(z), szczegoly(z)
+            r, dane = self._rdzenie(z), _szczegoly(z)
             if (r or dane) and not any(dane == d and len(r & s) >= 0.8 * len(r) for d, s in stare):
                 out.append(z)
         return out
@@ -1071,13 +1068,14 @@ class Kompilacja:
             except (OSError, ValueError):
                 continue
             for linia in linie:
-                cyfry, slowa = grupy_cyfr(linia), self._rdzenie(linia)
-                for i in range(len(brak) - 1, -1, -1):
-                    c, s = brak[i]
-                    if c <= cyfry and 10 * len(s & slowa) >= 7 * len(s):
-                        brak.pop(i)
-                if not brak:
-                    return False
+                for zdanie in self._zdania(linia):
+                    dane, slowa = _szczegoly(zdanie), self._rdzenie(zdanie)
+                    for i in range(len(brak) - 1, -1, -1):
+                        c, s = brak[i]
+                        if c == dane and 10 * len(s & slowa) >= 7 * len(s):
+                            brak.pop(i)
+                    if not brak:
+                        return False
         return True
 
     def sprzatnij_zrobione(self) -> int:
@@ -1232,6 +1230,10 @@ class Kompilacja:
                             kand = swiezi
                             odp = self.zapytaj_model(szkic, kand)
                             self.raport["ponowione"] = self.raport.get("ponowione", 0) + 1
+                            if not self._bez_zmian(p, szkic):
+                                self.raport["pominiete"] += 1
+                                wpisy.append(f"{p.name}: szkic zmieniony albo zabrany podczas ponowienia, odpowiedź pominięta")
+                                continue
                     wyniki = self._zapisz_odpowiedz(odp)
                     # Tylko pojedynczy wynik może być nową wersją jednej notatki, nie cały zestaw ustaleń.
                     wlasna = self.wlasna_notatka(szkic) if wyniki and len(wyniki) == 1 else None
@@ -1275,7 +1277,8 @@ class Kompilacja:
                         except Exception as e:      # treść wyjątku może zawierać dane odrzuconego wyniku
                             powod = str(e) if isinstance(e, OdrzuconyZapis) else type(e).__name__
                             bledy.append(f"błąd zapisu wyniku {nr}: {powod}")
-                    zapisane_w_fali.update(self.raport["notatki"][przed:])
+                    zapisane = self.raport["notatki"][przed:]
+                    zapisane_w_fali.update(zapisane)
                     try:
                         if bledy:
                             self.raport["bledy"] += len(bledy)
@@ -1283,8 +1286,8 @@ class Kompilacja:
                             self.raport.setdefault("bledy_opis", []).append(f"{p.name}: " + "; ".join(bledy))
                         elif not self._bez_zmian(p, szkic):
                             opisy.append("szkic zmieniony w trakcie pracy, nowa treść czeka na następny przebieg")
-                        elif len(self.raport["notatki"]) == przed and self.brakuje_faktow(
-                                szkic, [*(k["sciezka"] for k in kand), *re.findall(r"\[\[([^\]]+)\]\]", " ".join(opisy))]):
+                        elif self.brakuje_faktow(szkic, [*zapisane, *(k["sciezka"] for k in kand),
+                                                         *re.findall(r"\[\[([^\]]+)\]\]", " ".join(opisy))]):
                             self._odrzuc(p)
                             self.raport["odlozone"] = self.raport.get("odlozone", 0) + 1
                             opisy.append(f"nie potwierdzono wszystkich faktów w notatkach, zostaje w skrzynka/{ODRZUCONE}/")

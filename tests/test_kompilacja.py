@@ -326,8 +326,9 @@ def test_nowa_aktualizacja_sprzecznosc_odrzucenie(sk):
     fm3, tresc3 = w.podziel((sk.root / "pojecia/audyt strony.md").read_text(encoding="utf-8"))
     assert fm3["tagi"] == ["test", "web", "seo"] and fm3["zrodlo"] == "karta t_1; karta t_11" and "Linkinator sprawdza linki i obrazy." in tresc3
     assert "[[agenci/jarvo-web/_hub-web]]" in tresc3 and "- hub: [[pojecia/_hub-pojecia]]" in tresc3
-    # szkice przeniesione, INDEX i listy hubów odświeżone, LOG, git
-    assert not list((sk.root / "skrzynka").glob("*.md")) and len(list((sk.root / "skrzynka/zrobione").glob("*.md"))) == 3
+    # Zapisanie notatki nie oznacza jeszcze potwierdzenia wszystkich faktów ze szkicu.
+    assert not list((sk.root / "skrzynka").glob("*.md"))
+    assert len(list((sk.root / "skrzynka").glob("*/*.md"))) == 4
     assert sk.istnieje("skrzynka/odrzucone/" + Path(odrzucony).name)
     assert "zrzuty mobile zawsze przed oddaniem" in (sk.root / "INDEX.md").read_text(encoding="utf-8")
     assert "[[agenci/jarvo-web/zrzuty mobile zawsze przed oddaniem|" in (sk.root / "agenci/jarvo-web/_hub-web.md").read_text(encoding="utf-8")
@@ -891,22 +892,47 @@ def test_rozmowa_zachowuje_decyzje_po_6000_znakow(sk):
         return json.dumps({"wyniki": [wynik]})
 
     k.Kompilacja(sk, model).uruchom()
-    assert sk.istnieje("skrzynka/zrobione/" + Path(rel).name)
+    assert sk.istnieje("skrzynka/odrzucone/" + Path(rel).name)  # model pominął opis rozmowy
     assert decyzja in sk.wczytaj("rozmowy/wysyłka").tresc
 
 
-def test_dlugi_szkic_spoza_lustra_idzie_jednym_wywolaniem(sk):
-    """Partie są tylko dla lustra pamięci (każdy wpis to osobny temat): zwykły szkic podzielony na części dałby osobne
-    notatki z każdej części, więc model dostaje jego pierwsze LIMIT_TRESCI znaków w jednym wywołaniu."""
-    szkic(sk, "fakt", "Długi fakt", "a" * (k.LIMIT_TRESCI + 500) + " OGON_POZA_LIMITEM")
+@pytest.mark.parametrize("decyzja", ["Paczki odbiera oddział 7212.", "The pickup branch is 7212."])
+def test_dlugi_szkic_spoza_lustra_idzie_jednym_wywolaniem(sk, decyzja):
+    poczatek = "Punkt odbioru przesyłek. "
+    szkic(sk, "fakt", "Wysyłka", poczatek * 300 + "\n" + decyzja)
     prompty = []
 
     def model(system, user):
         prompty.append(user)
-        return json.dumps({"wyniki": [{"decyzja": "odrzuc", "powod": "bez wartości"}]})
+        tekst = poczatek + decyzja if decyzja in user else poczatek
+        return json.dumps({"wyniki": [{"decyzja": "nowa", "typ": "projekt", "tytul": "Wysyłka", "tresc": tekst}]})
 
     k.Kompilacja(sk, model).uruchom()
-    assert len(prompty) == 1 and "OGON_POZA_LIMITEM" not in prompty[0]
+    assert len(prompty) == 1 and decyzja in sk.wczytaj("projekty/wysyłka").tresc
+
+
+def test_zmiana_szkicu_podczas_ponowienia_nie_wprowadza_starego_faktu(sk, monkeypatch):
+    monkeypatch.setattr(k, "ROWNOLEGLE", 2)
+    pierwszy = "Axe sprawdza kontrast."
+    stary, poprawiony = "Wysyłka w piątek.", "Wysyłka w środę."
+    szkic(sk, "fakt", "Audyt strony: kontrast", pierwszy, zrodlo="karta t_40")
+    rel = szkic(sk, "fakt", "Audyt strony: wysyłka", stary, zrodlo="karta t_41")
+    plik = sk.root / (rel + ".md")
+
+    def model(system, user):
+        szkic_tekst, kandydaci = user.split("KANDYDACI", 1)
+        tekst = pierwszy
+        if stary in szkic_tekst:
+            if pierwszy in kandydaci:
+                plik.write_text(plik.read_text(encoding="utf-8").replace(stary, poprawiony), encoding="utf-8")
+            tekst += " " + stary
+        return json.dumps({"wyniki": [{"decyzja": "aktualizacja", "sciezka": "pojecia/audyt strony",
+                                       "typ": "pojecie", "tytul": "Audyt strony", "tresc": tekst}]})
+
+    r = k.Kompilacja(sk, model).uruchom()
+    wynik = sk.wczytaj("pojecia/audyt strony").tresc
+    assert r.get("ponowione") == 1 and poprawiony in plik.read_text(encoding="utf-8")
+    assert pierwszy in wynik and stary not in wynik
 
 
 def test_wyscig_lustra_pamieci_z_kompilacja_nie_gubi_swiezych_wpisow(sk, tmp_path):
