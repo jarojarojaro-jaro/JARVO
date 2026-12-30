@@ -1332,11 +1332,12 @@ class _Aktualizacja:
         if nowe:
             self.podlog(f"uwaga: nowe sprawdzenia z błędem: {', '.join(nowe)} (zobacz jarvo doctor)")
         self.podlog(f"doctor: {po.get('bledy', '?')} błędów, {po.get('uwagi', '?')} uwag")
-        self.wynik["wersja_po"] = (wersja_kodu(self.biez.get("app")) or str(self.biez.get("wersja") or "?"))[:12]
-        opis = (f"Gotowe: Jarvo {self.wynik['wersja_po']} z nową prywatną nakładką."
-                if self.wynik["wersja_po"] == self.wynik["wersja_przed"] else
-                f"Gotowe: Jarvo {self.wynik['wersja_po']} (było {self.wynik['wersja_przed']}).")
-        self._zapisz_wynik("zaktualizowano", opis, self.wynik["wersja_po"], opcje=opcje)
+        wersja_po = _wersja_instalacji(self.biez)
+        opis = (f"Gotowe: Jarvo {wersja_po} z nową prywatną nakładką."
+                if wersja_po == self.wynik["wersja_przed"] else
+                f"Gotowe: Jarvo {wersja_po} (było {self.wynik['wersja_przed']}).")
+        self._zapisz_wynik("zaktualizowano", opis, wersja_po, opcje=opcje)
+        self.wynik["wersja_po"] = wersja_po  # dopiero po zapisie przerwanie dotyczy samego sprzątania
         self.log("[Sprzątanie starych wersji]")
         self._sprzatanie(app=nowa)
         self._panel_gotowy()
@@ -1419,9 +1420,10 @@ class _Aktualizacja:
             opis += " " + stan
         else:
             opis += " Instalator nie wystartował, nic się nie przełączyło."
-        self._zapisz_wynik(wynik, opis, self.wynik["wersja_przed"])
+        wersja = _wersja_instalacji(srodowisko.biezace(u))
+        self._zapisz_wynik(wynik, opis, wersja)
         self._stop_pulsu()
-        zapisz_panel(u, state="failed", finished_at=time.time(), log="\n".join(self.ogon), error=opis[:500])
+        zapisz_panel(u, state="failed", current=wersja[:7], finished_at=time.time(), log="\n".join(self.ogon), error=opis[:500])
         return self._koniec(wynik, opis, kod=1)
 
     def _przerwana(self, stara: Path) -> None:
@@ -1434,17 +1436,16 @@ class _Aktualizacja:
         self._stop_pulsu()
         if self.zainstalowana:
             wersja = self.zainstalowana
-            opis = f"Przerwano po instalacji wersji {wersja}, bez diagnozy: sprawdź ją poleceniem jarvo doctor."
+            opis = f"Przerwano po instalacji wersji {wersja}. Sprawdź ją poleceniem jarvo doctor."
         else:
             wersja = self.wynik["wersja_przed"]
             opis = "Aktualizację przerwano."
             if self.migawka:
                 _, stan = self._powrot(stara, self.opcje, self.migawka)
                 opis += " " + stan
-                obecna = srodowisko.biezace(self.u)
-                wersja = (wersja_kodu(obecna.get('app')) or str(obecna.get('wersja') or '?'))[:12]
+                wersja = _wersja_instalacji(srodowisko.biezace(self.u))
         self._zapisz_wynik("przerwano", opis, wersja)
-        zapisz_panel(self.u, state="failed", finished_at=time.time(), log="\n".join(self.ogon),
+        zapisz_panel(self.u, state="failed", current=wersja[:7], finished_at=time.time(), log="\n".join(self.ogon),
                      error=("aktualizację przerwano (Ctrl+C). " + opis)[:500])
         self._koniec("przerwano", opis, kod=130)
 
@@ -1612,6 +1613,10 @@ def aktualizuj(u: Uklad, ot: Otoczenie | None = None, *, ref: str | None = None,
         zamek.__exit__(None, None, None)
 
 
+def _wersja_instalacji(biezaca: dict) -> str:
+    return (wersja_kodu(biezaca.get("app")) or str(biezaca.get("wersja") or "?"))[:12]
+
+
 def _bezpiecznie(przebieg: "_Aktualizacja") -> int:
     """Przebieg bez surowego śladu stosu na ekranie: błąd spoza kroków (np. sprawdzenie wersji) = komunikat po polsku,
     ślad w `<logi>/aktualizacja.log`, update.json z błędem (stan „updating” nie zostaje)."""
@@ -1624,8 +1629,7 @@ def _bezpiecznie(przebieg: "_Aktualizacja") -> int:
         if stan_panelu(przebieg.u).get("state") == "updating":
             zapisz_panel(przebieg.u, state="failed", finished_at=time.time(), error=blad, log="\n".join(przebieg.ogon))
             # błąd mógł przyjść po przełączeniu wersji: wynik mówi, która działa (sprawdzenie najnowszej go uzgodni)
-            teraz = srodowisko.biezace(przebieg.u)
-            dziala = (wersja_kodu(teraz.get("app")) or str(teraz.get("wersja") or "?"))[:12]
+            dziala = _wersja_instalacji(srodowisko.biezace(przebieg.u))
             przebieg._zapisz_wynik("blad", f"Aktualizacja przerwana: {blad}. Działa wersja {dziala}.", dziala)
         else:
             zapisz_panel(przebieg.u, error=blad, checked_at=time.time(), state=_stan_po_sprawdzeniu(przebieg.u))
@@ -1721,10 +1725,18 @@ def argv_w_tle(u: Uklad, env: dict, *argumenty: str) -> list[str]:
     return argv
 
 
+def _zajeta(u: Uklad) -> bool:
+    """Proces z panelu może jeszcze nie mieć blokady. Stary wpis rozlicza przerwana_aktualizacja."""
+    if trwa(u):
+        return True
+    s = stan_panelu(u)
+    return s.get("state") == "updating" and time.time() - _liczba(s.get("started_at")) < CZAS_STARTU
+
+
 def zlec_aktualizacje(u: Uklad, ot: Otoczenie) -> int | None:
     """Prośba „update” z panelu: update.json „updating”, prośba znika, `jarvo update` startuje jako osobny proces
     (wyjście w `<logi>/aktualizacja-panel.log`). PID albo None, gdy aktualizacja już trwa albo start się nie udał."""
-    if trwa(u):
+    if _zajeta(u):
         _usun_prosbe(u)
         return None
     zapisz_panel(u, state="updating", started_at=time.time(), beat=time.time(), finished_at=None, error=None,
@@ -1823,7 +1835,7 @@ def pomocnik(u: Uklad, ot: Otoczenie | None = None, *, raz: bool = False, log: C
                     pid = zlec_aktualizacje(u, ot)
                     log("aktualizacja z panelu: " + (f"jarvo update w tle (PID {pid})" if pid else "już trwa albo "
                                                      "nie wystartowała"))
-                elif (prosba == "check" or teraz >= nastepne) and not trwa(u):
+                elif (prosba == "check" or teraz >= nastepne) and not _zajeta(u):
                     nastepne = teraz + co_ile     # przed sprawdzeniem: błąd nie powtarza zapytania co 3 s
                     if prosba:
                         _usun_prosbe(u)
@@ -1833,11 +1845,11 @@ def pomocnik(u: Uklad, ot: Otoczenie | None = None, *, raz: bool = False, log: C
                     puls = teraz
                 if przerwana_aktualizacja(u):
                     log("aktualizacja przerwana: jarvo update skończył się bez wyniku (stan „failed” dla panelu)")
-                if agenci.prosba(u) and not trwa(u) and agenci.wez_prosbe(u):
+                if agenci.prosba(u) and not _zajeta(u) and agenci.wez_prosbe(u):
                     pid = agenci.uruchom_w_tle(u, ot)
                     log("nowi agenci z panelu: " + (f"jarvo agent wdroz w tle (PID {pid})" if pid
                                                     else "start się nie udał"))
-                if teraz - puls >= CO_ILE_PULS and not trwa(u):
+                if teraz - puls >= CO_ILE_PULS and not _zajeta(u):
                     zapisz_panel(u, beat=time.time(), updater_pid=os.getpid())
                     puls = teraz
             except Exception as e:        # noqa: BLE001 - usługa nadzorcy działa dalej, błąd trafia do panelu

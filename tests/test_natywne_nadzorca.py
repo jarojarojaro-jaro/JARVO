@@ -913,6 +913,19 @@ def test_stop_w_trakcie_sprawdzania_nie_uruchamia_nowej_pracy(u, tmp_path, monke
     assert not plik.exists()
 
 
+def test_blad_startu_kompilacji_nie_blokuje_rutyn(u, monkeypatch):
+    from jarvo import wiedza_cli
+    wpisy, uruchomione = [], threading.Event()
+    n = nowy(u, [], log=wpisy.append, co_ile_kompilacja=0.02)
+    monkeypatch.setattr(wiedza_cli, "pora_kompilacji", lambda _u: True)
+    monkeypatch.setattr(wiedza_cli, "polecenie_kompilacji", lambda *_: ([str(u.root / "brak-programu")], {}, None))
+    monkeypatch.setattr(wiedza_cli, "rutyny_czekaja", lambda _u: True)
+    monkeypatch.setattr(wiedza_cli, "wlacz_po_mozgu", lambda *_: uruchomione.set())
+    with dziala(n):
+        assert uruchomione.wait(4), wpisy[-5:]
+        assert any("kompilacja skarbca" in w and "FileNotFoundError" in w for w in wpisy)
+
+
 def test_kompilacja_skarbca_jeden_przebieg_naraz_i_wynik_w_dzienniku(u, tmp_path, monkeypatch):
     """Szkice czekają (pora_kompilacji): nadzorca puszcza przebieg kompilacji osobnym procesem, drugiego nie puszcza,
     póki pierwszy trwa, a po końcu wpisuje wynik do dziennika. Bez pory nic nie startuje (11.11 szkice czekały na

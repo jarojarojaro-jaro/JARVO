@@ -839,6 +839,26 @@ def test_nieudany_powrot_przywraca_current_json_sprzed_aktualizacji(tmp_path):
     assert (u.program / "current.json").read_bytes() == przed and "sprzed aktualizacji" in log
 
 
+def test_blad_zapisu_migawki_zostawia_prawdziwa_wersje_w_panelu_i_raporcie(tmp_path, monkeypatch):
+    u, _ = _instalacja(tmp_path)
+    inst = Instalator(u, kody=(1, 1), przelacz=(True, False))
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},
+             moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
+    zapisz = przenosne.zapisz_atomowo
+
+    def odmowa_powrotu(plik, *a, **kw):
+        if plik == u.program / "current.json" and len(inst.wywolania) == 2:
+            raise PermissionError("current.json")
+        return zapisz(plik, *a, **kw)
+
+    monkeypatch.setattr(przenosne, "zapisz_atomowo", odmowa_powrotu)
+    kod, raport, _ = _aktualizuj(u, ot, _zaplecze(strumien=inst, przechwyc=Doctor()))
+    assert kod == 1 and raport["wynik"] == "blad" and "odtworzyć" in raport["opis"]
+    assert srodowisko.biezace(u)["wersja"] == SHA_NOWA[:12]
+    assert aktualizacja.stan(u)["wersja"] == SHA_NOWA[:12]
+    assert aktualizacja.stan_panelu(u)["current"] == SHA_NOWA[:7]
+
+
 def test_jedna_aktualizacja_naraz(tmp_path):
     u, _ = _instalacja(tmp_path)
     inst = Instalator(u)
@@ -892,7 +912,8 @@ def test_nieczytelny_stan_pracy_blokuje_instalator_nawet_przy_wymuszeniu(tmp_pat
         assert "Nie można sprawdzić" in aktualizacja.stan_panelu(u)["error"]
 
 
-def test_zakonczona_brama_pomija_tylko_dawne_tury_i_delegacje(tmp_path):
+@pytest.mark.parametrize("alias", [False, True])
+def test_zakonczona_brama_pomija_tylko_dawne_tury_i_delegacje(tmp_path, alias):
     import sqlite3
     from jarvo import nadzorca
     u, _ = _instalacja(tmp_path)
@@ -925,7 +946,8 @@ def test_zakonczona_brama_pomija_tylko_dawne_tury_i_delegacje(tmp_path):
     brama.write_text(json.dumps({'gateway_state':'stopped', 'active_agents':0, 'pid': int(proces.stdout)}), encoding='utf-8')
     os.utime(brama, (koniec, koniec))
     wpis = {'stan':'zatrzymana', 'pid':None}
-    (u.stan / 'nadzorca.json').write_text(json.dumps({'nadzorca': {'stan':'zatrzymany', 'korzen':str(u.root)},
+    korzen = u.root / 'program' / '..' if alias else u.root
+    (u.stan / 'nadzorca.json').write_text(json.dumps({'nadzorca': {'stan':'zatrzymany', 'korzen':str(korzen)},
                                                        'uslugi': {'brama':wpis,'panel':wpis}}), encoding='utf-8')
     assert {k.split()[0] for k in aktualizacja.karty_w_toku(u)} == {'karta', 'oczekuje'}
     with sqlite3.connect(stan / 'rozmowy.db') as c:
@@ -1573,6 +1595,32 @@ def test_pomocnik_update_uruchamia_jarvo_update_w_tle(tmp_path):
     assert log == u.logi / aktualizacja.LOG_PANELU
     panel = aktualizacja.stan_panelu(u)
     assert panel["state"] == "updating" and isinstance(panel["started_at"], float)
+
+
+def test_okno_startu_aktualizacji_nie_gubi_prosby_o_agentow_i_sprawdzenie(tmp_path):
+    from jarvo import agenci
+    u, _ = _instalacja(tmp_path)
+    prace = []
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_STARA))},
+             uruchom_w_tle=lambda argv, env, log: prace.append(argv[-1]) or 7722)
+
+    def obieg():
+        aktualizacja.pomocnik(u, ot, raz=True, log=lambda t: None, magazyn=lambda _u: None)
+
+    agenci.zlec_wdrozenie(u)
+    _prosba(u, "update")
+    obieg()
+    assert prace == ["update"] and agenci.prosba(u)
+    _prosba(u, "update")
+    obieg()
+    sprawdzenie = _prosba(u, "check")
+    obieg()
+    panel = aktualizacja.stan_panelu(u)
+    assert panel["state"] == "updating" and panel["updater_pid"] == 7722
+    assert prace == ["update"] and sprawdzenie.exists() and agenci.prosba(u)
+    aktualizacja.zapisz_panel(u, state="done", finished_at=time.time())
+    obieg()
+    assert prace == ["update", "wdroz"] and not agenci.prosba(u) and not sprawdzenie.exists()
 
 
 def test_pomocnik_wdraza_nowych_agentow_w_tle(tmp_path):
@@ -2689,6 +2737,26 @@ def test_przerwanie_powrotu_nie_powtarza_instalacji(tmp_path, monkeypatch, gdzie
     zapis = aktualizacja.stan(u)
     assert zapis['wynik'] == 'przerwano' and zapis['wersja'] == SHA_STARA[:12]
     assert aktualizacja.stan_panelu(u)['state'] == 'failed'
+def test_przerwanie_zapisu_wyniku_nie_oglasza_sukcesu_w_panelu(tmp_path, monkeypatch):
+    u, _ = _instalacja(tmp_path)
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},
+             moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
+    zapisz = aktualizacja._Aktualizacja._zapisz_wynik
+
+    def przerwij(self, wynik, *args, **kw):
+        if wynik == "zaktualizowano":
+            raise KeyboardInterrupt
+        zapisz(self, wynik, *args, **kw)
+
+    monkeypatch.setattr(aktualizacja._Aktualizacja, "_zapisz_wynik", przerwij)
+    with pytest.raises(KeyboardInterrupt):
+        _aktualizuj(u, ot, _zaplecze(strumien=Instalator(u), przechwyc=Doctor()))
+    panel, stan = aktualizacja.stan_panelu(u), aktualizacja.stan(u)
+    assert srodowisko.biezace(u)["wersja"] == stan["wersja"] == SHA_NOWA[:12]
+    assert stan["wynik"] == "przerwano" and panel["state"] == "failed" and panel["current"] == SHA_NOWA[:7]
+    assert "Przerwano po instalacji" in panel["error"] and "interrupted" in panel["error_en"].lower()
+
+
 def test_przerwanie_sprzatania_nie_cofa_udanej_diagnozy(tmp_path, monkeypatch):
     u, _ = _instalacja(tmp_path)
     ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},

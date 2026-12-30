@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Podczas startu aktualizacji wdrożenie agentów czeka na swoją kolej, po przerwaniu panel pokazuje faktyczną wersję, a błąd uruchomienia kompilacji pamięci nie wstrzymuje rutyn.
+
 - Po włączeniu powiadomień przeglądarki także na Androidzie dostaniesz wiadomość o zakończeniu pracy w tle z otwartego panelu.
 
 - Gdy przy tworzeniu nowej notatki model zamieni pojedyncze ustalenie na inny temat, do wyszukiwarki trafia potwierdzony fakt z rozmowy.

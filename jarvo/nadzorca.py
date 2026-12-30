@@ -1088,7 +1088,9 @@ def potwierdzony_koniec_bramy(u: Uklad) -> float:
         stan = stan_z_pliku(u)
         n = stan.get('nadzorca')
         uslugi = stan.get('uslugi')
-        if (not isinstance(n, dict) or n.get('stan') != 'zatrzymany' or n.get('korzen') != str(u.root)
+        if (not isinstance(n, dict) or n.get('stan') != 'zatrzymany'
+                or not isinstance(n.get('korzen'), str) or not Path(n['korzen']).is_absolute()
+                or not _ta_sama_sciezka(n['korzen'], u.root)
                 or not isinstance(uslugi, dict) or not stan.get('zatrzymanie')):
             return 0.0
         for nazwa in ('brama', 'panel'):
@@ -1680,7 +1682,10 @@ class Nadzorca:
                         and teraz - ostatnia_kompilacja >= self.co_ile_kompilacja):
                     ostatnia_kompilacja = teraz
                     self._archiwizuj_briefy()
-                    self._kompiluj_skarbiec()
+                    try:
+                        self._kompiluj_skarbiec()
+                    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
+                        self._log(f"nadzorca: kompilacja skarbca: {type(e).__name__}: {str(e)[:160]}")
                     self._wlacz_rutyny(teraz)
                 if self._brudny or teraz - ostatni_zapis >= 30:
                     ostatni_zapis = teraz
