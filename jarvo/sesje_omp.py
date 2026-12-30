@@ -548,7 +548,7 @@ def _dokoncz_stop(w) -> None:
         rdzen.zapisz_stan(w, **zmiany)
     for p, m in wczytaj(w):
         if p.name in stop["pliki"] or m.get("klucz") in stop["klucze"] or m.get("wlaczony") == ident:
-            przenies(p, {k: v for k, v in m.items() if k != "wlaczony"}, w.zrobione, tura=ident, zatrzymana=ident)
+            przenies(p, _bez_sladu_tury(m), w.zrobione, tura=ident, zatrzymana=ident)
     (w.skrzynka / rdzen.PLIK_ZATRZYMAJ).unlink(missing_ok=True)
 
 
@@ -1177,6 +1177,13 @@ class Tura:
     def wlacz(self, nazwa: str) -> None:
         d = self.dopiski[nazwa]
         d["stan"], d["m"] = "wlaczony", {**d["m"], "wlaczony": self.id, "wlaczony_o": time.time()}
+        # Skrzynka może sama dołączyć wiadomość z kolejki, bez wskazania tury przez panel.
+        # Dopiero tu wiemy, która tura naprawdę przyjęła dopisek.
+        for _, poprzednia in reversed(self.partia):
+            if (poprzednia.get("zrodlo") == "panel" and poprzednia.get("klucz")
+                    and cel(self.w, poprzednia) == cel(self.w, d["m"])):
+                d["m"]["wlaczony_do"] = poprzednia["klucz"]
+                break
         if d["p"].exists():
             rdzen.zapisz_atomowo(d["p"], d["m"])        # przebieg() widzi `wlaczony` od razu
         log(self.w, f"tura {self.id}: dopisek {nazwa} doszedł do tury")
@@ -1347,7 +1354,7 @@ def _do_ponowienia(partia: list, dopiski: list, teraz: float) -> list[tuple[Path
 
 
 def _bez_sladu_tury(m: dict) -> dict:
-    return {k: v for k, v in m.items() if k not in ("wlaczony", "wlaczony_o")}
+    return {k: v for k, v in m.items() if k not in ("wlaczony", "wlaczony_o", "wlaczony_do")}
 
 
 def _jako_ponowienie(m: dict) -> dict:

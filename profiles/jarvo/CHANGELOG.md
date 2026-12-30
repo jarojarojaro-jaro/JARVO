@@ -2,6 +2,7 @@
 
 ## Niewydane
 
+- Po odebraniu meldunku w trakcie pracy historia Operatora i Kernela zachowuje powiązanie odpowiedzi z pierwotnym zleceniem.
 - Gdy panel nowej wersji nie startuje, Jarvo szybciej wraca do poprzedniej wersji, nadal sprawdzając cztery nieudane starty.
 - W kalendarzu Aktualizacji oznaczenia dotyczą wybranego filtra, a spóźniona odpowiedź nie zmienia oglądanego dnia.
 - Po przerwaniu zapisu w edytorze filmu można odzyskać szkic lub pobrać go osobno, gdy projekt ma już nowszą wersję.

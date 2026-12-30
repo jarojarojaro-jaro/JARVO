@@ -1732,6 +1732,15 @@ class Rejestr:
             elif p["stan"] == "przyjety" and p.get("powod") != powod:
                 self._zmien(p, powod=powod)
         elif s == "wlaczony":                   # dopisek wszedł do trwającej tury skrzynki
+            # Po zamknięciu tury oś odtwarza związek z wpisu, nie z listy aktywnych prac.
+            cel = st.get("dopisany_do")
+            if cel and cel != p["id"] and p.get("wpis_id"):
+                rodzic = self.db.przebieg(cel)
+                if rodzic and rodzic["watek_id"] == p["watek_id"] and rodzic["agent"] == p["agent"]:
+                    wpis = self.db.wpis(p["wpis_id"])
+                    dane = (wpis or {}).get("dane") or {}
+                    if wpis and dane.get("dopisane_do") != cel:
+                        self.db.zmien_dane_wpisu(p["wpis_id"], {**dane, "dopisane_do": cel})
             self._koniec(p, "wlaczony")
             return True
         elif s == "pracuje":

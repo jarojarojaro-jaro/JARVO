@@ -405,6 +405,24 @@ def test_omp_terminal_kolejka_i_potwierdzenie(c):
     czekaj(lambda: c.rozmowcy()["s:gpu"]["stan"] == "wolny", opis="wolny po turze")
 
 
+@pytest.mark.parametrize("klucz,alarm", [
+    ("s:op", "[Automat Operatora, nie JARO] Skończono pomiar."),
+    ("s:gpu", "[CPU guard, not owner] Render completed."),
+])
+def test_meldunek_wlaczony_przez_skrzynke_zachowuje_zlecenie_po_koncu_tury(c, klucz, alarm):
+    (c.atrapa_omp / "tryb").write_text("czekaj")
+    start = c.wyslij(klucz, "Policz zamówienia")["przebiegi"][0]["id"]
+    c.do_stanu(start, "pracuje")
+    czekaj((c.atrapa_omp / "czeka").exists, opis="proces sesji przyjmuje dopiski")
+    dopisek = c.wyslij(klucz, alarm)["przebiegi"][0]["id"]
+    c.do_stanu(dopisek, "wlaczony")
+    c.do_stanu(start, "gotowe")
+    M.czytnik_omp.zapomnij()
+    odpowiedz, = _agent(c.os(klucz), "Dopiski: 1.")
+    assert odpowiedz["przebieg_id"] == dopisek
+    assert odpowiedz["przebiegi"] == [start, dopisek]
+
+
 def test_omp_enter_w_trakcie_tury_dopisuje(c, monkeypatch):
     """Enter w trakcie tury sesji omp (`tryb_kolejki: "dopisz"`): wiadomość idzie do skrzynki przez `omp_sesje.dopisz`
     (steer RPC), przebieg `dopisany` → `wlaczony`; gdy skrzynka puści ją jako własną turę (tryb `kolejka`), przebieg

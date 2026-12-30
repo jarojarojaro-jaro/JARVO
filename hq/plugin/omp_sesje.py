@@ -1275,7 +1275,8 @@ def przebieg(w: Wpis, klucz: str) -> dict:
     except (OSError, ValueError):
         d = {}
     if d.get("wlaczony"):
-        return {**wynik, "stan": "wlaczony", "tura": d["wlaczony"], "odpowiedz": d.get("odpowiedz")}
+        return {**wynik, "stan": "wlaczony", "tura": d["wlaczony"], "odpowiedz": d.get("odpowiedz"),
+                "dopisany_do": d.get("wlaczony_do")}
     if gdzie == "nowe":
         s = stan(w)
         t = s.get("tura") or {}
