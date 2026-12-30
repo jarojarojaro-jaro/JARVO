@@ -103,6 +103,7 @@ import http.client
 import importlib
 import inspect
 import json
+import math
 import os
 import re
 import secrets
@@ -949,6 +950,41 @@ def usluga_nadzorcy(stan: dict | None, nazwa: str) -> dict:
     uslugi = stan.get("uslugi") if isinstance(stan, dict) else None
     us = uslugi.get(nazwa) if isinstance(uslugi, dict) else None
     return us if isinstance(us, dict) else {}
+
+
+def tury_panelu(u: Uklad) -> list[str]:
+    """Praca zależna od bramy. Panel odświeża praca.json co minutę i skraca długie listy."""
+    plik = u.dane / "jarvo" / "state" / "praca.json"
+    try:
+        praca = json.loads(przenosne.czytaj_tekst(plik))
+        opis, at = praca["opis"], praca["at"]
+        if not (isinstance(opis, list) and all(isinstance(x, str) and x.strip() for x in opis)
+                and type(at) in (int, float) and math.isfinite(at)):
+            raise ValueError
+        aktywne = praca.get("aktywne", len(opis))
+        if type(aktywne) is not int or aktywne < len(opis):
+            raise ValueError
+    except FileNotFoundError:
+        return []
+    except (KeyError, TypeError, ValueError, OverflowError, RecursionError) as e:
+        raise ValueError(f"praca.json ({type(e).__name__})") from None
+    # Sesje omp żyją poza bramą. Za ostatnim widocznym wpisem może jednak pracować Hermes.
+    trwa = [x for x in opis if not x.startswith("s:")]
+    if not trwa and aktywne == len(opis):
+        return []
+    if time.time() - at >= 120:
+        # Sam wiek pliku nie dowodzi końca tury. Stary wpis można pominąć po zmianie bramy.
+        try:
+            start = (u.dane / "gateway.pid").stat().st_mtime
+        except FileNotFoundError:
+            start = 0
+        if start > at and start > plik.stat().st_mtime:
+            return []
+        raise ValueError("stale praca.json" if angielski.jezyk() == "en" else "nieaktualna lista pracy w praca.json")
+    if not trwa:
+        raise ValueError("incomplete list of work in praca.json" if angielski.jezyk() == "en"
+                         else "niepełna lista pracy w praca.json")
+    return trwa
 
 
 def aktywne_tury(u: Uklad) -> int:

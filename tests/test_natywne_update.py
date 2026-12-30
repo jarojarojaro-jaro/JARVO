@@ -920,7 +920,7 @@ def test_tura_rozmowy_w_panelu_to_praca_w_toku(tmp_path):
 
 def test_tura_spoza_panelu_z_praca_json_czeka(tmp_path):
     """30.11 02:51: wgranie ruszyło w środku tury Jarva spoza przebiegów panelu (budzenie z tablicy). Świeży
-    `praca.json` z wpisem agenta blokuje; sesje omp („s:”) i nieodświeżany plik nie."""
+    `praca.json` z wpisem agenta blokuje; sesje omp („s:”) i stary wpis sprzed uruchomienia bramy nie."""
     import time as czas
     u, _ = _instalacja(tmp_path)
     stan = u.dane / "jarvo" / "state"
@@ -930,8 +930,33 @@ def test_tura_spoza_panelu_z_praca_json_czeka(tmp_path):
     assert aktualizacja.karty_w_toku(u) == ["praca Jarvo: rozmowa"]
     (stan / "praca.json").write_text(json.dumps({"opis": ["s:op: rozmowa"], "at": czas.time()}), encoding="utf-8")
     assert aktualizacja.karty_w_toku(u) == []
-    (stan / "praca.json").write_text(json.dumps({"opis": ["Jarvo: rozmowa"], "at": czas.time() - 600}), encoding="utf-8")
+    dawny = czas.time() - 600
+    plik = stan / "praca.json"
+    plik.write_text(json.dumps({"opis": ["Jarvo: rozmowa"], "at": dawny}), encoding="utf-8")
+    with pytest.raises(aktualizacja.BladAktualizacji, match="praca.json"):
+        aktualizacja.karty_w_toku(u)
+    os.utime(plik, (dawny, dawny))
+    with pytest.raises(aktualizacja.BladAktualizacji, match="praca.json"):
+        aktualizacja.karty_w_toku(u)
+    (u.dane / "gateway.pid").write_text("1357", encoding="ascii")
     assert aktualizacja.karty_w_toku(u) == []
+
+
+@pytest.mark.parametrize("stan", [
+    {"opis": ["s:op: rozmowa"] * 12, "aktywne": 13},
+    {"opis": [], "aktywne": True}, {"opis": [" "]}, {"opis": [], "at": 10**400},
+])
+def test_niepewny_spis_nie_pozwala_przelaczyc_wersji(tmp_path, stan):
+    u, _ = _instalacja(tmp_path)
+    plik = u.dane / "jarvo" / "state" / "praca.json"
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_text(json.dumps({"at": time.time(), **stan}), encoding="utf-8")
+    inst = Instalator(u)
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},
+             moduly={"nadzorca": Nadzorca(dziala=False), "autostart": Autostart(wlaczony=False)})
+    kod, raport, log = _aktualizuj(u, ot, _zaplecze(strumien=inst, przechwyc=Doctor()), mimo_kart=True)
+    assert kod == 1 and raport["wynik"] == "blad" and not inst.wywolania, log
+    assert "praca.json" in aktualizacja.stan_panelu(u)["error"]
 
 
 def test_podagenci_w_tle_to_praca_w_toku(tmp_path):

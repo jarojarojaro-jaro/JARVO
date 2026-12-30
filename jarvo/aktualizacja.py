@@ -83,7 +83,6 @@ import contextlib
 import gzip
 import http.client
 import json
-import math
 import os
 import re
 import shutil
@@ -1037,39 +1036,17 @@ def karty_w_toku(u: Uklad) -> list[str]:
             raise BladAktualizacji(f"Nie można sprawdzić pracy agentów: {db.name} ({e}).") from e
         except sqlite3.Error as e:
             raise BladAktualizacji(f"Nie można sprawdzić pracy agentów: {db.name} ({e}).") from e
-    return wynik + podagenci_w_toku(u) + praca_poza_panelem(u)
+    try:
+        tury = instalator.tury_panelu(u)
+    except (OSError, ValueError) as e:
+        raise BladAktualizacji("Nie można sprawdzić pracy agentów: praca.json.") from e
+    return wynik + podagenci_w_toku(u) + [f"praca {x}" for x in tury]
 
 
 def _klucz_pracy(wpis: str) -> str:
     """Stały klucz pracy z `karty_w_toku` („<id> <agent>: <opis>”): opis i liczba podagentów zmieniają się w trakcie,
     więc zgoda `--mimo-kart` na rozpoznaną pracę nie przepada, gdy ta praca tylko postąpi."""
     return wpis.split(":", 1)[0]
-
-
-PRACA_SWIEZA_S = 120          # praca.json starszy = nikt go nie odświeża (brama stoi), nie blokuje
-
-
-def praca_poza_panelem(u: Uklad) -> list[str]:
-    """Tury agentów Hermesa spoza przebiegów panelu (budzenie z tablicy, rutyna, inny kanał) z `praca.json`, który
-    panel odświeża w trakcie pracy: 30.11 02:51 wgranie ruszyło w środku takiej tury Jarva. Wpisy `s:` to sesje
-    omp (własne usługi, restart bramy ich nie dotyka)."""
-    plik = u.dane / "jarvo" / "state" / "praca.json"
-    try:
-        if time.time() - plik.stat().st_mtime > PRACA_SWIEZA_S:   # nikt go nie odświeża: nie czytamy treści
-            return []
-        praca = json.loads(plik.read_text(encoding="utf-8"))
-        at = praca["at"]
-        if isinstance(at, bool) or not isinstance(at, (int, float)) or not math.isfinite(at):
-            raise ValueError("zła chwila zapisu")
-        if not isinstance(praca.get("opis"), list):
-            raise ValueError("brak listy pracy")
-    except FileNotFoundError:
-        return []
-    except (OSError, KeyError, TypeError, ValueError) as e:
-        raise BladAktualizacji("Nie można sprawdzić pracy agentów: praca.json.") from e
-    if time.time() - at > PRACA_SWIEZA_S:
-        return []
-    return [f"praca {x}" for x in praca["opis"] if not str(x).startswith("s:")]
 
 
 KONIEC_PODAGENTA = re.compile(r"^\S+ final\s*\|\s*(?:end )?status=\w+", re.M)

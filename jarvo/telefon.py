@@ -62,7 +62,6 @@ import contextlib
 import importlib.util
 import ipaddress
 import json
-import math
 import os
 import re
 import subprocess
@@ -91,7 +90,6 @@ SDK = "mcp>=2.3,<3"
 NAZWA_TELEFONU = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")         # jak NAME w phone_mcp.py
 CZAS_SDK = 60.0
 CZAS_HERMESA = 300.0
-PRACA_SWIEZA_S = 120.0                                 # panel odświeża praca.json co minutę
 APP = Path(__file__).resolve().parent.parent
 # import SDK jak phone_mcp.load_sdk (MCPServer jest od 2.0) i jego wersja
 KOD_SDK = "import importlib.metadata as m, mcp.server.mcpserver; print(m.version('mcp'))"
@@ -446,32 +444,6 @@ def karty_w_toku(u: Uklad) -> list[dict]:
     return [k for b in sciezki_tablic(u.dane) for k in prace.karty_w_toku(b, scisle=True)]
 
 
-def _tury_w_toku(u: Uklad) -> list[str]:
-    """Rozmowy i tury agentów z `praca.json` panelu (świeżego); plik nieczytelny = OSError albo ValueError."""
-    try:
-        praca = json.loads(przenosne.czytaj_tekst(u.dane / "jarvo" / "state" / "praca.json"))
-        opis, at = praca["opis"], praca["at"]
-        if not (isinstance(opis, list) and all(isinstance(x, str) and x.strip() for x in opis)
-                and type(at) in (int, float) and math.isfinite(at)):
-            raise ValueError
-        aktywne = praca.get("aktywne", len(opis))
-        if type(aktywne) is not int or aktywne < len(opis):
-            raise ValueError
-    except FileNotFoundError:
-        return []
-    except (KeyError, TypeError, ValueError, OverflowError, RecursionError) as e:
-        raise ValueError(f"praca.json ({type(e).__name__})") from None
-    # sesje omp (Operator, Kernel: „s:<klucz>”) nie chodzą przez bramę, więc restart ich nie dotyczy
-    trwa = [x for x in opis if not x.startswith("s:")]
-    # Panel skraca opis do OPIS_MAKS pozycji. Za samymi sesjami omp może być jeszcze praca bramy.
-    if not trwa and aktywne > len(opis):
-        raise ValueError(_w_jezyku("niepełna lista pracy w praca.json", "incomplete list of work in praca.json"))
-    if trwa and time.time() - at >= PRACA_SWIEZA_S:              # panel stoi, a brama mogła dalej pracować
-        raise ValueError(_w_jezyku("panel od ponad 2 minut nie odświeża listy pracy: praca.json",
-                                   "the panel has not refreshed the list of work for over 2 minutes: praca.json"))
-    return trwa
-
-
 def _kilka(opisy: list[str]) -> str:
     return ", ".join(opisy[:3]) + (f" +{len(opisy) - 3}" if len(opisy) > 3 else "")
 
@@ -492,9 +464,9 @@ def restart_bramy_gdy_wolno(u: Uklad) -> tuple[str, str]:
     """Restart bramy przez nadzorcę, ale tylko bez kart w toku i bez pracy agentów: (wynik,
     szczegół). Wynik: zrestartowana | nie_dziala | bez_nadzorcy | karty | praca | nie_sprawdze | blad."""
     try:
+        from .instalator import tury_panelu
         karty = karty_w_toku(u)
-        # 29.11 `jarvo local-ai on` zrestartowało bramę w środku tury Jarva, bo sprawdzało tylko karty kanbana
-        trwa = [] if karty else _tury_w_toku(u)
+        trwa = [] if karty else tury_panelu(u)
     except (OSError, ValueError, BladTelefonu, ImportError) as e:
         return "nie_sprawdze", str(e)
     if karty:
