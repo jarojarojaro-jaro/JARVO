@@ -375,6 +375,9 @@ def test_serwera_nie_da_sie_uruchomic_drugi_raz_w_trakcie_instalacji(u):
     def praca(lok, _postep):
         with pytest.raises(LOK.BladLokalnego) as e:
             lok.uruchom()
+        with pytest.raises(LOK.BladLokalnego) as podpiety:
+            lok.podlacz("http://127.0.0.1:9/v1")
+        assert podpiety.value.kod == "instalacja_trwa"
         return {"model": e.value.kod}
 
     lok = zainstaluj(u, praca)
@@ -880,10 +883,12 @@ def test_odswiezona_strona_nie_przerywa_pracy_i_nie_wpuszcza_drugiej(tmp_path):
             pierwsze.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await pierwsze
+            powrot = asyncio.create_task(k.post(f"{APL.P}/app/lokalne/uruchom", json={}))
             drugie = asyncio.create_task(k.post(f"{APL.P}/app/lokalne", json={"adres": "http://127.0.0.1:9/v1"}))
             await asyncio.sleep(0.2)
-            assert slady == ["start uruchom"]
+            assert not powrot.done() and not drugie.done() and slady == ["start uruchom"]
             wolno.set()
+            assert (await powrot).json() == {"model": "x"}
             assert (await drugie).status_code == 200
 
     try:

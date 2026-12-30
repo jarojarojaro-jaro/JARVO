@@ -137,7 +137,7 @@ function ModelLokalny({ onWroc = null, onZapisano = null, onRozmawiaj = null }) 
     .then((r) => {
       setPlan(r);
       const inst = r && r.instalacja;
-      if (inst && inst.etap === "gotowe" && !inst.trwa && !byloGotowe.current) {
+      if (inst && inst.etap === "gotowe" && !inst.trwa && !r.zmiana_trwa && !byloGotowe.current) {
         byloGotowe.current = true;
         setPokazFormularz(false);
         if (onZapisano) onZapisano(inst.wynik || r);
@@ -155,10 +155,15 @@ function ModelLokalny({ onWroc = null, onZapisano = null, onRozmawiaj = null }) 
   const inst = (plan && plan.instalacja) || {};
   const instTrwa = !!inst.trwa;
   useEffect(() => {
-    if (!instTrwa) return undefined;
-    const t = setInterval(() => { wczytajPlan().catch(() => {}); }, 1000);
+    if (!instTrwa && !plan?.zmiana_trwa) return undefined;
+    let pytam = false;
+    const t = setInterval(() => {
+      if (pytam) return;
+      pytam = true;
+      wczytajPlan().finally(() => { pytam = false; });
+    }, 1000);
     return () => clearInterval(t);
-  }, [instTrwa]);
+  }, [instTrwa, plan?.zmiana_trwa]);
 
   const zainstaluj = async (cialo = { domyslny: false }) => {
     if (instTrwa) return;
@@ -253,6 +258,15 @@ function ModelLokalny({ onWroc = null, onZapisano = null, onRozmawiaj = null }) 
 
   const naglowek = html`<div class="j-wys-g">${onWroc && html`<button type="button" class="j-ko-wroc" onClick=${onWroc} aria-label=${L("Wróć do modeli", "Back to models")}>
       <${Ikona} n="back" r=${14}/></button>`}<span class="j-wys-t">${L("Model lokalny", "Local model")}</span></div>`;
+
+  if (plan?.zmiana_trwa) {
+    return html`<div class="j-ko j-ml" data-model-lokalny="">
+      ${naglowek}
+      <p class="j-ko-o" role="status" data-ml-zmiana=""><${Spinner}/> ${L(
+        "Trwa zmiana serwera lokalnego. Po zakończeniu odświeżę widok.",
+        "A local server change is in progress. This view will refresh when it finishes.")}</p>
+    </div>`;
+  }
 
   if (ekranSukcesu && sukces) {
     const jestDomyslny = !!(sukces.domyslny || (domyslnyStan && domyslnyStan.ok));
@@ -381,7 +395,7 @@ function ModelLokalny({ onWroc = null, onZapisano = null, onRozmawiaj = null }) 
       <label class="j-ko-p"><span>${L("Klucz API (opcjonalnie)", "API key (optional)")}</span>
         <input type="password" value=${klucz} autocomplete="new-password" spellcheck="false" autocapitalize="off"
           placeholder=${L("tylko gdy serwer go wymaga", "only if the server needs one")} onInput=${(e) => setKlucz(e.currentTarget.value)}/></label>
-      <button type="submit" class=${cx(maPodpiety ? "j-btn" : "j-wk-btn", "j-ko-btn")} disabled=${!adres.trim() || trwa}>
+      <button type="submit" class=${cx(maPodpiety ? "j-btn" : "j-wk-btn", "j-ko-btn")} disabled=${!plan || !adres.trim() || trwa}>
         ${stan && stan.trwa === adres.trim() ? L("Sprawdzam…", "Checking…") : L("Sprawdź i dodaj", "Check and add")}</button>
       ${stan && stan.blad && html`<p class="j-ko-w is-blad" role="alert">${mlJednoZdanie(stan.blad)}</p>`}
       ${ok && html`<p class="j-ko-w" role="status">${L(

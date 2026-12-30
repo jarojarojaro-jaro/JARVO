@@ -374,20 +374,32 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
     }
     zamek_mozgu = asyncio.Lock()
     prace: set[asyncio.Task] = set()
+    start_serwera: asyncio.Task | None = None
 
-    async def _do_konca(zamek: asyncio.Lock, praca: Callable[[], Awaitable[dict]]) -> dict:
+    async def _do_konca(zamek: asyncio.Lock, praca: Callable[[], Awaitable[dict]], *, uruchom: bool = False) -> dict:
         """Zmiana mózgu albo serwera lokalnego, jedna naraz. Osobne zadanie z zamkiem w środku: odświeżona strona zrywa
         żądanie, a zaczęta praca idzie do końca i dopiero wtedy wpuszcza następną."""
+        nonlocal start_serwera
+        # Tylko Start nie ma parametrów. Po odświeżeniu dołącz do jego wyniku,
+        # ale nigdy nie łącz dwóch zmian dostawcy ani danych połączenia.
+        if uruchom and start_serwera is not None and not start_serwera.done():
+            return await asyncio.shield(start_serwera)
+
         async def pod_zamkiem() -> dict:
             async with zamek:
                 return await praca()
 
         def koniec(z: asyncio.Task) -> None:
+            nonlocal start_serwera
+            if start_serwera is z:
+                start_serwera = None
             prace.discard(z)
             if not z.cancelled():
                 z.exception()                         # po zerwanym żądaniu nikt inny błędu nie odbierze
 
         zadanie = asyncio.create_task(pod_zamkiem())
+        if uruchom:
+            start_serwera = zadanie
         prace.add(zadanie)
         zadanie.add_done_callback(koniec)
         return await asyncio.shield(zadanie)
@@ -574,8 +586,8 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
                 wynik = await asyncio.to_thread(lok.podlacz, body.adres, body.klucz, domyslny=body.domyslny)
             except lok.Blad as e:
                 log(f"jarvo-hq: model na tym komputerze: {e.kod}")
-                raise trasy.BladTrasy(503 if e.kod == "brak_instalacji" else 422, e.kod, e.komunikat,
-                                      e.komunikat_en) from None
+                status = 503 if e.kod == "brak_instalacji" else 409 if e.kod == "instalacja_trwa" else 422
+                raise trasy.BladTrasy(status, e.kod, e.komunikat, e.komunikat_en) from None
             if body.domyslny:
                 if rutyny is not None:
                     await asyncio.to_thread(rutyny.po_mozgu)
@@ -675,7 +687,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
                 raise
             log(f"jarvo-hq: lokalny serwer uruchomiony ({wynik.get('model', '')})")
             return wynik
-        return await _do_konca(zamek_lokalnego, praca)
+        return await _do_konca(zamek_lokalnego, praca, uruchom=True)
 
     # ------------------------------------------------------------------------------------------- pierwsza sesja
     def _istniejacy(sil, wid: str) -> str:

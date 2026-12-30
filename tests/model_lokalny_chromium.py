@@ -34,6 +34,7 @@ def strona_js() -> str:
     js += "\n".join(p.read_text(encoding="utf-8") for p in sorted((web / "src").glob("*.js")))
     return js + """
 ReactDOM.createRoot(document.querySelector('main')).render(html`<div class="jarvo-app" style=${{ minHeight: "100vh", padding: "16px" }}>
+  ${location.hash === "#start" && html`<section><${PrzyciskUruchomModel}/></section>`}
   <${ModelLokalny}/></div>`);
 })();"""
 
@@ -101,6 +102,59 @@ def s(tmp_path, monkeypatch):
             watek.join(timeout=5)
             swiat.zamknij()
             klucz.shutdown()
+
+
+@pytest.mark.parametrize("jezyk,szerokosc", [("pl", 390), ("en", 1280)])
+@pytest.mark.parametrize("akcja", ["start", "podlacz"])
+def test_odswiezenie_pokazuje_trwajaca_zmiane_do_jej_konca(s, monkeypatch, jezyk, szerokosc, akcja):
+    zaczete, wznow, zakonczone = threading.Event(), threading.Event(), threading.Event()
+    wywolania = []
+
+    def poczekaj(*_a, **_kw):
+        wywolania.append(akcja)
+        zaczete.set()
+        try:
+            assert wznow.wait(15)
+            if akcja == "podlacz":
+                raise LOK.BladLokalnego("brak_instalacji")
+            return {"model": "Qwen"}
+        finally:
+            zakonczone.set()
+
+    mod, _, _ = s.lok._modul_instalatora()
+    monkeypatch.setattr(mod, "uruchom_zainstalowany", poczekaj, raising=False)
+    monkeypatch.setattr(LOK, "sprawdz", poczekaj)
+    with sync_playwright() as pw:
+        przegladarka = pw.chromium.launch(executable_path=os.environ.get("CHROME") or shutil.which("chromium"))
+        try:
+            page = przegladarka.new_page(viewport={"width": szerokosc, "height": 860})
+            page.set_default_timeout(6000)
+            bledy = []
+            page.on("pageerror", lambda e: bledy.append(str(e)))
+            page.add_init_script(f"localStorage.setItem('hermes-locale','{jezyk}')")
+            page.goto(s.url + "#" + akcja)
+            page.locator("[data-pobierz-lokalny]").wait_for()
+            if akcja == "start":
+                page.locator("section button").first.click()
+            else:
+                page.locator("[data-adres]").fill(s.adres)
+                page.locator('button[type="submit"]').click()
+            assert zaczete.wait(3)
+            page.reload()
+            okno = page.locator("[data-model-lokalny]")
+            stan = okno.locator("[data-ml-zmiana]")
+            stan.wait_for()
+            assert ("Trwa zmiana" if jezyk == "pl" else "change is in progress") in stan.inner_text()
+            assert not okno.locator("button:enabled").count() and not zakonczone.is_set()
+            if folder := os.environ.get("JARVO_ZRZUT"):
+                page.screenshot(path=str(Path(folder) / f"zmiana-{akcja}-{jezyk}.png"))
+            wznow.set()
+            okno.locator("[data-pobierz-lokalny]").wait_for()
+            assert zakonczone.is_set() and wywolania == [akcja] and not bledy
+            assert not okno.locator("[data-ml-sukces]").count()
+        finally:
+            wznow.set()
+            przegladarka.close()
 
 
 @pytest.mark.parametrize("jezyk,szerokosc", [("pl", 390), ("en", 1280)])

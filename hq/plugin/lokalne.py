@@ -992,6 +992,8 @@ class Lokalne:
         uwaga, uwaga_en}. Błędy: BladLokalnego."""
         adres = adres_serwera(adres)
         with self._praca:
+            if self.stan_instalacji().get("trwa"):
+                raise BladLokalnego("instalacja_trwa")
             klucz = (klucz or "").strip() or self.klucz(adres)
             lista = sprawdz(adres, klucz)
             local_ai, u = self._modul()
@@ -1056,9 +1058,11 @@ class Lokalne:
             with self._inst_zamek:
                 self._plan_cache = bufor
                 self._plan_t = teraz
-        serwery = [] if inst_stan.get("trwa") else self.serwery()
-        ust = {} if inst_stan.get("trwa") else self.ustawienie()
-        return {**bufor, "dziala": bool(serwery), "serwery": serwery,
+        zmiana = self._praca.locked() and not inst_stan["trwa"]
+        zajety = zmiana or inst_stan["trwa"]
+        serwery = [] if zajety else self.serwery()
+        ust = {} if zajety else self.ustawienie()
+        return {**bufor, "dziala": bool(serwery), "serwery": serwery, "zmiana_trwa": zmiana,
                 "podlaczony": str(ust.get("adres") or "") if ust.get("wlaczony") else "",
                 "instalacja": inst_stan}
 
