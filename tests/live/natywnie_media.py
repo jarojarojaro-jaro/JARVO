@@ -411,6 +411,25 @@ def wymiary_png(plik: Path) -> tuple[int, int]:
     return struct.unpack(">II", b[16:24])
 
 
+# Sama obecność paczek nie wystarcza: SVGO ma własny adapter, a odczyt HTML korzysta z domyślnego.
+SELEKTORY = """
+import { strict as assert } from 'node:assert';
+import { parseDocument } from 'htmlparser2';
+import { selectAll, selectOne } from 'css-select';
+import { textContent } from 'domutils';
+import { optimize } from 'svgo';
+import sharp from 'sharp';
+const svg = optimize('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">' +
+                     '<style>g .one{fill:red}</style><g><rect class="one" width="5" height="10"/></g></svg>').data;
+const piksele = await sharp(Buffer.from(svg)).ensureAlpha().raw().toBuffer();
+assert.deepEqual([...piksele.subarray(0, 4)], [255, 0, 0, 255]);
+assert.equal(piksele[9 * 4 + 3], 0);
+const doc = parseDocument('<div><section id="top"><a class="one">Wybór</a><a>Drugi</a></section><a>Inny</a></div>');
+assert.deepEqual(selectAll('section#top > a:not(.one)', doc).map(n => textContent(n)), ['Drugi']);
+assert.equal(textContent(selectOne('section:has(a.one) > a:first-child', doc)), 'Wybór');
+"""
+
+
 def punkt_npm_floty(p: Proba) -> dict:
     wpis = wpis_node_floty(p)
     nm = Path(wpis["env"]["NODE_PATH"])
@@ -422,6 +441,8 @@ def punkt_npm_floty(p: Proba) -> dict:
     wynik["lighthouse"] = lighthouse.splitlines()[-1]
     node = shutil.which("node", path=p.env.get("PATH"))
     musi(node, "brak node w PATH procesów Jarva (Node.js z manifestu)")
+    p.uruchom([node, "--input-type=module", "-e", SELEKTORY], cwd=nm.parent, timeout=30)
+    wynik["selektory"] = ["HTML", "SVG"]
     kat = p.kat / "npm-floty"
     kat.mkdir(parents=True, exist_ok=True)
     (kat / "grafika.html").write_text(GRAFIKA, encoding="utf-8")
