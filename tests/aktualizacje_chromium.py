@@ -122,6 +122,68 @@ def sprawdz_uklad(st, szerokosc):
         assert abs(odstep[0] - odstep[1]) < 16 and odstep[0] >= 24, odstep
 
 
+@pytest.mark.parametrize("jezyk", ["pl", "en"])
+@pytest.mark.parametrize("proba", ["filtr", "operator", "kolejnosc"])
+def test_kalendarz_historia(p, adres, jezyk, proba):  # noqa: F811
+    """Znak i liczba dotyczą widocznych wpisów. Zmiana filtra i spóźniona odpowiedź nie zmieniają wybranego dnia."""
+    pl = jezyk == "pl"
+    for dzien in (21, 22):
+        p.raport(f"SEDNO: Poranek {dzien}.\n\nPlan {dzien}.", "jarvo", ts=czas(8, dzien))
+        p.raport(f"Awaria {dzien}.", "jarvo-hacker", ts=czas(9, dzien), blad=True)
+        p.raport(f"Sklep {dzien}.", "jarvo-web", ts=czas(10, dzien))
+        with p.a._lock, p.a._baza() as db:
+            db.execute("INSERT INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad) "
+                       "VALUES (?, 'operator', 'praca', 'audyt', ?, ?, 0)",
+                       (f"praca/{dzien}", czas(11, dzien), f"Audyt {dzien}."))
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=os.environ.get("CHROME") or shutil.which("chromium"))
+        try:
+            st = b.new_page(viewport={"width": 1440, "height": 900}, timezone_id="America/New_York",
+                            storage_state={"cookies": [], "origins": [{"origin": adres.rstrip("/"),
+                                            "localStorage": [{"name": "hermes-locale", "value": jezyk}]}]})
+            st.clock.set_fixed_time(p.teraz)
+            st.goto(adres + "#/aktualizacje/historia/2026-12-21")
+            pierwszy = st.locator('[data-dzien="2026-12-21"]')
+            drugi = st.locator('[data-dzien="2026-12-22"]')
+            brief = st.locator(".j-brief-cale")
+            expect(brief).to_contain_text("Plan 21.")
+            if proba == "operator":
+                st.locator(".j-rap-f.is-techniczny").click()
+                expect(st.locator(".j-rap-lista")).to_contain_text("Audyt 21.")
+                expect(pierwszy).to_have_attribute("aria-pressed", "true")
+            elif proba == "filtr":
+                assert drugi.locator(".j-kal-brief.is-arch").count() == 1
+                assert "is-blad" in drugi.get_attribute("class")
+                awaria = "rutyna się nie udała" if pl else "a routine failed"
+                assert awaria in drugi.get_attribute("aria-label")
+                st.locator(".j-rap-f", has_text="WEB").click()
+                expect(st.locator(".j-brief-dzien")).to_have_count(0)
+                assert "is-blad" not in drugi.get_attribute("class") and not drugi.locator(".j-kal-brief").count()
+                assert awaria not in drugi.get_attribute("aria-label")
+                assert ("1 wpis" if pl else "1 post") in drugi.get_attribute("aria-label")
+                drugi.click()
+                expect(st.locator("[data-raport]")).to_have_count(1)
+                expect(st.locator("[data-raport]")).to_contain_text("Sklep 22.")
+            else:
+                # Nie zmieniamy treści odpowiedzi. Starsze żądanie dochodzi do serwera dopiero po powrocie na 21.
+                url = "**/aktualizacje/brief/2026-12-22"
+                zatrzymane = []
+                st.route(url, lambda trasa: zatrzymane.append(trasa))
+                with st.expect_request(url):
+                    drugi.click()
+                with st.expect_response("**/aktualizacje/brief/2026-12-21") as powrot:
+                    pierwszy.click()
+                powrot.value.finished()
+                with st.expect_response(url) as spozniona:
+                    zatrzymane[0].continue_()
+                spozniona.value.finished()
+                st.evaluate("() => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => ok(true))))")
+                assert "Plan 21." in brief.inner_text()
+                assert "Sklep 21." in st.inner_text(".j-rap-lista")
+        finally:
+            b.close()
+
+
 @pytest.mark.parametrize("jezyk,szerokosc", [("pl", 390), ("en", 1280)])
 def test_brief_od_gazety_do_historii(p, adres, jezyk, szerokosc):  # noqa: F811
     pl = jezyk == "pl"

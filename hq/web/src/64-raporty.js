@@ -146,13 +146,14 @@ function siatkaMiesiaca(rok, miesiac) {
   return komorki;
 }
 // wpisy kalendarza [{ts, rodzaj, nowy, blad}] → {klucz dnia: {liczba, nowe, blad, rodzaje: [rodzaj…] bez powtórzeń}}
-function dniKalendarza(wpisy) {
+function dniKalendarza(wpisy, rodzaj, przeczytaneDo = 0) {
   const dni = {};
   for (const w of wpisy || []) {
+    if (rodzaj ? w.rodzaj !== rodzaj : w.techniczny) continue;
     const k = kluczDnia(w.ts);
     const d = dni[k] || (dni[k] = { liczba: 0, nowe: 0, blad: false, rodzaje: [] });
     d.liczba += 1;
-    if (w.nowy) d.nowe += 1;
+    if (w.nowy && w.ts > przeczytaneDo) d.nowe += 1;
     if (w.blad) d.blad = true;
     if (!d.rodzaje.includes(w.rodzaj)) d.rodzaje.push(w.rodzaj);
   }
@@ -382,7 +383,7 @@ const tytulMiesiaca = (rok, miesiac) => formatDnia(isPL() ? "pl-PL" : "en-GB", {
 const ZnakBriefu = ({ stan }) => html`<i class=${`j-kal-brief is-${stan}`} aria-hidden="true">${stan === "tak" && html`<${Ikona} n="check" r=${12}/>`}</i>`;
 // Bez własnych strzałek miesiąca (19.11 właściciel: „dwa sety strzałek, po co miesiące”): miesiąc kalendarza idzie
 // za wybranym dniem, a dni zmieniają ‹ › w nagłówku i ←/→; jedyne strzałki w widoku to te dzienne.
-function Kalendarz({ miesiac, wybrany, dni, briefy, rodzaj, idzDo, dzis, kolory }) {
+function Kalendarz({ miesiac, wybrany, dni, briefy, idzDo, dzis, kolory }) {
   const komorki = useMemo(() => siatkaMiesiaca(miesiac.r, miesiac.m), [miesiac.r, miesiac.m]);
   const tytul = tytulMiesiaca(miesiac.r, miesiac.m);
   const naglowki = DNI_TYGODNIA[isPL() ? "pl" : "en"];
@@ -392,28 +393,34 @@ function Kalendarz({ miesiac, wybrany, dni, briefy, rodzaj, idzDo, dzis, kolory 
       ${naglowki.map((n) => html`<span key=${n} class="j-kal-dt" aria-hidden="true">${n}</span>`)}
       ${komorki.map((c) => {
         const d = dni[c.klucz];
-        const widoczne = d ? (rodzaj ? d.rodzaje.filter((x) => x === rodzaj) : d.rodzaje) : [];
-        const przyszly = c.klucz > dzis, brief = briefy[c.klucz];
-        const opis = `${nazwaDnia(c.klucz).pod || nazwaDnia(c.klucz).glowna}${d ? `: ${T("rap.w_dniu", { n: d.liczba })}${d.nowe ? `, ${T("rap.nowe", { n: d.nowe })}` : ""}` : ""}${brief ? `, ${T(`brief.kal_${brief}`)}` : ""}`;
+        const przyszly = c.klucz > dzis, brief = briefy && briefy[c.klucz];
+        const nazwa = nazwaDnia(c.klucz);
+        let opis = nazwa.pod || nazwa.glowna;
+        if (d) {
+          opis += `: ${T("rap.w_dniu", { n: d.liczba })}`;
+          if (d.nowe) opis += `, ${T("rap.nowe", { n: d.nowe })}`;
+          if (d.blad) opis += `, ${T("rap.kal_blad")}`;
+        }
+        if (brief) opis += `, ${T(`brief.kal_${brief}`)}`;
         return html`<button type="button" key=${c.klucz} data-dzien=${c.klucz} disabled=${przyszly}
           class=${cx("j-kal-d", !c.wMiesiacu && "is-obok", c.klucz === wybrany && "is-wybrany", c.klucz === dzis && "is-dzis",
-            widoczne.length > 0 && "is-ma", d && d.nowe > 0 && "is-nowe", d && d.blad && "is-blad")}
+            d && "is-ma", d && d.nowe > 0 && "is-nowe", d && d.blad && "is-blad")}
           aria-pressed=${String(c.klucz === wybrany)} aria-current=${c.klucz === dzis ? "date" : undefined} aria-label=${opis}
           onClick=${() => idzDo(c.klucz)}>
           ${brief && html`<${ZnakBriefu} stan=${brief}/>`}
           <span>${c.dzien}</span>
-          <i class="j-kal-kropki" aria-hidden="true">${widoczne.slice(0, 3).map((x) => html`<b key=${x} style=${{ background: kolory[x] }}></b>`)}</i>
+          <i class="j-kal-kropki" aria-hidden="true">${d && d.rodzaje.slice(0, 3).map((x) => html`<b key=${x} style=${{ background: kolory[x] }}></b>`)}</i>
         </button>`;
       })}
     </div>
-    <p class="j-kal-opis">${["nie", "tak", "arch"].map((x) => html`<${ZnakBriefu} key=${x} stan=${x}/><span key=${`${x}-t`}>${T(`brief.kal_${x}`)}</span>`)}
+    <p class="j-kal-opis">${briefy && ["nie", "tak", "arch"].map((x) => html`<${ZnakBriefu} key=${x} stan=${x}/><span key=${`${x}-t`}>${T(`brief.kal_${x}`)}</span>`)}
       <i class="j-kal-brief is-blad" aria-hidden="true"></i><span>${T("rap.kal_blad")}</span><i class="j-kal-kropki" aria-hidden="true"><b></b><b></b></i><span>${T("rap.kal_wpisy")}</span></p>
   </div>`;
 }
 
 // filtr agenta (Chip w jednym rzędzie przewijanym w bok): zostaje na wybranym dniu, gdy ten dzień ma raport agenta;
 // inaczej idzie na ostatni dzień tego agenta. Wybrany filtr wjeżdża w widok rzędu.
-function Rodzaje({ rodzaje, rodzaj, dzien, rodzajeDnia, kolory }) {
+function Rodzaje({ rodzaje, rodzaj, dzien, wpisy, kolory }) {
   const ul = useRef(null);
   useEffect(() => {
     const el = ul.current && ul.current.querySelector('[aria-pressed="true"]');
@@ -421,9 +428,13 @@ function Rodzaje({ rodzaje, rodzaj, dzien, rodzajeDnia, kolory }) {
   }, [rodzaj]);
   const pozycja = (wartosc, nazwa, techniczny) => {
     const tu = (rodzaj || null) === wartosc;
-    const cel = { widok: "aktualizacje", historia: true, dzien: !wartosc || rodzajeDnia.includes(wartosc) ? dzien : undefined, rodzaj: wartosc || undefined };
+    const wybierz = () => {
+      // Szukamy też wpisów ukrytych w bieżącym filtrze, w tym prac w tle.
+      const zostan = !wartosc || wpisy.some((w) => w.rodzaj === wartosc && kluczDnia(w.ts) === dzien);
+      Trasa.idz({ widok: "aktualizacje", historia: true, dzien: zostan ? dzien : undefined, rodzaj: wartosc || undefined });
+    };
     return html`<li key=${wartosc || "*"}><${Chip} wybrany=${tu} klasa=${cx("j-rap-f", tu && "is-aktywny", techniczny && "is-techniczny")}
-      style=${wartosc ? { "--j-rap-kolor": kolory[wartosc] } : undefined} onClick=${() => Trasa.idz(cel)}>
+      style=${wartosc ? { "--j-rap-kolor": kolory[wartosc] } : undefined} onClick=${wybierz}>
       <i class=${cx("j-rap-kropka", !wartosc && "is-wszystkie")} aria-hidden="true"></i><span>${nazwa}</span></${Chip}></li>`;
   };
   return html`<nav class="j-rap-rodzaje" aria-label=${T("rap.filtr")}><ul ref=${ul}>
@@ -931,22 +942,28 @@ function Historia({ trasa }) {
   const [kalOtwarty, setKalOtwarty] = useState(false);       // kalendarz pod przyciskiem z datą
   const [wybranyId, setWybranyId] = useState(null);          // szeroko: raport w prawej kolumnie
   const szeroki = useMedia("(min-width: 1360px)");
-  const zywy = useRef(true);
+  const odczytDnia = useRef(0);
   const lista = useRef(null);
-  useEffect(() => () => { zywy.current = false; }, []);
 
   const ostatni = useMemo(() => ostatniDzienRaportow(kal.rodzaje, rodzaj, kal.ostatniBrief), [kal.rodzaje, rodzaj, kal.ostatniBrief]);
   const dzien = trasa.dzien || (kal.wczytany ? ostatni || dzis : null);
 
   // kalendarz miesiąca widoku (z dniami sąsiednich miesięcy w siatce)
   useEffect(() => {
+    let aktualny = true;
     const kom = siatkaMiesiaca(miesiac.r, miesiac.m);
     const od = granicyDnia(kom[0].klucz).od, przed = granicyDnia(kom[kom.length - 1].klucz).przed;
     api.raporty.kalendarz({ od, do: przed }).then((d) => {
+      if (!aktualny) return;
       const k = { wpisy: d.wpisy || [], briefy: d.briefy || [], ostatniBrief: d.ostatni_brief || null, rodzaje: d.rodzaje || [], wczytany: true };
       RAP_PAMIEC.kal.set(`${miesiac.r}-${miesiac.m}`, k);
-      if (zywy.current) setKal(k);
-    }, (e) => { if (zywy.current) setKal((k) => ({ ...k, wczytany: true })); setSt((s) => ({ ...s, blad: e.message || String(e) })); });
+      setKal(k);
+    }, (e) => {
+      if (!aktualny) return;
+      setKal((k) => ({ ...k, wczytany: true }));
+      setSt((s) => ({ ...s, blad: e.message || String(e) }));
+    });
+    return () => { aktualny = false; };
   }, [miesiac.r, miesiac.m, wersja]);
 
   // wybrany dzień spoza miesiąca kalendarza (‹ ›, strzałki, adres): kalendarz idzie za nim
@@ -959,6 +976,7 @@ function Historia({ trasa }) {
   // raporty dnia
   const wczytajDzien = async () => {
     if (!dzien) return;
+    const nr = ++odczytDnia.current;
     const klucz = `${dzien}|${rodzaj || ""}`, zPamieci = RAP_PAMIEC.dzien.get(klucz);
     setSt((s) => (zPamieci && s.dzien !== dzien ? { ...zPamieci, laduje: true } : { ...s, laduje: true, blad: null }));
     try {
@@ -967,19 +985,23 @@ function Historia({ trasa }) {
       let blad = null;
       const [d, brief] = await Promise.all([api.raporty.lista({ od, przed, rodzaj: rodzaj || undefined, limit: DZIEN_MAKS }),
         api.aktualizacje.briefDnia(dzien).catch((e) => { blad = e.tekst ? e.tekst() : e.message || String(e); return null; })]);
-      const nowy = { raporty: czekajacePytania(d.raporty || [], brief), brief: rodzaj ? null : brief, poprzedni: d.poprzedni || null, nastepny: d.nastepny || null, laduje: false, blad, dzien };
+      if (nr !== odczytDnia.current) return;
+      const nowy = { raporty: czekajacePytania(d.raporty || [], brief), brief: rodzaj ? null : brief, przeczytaneDo: d.przeczytane_do,
+        poprzedni: d.poprzedni || null, nastepny: d.nastepny || null, laduje: false, blad, dzien };
       if (!blad) RAP_PAMIEC.dzien.set(klucz, nowy);
-      if (!zywy.current) return;
       setSt(nowy);
       sklep.zmien("raporty", { nieprzeczytane: d.nieprzeczytane || 0 });
       // dzień bez filtra pokazuje wszystko z tego dnia: jego najnowszy raport = przeczytane do tej chwili
       const naj = (d.raporty || [])[0];
       if (!rodzaj && naj && naj.ts > (d.przeczytane_do || 0)) akcje.raportyPrzeczytane(naj.ts);
     } catch (e) {
-      if (zywy.current) setSt((s) => ({ ...s, laduje: false, blad: e.message || String(e) }));
+      if (nr === odczytDnia.current) setSt((s) => ({ ...s, laduje: false, blad: e.message || String(e) }));
     }
   };
-  useEffect(() => { wczytajDzien(); }, [dzien, rodzaj, wersja]);
+  useEffect(() => {
+    wczytajDzien();
+    return () => { odczytDnia.current++; };
+  }, [dzien, rodzaj, wersja]);
   useEffect(() => { if (lista.current) lista.current.scrollTop = 0; }, [dzien, rodzaj]);
 
   const idzDo = (k, zastap = false) => { setKalOtwarty(false); Trasa.idz({ widok: "aktualizacje", historia: true, dzien: k, rodzaj: rodzaj || undefined }, { zastap }); };
@@ -1000,7 +1022,7 @@ function Historia({ trasa }) {
     return () => document.removeEventListener("keydown", klawisz);
   }, []);
 
-  const dni = useMemo(() => dniKalendarza(kal.wpisy.filter((w) => !w.techniczny || w.rodzaj === rodzaj)), [kal.wpisy, rodzaj]);
+  const dni = useMemo(() => dniKalendarza(kal.wpisy, rodzaj, st.przeczytaneDo), [kal.wpisy, rodzaj, st.przeczytaneDo]);
   const briefy = useMemo(() => Object.fromEntries(kal.briefy.map((b) => [b.dzien, b.przejrzany == null ? "arch" : b.przejrzany ? "tak" : "nie"])), [kal.briefy]);
   const kolory = useMemo(() => koloryRodzajow(kal.rodzaje.map((x) => x.rodzaj).concat(st.raporty.map(kluczGrupy))), [kal.rodzaje, st.raporty]);
   const rodzaje = useMemo(() => briefNajpierw(kal.rodzaje.slice().sort((a, b) => !!a.techniczny - !!b.techniczny || b.liczba - a.liczba || a.nazwa.localeCompare(b.nazwa)), (x) => x.rodzaj), [kal.rodzaje]);
@@ -1031,7 +1053,7 @@ function Historia({ trasa }) {
     </${NaglowekWidoku}>
     <div class="j-rap-tresc" ref=${lista}><div class="j-rap-uklad"><div class="j-rap-glowna">
       ${gotowy && st.brief && html`<${BriefDnia} key=${st.dzien} b=${st.brief}/><h2 class="j-rap-wpisy">${T("brief.wpisy")}<${Oryginal} tekst=${st.raporty.map((r) => r.sedno).join(" ")}/></h2>`}
-      ${gotowy && rodzaje.length > 0 && html`<div class="j-rap-gora"><${Rodzaje} rodzaje=${rodzaje} rodzaj=${rodzaj} dzien=${trasa.dzien} rodzajeDnia=${(dni[dzien] || {}).rodzaje || []} kolory=${kolory}/></div>`}
+      ${gotowy && rodzaje.length > 0 && html`<div class="j-rap-gora"><${Rodzaje} rodzaje=${rodzaje} rodzaj=${rodzaj} dzien=${dzien} wpisy=${kal.wpisy} kolory=${kolory}/></div>`}
       ${!gotowy ? html`<${LadujeAkt}/>` : html`<div class=${cx("j-rap-dzien", szeroki && "is-szeroki")}>
         <div class="j-rap-lista">
           ${widoczne.map((g) => html`<${Raport} key=${g.temat} r=${g.r} starsze=${g.starsze} rozmowca=${rozmowcaRaportu(g.r)} kolor=${kolory[g.rodzaj]}
@@ -1051,7 +1073,7 @@ function Historia({ trasa }) {
       </div>`}
     </div>
       <aside class=${cx("j-rap-bok", kalOtwarty && "is-otwarty")} id="jarvo-aktualizacje-bok">
-        <${Kalendarz} miesiac=${miesiac} wybrany=${dzien} dni=${dni} briefy=${briefy} rodzaj=${rodzaj} idzDo=${idzDo} dzis=${dzis} kolory=${kolory}/></aside>
+        <${Kalendarz} miesiac=${miesiac} wybrany=${dzien} dni=${dni} briefy=${rodzaj ? null : briefy} idzDo=${idzDo} dzis=${dzis} kolory=${kolory}/></aside>
     </div></div>
   </section>`;
 }
