@@ -281,7 +281,7 @@ _MAX_DOPASOWAN = 100              # rozwinięcie globu
 
 _START: Optional[Dict[str, str]] = None              # zmienne z chwili startu (model nie zmieni ich w trakcie)
 _TRYB_W_PROCESIE: Dict[str, str] = {}                # /tryb w tym procesie: klucz profilu → tryb
-_STAN_CACHE: Dict[str, Tuple[Tuple[int, int], Optional[str]]] = {}
+_STAN_CACHE: Dict[str, Tuple[Tuple[int, int, int], str]] = {}
 _ZAMEK = threading.Lock()
 
 
@@ -2136,15 +2136,15 @@ def _repo_w_srodku(katalog: str, termin: float) -> Tuple[Optional[str], bool]:
             with os.scandir(d) as it:
                 wpisy = list(it)
         except OSError:
-            continue
-        if any(e.name == ".git" for e in wpisy):
+            return None, False
+        if any(_skladnik(e.name) == ".git" for e in wpisy):
             return d, True
         for e in wpisy:
             try:
                 if e.name in _WYNIKI_BUDOWANIA or not e.is_dir(follow_symlinks=False):
                     continue
             except OSError:
-                continue
+                return None, False
             kolejka.append(e.path)
     return None, True
 
@@ -3588,8 +3588,8 @@ def _powod_sciezki(ks: _Kasowanie, p: str, kr: _Krytyczne) -> Optional[str]:
     if zagniezdzone:
         return f"`{ks.forma}` skasuje {pokaz}, a w środku jest repozytorium git {_pokaz(zagniezdzone)}"
     if not cale_drzewo:
-        return (f"`{ks.forma}` skasuje {pokaz}, a katalog jest za duży, żeby sprawdzić, czy nie ma w nim repozytorium git "
-                "(kasuj po podkatalogu)")
+        return (f"`{ks.forma}` skasuje {pokaz}, a nie udało się sprawdzić całego katalogu pod kątem repozytoriów git "
+                "(could not check the entire folder for Git repositories)")
     return None
 
 
@@ -3958,7 +3958,7 @@ def _telefon_wolny(tool_name: str, args: Dict[str, Any], task_id: str, session_i
     return _zajete(telefony, task_id, session_id, lambda x, kto: (
         f"Telefon {x} prowadzi teraz inne zadanie ({kto}), a dwa zadania na jednym telefonie przestawiają sobie ekran, "
         f"więc nic na nim nie rób (phone {x} is in use by another task): ponów za kilka minut, a gdy sprawa jest pilna, "
-        f"napisz JARO jednym zdaniem, że {x} jest zajęty."))
+        f"napisz właścicielowi jednym zdaniem, że {x} jest zajęty."))
 
 
 PULPIT_ODCZYT = frozenset({"zobacz", "okna", "czekaj"})
@@ -3975,7 +3975,7 @@ def _jeden_pulpit(tool_name: str, args: Dict[str, Any], task_id: str, session_id
     return _zajete(["pulpit"], task_id, session_id, lambda _x, kto: (
         f"Pulpit prowadzi teraz inne zadanie ({kto}), a dwa zadania na jednym ekranie przestawiają sobie okna i kursor, "
         "więc nic na nim nie klikaj (the desktop is in use by another task): ponów za kilka minut, a gdy sprawa jest "
-        "pilna, napisz JARO jednym zdaniem, że pulpit jest zajęty."))
+        "pilna, napisz właścicielowi jednym zdaniem, że pulpit jest zajęty."))
 
 
 # 26.11 20:40 Jarvo wpisał w formularz weryfikacji SMS prywatny numer JARO: numery z listy sha256 ostatnich 9 cyfr
@@ -3987,34 +3987,43 @@ PROFILE_NUMERU = _HERE / "prywatny-numer.json"
 NARZEDZIA_TEKSTU = frozenset({"terminal", "execute_code", "process_manage", "browser_exec",
                               "send_message", "computer_use", "komputer", "pulpit", "write_file", "patch"})
 _CIAG_CYFR = re.compile(r"\d[\d\s().\-]{7,}\d")
-_NUMERY_CACHE: Dict[str, Tuple[Tuple[int, int], frozenset]] = {}
+_NUMERY_CACHE: Dict[Tuple[str, str], Tuple[Tuple[int, int, int], frozenset]] = {}
 
 
-def _lista_z_pliku(plik: Path, klucz: str) -> frozenset:
-    """Lista napisów `klucz` z pliku JSON (pamiętana do zmiany pliku); brak albo zły plik = pusto."""
+def _lista_z_pliku(plik: Path, klucz: str) -> Optional[frozenset]:
+    """Pusta lista jest prawidłowa. Błąd nie kasuje ochrony i nie podtrzymuje uprawnień."""
+    k = (str(plik), klucz)
+    stare = _NUMERY_CACHE.get(k)
     try:
-        st = plik.stat()
-    except OSError:
-        return frozenset()
-    sygn = (st.st_mtime_ns, st.st_size)
-    stare = _NUMERY_CACHE.get(str(plik))
-    if stare and stare[0] == sygn:
-        return stare[1]
-    try:
-        lista = json.loads(plik.read_text(encoding="utf-8")).get(klucz) or []
-        wynik = frozenset(str(h).strip() for h in lista if str(h).strip())
-    except OSError as e:            # chwilowy błąd: ostatnia znana lista i nowa próba przy następnym wywołaniu
+        try:
+            st = plik.stat()
+        except FileNotFoundError:
+            _NUMERY_CACHE.pop(k, None)
+            return frozenset()  # instalacja bez skonfigurowanej listy
+        sygn = (st.st_mtime_ns, st.st_size, st.st_ino)
+        if stare and stare[0] == sygn:
+            return stare[1]
+        dane = json.loads(plik.read_text(encoding="utf-8-sig"))
+        lista = dane.get(klucz) if isinstance(dane, dict) else None
+        if not isinstance(lista, list) or not all(isinstance(h, str) and h.strip() for h in lista):
+            raise ValueError("niepoprawna lista")
+        if klucz == "sha256_9":
+            if any(not re.fullmatch(r"[0-9a-fA-F]{64}", h.strip()) for h in lista):
+                raise ValueError("niepoprawny odcisk")
+            wynik = frozenset(h.strip().lower() for h in lista)
+        else:
+            wynik = frozenset(h.strip() for h in lista)
+    except (OSError, ValueError) as e:
         logger.warning("jarvo-zgody: nie da się odczytać %s (%s)", plik.name, type(e).__name__)
-        return stare[1] if stare else frozenset()
-    except (ValueError, AttributeError, TypeError):
-        wynik = frozenset()
-    _NUMERY_CACHE[str(plik)] = (sygn, wynik)
+        if klucz == "profile":
+            return frozenset()
+        return stare[1] if stare else None
+    _NUMERY_CACHE[k] = (sygn, wynik)
     return wynik
 
 
-def _hashe_prywatnych() -> frozenset:
-    return frozenset(h.lower() for h in _lista_z_pliku(_korzen_danych(_hermes_home()).joinpath(*PRYWATNE_NUMERY),
-                                                       "sha256_9"))
+def _hashe_prywatnych() -> Optional[frozenset]:
+    return _lista_z_pliku(_korzen_danych(_hermes_home()).joinpath(*PRYWATNE_NUMERY), "sha256_9")
 
 
 def _prywatny_numer(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
@@ -4026,15 +4035,21 @@ def _prywatny_numer(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, 
     if profil in ("jarvo", "host") and bez_czlowieka() is None:
         return None                 # rozmowa z właścicielem: numer, który sam podał, Jarvo wpisuje tam, gdzie kazał
     hashe = _hashe_prywatnych()
-    if not hashe:
+    if hashe is not None and not hashe:
         return None
     tekst = json.dumps(args, ensure_ascii=False, default=str)[:_MAX_POLECENIA]
     for mm in _CIAG_CYFR.finditer(tekst):
         cyfry = re.sub(r"\D", "", mm.group(0))
-        if len(cyfry) >= 9 and hashlib.sha256(cyfry[-9:].encode()).hexdigest() in hashe:
-            logger.warning("jarvo-zgody: zablokowany prywatny numer JARO (%s)", tool_name)
-            return _blok("To prywatny numer JARO: podają go tylko agenci, którym JARO na to pozwolił (fleet.yaml "
-                         "`prywatny_numer`); numer telefonu floty bierzesz ze spisu fleet/telefony.md.")
+        if len(cyfry) < 9:
+            continue
+        if hashe is None:
+            return _blok("Nie można sprawdzić listy prywatnych numerów. Nie wpisuj numeru do czasu odzyskania listy. "
+                         "Private number list unavailable. Wait for it to be restored before entering a number.")
+        if hashlib.sha256(cyfry[-9:].encode()).hexdigest() in hashe:
+            logger.warning("jarvo-zgody: zablokowany prywatny numer właściciela (%s)", tool_name)
+            return _blok("To prywatny numer właściciela. Mogą go podawać tylko upoważnieni agenci. "
+                         "Only authorized agents may provide the owner's private number. "
+                         "Numery floty / Fleet numbers: fleet/telefony.md.")
     return None
 
 
@@ -4057,7 +4072,8 @@ def _adb_niszczace(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, s
         return None
     logger.warning("jarvo-zgody: zablokowane niszczące polecenie adb (%s)", tool_name)
     return _blok("Czyszczenie danych, odinstalowanie, wyłączenie aplikacji i kasowanie plików na telefonie floty albo "
-                 "to, co odcina telefon od sieci, tylko na wyraźne polecenie JARO: zapytaj go jednym zdaniem.")
+                 "to, co odcina telefon od sieci, tylko na wyraźne polecenie właściciela. "
+                 "Changes that erase data, disable apps or disconnect a phone require the owner's explicit instruction.")
 
 
 # 27.11 Jarvo czytał Sklep Play surowym `uiautomator dump` z grepem, wziął planszę „Complete account setup” za płatność
@@ -5778,19 +5794,23 @@ def _tryb_z_pliku(home: Path) -> Optional[str]:
     with _ZAMEK:
         c = _STAN_CACHE.get(str(p))
     try:
-        st = p.stat()
-        znak = (st.st_mtime_ns, st.st_size)
+        try:
+            st = p.stat()
+        except FileNotFoundError:
+            with _ZAMEK:
+                _STAN_CACHE.pop(str(p), None)
+            return None
+        znak = (st.st_mtime_ns, st.st_size, st.st_ino)
         if c and c[0] == znak:
             return c[1]
         dane = json.loads(p.read_text(encoding="utf-8-sig"))
-    except (FileNotFoundError, NotADirectoryError):
-        return None
+        t = dane.get("tryb") if isinstance(dane, dict) else None
+        if t not in ("pytaj", "projekt", "auto"):
+            raise ValueError("nieznany tryb zgód")
     except (OSError, ValueError) as e:
         znany = c[1] if c and c[1] else "pytaj"
         logger.warning("jarvo-zgody: nie da się odczytać trybu zgód (%s), działa %s", type(e).__name__, znany)
         return znany
-    t = dane.get("tryb") if isinstance(dane, dict) else None
-    t = t if t in ("pytaj", "projekt", "auto") else None      # pełnego nie zapisujemy: działa tylko na sesję
     with _ZAMEK:
         _STAN_CACHE[str(p)] = (znak, t)
     return t

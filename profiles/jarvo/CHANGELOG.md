@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Uszkodzone ustawienia nie wyłączają pytania o zgodę ani ochrony numeru telefonu, a panel chroni dane przeglądarki niezależnie od pisowni ich nazw.
+
 - Pierwsza rozmowa nawiązuje do celu z tablicy bez zgadywania, czy masz stronę i w jakim mieście działasz.
 
 - Wyciągi z rozmów i raporty zadań przypisane do marki nie trafiają do ogólnych podpowiedzi ze źródeł.

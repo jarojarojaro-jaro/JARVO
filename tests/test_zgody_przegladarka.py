@@ -161,14 +161,30 @@ def test_blad_inny_niz_brak_pliku_to_nie_domyslny_tryb(sr, monkeypatch):  # noqa
     assert z.tryb_zgod()[0] == "pytaj"
 
 
+@pytest.mark.parametrize("dane", [{}, [], {"tryb": "pytajj"}, {"tryb": None}, {"tryb": "pelny"}])
+def test_bledny_tryb_w_poprawnym_json_nie_zezwala_na_prace(sr, monkeypatch, dane):  # noqa: F811
+    monkeypatch.setattr(z, "DOMYSLNY_TRYB", "auto")
+    plik = z.sciezka_stanu(sr.home)
+    plik.parent.mkdir(parents=True)
+    plik.write_text('{"tryb":"projekt"}', encoding="utf-8")
+    assert z.tryb_zgod()[0] == "projekt"
+    plik.write_text(json.dumps(dane), encoding="utf-8")
+    assert z.tryb_zgod()[0] == "projekt"
+    z._STAN_CACHE.clear()
+    assert akcja(hak("write_file", path=str(sr.proj / "x.txt"), content="x")) == "approve"
+    plik.write_text('{"tryb":"auto"}', encoding="utf-8")
+    assert z.tryb_zgod()[0] == "auto"
+
+
 def test_lista_prywatnych_numerow_po_bledzie_odczytu(sr, monkeypatch):  # noqa: F811
     plik = sr.dane / "lista.json"
-    plik.write_text('{"sha256_9": ["a"]}', encoding="utf-8")
+    a = "a" * 64
+    plik.write_text(json.dumps({"sha256_9": [a]}), encoding="utf-8")
     monkeypatch.setattr(z, "_NUMERY_CACHE", {})
     napraw = _nieczytelny(monkeypatch, plik)
     z._lista_z_pliku(plik, "sha256_9")
     napraw()
-    assert z._lista_z_pliku(plik, "sha256_9") == {"a"}    # bez zmiany pliku czyta od nowa
-    plik.write_text('{"sha256_9": ["a", "bb"]}', encoding="utf-8")
+    assert z._lista_z_pliku(plik, "sha256_9") == {a}    # bez zmiany pliku czyta od nowa
+    plik.write_text(json.dumps({"sha256_9": [a, "b" * 64]}), encoding="utf-8")
     _nieczytelny(monkeypatch, plik)
-    assert z._lista_z_pliku(plik, "sha256_9") == {"a"}
+    assert z._lista_z_pliku(plik, "sha256_9") == {a}

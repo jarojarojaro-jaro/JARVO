@@ -938,7 +938,7 @@ def test_kolejnosc_zrodel_trybu(sr, monkeypatch):
     z._TRYB_W_PROCESIE.clear()
     monkeypatch.delenv("JARVO_TRYB_ZGOD")
     z._zamroz()
-    assert z.tryb_zgod() == ("projekt", "domyślny")              # pełnego z pliku nie bierzemy
+    assert z.tryb_zgod()[0] == "pytaj"                           # pełnego z pliku nie bierzemy
 
 
 def test_zmienna_trybu_czytana_raz(sr, monkeypatch):
@@ -1173,6 +1173,25 @@ def test_kasowanie_dowiazania_to_nie_kasowanie_celu(sr, monkeypatch):
     os.symlink(sr.dom / "dev", sr.proj / "link", target_is_directory=True)
     assert hak("terminal", command=f"cd {q(sr.proj)} && rm -rf link") is None          # znika samo łącze
     assert akcja(hak("terminal", command=f"cd {q(sr.proj)} && rm -rf link/")) == "block"   # treść ~/dev
+
+
+@pytest.mark.parametrize("powod", ["pisownia", "odmowa"])
+def test_niesprawdzony_katalog_nie_dostaje_zgody_na_usuniecie(sr, monkeypatch, powod):
+    drzewo(sr)
+    tryb_pracy(sr, monkeypatch, "projekt")
+    klient = sr.poza / "klienci" / "firma-x"
+    klient.mkdir(parents=True, exist_ok=True)
+    if powod == "pisownia":
+        (klient / ".GiT").mkdir()
+    else:
+        scandir = os.scandir
+        def odmowa(kat):
+            if not isinstance(kat, int) and Path(kat) == klient:
+                raise PermissionError("brak odczytu")
+            return scandir(kat)
+        monkeypatch.setattr(os, "scandir", odmowa)
+    wynik = hak("terminal", command=f"rm -rf {q(klient.parent)}")
+    assert akcja(wynik) == "block" and "repozytori" in wynik["message"].lower()
 
 
 def test_repozytorium_w_srodku_kasowanego_katalogu(sr, monkeypatch):

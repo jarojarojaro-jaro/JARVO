@@ -189,10 +189,10 @@ _PLIK_POSWIADCZEN = re.compile(
     r"(?:^|[\s/\"'=:(<])(?:[\w.-]*\.env|\.env(?:\.[\w-]+)?|\.envrc|auth\.json|[\w.-]+\.token|body_token|adbkey"
     r"|state\.db(?:-wal|-shm)?|[\w.-]+\.(?:keystore|jks|p12|pfx|sekret|klucz)|[\w.-]+-token"
     r"|id_(?:rsa|ed25519|ecdsa|dsa))(?=$|[\s\"';|)&>,])"
-    r"|/(?:[\w.-]+\.(?:pem|key)|(?:[\w.-]*[._-])?credentials(?:\.\w+)?|\.netrc|\.git-credentials|\.pypirc|Cookies"
-    r"|Login Data(?: For Account)?|Web Data|Local State)(?=$|[\s\"';|)&>,])"
+    r"|/(?:[\w.-]+\.(?:pem|key)|(?:[\w.-]*[._-])?credentials(?:\.\w+)?|\.netrc|\.git-credentials|\.pypirc"
+    r"|(?:Cookies|Login Data(?: For Account)?|Web Data)(?:-journal|-wal|-shm)?|Local State)(?=$|[\s\"';|)&>,])"
     r"|\.ssh/(?!config\b|[\w.-]+\.pub\b)|\.secrets/|\.config/gh/|deploy3/|\.vnc/|\.agy-konta/|\.local/share/keyrings/"
-    r"|\.gnupg/|/proc/[^/\s]+/environ\b")
+    r"|\.gnupg/|/proc/[^/\s]+/environ\b", re.I)
 
 
 def utajnij_krok(tekst: str) -> str:
@@ -205,7 +205,7 @@ def utajnij_krok(tekst: str) -> str:
 
 def poufny_krok(tekst: str) -> bool:
     """Czy tekst (argument albo intencja kroku) wskazuje plik z poświadczeniami: wtedy panel nie pokazuje wyniku."""
-    return bool(_PLIK_POSWIADCZEN.search(str(tekst or "")))
+    return bool(_PLIK_POSWIADCZEN.search(str(tekst or "").replace("\\", "/")))
 
 
 # ------------------------------------------------------------------------------------------- dane od klienta

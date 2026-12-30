@@ -449,6 +449,7 @@ def test_czas_maskowania_200_kb_150_wartosci(tmp_path, monkeypatch):
 # ------------------------------------------------------------------------------------------------ zgodność list
 
 PRZYKLADY_POUFNE = (
+    "/d/profil/login data", "/d/profil/COOKIES-wal", "/d/profil/Local STATE", "/d/profil/web data-shm",
     "/home/x/.ssh/id_ed25519", "/home/x/.ssh/klucz-serwera", "/home/x/.config/gh/hosts.yml", "/home/x/.secrets/x",
     "/home/x/deploy3/a.txt", "/home/x/.phoneuse/body_token", "/home/x/.phoneuse/cialo.env", "/home/x/.android/adbkey",
     "/home/x/.vnc/passwd", "/home/x/.agy-konta/konto.json", "/home/x/.local/share/keyrings/login.keyring",

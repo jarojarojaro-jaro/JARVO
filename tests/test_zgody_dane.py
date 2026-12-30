@@ -62,7 +62,7 @@ def test_katalog_niesprawdzony_do_konca_nie_przechodzi(sr, monkeypatch):
     (sr.poza / "duzy").mkdir()
     monkeypatch.setattr(z, "_SKAN_CZAS_S", -1.0)
     w = hak("terminal", command=f"rm -rf {(sr.poza / 'duzy').as_posix()}")
-    assert akcja(w) == "block" and "za duży" in w["message"] and "po podkatalogu" in w["message"]
+    assert akcja(w) == "block" and "nie udało się sprawdzić całego katalogu" in w["message"]
 
 
 # ------------------------------------------------------------------------------------------------ odczyt gita

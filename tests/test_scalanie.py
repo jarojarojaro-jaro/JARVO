@@ -396,6 +396,8 @@ def test_utajnij_krok(tekst, sekret):
     ("~/.phoneuse/body_token", True), ("~/.secrets/x", True), ("~/deploy3/a", True),
     ("~/.ssh/config", False), ("~/.ssh/id_ed25519.pub", False), (".venv/bin/python", False),
     ("docs/environment.md", False), ("README.md", False), ("", False),
+    (r"D:\Test\Default\login data", True), ("/Test/COOKIES-wal", True), ("/Test/Local STATE", True),
+    ("/Test/Cookies.md", False), ("/Test/web data-shm", True),
 ])
 def test_poufny_krok(tekst, poufny):
     assert och.poufny_krok(tekst) is poufny

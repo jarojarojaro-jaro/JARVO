@@ -283,6 +283,44 @@ def test_przewijanie_listy_nie_wchodzi_w_cudza_prace(straz):
         assert hak(narzedzie, phone="first") is None
 
 
+@pytest.mark.parametrize("blad", ["stat", "urwany", "zly_typ", "pusty_obiekt", "bledny_odcisk"])
+def test_odmowa_odczytu_listy_nie_odslania_numeru(straz, monkeypatch, blad):
+    monkeypatch.setattr(z, "_hermes_home", lambda: straz.parent / "jarvo-web")
+    lista = straz.parent.parent / "jarvo" / "konfig" / "prywatne-numery.json"
+    lista.parent.mkdir(parents=True)
+    lista.write_text(json.dumps({"sha256_9": [hashlib.sha256(NUMER_TESTOWY.encode()).hexdigest()]}), encoding="utf-8")
+    def sprawdz(numer):
+        return hak("mcp__phone__act", cmd="type", text=numer)
+    assert zablokowane(sprawdz(NUMER_TESTOWY))
+    with monkeypatch.context() as mp:
+        if blad == "stat":
+            stat = Path.stat
+            def odmowa(p, *a, **k):
+                if p == lista:
+                    raise PermissionError("zajęta lista")
+                return stat(p, *a, **k)
+            mp.setattr(Path, "stat", odmowa)
+        else:
+            lista.write_text({"urwany": '{"sha256_9":[', "zly_typ": '{"sha256_9":""}',
+                              "pusty_obiekt": '{}', "bledny_odcisk": '{"sha256_9":["abc"]}'}[blad], encoding="utf-8")
+        assert zablokowane(sprawdz(NUMER_TESTOWY))
+        assert sprawdz("600100201") is None
+        z._NUMERY_CACHE.clear()
+        assert zablokowane(sprawdz(NUMER_TESTOWY))
+        assert sprawdz("Zwykły tekst") is None
+    lista.write_text('{"sha256_9": []}', encoding="utf-8")
+    assert sprawdz(NUMER_TESTOWY) is None
+
+
+def test_nieczytelne_uprawnienie_nie_pozwala_wpisac_numeru(straz, monkeypatch):
+    monkeypatch.setattr(z, "_hermes_home", lambda: straz.parent / "jarvo-web")
+    monkeypatch.setattr(z, "_hashe_prywatnych", lambda: {hashlib.sha256(NUMER_TESTOWY.encode()).hexdigest()})
+    z.PROFILE_NUMERU.write_text('{"profile":["jarvo-web"]}', encoding="utf-8")
+    assert hak("mcp__phone__act", cmd="type", text=NUMER_TESTOWY) is None
+    z.PROFILE_NUMERU.write_text('{"profile":["jarvo-web",', encoding="utf-8")
+    assert zablokowane(hak("mcp__phone__act", cmd="type", text=NUMER_TESTOWY))
+
+
 def test_prywatny_numer_blokowany(straz, monkeypatch):
     monkeypatch.setattr(z, "_hermes_home", lambda: straz.parent / "jarvo-web")
     plik = straz.parent.parent / "jarvo" / "konfig" / "prywatne-numery.json"
@@ -290,7 +328,7 @@ def test_prywatny_numer_blokowany(straz, monkeypatch):
     plik.parent.mkdir(parents=True)
     plik.write_text(json.dumps({"sha256_9": [hashlib.sha256(NUMER_TESTOWY.encode()).hexdigest()]}), encoding="utf-8")
     w = hak("mcp__phone__act", cmd="type", text="+48 600 100 200")
-    assert zablokowane(w) and "prywatny numer JARO" in w["message"]
+    assert zablokowane(w) and "prywatny numer" in w["message"] and "private number" in w["message"]
     assert zablokowane(hak("browser_exec", code='fill_input("#tel", "0048-600.100(200)")'))
     assert hak("mcp__phone__act", sesja="s9", phone="second", cmd="type", text="+48 600 100 201") is None
 
@@ -350,7 +388,7 @@ def test_mapa_z_telefon_json(tmp_path, monkeypatch):
 ])
 def test_adb_niszczace_blokowane(straz, polecenie):
     w = hak("terminal", command=polecenie)
-    assert zablokowane(w) and "tylko na wyraźne polecenie JARO" in w["message"]
+    assert zablokowane(w) and "wyraźne polecenie właściciela" in w["message"]
 
 
 @pytest.mark.parametrize("polecenie", [

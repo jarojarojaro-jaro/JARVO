@@ -55,8 +55,8 @@ NAZWY = re.compile(r"""^(?:
   | (?:[\w.-]*[._-])?credentials(?:\.(?:json|db|toml|ya?ml|xml|ini|txt))? | \.netrc | _netrc | \.git-credentials
   | \.pypirc | id_(?:rsa|ed25519|ecdsa|dsa)(?:_[\w-]+)?
   | state\.db(?:-wal|-shm|-journal)?
-  | Cookies(?:-journal)? | Login\ Data(?:\ For\ Account)?(?:-journal)? | Web\ Data(?:-journal)? | Local\ State
-)$""", re.X)
+  | (?:Cookies | Login\ Data(?:\ For\ Account)? | Web\ Data)(?:-journal|-wal|-shm)? | Local\ State
+)$""", re.X | re.I)
 SZABLONY = re.compile(r"(?:^|[._-])(?:example|sample|template|dist|defaults?|schema)(?:\.env)?$", re.I)
 # sejf konfiguracji Jarva względem korzenia danych; jawne w nim są pliki ustawień bez słowa klucza w nazwie
 SEJF = ("jarvo", "konfig")
