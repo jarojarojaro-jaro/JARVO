@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 from typing import Iterable, Mapping
 
@@ -77,12 +78,24 @@ def ostatni(przebiegi: Iterable[Mapping], wpis_id: str) -> Mapping | None:
     return max(sesji, key=lambda p: float(p.get("utworzony_at") or 0), default=None)
 
 
+def termin_ponowienia(p: Mapping) -> float | None:
+    """Ten sam termin obowiązuje panel i wznowienie po restarcie."""
+    za_s = (p.get("blad") or {}).get("ponowi_za_s")
+    if p["stan"] == "blad" and za_s:
+        return float(p.get("zakonczony_at") or 0) + za_s
+    return None
+
+
 def odmowiona(przebiegi: Iterable[Mapping], wpis_id: str) -> bool:
-    """Sesja się zaczęła, ale nie dostała odpowiedzi: ostatnia próba nieudana, a Jarvo nie pracował potem w tym wątku
-    (właściciel mógł po prostu pisać dalej)."""
+    """Można wrócić do spotkania, gdy nie czekamy już na ponowienie i właściciel nie pisał dalej."""
     przebiegi = list(przebiegi)
     p = ostatni(przebiegi, wpis_id)
-    return p is not None and p["stan"] in NIEUDANE and not any(
+    if p is None or p["stan"] not in NIEUDANE:
+        return False
+    termin = termin_ponowienia(p)
+    if termin is not None and time.time() < termin:
+        return False
+    return not any(
         q.get("agent") == p.get("agent") and float(q.get("utworzony_at") or 0) > float(p.get("utworzony_at") or 0)
         for q in przebiegi)
 

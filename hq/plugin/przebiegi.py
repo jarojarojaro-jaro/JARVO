@@ -365,6 +365,9 @@ _DOSTAWCY_NAZWY = {
     "agy-acp": "Antigravity (agy)", "omp-acp": "omp", "copilot-acp": "GitHub Copilot",
 }
 _OAUTH_DOSTAWCY = frozenset({"openai-codex", "nous", "xai-oauth", "qwen-oauth", "minimax-oauth", "google-gemini-cli"})
+_PROGRAMY = frozenset({"agy-acp", "omp-acp", "copilot-acp"})
+_KONTA = _OAUTH_DOSTAWCY | _PROGRAMY
+_BLAD_KONTA_RE = re.compile(r"\b(?:error code|http|status)\D{0,12}401\b|\bunauthorized\b|\b(?:token expired|expired token)\b", re.I)
 _BLAD_LOGOWANIA_RE = re.compile(
     r"no codex oauth token|no codex credentials|codex_auth_missing|codex auth is missing|"
     r"provider authentication failed|oauth credentials not found|not authenticated|not logged in|"
@@ -493,7 +496,7 @@ def odmowa_dostawcy(surowy: str, powod: str | None = None, dostawca: str = "") -
         return None
     slug = str(dostawca or "").strip().lower().removeprefix("custom:")
     return _pierwsza().odmowa_dostawcy(surowy, powod, _nazwa_dostawcy(slug) if slug and slug != "custom" else "",
-                                       logowanie=slug in _OAUTH_DOSTAWCY)
+                                       logowanie=slug in _KONTA)
 
 
 def _pierwsza():
@@ -520,6 +523,9 @@ def blad_braku_logowania(dostawca: str = "", sposob: str = "oauth", *, szczegoly
     if sposob == "lokalny":
         pl = f"{nazwa} nie odpowiada: uruchom serwer w Ustawienia › Model albo wybierz inny model."
         en = f"{nazwa_en} is not responding: start the server in Settings › Model or pick another model."
+    elif dostawca in _PROGRAMY:
+        pl = f"Zaloguj się ponownie w programie {nazwa} i kliknij Ponów albo wybierz inny model w Ustawienia › Model."
+        en = f"Sign in to {nazwa} again and click Retry, or pick another model in Settings › Model."
     elif sposob == "klucz":
         pl = f"{nazwa} nie ma klucza API: dodaj klucz w Ustawienia › Model albo wybierz inny model."
         en = f"{nazwa_en} has no API key: add a key in Settings › Model or pick another model."
@@ -562,16 +568,17 @@ def blad_uwierzytelnienia(surowy: str, powod: str | None = None, dostawca: str =
         return None
     if not str(dostawca or "").strip() and _LOK_PAMIEC_RE.search(tekst):
         return blad_serwera_lokalnego(tekst, "local-ai", model=model, adres=adres)
-    if p not in ("auth_error", "credentials") and not _BLAD_LOGOWANIA_RE.search(tekst):
+    slug = str(dostawca or "").strip().lower().removeprefix("custom:")
+    if (p not in ("auth_error", "credentials") and not _BLAD_LOGOWANIA_RE.search(tekst)
+            and not (slug in _KONTA and _BLAD_KONTA_RE.search(tekst))):
         return None
-    slug = str(dostawca or "").strip().lower()
     if not slug:
         for kand, wzor in _DOSTAWCA_W_BLEDZIE:
             if wzor.search(tekst):
                 slug = kand
                 break
     sposob = "oauth"
-    if slug not in _OAUTH_DOSTAWCY and re.search(r"api[_ ]key|klucz", tekst, re.I):
+    if slug not in _KONTA and re.search(r"api[_ ]key|klucz", tekst, re.I):
         sposob = "klucz"
     return blad_braku_logowania(slug, sposob, szczegoly=tekst)
 
@@ -3854,9 +3861,8 @@ class Rejestr:
         """Panel wstał w trakcie czekania na samo ponowienie pierwszej sesji: obietnica z komunikatu zostaje."""
         wpis = self.pierwsza.wpis()
         p = _pierwsza().ostatni(self.db.przebiegi_lancucha(wpis), wpis) if wpis else None
-        za_s = ((p or {}).get("blad") or {}).get("ponowi_za_s")
-        if p and p["stan"] == "blad" and za_s:
-            await self._ponow_pierwsza(p["id"], max(0.0, float(p.get("zakonczony_at") or 0) + za_s - self.zegar()))
+        if p and (termin := _pierwsza().termin_ponowienia(p)) is not None:
+            await self._ponow_pierwsza(p["id"], max(0.0, termin - self.zegar()))
 
     async def _ponow_pierwsza(self, pid: str, za_s: float) -> None:
         """Samo ponowienie pierwszej sesji po `za_s`, chyba że właściciel sam kliknął Ponów, napisał coś w wątku albo

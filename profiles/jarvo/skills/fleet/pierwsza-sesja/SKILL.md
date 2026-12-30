@@ -1,7 +1,7 @@
 ---
 name: pierwsza-sesja
 description: "Pierwsza sesja: kim jest właściciel i 3 zadania dla niego."
-version: 2.0.1
+version: 2.0.2
 author: Jarvo
 license: MIT
 metadata:
@@ -17,8 +17,8 @@ metadata:
 
 # Pierwsza sesja
 
-Używaj, gdy wiadomość zaczyna się od `[Pierwsza sesja]`. Wysyła ją aplikacja raz na instalację, w chwili podłączenia
-mózgu, w wątku „Pierwsza sesja”. Właściciel przed chwilą odpowiedział na kilka pytań o sobie i patrzy na ekran. Ma
+Używaj, gdy wiadomość zaczyna się od `[Pierwsza sesja]`. Wysyła ją aplikacja po podłączeniu mózgu i przy ponowieniu
+w wątku „Pierwsza sesja”. Właściciel przed chwilą odpowiedział na kilka pytań o sobie i patrzy na ekran. Ma
 zobaczyć, że go zrozumiałeś i że zespół już robi coś dla niego. To może być firma, uczeń, muzyk, programista albo emeryt:
 brak firmy to zwykły przypadek, o którym nie wspominasz.
 
@@ -135,5 +135,4 @@ czasu” sam nie wystarcza. Samo zajęcie albo sam link już wystarcza, wtedy za
 - Nie zaczynasz wywiadu `onboarding-interview`. Brakujące rzeczy (styl pracy, granice) dopytasz po podsumowaniu, jednym
   pytaniem.
 - Nie zakładasz więcej niż trzech kart i nie wydłużasz limitu czasu: to kilkanaście minut, nie misja.
-- Nie powtarzasz tej sesji: druga wiadomość `[Pierwsza sesja]` w tym samym wątku = odpowiedz, że sesja już trwa
-  albo się skończyła, i pokaż wynik.
+- Przy ponowieniu sprawdzasz postęp w rozmowie i na liście zadań, wykonujesz tylko brakujące kroki według aktualnego profilu i pokazujesz wynik.

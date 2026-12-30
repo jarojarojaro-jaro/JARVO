@@ -211,6 +211,19 @@ def test_odmowa_modelu_mowi_co_sie_stalo_i_co_zrobic(surowy, dostawca, kod, pl, 
     assert T.M.przebiegi.odmowa_dostawcy(surowy, "", "local-ai") is None
 
 
+@pytest.mark.parametrize("dostawca", ["openai-codex", "agy-acp", "omp-acp", "copilot-acp"])
+@pytest.mark.parametrize("powod", ["provider_error", ""])
+def test_wygasle_logowanie_kieruje_do_konta_nie_po_klucz(dostawca, powod):
+    pr = T.M.przebiegi
+    konto = dostawca == "openai-codex"
+    tekst = "Error code: 401 - token expired" if konto else "401 Unauthorized"
+    b = pr.odmowa_dostawcy(tekst, powod, dostawca) or pr.blad_uwierzytelnienia(tekst, powod, dostawca)
+    assert b and b["kod"] == "brak_logowania" and b["dostawca"] == dostawca
+    assert ("zaloguj się w Ustawienia" if konto else "Zaloguj się ponownie w programie") in b["komunikat"]
+    assert ("sign in under Settings" if konto else "Sign in to") in b["komunikat_en"]
+    assert pr.blad_uwierzytelnienia("HTTP 403 Forbidden", powod, dostawca) is None
+
+
 def test_odmowa_nie_przejmuje_cudzych_bledow():
     odmowa = T.M.przebiegi.odmowa_dostawcy
     assert odmowa("Error code: 401 - token expired", "", "openai-codex") is None      # konto: komunikat o logowaniu
@@ -355,6 +368,23 @@ def test_hermes_czeka_na_siec_i_panel_o_tym_wie():
     agent._jarvo_przebieg = (run, SimpleNamespace(call_soon_threadsafe=lambda f, *a: f(*a)))
     assert modul._announce_wait(agent, 7) == "wynik"
     assert [(z["event"], z["run_id"]) for z in zdarzenia] == [("run.bez_sieci", "run_1")] and hermes == [(5,), (7,)]
+
+
+@pytest.mark.parametrize("jezyk", ["pl", "en"])
+def test_oczekiwanie_na_ponowienie_nie_otwiera_spotkania_od_nowa(swiat, monkeypatch, jezyk):
+    monkeypatch.setattr(S, "ODSTEPY_S", (60,))
+    start = f"{P}/app/pierwsza-sesja"
+    wid = swiat.ka.post(start, json={"jezyk": jezyk}).json()["watek_id"]
+    p = swiat.koniec(error="Error code: 429")
+    stan = swiat.ka.get(f"{P}/app").json()["gotowosc"]
+    assert stan["pierwsza_sesja"] == wid and stan["historia"]
+    assert swiat.ka.post(start, json={"jezyk": jezyk}).json() == {"watek_id": wid, "nowa": False}
+    assert [q["id"] for q in swiat.sesja()] == [p["id"]]
+    # Po upływie obiecanego czasu awaria automatu nie zamyka ręcznej drogi do tej samej sesji.
+    swiat.sil.db.zmien_przebieg(p["id"], zakonczony_at=time.time() - 61)
+    assert swiat.ka.get(f"{P}/app").json()["gotowosc"]["pierwsza_sesja"] == ""
+    assert swiat.ka.post(start, json={"jezyk": jezyk}).json() == {"watek_id": wid, "nowa": False}
+    assert [q["ponowienie_z"] for q in swiat.sesja()] == [None, p["id"]]
 
 
 def test_ponowienie_przezywa_restart_panelu(swiat, monkeypatch):
