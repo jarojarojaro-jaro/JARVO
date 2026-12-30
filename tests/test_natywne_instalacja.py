@@ -956,6 +956,7 @@ def test_potrzebne_miejsce_z_manifestu_tylko_brakujace_czesci(tmp_path):
     # części, które już są: znacznik sumy uv, venv, model, Tesseract, Hermes z frontem, źródła skilli i profile
     (u.program / "narzedzia" / "uv" / "0.12.13").mkdir(parents=True)
     (u.program / "narzedzia" / "uv" / "0.12.13" / ".jarvo-suma").write_text("1" * 64 + "\n", encoding="utf-8")
+    (u.program / "narzedzia" / "uv" / "0.12.13" / ("uv.exe" if os.name == "nt" else "uv")).touch()
     wpis = manifest.venvy(app)["narzedzia"]
     kat = venvy.katalog(u, "narzedzia", wpis)
     venvy.python_venvu(kat).parent.mkdir(parents=True)

@@ -1381,13 +1381,6 @@ def gb(bajty: float) -> str:
     return (f"{wartosc:.1f}" if abs(wartosc) >= 1 else f"{wartosc:.2f}").replace(".", ",")
 
 
-def _tekst_pliku(p: Path) -> str:
-    try:
-        return p.read_text(encoding="utf-8").strip()
-    except OSError:
-        return ""
-
-
 def _do_instalacji(wpis: Any) -> bool:
     return isinstance(wpis, dict) and (wpis.get("kiedy") or "instalacja") == "instalacja"
 
@@ -1439,8 +1432,7 @@ def potrzebne_miejsce(u: Uklad, app: Path, platforma: str, *, wszystko: bool = F
     archiwa = rozp = ile = 0
     for nazwa in nazwy:
         wpis = manifest.plik(narz, nazwa, platforma)
-        kat = u.program / "narzedzia" / nazwa / pobieracz.katalog_wersji(manifest.wersja(narz, nazwa))
-        if not wszystko and _tekst_pliku(kat / ".jarvo-suma") == str(wpis.get("sha256")):
+        if not wszystko and pobieracz.miejsce_narzedzia(nazwa, manifest.wersja(narz, nazwa), wpis, u.program / "narzedzia")[1]:
             continue
         archiwa, rozp, ile = archiwa + int(wpis.get("rozmiar") or 0), rozp + rozpakowane(wpis), ile + 1
     if ile:
@@ -2232,11 +2224,7 @@ class _Instalacja:
         n = manifest.wczytaj(self.app)
         wpis = manifest.plik(n, nazwa, self.platforma)
         wersja = manifest.wersja(n, nazwa)
-        docelowy = self.u.program / "narzedzia" / nazwa / pobieracz.katalog_wersji(wersja)
-        try:
-            bylo = (docelowy / ".jarvo-suma").read_text(encoding="utf-8").strip() == wpis["sha256"]
-        except OSError:
-            bylo = False
+        _, bylo = pobieracz.miejsce_narzedzia(nazwa, wersja, wpis, self.u.program / "narzedzia")
         katalog = pobieracz.zainstaluj(nazwa, wersja, wpis, self.u.program / "narzedzia", self.u.cache / "pobrane")
         self.narz[nazwa] = {
             "wersja": wersja, "katalog": str(katalog),

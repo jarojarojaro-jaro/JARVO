@@ -122,6 +122,20 @@ def test_narzedzie_przy_pierwszym_uzyciu_z_suma_i_wpisem(tmp_path, serwer):
     assert str(katalog / ".") in srodowisko_floty["PATH"].split(os.pathsep)
 
 
+def test_nowy_wariant_nie_zmienia_poprzedniej_instalacji(tmp_path, serwer):
+    dane = _zip({"atrapa-1.0/program.txt": b"nowy", "atrapa-1.0/zbedny.txt": b"x"})
+    u, app = _instalacja(tmp_path, _wpis_atrapy(serwer, dane))
+    stary = u.program / "narzedzia/atrapa/1.0"
+    stary.mkdir(parents=True)
+    (stary / ".jarvo-suma").write_text("f" * 64)
+    (stary / "program.txt").write_bytes(b"stary")
+    w = przy_uzyciu.narzedzie(u, "atrapa", platforma=PLATFORMA, pasek=False)
+    assert (stary / "program.txt").read_bytes() == b"stary"
+    assert (Path(w["katalog"]) / "program.txt").read_bytes() == b"nowy"
+    assert przy_uzyciu.gotowe_narzedzie(u, "atrapa", platforma=PLATFORMA) == w
+    assert przy_uzyciu.wpis(u, "atrapa") == w
+
+
 def test_srodowisko_json_jak_z_instalatora(tmp_path, serwer, monkeypatch):
     """Po instalacji przy użyciu `<stan>/srodowisko.json` ma zmienne narzędzia i tę samą treść, którą zapisałby krok
     „Środowisko procesów” instalatora (baza = ustawienia instalacji, bez PATH i zmiennych właściciela), więc drugi

@@ -157,14 +157,23 @@ pobierz() {   # <adres> <cel> <sha256>: plik z dobrą sumą zostaje; zła suma =
 }
 
 narzedzie() {   # <nazwa>: do $PROGRAM/narzedzia/<nazwa>/<wersja>; ustawia KAT
-  local nazwa="$1" arch
+  local nazwa="$1" arch bin wariant nowy stary
   plik "$PLATFORMA" "$nazwa" \
     || die "Brak pliku $nazwa dla $PLATFORMA w tym skrypcie." "This script has no $nazwa file for $PLATFORMA."
   KAT="$PROGRAM/narzedzia/$nazwa/$K"
-  if [ -f "$KAT/.jarvo-suma" ] && [ "$(tr -d '[:space:]' < "$KAT/.jarvo-suma")" = "$S" ]; then
+  bin=uv
+  if [ "$nazwa" = python313 ]; then bin=bin/python3; fi
+  wariant="$PROGRAM/narzedzia/$nazwa/r${S:0:12}"
+  if [ -f "$KAT/$bin" ] && [ -f "$KAT/.jarvo-suma" ] && [ "$(tr -d '[:space:]' < "$KAT/.jarvo-suma")" = "$S" ]; then
     say "$nazwa $K: już jest" "$nazwa $K: already there"
     return 0
   fi
+  if [ -f "$wariant/$bin" ] && [ -f "$wariant/.jarvo-suma" ] && [ "$(tr -d '[:space:]' < "$wariant/.jarvo-suma")" = "$S" ]; then
+    KAT="$wariant"
+    say "$nazwa $K: już jest" "$nazwa $K: already there"
+    return 0
+  fi
+  if [ -e "$KAT" ]; then KAT="$wariant"; fi
   arch="$POBRANE/${S:0:16}-${U##*/}"
   if [ "$DRY" = 1 ]; then
     plan "pobierz $U" "download $U"
@@ -174,13 +183,22 @@ narzedzie() {   # <nazwa>: do $PROGRAM/narzedzia/<nazwa>/<wersja>; ustawia KAT
   fi
   say "pobieram $nazwa $K" "downloading $nazwa $K"
   pobierz "$U" "$arch" "$S"
-  rm -rf "$KAT.new"
-  mkdir -p "$KAT.new"
-  tar -xzf "$arch" -C "$KAT.new" --strip-components="$P" \
+  mkdir -p "${KAT%/*}"
+  nowy=$(mktemp -d "${KAT%/*}/.nowy.XXXXXXXX")
+  tar -xzf "$arch" -C "$nowy" --strip-components="$P" \
     || die "Nie udało się rozpakować $arch." "Couldn't unpack $arch."
-  printf '%s\n' "$S" > "$KAT.new/.jarvo-suma"
-  rm -rf "$KAT"
-  mv "$KAT.new" "$KAT"
+  [ -f "$nowy/$bin" ] || die "Brak programu $bin w $arch." "Missing $bin in $arch."
+  printf '%s\n' "$S" > "$nowy/.jarvo-suma"
+  stary=""
+  if [ -e "$KAT" ]; then
+    stary="$KAT.stary-$$"
+    [ ! -e "$stary" ] || die "Katalog kopii jest zajęty: $stary" "Backup directory in use: $stary"
+    mv "$KAT" "$stary"
+  fi
+  if ! mv "$nowy" "$KAT"; then
+    if [ -n "$stary" ] && [ ! -e "$KAT" ]; then mv "$stary" "$KAT"; fi
+    die "Nie udało się zapisać $KAT." "Couldn't install $KAT."
+  fi
   say "$nazwa $K: $KAT"
 }
 

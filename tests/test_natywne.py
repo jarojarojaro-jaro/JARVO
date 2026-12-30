@@ -283,15 +283,58 @@ def test_zainstaluj_atomowo_i_bez_ponownego_pobrania(serwer, tmp_path):
     www, adres = serwer
     bufor = io.BytesIO()
     with zipfile.ZipFile(bufor, "w") as zf:
-        zf.writestr("uv.exe", "udawany")
+        zf.writestr("uv.exe" if os.name == "nt" else "uv", "udawany")
     (www / "uv.zip").write_bytes(bufor.getvalue())
     wpis = {"url": f"{adres}/uv.zip", "sha256": _sha(bufor.getvalue()), "rozmiar": len(bufor.getvalue()),
             "format": "zip"}
     kat = pobieracz.zainstaluj("uv", "0.12.13+x", wpis, tmp_path / "n", tmp_path / "pob", pasek=False)
-    assert kat == tmp_path / "n" / "uv" / "0.12.13" and (kat / "uv.exe").is_file()
+    assert kat == tmp_path / "n" / "uv" / "0.12.13" and (kat / ("uv.exe" if os.name == "nt" else "uv")).is_file()
     (www / "uv.zip").unlink()                       # drugi raz: bez sieci, bo suma w znaczniku się zgadza
     assert pobieracz.zainstaluj("uv", "0.12.13+x", wpis, tmp_path / "n", tmp_path / "pob", pasek=False) == kat
     assert not list((tmp_path / "n" / "uv").glob("*.new"))
+
+
+@pytest.mark.parametrize("awaria", [False, True])
+def test_powrot_do_pythona_po_zmianie_budowy_bez_sieci(serwer, tmp_path, monkeypatch, awaria):
+    www, adres = serwer
+    nazwa = "python.exe" if os.name == "nt" else "bin/python3"
+    def wydanie(wariant):
+        nazwa_zip = f"{wariant}.zip"
+        with zipfile.ZipFile(www / nazwa_zip, "w") as z:
+            z.writestr(nazwa, wariant)
+        return {"url": f"{adres}/{nazwa_zip}", "sha256": _sha((www / nazwa_zip).read_bytes()), "format": "zip"}
+    a, b = wydanie("A"), wydanie("B")
+    def instaluj(tag, plik):
+        return pobieracz.zainstaluj("python313", "3.13.17+" + tag, plik, tmp_path / "n", tmp_path / "pob", pasek=False)
+    stary = instaluj("20261021", a)
+    (www / "A.zip").unlink()
+    if awaria:
+        zamien = pobieracz._zamien
+        def odmowa(z, na):
+            if z.name.endswith(".new"):
+                raise PermissionError("zajęty cel")
+            zamien(z, na)
+        with monkeypatch.context() as mp:
+            mp.setattr(pobieracz, "_zamien", odmowa)
+            with pytest.raises(PermissionError):
+                instaluj("20261022", b)
+        assert (stary / nazwa).read_text() == "A"
+    nowy = instaluj("20261022", b)
+    assert (stary / nazwa).read_text() == "A" and (nowy / nazwa).read_text() == "B"
+    assert stary != nowy
+    monkeypatch.setattr(pobieracz, "pobierz", lambda *a, **k: pytest.fail("próba pobrania przy powrocie"))
+    assert instaluj("20261021", a) == stary and instaluj("20261022", b) == nowy
+
+
+def test_suma_bez_programu_nie_jest_instalacja(serwer, tmp_path):
+    www, adres = serwer
+    (www / "narzedzie").write_bytes(b"nowe")
+    wpis = {"url": f"{adres}/narzedzie", "sha256": _sha(b"nowe"), "format": "plik"}
+    kat = tmp_path / "n/jq/1"
+    kat.mkdir(parents=True)
+    (kat / ".jarvo-suma").write_text(wpis["sha256"])
+    naprawa = pobieracz.zainstaluj("jq", "1", wpis, tmp_path / "n", tmp_path / "pob", pasek=False)
+    assert (naprawa / "narzedzie").read_bytes() == b"nowe"
 
 
 def test_plik_laduje_pod_nazwa_z_manifestu(serwer, tmp_path):

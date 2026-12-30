@@ -198,13 +198,6 @@ def spis_narzedzia(wersja: str, plik: dict, katalog: Path) -> dict:
             "env": {str(k): str(v).replace("{katalog}", str(katalog)) for k, v in (plik.get("env") or {}).items()}}
 
 
-def _gotowy_katalog(katalog: Path, plik: dict) -> bool:
-    try:
-        return (katalog / ".jarvo-suma").read_text(encoding="utf-8").strip() == plik["sha256"]
-    except OSError:
-        return False
-
-
 def rozmiar_mb(app: Path, nazwa: str, platforma: str | None = None) -> float | None:
     """Ile MB pobierze narzędzie (rozmiar pliku z manifestu) albo None."""
     try:
@@ -220,8 +213,8 @@ def gotowe_narzedzie(u: Uklad, nazwa: str, *, app: Path | None = None, platforma
         wersja, plik = _plik(app, nazwa, platforma)
     except BladPrzyUzyciu:
         return None
-    katalog = u.program / "narzedzia" / nazwa / pobieracz.katalog_wersji(wersja)
-    return spis_narzedzia(wersja, plik, katalog) if _gotowy_katalog(katalog, plik) else None
+    katalog, gotowe = pobieracz.miejsce_narzedzia(nazwa, wersja, plik, u.program / "narzedzia")
+    return spis_narzedzia(wersja, plik, katalog) if gotowe else None
 
 
 def narzedzie(u: Uklad, nazwa: str, *, app: Path | None = None, platforma: str | None = None,
@@ -233,19 +226,22 @@ def narzedzie(u: Uklad, nazwa: str, *, app: Path | None = None, platforma: str |
                              "działa tylko w niej)")
     app = Path(app) if app else app_instalacji(u)
     wersja, plik = _plik(app, nazwa, platforma)
-    katalog = u.program / "narzedzia" / nazwa / pobieracz.katalog_wersji(wersja)
-    spis = spis_narzedzia(wersja, plik, katalog)
+    katalog = u.program / "narzedzia" / nazwa
     try:
-        if _gotowy_katalog(katalog, plik):
+        katalog, gotowe = pobieracz.miejsce_narzedzia(nazwa, wersja, plik, u.program / "narzedzia")
+        if gotowe:
+            spis = spis_narzedzia(wersja, plik, katalog)
             if wpis(u, nazwa) != spis:
                 zapisz_wpis(u, nazwa, spis)
             return spis
         with przenosne.Zamek(u.stan / ZAMEK):
-            if not _gotowy_katalog(katalog, plik):          # drugi proces mógł skończyć, gdy czekaliśmy
+            katalog, gotowe = pobieracz.miejsce_narzedzia(nazwa, wersja, plik, u.program / "narzedzia")
+            if not gotowe:                              # drugi proces mógł skończyć, gdy czekaliśmy
                 log(f"{nazwa} {wersja}: pierwsze użycie, pobieram z sumą z manifestu "
                     f"({round(int(plik.get('rozmiar') or 0) / 1e6, 1)} MB)")
-                pobieracz.zainstaluj(nazwa, wersja, plik, u.program / "narzedzia", u.cache / "pobrane", pasek=pasek,
-                                     wyjscie=sys.stderr, usun_archiwum=True)
+                katalog = pobieracz.zainstaluj(nazwa, wersja, plik, u.program / "narzedzia", u.cache / "pobrane", pasek=pasek,
+                                               wyjscie=sys.stderr, usun_archiwum=True)
+            spis = spis_narzedzia(wersja, plik, katalog)
             zapisz_wpis(u, nazwa, spis)
     except pobieracz.BladPobierania as e:
         raise BladPrzyUzyciu(f"{str(e).rstrip('.')}. Przy błędzie sieci spróbuj jeszcze raz (pobieranie "

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Aktualizacja narzędzi zachowuje poprzednią kompilację o tym samym numerze, a przy braku programu naprawia instalację pomimo zapisanego potwierdzenia pobrania.
+
 - Zatrzymanie Jarva czeka na zakończenie zapisu skarbca i zmian rutyn przed przekazaniem instalacji kolejnej wersji.
 
 - Eksport rozmów obejmuje starsze odpowiedzi Operatora i Kernela, ostrzega o brakach lub osiągnięciu limitu i używa języka panelu.

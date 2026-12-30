@@ -16,6 +16,7 @@ import shutil
 import stat
 import sys
 import tarfile
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -399,6 +400,30 @@ def katalog_wersji(wersja: str) -> str:
     return wersja.split("+", 1)[0]
 
 
+def _kompletne(katalog: Path, nazwa: str, plik: dict) -> bool:
+    if plik.get("format") == "plik":
+        return (katalog / (plik.get("nazwa_pliku") or nazwa_z_adresu(plik["url"]))).is_file()
+    if nazwa in ("python312", "python313"):
+        return (katalog / ("python.exe" if os.name == "nt" else "bin/python3")).is_file()
+    if nazwa == "uv":
+        return (katalog / ("uv.exe" if os.name == "nt" else "uv")).is_file()
+    return all((katalog / d).is_dir() for d in plik.get("bin") or ())
+
+
+def miejsce_narzedzia(nazwa: str, wersja: str, plik: dict, katalog_narzedzi: Path) -> tuple[Path, bool]:
+    """Katalog i gotowość. Różne budowy o tym samym numerze nie mogą podmieniać sobie programu.
+    Te same krótkie nazwy obowiązują w obu instalatorach startowych, również po usunięciu starej wersji."""
+    baza = Path(katalog_narzedzi) / nazwa / katalog_wersji(wersja)
+    wariant = baza.with_name("r" + plik["sha256"][:12])
+    for kat in (baza, wariant):
+        try:
+            if (kat / ".jarvo-suma").read_text(encoding="utf-8").strip() == plik["sha256"] and _kompletne(kat, nazwa, plik):
+                return kat, True
+        except (FileNotFoundError, UnicodeDecodeError):
+            pass
+    return (wariant if baza.exists() else baza), False
+
+
 def _zamien(z: Path, na: Path, prob: int = 12) -> None:
     """os.replace z ponowieniem: na Windows antywirus (Defender) przez kilka sekund trzyma świeżo rozpakowane pliki,
     a zmiana nazwy katalogu daje wtedy WinError 5 (7.12: instalacja u brata JARO padała na Python 3.12 i git)."""
@@ -419,9 +444,8 @@ def zainstaluj(nazwa: str, wersja: str, plik: dict, katalog_narzedzi: Path, pobr
     (domyślnie końcówka adresu), a nie pod nazwą z pamięci podręcznej. Gotowa instalacja z tą samą sumą = bez zmian.
     `usun_archiwum`: archiwum znika zaraz po rozpakowaniu (instalacja przy pierwszym użyciu; instalator sprząta
     archiwa na końcu przebiegu). Zwraca katalog wersji."""
-    docelowy = Path(katalog_narzedzi) / nazwa / katalog_wersji(wersja)
-    znacznik = docelowy / ".jarvo-suma"
-    if znacznik.is_file() and znacznik.read_text(encoding="utf-8").strip() == plik["sha256"]:
+    docelowy, gotowy = miejsce_narzedzia(nazwa, wersja, plik, katalog_narzedzi)
+    if gotowy:
         if postep is not None:
             rozm = int(plik.get("rozmiar") or 0)
             postep(rozm, rozm, f"{nazwa} {wersja}")
@@ -429,27 +453,30 @@ def zainstaluj(nazwa: str, wersja: str, plik: dict, katalog_narzedzi: Path, pobr
     nazwa_pliku = plik.get("nazwa_pliku") or nazwa_z_adresu(plik["url"])
     archiwum = pobierz(plik["url"], Path(pobrane) / f"{plik['sha256'][:16]}-{nazwa_pliku}", plik["sha256"],
                        plik.get("rozmiar"), nazwa=f"{nazwa} {wersja}", pasek=pasek, wyjscie=wyjscie, postep=postep)
-    nowy = docelowy.with_name(docelowy.name + ".new")
-    if nowy.exists():
-        _usun_drzewo(nowy)
+    docelowy.parent.mkdir(parents=True, exist_ok=True)
+    nowy = Path(tempfile.mkdtemp(prefix=".", suffix=".new", dir=docelowy.parent))
     try:
         rozpakuj(archiwum, nowy, plik.get("format") or "zip", int(plik.get("usun_poziom") or 0), nazwa=nazwa_pliku)
         po_rozpakowaniu(nowy, plik.get("usun"), plik.get("zmien_nazwe"))
-    except BaseException:
-        try:
-            _usun_drzewo(nowy)                       # bez połowy narzędzia w <wersja>.new
-        except OSError:
-            pass
-        raise
-    (nowy / ".jarvo-suma").write_text(plik["sha256"] + "\n", encoding="utf-8")
-    if docelowy.exists():
-        stary = docelowy.with_name(docelowy.name + f".stary-{int(time.time())}")
-        _zamien(docelowy, stary)
-        try:
-            _usun_drzewo(stary)
-        except OSError:
-            pass                                     # zajęty plik (Windows): zostaje do następnego sprzątania
-    _zamien(nowy, docelowy)
+        if not _kompletne(nowy, nazwa, plik):
+            raise BladPobierania(f"{nazwa}: brak programu po rozpakowaniu / missing program after extraction")
+        (nowy / ".jarvo-suma").write_text(plik["sha256"] + "\n", encoding="utf-8")
+        # Inny instalator mógł skończyć w czasie pobierania. Nie odsuwaj jego poprawnej wersji.
+        docelowy, gotowy = miejsce_narzedzia(nazwa, wersja, plik, katalog_narzedzi)
+        if not gotowy:
+            stary = None
+            if docelowy.exists():
+                stary = docelowy.with_name(docelowy.name + f".stary-{time.time_ns()}")
+                _zamien(docelowy, stary)
+            try:
+                _zamien(nowy, docelowy)
+            except OSError:
+                if stary is not None and not docelowy.exists():
+                    _zamien(stary, docelowy)
+                raise
+    finally:
+        if nowy.exists():
+            _usun_drzewo(nowy)
     if usun_archiwum:
         try:
             archiwum.unlink()

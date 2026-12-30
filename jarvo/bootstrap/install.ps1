@@ -209,14 +209,24 @@
     }
   }
 
+  function JarvoGotoweNarzedzie($Wpis, [string]$Cel) {
+    $program = if ($Wpis.nazwa -eq 'python313') { 'python.exe' } else { 'uv.exe' }
+    $znacznik = Join-Path $Cel '.jarvo-suma'
+    return (Test-Path -LiteralPath (Join-Path $Cel $program) -PathType Leaf) -and `
+      (Test-Path -LiteralPath $znacznik -PathType Leaf) -and ([IO.File]::ReadAllText($znacznik).Trim() -eq $Wpis.sha256)
+  }
+
   function JarvoKatalogNarzedzia([string]$Program, $Wpis) {
-    return Join-Path $Program ("narzedzia\{0}\{1}" -f $Wpis.nazwa, $Wpis.katalog)
+    $baza = Join-Path $Program ("narzedzia\{0}\{1}" -f $Wpis.nazwa, $Wpis.katalog)
+    if (JarvoGotoweNarzedzie $Wpis $baza) { return $baza }
+    $wariant = Join-Path $Program ("narzedzia\{0}\r{1}" -f $Wpis.nazwa, $Wpis.sha256.Substring(0, 12))
+    if ((Test-Path -LiteralPath $baza) -or (JarvoGotoweNarzedzie $Wpis $wariant)) { return $wariant }
+    return $baza
   }
 
   # Narzedzie do <program>\narzedzia\<nazwa>\<wersja>: rozpakowanie do <wersja>.new, znacznik z suma, zmiana nazwy
   function JarvoNarzedzie($Wpis, [string]$Cel, [string]$Pobrane) {
-    $znacznik = Join-Path $Cel '.jarvo-suma'
-    if ((Test-Path -LiteralPath $znacznik) -and ((Get-Content -LiteralPath $znacznik -Raw).Trim() -eq $Wpis.sha256)) {
+    if (JarvoGotoweNarzedzie $Wpis $Cel) {
       JarvoKrok "$($Wpis.nazwa) $($Wpis.katalog): juz jest" "$($Wpis.nazwa) $($Wpis.katalog): already there"
       return
     }
@@ -232,8 +242,7 @@
     $opis = "$($Wpis.nazwa) $($Wpis.katalog) ($([math]::Round($Wpis.rozmiar / 1MB)) MB)"
     JarvoKrok "pobieram $opis" "downloading $opis"
     JarvoPobierz $Wpis.url $archiwum $Wpis.sha256
-    $nowy = "$Cel.new"
-    if (Test-Path -LiteralPath $nowy) { Remove-Item -LiteralPath $nowy -Recurse -Force }
+    $nowy = Join-Path (Split-Path -Parent $Cel) ([IO.Path]::GetRandomFileName())
     New-Item -ItemType Directory -Force -Path $nowy | Out-Null
     if ($Wpis.format -eq 'zip') {
       # ZIP wprost z .NET: Expand-Archive to funkcja modulu z PSModulePath, a Windows PowerShell 5.1 uruchomiony
@@ -246,8 +255,20 @@
       JarvoProgram $tar @('-xzf', $archiwum, '-C', $nowy, "--strip-components=$($Wpis.poziom)") (JarvoTekst "nie udalo sie rozpakowac $archiwum" "couldn't unpack $archiwum")
     }
     [IO.File]::WriteAllText((Join-Path $nowy '.jarvo-suma'), "$($Wpis.sha256)`n")
-    if (Test-Path -LiteralPath $Cel) { Remove-Item -LiteralPath $Cel -Recurse -Force }
-    Move-Item -LiteralPath $nowy -Destination $Cel
+    if (-not (JarvoGotoweNarzedzie $Wpis $nowy)) {
+      JarvoBlad "Brak programu w $archiwum." "Missing program in $archiwum."
+    }
+    $stary = $null
+    if (Test-Path -LiteralPath $Cel) {
+      $stary = "$Cel.stary-$PID"
+      if (Test-Path -LiteralPath $stary) { JarvoBlad "Katalog kopii zajety: $stary" "Backup directory in use: $stary" }
+      Move-Item -LiteralPath $Cel -Destination $stary -ErrorAction Stop
+    }
+    try { Move-Item -LiteralPath $nowy -Destination $Cel -ErrorAction Stop }
+    catch {
+      if ($stary -and -not (Test-Path -LiteralPath $Cel)) { Move-Item -LiteralPath $stary -Destination $Cel }
+      throw
+    }
     JarvoKrok "$($Wpis.nazwa) $($Wpis.katalog): $Cel"
   }
 

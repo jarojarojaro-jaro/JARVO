@@ -376,6 +376,16 @@ def test_bootstrap_ps1_pobiera_sprawdza_sume_i_rozpakowuje(tmp_path, serwer, pow
     assert pobieracz.zainstaluj("python313", "3.13.17+20261021", {"url": "https://127.0.0.1.invalid/x",
                                                                    "sha256": _sha(tgz)},
                                 program / "narzedzia", pobrane) == kat
+    druga = _tar_gz({"python/python.exe": b"drugie", "python/Lib/os.py": b"#"})
+    (www / "druga.tar.gz").write_bytes(druga)
+    aktualizuj = wstep + (
+        f"$py = @{{ nazwa = 'python313'; katalog = '3.13.17'; format = 'tar.gz'; poziom = 1; rozmiar = {len(druga)}; "
+        f"url = '{adres}/druga.tar.gz'; sha256 = '{_sha(druga)}' }}\n"
+        f"JarvoNarzedzie $py (JarvoKatalogNarzedzia '{program}' $py) '{pobrane}'\n")
+    r = _ps(aktualizuj, program=powloka)
+    assert r.returncode == 0, r.stdout + r.stderr
+    nowy, gotowy = pobieracz.miejsce_narzedzia("python313", "3.13.17+2", {"sha256": _sha(druga)}, program / "narzedzia")
+    assert gotowy and (nowy / "python.exe").read_bytes() == b"drugie" and (kat / "python.exe").read_bytes() == b"atrapa"
     # zła suma: plik usunięty, katalog narzędzia nie powstaje
     zly = wstep + (f"$w = @{{ nazwa = 'zly'; katalog = '1.0'; format = 'tar.gz'; poziom = 1; rozmiar = 1; "
                    f"url = '{adres}/py.tar.gz'; sha256 = '{'0' * 64}' }}\n"
@@ -518,6 +528,27 @@ def test_bootstrap_sh_pobiera_sprawdza_sume_i_rozpakowuje(tmp_path, serwer):
     r = _sh(skrypt("0" * 64))
     assert r.returncode == 1 and "Suma sha256" in r.stderr
     assert not kat.exists() and not list(pobrane.glob("*.czesc"))
+
+
+@pytest.mark.wymaga_bash
+def test_bootstrap_nie_zastepuje_uruchomionego_pythona(tmp_path, serwer):
+    www, adres = serwer
+    program = tmp_path / "program"
+    def instaluj(wariant):
+        arch = _tar_gz({"python/bin/python3": wariant.encode(), "python/python.exe": wariant.encode()})
+        (www / f"{wariant}.tar.gz").write_bytes(arch)
+        r = _sh(f'source "{_msys(SH)}"\n'
+                f"plik() {{ K=3.13.17; P=1; F=tar.gz; U='{adres}/{wariant}.tar.gz'; S={_sha(arch)}; }}\n"
+                f'PLATFORMA=linux-x64; PROGRAM="{_msys(program)}"; POBRANE="{_msys(tmp_path / "cache")}"; DRY=0\n'
+                'narzedzie python313\ncat "$KAT/bin/python3"\n')
+        assert r.returncode == 0 and r.stdout.endswith(wariant), r.stdout + r.stderr
+        return {"url": f"{adres}/{wariant}.tar.gz", "sha256": _sha(arch), "format": "tar.gz"}
+    stary = instaluj("stary")
+    nowy = instaluj("nowy")
+    assert (program / "narzedzia/python313/3.13.17/bin/python3").read_text() == "stary"
+    for wpis, tresc in [(stary, "stary"), (nowy, "nowy")]:
+        kat, gotowy = pobieracz.miejsce_narzedzia("python313", "3.13.17+test", wpis, program / "narzedzia")
+        assert gotowy and (kat / "bin/python3").read_text() == tresc
 
 
 NOTATKA_PL = "wiedza/bledy/płatność w sklepie, zażółć gęślą jaźń.md"     # jak notatki księgi błędów w repo
