@@ -160,6 +160,7 @@ USTAWIENIA = (*PORTY_USTAWIEN, ZMIENNA_LEKKA, ZMIENNA_DODATKOW)
 SEKCJE_CZESCI = ("narzedzia", "venvy", "modele", "kroki", "zrodla_skilli")   # części rdzenia i dodatków (natywne.py)
 _LINIA_ENV = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$")
 ZATRZYMANIE = "zatrzymany.json"  # <stan>/zatrzymany.json: znacznik `jarvo down` (zapas, gdy nadzorca go nie zna)
+RESTART_FLOTY = "restart-floty.json"
 MECHANIZMY_STARTU = ("harmonogram", "launchagent", "systemd")   # autostart, który umie uruchomić serwis od razu
 LOG_STARTU = "serwis-start.log"
 MAKS_LOGU_STARTU = 5 * 2 ** 20  # większy przy starcie serwisu idzie do .1
@@ -1034,6 +1035,30 @@ def przed_restartem(u: Uklad, ot: Otoczenie, log: Callable[[str], None], przerwi
     dozwolone = set(json.loads(przerwij)) if przerwij else set()
     if any(aktualizacja._klucz_pracy(k) not in dozwolone for k in aktualizacja.karty_w_toku(u)):
         raise BladInstalacji("Po sprawdzeniu ruszyła nowa praca. Ponów aktualizację po jej zakończeniu.")
+
+
+def przygotuj_flote(u: Uklad, flota: Any, env: dict, log: Callable[[str], None], **opcje) -> dict:
+    """Po przerwaniu instalacji następny przebieg może już nie widzieć różnic na dysku."""
+    plik = u.stan / RESTART_FLOTY
+    obie = {"restart_bramy": True, "restart_panelu": True}
+    poprzednie = (srodowisko.wczytaj_json(plik) or obie) if plik.exists() else {}
+    # Do czasu otrzymania raportu nie wiemy, które pliki zdążył zmienić instalator.
+    _zapisz_jesli_inne(plik, _json(obie))
+    wynik = wywolaj(flota.zainstaluj_flote, u, env, log=log, **opcje)
+    potrzebne = {k: True for k in obie if wynik.get(k) or poprzednie.get(k)}
+    if potrzebne:
+        _zapisz_jesli_inne(plik, _json(potrzebne))
+        wynik.update(potrzebne, restart=True)
+    else:
+        plik.unlink(missing_ok=True)
+    return wynik
+
+
+def potwierdz_flote(u: Uklad, flota: Any, wynik: dict, panel: bool) -> None:
+    """Dopiero po potwierdzeniu restartu i odpowiedzi wymaganego panelu."""
+    if panel and wynik.get("odcisk_panelu"):
+        flota.potwierdz_restart_panelu(u, wynik["odcisk_panelu"])
+    (u.stan / RESTART_FLOTY).unlink(missing_ok=True)
 
 
 def restart_uslug_floty(u: Uklad, ot: Otoczenie, uslugi: list[str], log: Callable[[str], None],
@@ -2626,9 +2651,8 @@ class _Instalacja:
         bez = {"bez_zrodel": list(self.profil.bez_zrodel)} if self.profil.bez_zrodel else {}
         if self.nakladka:
             bez.update(wersja_nakladki=self.nakladka.removeprefix("powrot:"), powrot=self.nakladka.startswith("powrot:"))
-        wynik = wywolaj(fl.zainstaluj_flote, self.u, srodowisko.srodowisko(self.u, self.ot.env, narz=self.narz),
-                        log=self.podlog, **bez)
-        self.wynik_floty = wynik if isinstance(wynik, dict) else {}
+        self.wynik_floty = przygotuj_flote(self.u, fl, srodowisko.srodowisko(self.u, self.ot.env, narz=self.narz),
+                                           self.podlog, **bez)
         agenci = self.wynik_floty.get("agenci") or []
         zmiany = self.wynik_floty.get("zmiany") or []
         self.podlog(f"flota: {len(agenci)} agentów ({', '.join(agenci)}); "
@@ -2782,10 +2806,8 @@ class _Instalacja:
 
     def panel(self) -> None:
         self.podlog(f"panel Jarva odpowiada: {czekaj_na_panel(self.u, self.ot, self.log)}")
-        odcisk = (self.wynik_floty or {}).get("odcisk_panelu")
-        if self.panel_po_flocie and odcisk:
-            # panel wstał po instalacji floty: następna instalacja nie zleci jego restartu bez zmian we wtyczkach
-            self.ot.modul("flota").potwierdz_restart_panelu(self.u, odcisk)
+        if self.wynik_floty is not None:
+            potwierdz_flote(self.u, self.ot.modul("flota"), self.wynik_floty, self.panel_po_flocie)
 
 
 def wypisz(tekst: str) -> None:

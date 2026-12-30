@@ -931,8 +931,10 @@ def wdroz_flote(u: Uklad, ot, log: Callable = print) -> dict:
     """Build i instalacja floty (jarvo/flota.py), potem restart usług, które tego wymagają, przez nadzorcę (gdy
     działa)."""
     flota = ot.modul("flota")
-    wynik = flota.zainstaluj_flote(u, srodowisko.srodowisko(u, ot.env), log=log)
+    wynik = instalator.przygotuj_flote(u, flota, srodowisko.srodowisko(u, ot.env), log)
     stan, _ = instalator.stan_serwisu(u, ot)
+    if stan is None and instalator._nadzorca_zyje(u, ot.modul("nadzorca")):
+        raise instalator.BladInstalacji("Nadzorca działa, ale nie odpowiada. Ponów wdrożenie agentów.")
     wynik["zrestartowane"] = []
     wynik["serwis_dziala"] = stan is not None
     if stan is not None and (uslugi := flota.uslugi_do_restartu(wynik)):
@@ -940,7 +942,7 @@ def wdroz_flote(u: Uklad, ot, log: Callable = print) -> dict:
         wynik["zrestartowane"] = uslugi
         if "panel" in uslugi:
             instalator.czekaj_na_panel(u, ot, log)
-            flota.potwierdz_restart_panelu(u, wynik.get("odcisk_panelu") or "")
+        instalator.potwierdz_flote(u, flota, wynik, "panel" in uslugi)
     return wynik
 
 

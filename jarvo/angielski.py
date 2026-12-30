@@ -490,6 +490,8 @@ TEKSTY: tuple[tuple[str, str], ...] = (
     ("jarvo doctor nowej wersji nie działa", "jarvo doctor of the new version doesn't work"),
     ("Po sprawdzeniu ruszyła nowa praca. Ponów aktualizację po jej zakończeniu.",
      "New work started after the check. Run the update again once it's done."),
+    ("Nadzorca działa, ale nie odpowiada. Ponów wdrożenie agentów.",
+     "The supervisor is running but not responding. Retry the agent deployment."),
     ("Nie można porównać wersji. {}", "Cannot compare versions. {0}"),
     ("Porównanie niedostępne (HTTP {}).", "Comparison unavailable (HTTP {0})."),
     ("{}: GitHub odmówił, bo skończył się limit zapytań {}",

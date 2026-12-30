@@ -1153,6 +1153,43 @@ def test_wdrozenie_agenta_czeka_na_nowe_uslugi(tmp_path, monkeypatch, wynik):
             assert "nie zgłosiły gotowości" in zapis["opis"] and "did not report ready" in zapis["opis_en"]
 
 
+@pytest.mark.parametrize("przerwa", ["nowa_praca", "brak_kanalu", "brak_http", "przerwana_budowa"])
+def test_wznowienie_agenta_nie_gubi_restartu_po_zapisie_plikow(tmp_path, monkeypatch, przerwa):
+    from jarvo import agenci, aktualizacja
+
+    u = _zainstalowane(tmp_path)
+    flota = AtrapaFloty()
+    nadzorca = AtrapaNadzorcy(dziala=True)
+    ot = _ot(tmp_path, moduly={"flota": flota, "nadzorca": nadzorca},
+             zapytaj_http=http_panelu(u, lambda: przerwa != "brak_http"))
+    log = []
+    with monkeypatch.context() as m:
+        if przerwa == "nowa_praca":
+            m.setattr(aktualizacja, "karty_w_toku", lambda _: ["t_abcd jarvo: zadanie"] if flota.wywolania else [])
+        elif przerwa == "brak_kanalu":
+            m.setattr(nadzorca, "dziala", False)
+            m.setattr(nadzorca, "stan_z_pliku", lambda _: {"dziala": True})
+        elif przerwa == "przerwana_budowa":
+            instaluj = flota.zainstaluj_flote
+
+            def przerwij(*args, **kw):
+                instaluj(*args, **kw)
+                raise OSError("przerwano przed raportem")
+
+            m.setattr(flota, "zainstaluj_flote", przerwij)
+        assert agenci.wdroz(u, ot, log=log.append) == 1, log
+        if przerwa == "brak_kanalu":
+            assert "not responding" in agenci.stan(u)["opis_en"]
+        assert not flota.potwierdzenia and not flota.zmiany
+    przed = list(nadzorca.restarty)
+    przerwa = None
+    assert agenci.wdroz(u, ot, log=log.append) == 0, log
+    assert nadzorca.restarty == przed + ["brama", "panel"]
+    assert flota.potwierdzenia == ["0123456789abcdef"] and agenci.stan(u)["stan"] == "gotowe"
+    assert agenci.wdroz(u, ot, log=log.append) == 0, log
+    assert nadzorca.restarty == przed + ["brama", "panel"]
+
+
 def test_serwis_up_down(tmp_path, capsys):
     u = _zainstalowane(tmp_path)
     nadzorca = AtrapaNadzorcy()

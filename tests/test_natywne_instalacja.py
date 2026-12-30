@@ -826,6 +826,11 @@ def test_restart_bramy_czeka_na_odpowiedzi_w_toku(tmp_path, stanowisko, monkeypa
         assert tc._instaluj(s, app) != 0
         assert s["nadzorca"].restarty == przed and s["nadzorca"].dziala
         assert any("Odkładam restart bramy" in x for x in s["log"])
+    monkeypatch.setattr(instalator, "aktywne_tury", lambda u: 0)
+    assert not s["flota"].zmiany
+    assert tc._instaluj(s, app) == 0, "\n".join(s["log"])
+    assert s["nadzorca"].restarty == przed + ["brama", "panel"]
+    assert tc._instaluj(s, app) == 0 and s["nadzorca"].restarty == przed + ["brama", "panel"]
 
 
 @pytest.mark.parametrize("powod", ["tura", "karta", "nieczytelne", "brak_stanu", "nieczytelna_tablica"])
