@@ -413,6 +413,24 @@ def test_zadanie_powstale_podczas_usuwania_tez_znika(swiat, odmowa):
     assert not brama.sesje_profilu("test-e2e-b")
 
 
+@pytest.mark.parametrize("sesja", ["", "   ", "inna-rozmowa"])
+def test_ponowienie_nie_usunie_cudzej_karty_z_dawnego_dziennika(swiat, sesja):
+    wid = gotowa(swiat)
+    swoja = karta(swiat, "Próba", f"jarvo_{wid}_test-e2e-a")
+    obca = karta(swiat, "Niezależna praca", sesja)
+    kb, polaczenie, tx = PROBA._hermes()
+    with polaczenie(board="default") as conn, tx(conn):
+        conn.execute("UPDATE tasks SET session_id = ? WHERE id = ?", (sesja, obca))
+    dziennik = {"sesje": [["test-e2e-a", sesja]] if not sesja.strip() else [],
+                "karty": [["default", obca]] if sesja.strip() else []}
+    T.asyncio.run_coroutine_threadsafe(
+        _na_silniku(swiat.sil.db.ustaw_meta, PROBA.META + wid, json.dumps(dziennik)), swiat.sil.loop).result(5)
+    assert usun(swiat, wid).status_code == 204
+    assert karty_na_tablicy(swiat) == {obca}
+    assert (kb.workspaces_root("default") / obca / "out" / "r.md").read_text(encoding="utf-8") == obca
+    assert not (kb.workspaces_root("default") / swoja).exists()
+
+
 def test_nieprawidlowy_wykonawca_proby_nie_przeszkadza_w_usuwaniu(swiat):
     wid = gotowa(swiat)
     k = karta(swiat, "Bez wykonawcy", f"jarvo_{wid}_test-e2e-a")

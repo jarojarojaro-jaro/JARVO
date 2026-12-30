@@ -67,7 +67,8 @@ def tablice(home: Path) -> list[tuple[str, Path]]:
 def karty_sesji(polacz, home: Path, sesje: Iterable[str], znane: Iterable[Karta] = ()) -> dict[Karta, dict]:
     """Karty założone w tych sesjach (`tasks.session_id`; karta karty dziedziczy sesję) i karty `znane` z dziennika
     usuwania: {(tablica, id): {profile, sesje, stan}}. Karta, której już nie ma, ma stan `brak`."""
-    sesje, znane = sorted(set(sesje)), set(znane)
+    wlasne = set(sesje)
+    sesje, znane = sorted(wlasne), set(znane)
     out: dict[Karta, dict] = {k: {"profile": set(), "sesje": set(), "stan": "brak"} for k in znane}
     for tablica, baza in tablice(home):
         conn = polacz(baza)
@@ -80,11 +81,15 @@ def karty_sesji(polacz, home: Path, sesje: Iterable[str], znane: Iterable[Karta]
             for kolumna, wartosci in (("session_id", sesje), ("id", [k for t, k in znane if t == tablica])):
                 for i in range(0, len(wartosci), 500):
                     czesc = wartosci[i:i + 500]
-                    wiersze += conn.execute(f"SELECT id, assignee, status FROM tasks WHERE {kolumna} IN "
+                    wiersze += conn.execute(f"SELECT id, assignee, status, session_id FROM tasks WHERE {kolumna} IN "
                                             f"({','.join('?' * len(czesc))})", czesc).fetchall()
             for w in wiersze:
                 if not KARTA_RE.fullmatch(str(w["id"])):
                     raise Nieudane("karta")
+                # Po wznowieniu sam identyfikator z dziennika nie jest dowodem własności.
+                if w["session_id"] not in wlasne:
+                    out.pop((tablica, w["id"]), None)
+                    continue
                 k = out[tablica, w["id"]] = {"profile": {w["assignee"]}, "sesje": set(), "stan": w["status"]}
                 for b in conn.execute("SELECT profile, metadata FROM task_runs WHERE task_id = ?", (w["id"],)):
                     k["profile"].add(b["profile"])
@@ -197,6 +202,8 @@ class _Usuwanie:
 
     def _nasza(self, profil: str, sid: str) -> bool:
         """Sesja innej rozmowy panelu nigdy nie jest śladem tej próby, choćby od niej pochodziła."""
+        if not sid or not sid.strip():  # puste session_id mają także karty spoza rozmów
+            return False
         w = self.db.watek_sesji(profil, sid)
         if w is not None and w[0] != self.wid:
             return False
@@ -229,10 +236,10 @@ class _Usuwanie:
     async def _zbierz(self) -> None:
         """Rodowód aż do końca: sesje → ich potomne → karty z tych sesji → sesje pracowników tych kart → …"""
         while True:
-            przed = len(self.sesje), len(self.znane)
+            przed = len(self.sesje), self.znane
             self.karty = await asyncio.to_thread(karty_sesji, self.sil.m.karty._polacz, self.home,
                                                  {s for _, s in self.sesje}, self.znane)
-            self.znane |= set(self.karty)
+            self.znane = set(self.karty)
             profile = {p for p, _ in self.sesje}.union(*(k["profile"] for k in self.karty.values()))
             for profil in sorted(profile):
                 if not self._ma_profil(profil):
@@ -251,7 +258,7 @@ class _Usuwanie:
                                and self._nasza(profil, s)}:
                     znane |= nowe
                 self.sesje |= {(profil, s) for s in znane}
-            if (len(self.sesje), len(self.znane)) == przed:
+            if (len(self.sesje), self.znane) == przed:
                 self._zapisz()
                 return
 
