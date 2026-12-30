@@ -821,6 +821,26 @@ def test_odrzucenie_poufnego_raportu_nie_usuwa_jawnego_podsumowania(srodowisko, 
     assert not list((sk.root / "zrodla/karty").glob("*t_2*.md"))
 
 
+@pytest.mark.parametrize("podsumowanie", ["Wysyłka w piątki.", "Orders ship on Fridays."])
+def test_poufna_sciezka_nie_zabiera_podsumowania_i_jawnego_raportu(srodowisko, monkeypatch, podsumowanie):
+    root, home, sk, _ = srodowisko
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    numer = "4111111111111111"  # testowy numer rozpoznawany przez kontrolę szkicu
+    out = root / f"paczka-{numer}" / "out"
+    out.mkdir(parents=True)
+    (out / f"dane-{numer}.md").write_text("Poufna nazwa pliku", encoding="utf-8")
+    (out / "dostawa.md").write_text("Odbiór od 9:00.", encoding="utf-8")
+    with sqlite3.connect(root / "kanban.db") as db:
+        db.execute("CREATE TABLE tasks(id TEXT PRIMARY KEY, title TEXT, workspace_path TEXT)")
+        db.execute("INSERT INTO tasks VALUES ('t_3', 'Sklep', ?)", (str(out.parent),))
+    pl.karta_zamknieta(task_id="t_3", assignee="jarvo-web", summary=podsumowanie)
+    szkic, = (sk.root / "skrzynka").glob("*karta-sklep*.md")
+    tresc = szkic.read_text(encoding="utf-8")
+    assert podsumowanie in tresc and "t_3-dostawa]]" in tresc and numer not in tresc
+    raport, = (sk.root / "zrodla/karty").glob("*t_3*.md")
+    assert numer not in raport.name and "Odbiór od 9:00." in raport.read_text(encoding="utf-8")
+
+
 def test_raport_karty_z_haslem_zostaje_w_karcie(srodowisko, monkeypatch):
     root, home, sk, _ = srodowisko
     monkeypatch.setenv("HERMES_HOME", str(home))
