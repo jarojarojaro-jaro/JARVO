@@ -238,11 +238,25 @@ def bez_ramy(t: str) -> str:
     return re.split(r"^## (?:Powiązane|Related)\s*$", t, maxsplit=1, flags=re.M)[0].strip()
 
 
+_DATA_DOPISKU_RE = re.compile(r"^\d{4}-\d{2}-\d{2}: ")
+_PRZECZENIE_RE = re.compile(r"\b(\w+)n['’]t\b|\bcannot\b", re.I)
+_SLOWO_JEDNOLITEROWE_RE = re.compile(r"^[WZOIAU]\s")
+_SZCZEGOLY_RE = re.compile(r"[+-]?\d+(?:[.,:/-]\d+)*%?|\b(?i:nie|nigdy|bez|brak|not|never|no|without)\b|\b[A-Z]\b")
 
-def _szczegoly(z: str) -> list:
-    """Liczby, przeczenia i oznaczenia, których same rdzenie słów nie rozróżnią."""
-    return [m.lower() for m in re.findall(
-        r"[+-]?\d+(?:[.,:/-]\d+)*%?|\b(?i:nie|nigdy|bez|brak|not|never|no|without)\b|n['’]t\b|\b[A-Z]\b", z)]
+
+def _rozwin_przeczenie(m: re.Match) -> str:
+    forma = (m[1] or "can").lower()
+    return {"ca": "can", "wo": "will", "sha": "shall"}.get(forma, forma) + " not"
+
+
+def _cechy_zdania(z: str, rdzenie: Callable[[str], set]) -> tuple:
+    """Szczegóły i rdzenie tylko do porównania; zachowaj pisownię oryginału przy zapisie."""
+    # „doesn't” i „does not” muszą dać też te same rdzenie, nie tylko to samo przeczenie.
+    z = _PRZECZENIE_RE.sub(_rozwin_przeczenie, z.removeprefix("- ").lstrip("*• "))
+    # Na początku zdania „W sobotę”, „I moved”, „A shop” to nie kody. Zostaw „A/B”, „A:” i „plan A”.
+    poczatek = 2 if _SLOWO_JEDNOLITEROWE_RE.match(z) else 0
+    dane = [m.lower() for m in _SZCZEGOLY_RE.findall(z, poczatek)]
+    return dane, rdzenie(z)
 
 
 _POLE_CYTATU_RE = re.compile(r"\s*\|\s*(?:cytat|quote):.*?(\s\([^()]*\))?\s*$", re.I)
@@ -260,9 +274,10 @@ def fakty_szkicu(tresc: str, rdzenie: Callable[[str], set]) -> List[tuple]:
             continue
         if pomin or not l:
             continue
-        for z in Kompilacja._zdania(_POLE_CYTATU_RE.sub(r"\1", l.lstrip("-*•").strip().replace("**", ""))):
-            dane, slowa = _szczegoly(z), rdzenie(z)
-            if len(slowa) >= 2 or dane and slowa:
+        l = re.sub(r"^[-*•]\s+", "", l).replace("**", "")
+        for z in Kompilacja._zdania(_POLE_CYTATU_RE.sub(r"\1", l)):
+            dane, slowa = _cechy_zdania(z, rdzenie)
+            if slowa and (len(slowa) >= 2 or dane or _SLOWO_JEDNOLITEROWE_RE.match(z)):
                 out.append((dane, slowa))
     return out
 
@@ -767,14 +782,25 @@ class Kompilacja:
     def _zdania(tekst: str) -> List[str]:
         return re.split(r"(?<=[.!?])\s+", " ".join(tekst.split()))
 
+    def _fakty_notatki(self, tekst: str):
+        """Data dopisku nie należy do zdania. Zachowaj też pełny zapis, gdy datę podał sam szkic."""
+        for linia in tekst.splitlines():
+            if not linia.strip():
+                continue
+            data = _DATA_DOPISKU_RE.match(linia)
+            for i, z in enumerate(self._zdania(linia)):
+                if not i and data:
+                    yield _cechy_zdania(z[data.end():], self._rdzenie)
+                yield _cechy_zdania(z, self._rdzenie)
+
     def nowe_zdania(self, n, tresc: str, *, tylko_biezace: bool = False) -> List[str]:
         """Oprócz rdzeni porównaj liczby, przeczenia i jednoliterowe oznaczenia pomijane przez _rdzenie."""
-        # Datę dopisku dodaje kompilator, nie jest częścią faktu o podmiocie.
-        body = "" if tylko_biezace else re.sub(r"^\d{4}-\d{2}-\d{2}: ", "", self.tresc_wlasciwa(n), flags=re.M)
-        stare = [(_szczegoly(z), self._rdzenie(z)) for z in self._zdania(n.streszczenie) + self._zdania(body) if z]
+        stare = list(self._fakty_notatki(n.streszczenie))
+        if not tylko_biezace:
+            stare.extend(self._fakty_notatki(self.tresc_wlasciwa(n)))
         out = []
         for z in self._zdania(tresc):
-            r, dane = self._rdzenie(z), _szczegoly(z)
+            dane, r = _cechy_zdania(z, self._rdzenie)
             if (r or dane) and not any(dane == d and len(r & s) >= 0.8 * len(r) for d, s in stare):
                 out.append(z)
         return out
@@ -811,7 +837,7 @@ class Kompilacja:
         elif stary and stary not in tresc:
             tresc = self._t("Wcześniej: ", "Previously: ") + stary + "\n\n" + tresc
         dopisek = " ".join(nowe)
-        if re.match(r"\d{4}-\d{2}-\d{2}: ", dopisek):                # model sam zaczął od daty
+        if _DATA_DOPISKU_RE.match(dopisek):                         # model sam zaczął od daty
             data = ""
         return opis, (tresc.rstrip() + "\n\n" + data + dopisek).strip()
 
@@ -1089,18 +1115,16 @@ class Kompilacja:
             if not self.lib.w_zakresie(rel, zakres):
                 continue
             try:
-                linie = self.sk.wczytaj(rel).tresc.splitlines()
+                zapis = self.sk.wczytaj(rel).tresc
             except (OSError, ValueError):
                 continue
-            for linia in linie:
-                for zdanie in self._zdania(linia):
-                    dane, slowa = _szczegoly(zdanie), self._rdzenie(zdanie)
-                    for i in range(len(brak) - 1, -1, -1):
-                        c, s = brak[i]
-                        if c == dane and 10 * len(s & slowa) >= 7 * len(s):
-                            brak.pop(i)
-                    if not brak:
-                        return False
+            for dane, slowa in self._fakty_notatki(zapis):
+                for i in range(len(brak) - 1, -1, -1):
+                    c, s = brak[i]
+                    if c == dane and 10 * len(s & slowa) >= 7 * len(s):
+                        brak.pop(i)
+                if not brak:
+                    return False
         return True
 
     def sprzatnij_zrobione(self) -> int:
