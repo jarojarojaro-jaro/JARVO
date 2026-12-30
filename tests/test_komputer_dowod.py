@@ -29,7 +29,11 @@ from komputer import dowod, sterownik_cdp  # noqa: E402
     ("telefon", "stary telefon", dowod.Z_RESZTA),
     ("60", "Lipowa 60", dowod.Z_RESZTA),
     ("50.00", "Rata - 50.00 zł", dowod.Z_RESZTA),
-    ("100 200", "600 100 200", dowod.Z_RESZTA),
+    ("100 200", "600 100 200", dowod.INNA),
+    ("00123", "123", dowod.INNA),
+    ("123", "00123", dowod.INNA),
+    ("a.b@x.pl", "ab@x.pl", dowod.INNA),
+    ("abc@x.pl", "abc@x.pl.invalid", dowod.INNA),
     ("60", "160", dowod.INNA),
     ("2027-01-20", "2027-01-19", dowod.INNA),
     ("01.02.2027", "02.01.2027", dowod.INNA),
@@ -57,6 +61,7 @@ def test_kierunkowy_tylko_w_polu_telefonu(chciane, jest):
     # doklejone do cyfr, które już były w polu
     ("1250.00", "11250.00"), ("1250.00", "1 1250.00"), ("1 250,00", "31 250,00"), ("1,250.00", "1,250.009"),
     ("250.00", "1,250.00"),
+    ("250", "1 250"), ("250", "1\u202f250 zł"), ("1", "1 250"), ("250", "1’250"), ("250", "1'250"),
     # inny znak to inna kwota
     ("-50.00", "50.00"), ("50.00", "-50.00"), ("50.00", "PLN -50.00"), ("50.00", "CHF-50.00"), ("50.00", "-PLN 50.00"),
     ("50.00", "€ −50,00"), ("50.00", "Kwota: -50.00"), ("50.00", "Rata 2: -50.00 zł"), ("50", "Saldo -50 zł"),

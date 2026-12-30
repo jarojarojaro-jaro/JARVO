@@ -19,6 +19,7 @@ JS_POLE = """function(){
   if (!e.isConnected || !e.getAttribute) return null;
   const t = (e.tagName || '').toLowerCase(), typ = String(e.type || '').toLowerCase();
   const w = {wartosc: null, co: null, stan: null, haslo: typ === 'password',
+    wieleWierszy: t === 'textarea' || e.isContentEditable,
     telefon: t === 'input' && (typ === 'tel' || /(^|\\s)tel(?:-national)?(\\s|$)/i.test(e.autocomplete)),
     tajne: typ === 'password' || /(^|\\s)(cc-|one-time-code|current-password|new-password)/.test(
       String(e.getAttribute('autocomplete') || ''))};
@@ -129,9 +130,8 @@ def _stoi_osobno(wpis: str, pole: str) -> bool:
     dziesietna = bool(liczba and liczba[1] is not None)
     for m in re.finditer(re.escape(wpis), pole):
         przed, po = pole[:m.start()], pole[m.end():]
-        ciag_przed = przed[-1:] in CYFRY or (
-            (przed[-1:] in (".", ",") or dziesietna and przed[-1:].isspace()) and przed[-2:-1] in CYFRY)
-        ciag_po = po[:1] in CYFRY or po[:1] in (".", ",") and po[1:2] in CYFRY
+        ciag_przed = przed[-1:] in CYFRY or przed[-1:] in (".", ",", " ", "'", "’") and przed[-2:-1] in CYFRY
+        ciag_po = po[:1] in CYFRY or po[:1] in (".", ",", " ", "'", "’") and po[1:2] in CYFRY
         if not (wpis[0] in CYFRY and (ciag_przed or _ujemna(przed, dziesietna)) or wpis[-1] in CYFRY and ciag_po):
             return True
     return False
@@ -143,7 +143,12 @@ def zgodnosc(chciane: str, jest: str, *, telefon: bool = False) -> str:
     a, b = _bez_spacji(chciane), _bez_spacji(jest)
     if a == b:
         return TA
+    # Kropki w adresie i wiodące zera identyfikatora mogą wskazywać zupełnie innego odbiorcę.
+    if "@" in a or "@" in b:
+        return INNY_ZAPIS if a.lower() == b.lower() else INNA
     la, lb = ("".join(c for c in t if c.isalnum()).lower() for t in (a, b))
+    if not telefon and la != lb and (re.fullmatch(r"0[0-9]+", a) or re.fullmatch(r"0[0-9]+", b)):
+        return INNA
     kwoty, te_same_liczby = _te_same_kwoty(a, b)
     # strona dopisuje grosze i walutę albo jednostkę: „1250” to „1 250,00 zł”
     if la and la == lb and kwoty is not False or te_same_liczby and not any(c.isalpha() for c in a) \

@@ -3135,9 +3135,23 @@ class Sterownik:
         przed_enterem, wpisane = None, 0
         for czesc in re.split(r"(\r\n|\n|\r)", tekst):
             if czesc in ("\r\n", "\n", "\r"):
-                if tresc and wpisane == len(tresc) and przed_enterem is None:
-                    # Enter na końcu może wysłać formularz i wyczyścić pole, więc treść czytamy tuż przed nim
-                    przed_enterem = self._odczyt_pola(okno, cel)
+                if tresc:
+                    # Enter może wysłać formularz. Zmiana fokusu albo brak pełnej wartości zatrzymuje też paczkę.
+                    pole = self._odczyt_pola(okno, cel)
+                    potwierdzenie = self._dowod_wpisu(pole, tekst[:wpisane]) if wpisane else None
+                    if not pole or self._element_fokusu(okno) != cel:
+                        powod = "nie można potwierdzić pola z fokusem"
+                    elif wpisane != len(tresc) and not pole.get("wieleWierszy"):
+                        powod = "Enter przed końcem tekstu w polu jednowierszowym"
+                    elif not potwierdzenie or not potwierdzenie["exact"]:
+                        powod = "nie potwierdzono całej wpisanej wartości"
+                    else:
+                        powod = None
+                    if powod:
+                        opis = f"wstrzymano Enter: {powod}"
+                        return self._z_dowodem(self._po_dzialaniu(okno, opis, delivery), opis,
+                                                {"confirmed": False, "exact": False, "text": powod})
+                    przed_enterem = potwierdzenie
                 self._klawisz(okno, "Return", [])
                 if okno.dialog:
                     break
@@ -3146,8 +3160,9 @@ class Sterownik:
             wpisane += len(czesc)
         opis = f"wpisano {len(tekst)} znaków{' w miejsce starego hasła' if zastapione else ''}"
         wynik = self._po_dzialaniu(okno, opis, delivery)
-        pole = self._odczyt_pola(okno, cel) if tresc == tekst else przed_enterem
-        return self._z_dowodem(wynik, opis, self._dowod_wpisu(pole, tresc, dopisek=True) if tresc else None)
+        if tresc and tresc == tekst:
+            przed_enterem = self._dowod_wpisu(self._odczyt_pola(okno, cel), tresc, dopisek=True)
+        return self._z_dowodem(wynik, opis, przed_enterem)
 
     def press_key(self, args: dict, hotkey: bool = False) -> dict:
         okno = self._okno_z(args)

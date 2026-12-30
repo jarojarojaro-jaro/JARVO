@@ -1025,6 +1025,44 @@ def test_ten_sam_przedrostek_w_polu_liczby_i_telefonu(przegl, wejscie, nazwa, at
         k.zamknij()
 
 
+@pytest.mark.parametrize("etykieta,wpis,wynik,enter,przechodzi", [
+    ("Kwota", "250", "1 250", "\n", False), ("Amount", "250", "1\u00a0250", "", False),
+    ("Number", "00123", "123", "\r\n", False), ("Adres", "a.b@x.pl", "ab@x.pl", "\n", False),
+    ("Amount", "1250", "1 250,00 zł", "\n", True), ("Kod", "00950", "00-950", "\r", True),
+    ("Kwota", "250", "250", "\n", True), ("Amount", "250", "250", "\n800", False),
+    ("Adres", "abc", None, "\n", False),
+])
+def test_odczyt_przed_enterem_i_kolejnym_krokiem(przegl, wejscie, etykieta, wpis, wynik, enter, przechodzi):
+    st, _, _ = przegl
+    nr = otworz(st, "https://sklep.jarvo.test/dowod.html")
+    reakcja = f"p.value = {json.dumps(wynik)}" if wynik is not None else "document.getElementById('inne').focus()"
+    js(st, nr, f"""document.body.innerHTML = '<form><label>{etykieta}<input id=p></label><input id=inne>'
+        + '<button type=submit>OK</button></form><button id=dalej>Dalej</button>';
+        window.wyslane = []; window.klik = 0;
+        const p = document.getElementById('p');
+        p.oninput = () => {{ {reakcja} }};
+        p.form.onsubmit = e => {{ e.preventDefault(); wyslane.push(p.value); }};
+        document.getElementById('dalej').onclick = () => window.klik++; 1""")
+    k = Mcp(wejscie)
+    try:
+        w = k.narzedzie("run_steps", {"window_id": nr, "stop_on": "refusal", "steps": [
+            {"type_text": {"name": etykieta, "text": wpis + enter}}, {"click": {"name": "Dalej"}}]})
+        assert js(st, nr, "window.wyslane") == ([wynik] if przechodzi else [])
+        assert js(st, nr, "window.klik") == int(przechodzi)
+        sc = w["structuredContent"]
+        assert sc["executed"] == (2 if przechodzi else 1)
+        if enter.strip():
+            # Reguła formularza odmawia przed samym wpisem, a nie dopiero przed jego zatwierdzeniem.
+            assert w["isError"] and sc["rule"] == "enter_w_srodku" and sc["failed_step"] == 0
+            assert js(st, nr, "document.getElementById('p').value") == ""
+        else:
+            assert sc["steps"][0]["proof"]["confirmed"] is przechodzi
+            if not przechodzi and enter:
+                assert "wstrzymano Enter" in w["content"][0]["text"]
+    finally:
+        k.zamknij()
+
+
 def test_paczka_staje_gdy_strona_zmienila_wpisana_kwote(przegl, wejscie):
     """Pole kwoty zjada kropkę: „1250.00” staje się „125000”. Krok jest niepotwierdzony, choć strona się zmieniła, a „Dalej”
     nie idzie, także przy `stop_on: refusal`. Obcięty wpis i liczba doklejona do cyfr w polu tak samo."""
