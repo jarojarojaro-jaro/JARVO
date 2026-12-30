@@ -71,7 +71,8 @@ def test_pinned_version_and_checksums_are_complete():
 @pytest.mark.skipif(not os.environ.get("JARVO_TEST_GRAF_KODU"), reason="ustaw JARVO_TEST_GRAF_KODU (katalog z pobranym silnikiem)")
 def test_live_callers_of_known_function(monkeypatch):
     monkeypatch.setenv("JARVO_GRAF_KODU", os.environ["JARVO_TEST_GRAF_KODU"])
-    out = gk.trace(ROOT, "home-user-TARS.profiles.jarvo-wideo.scripts.wideo_lib.probe", "inbound", 1)
+    projekt = gk.ensure(ROOT, refresh=True)
+    out = gk.trace(ROOT, f"{projekt}.profiles.jarvo-wideo.scripts.wideo_lib.probe", "inbound", 1)
     assert "qa_wideo" in out and "kadry" in out
 
 

@@ -81,8 +81,7 @@ def test_inspo_mcp_odpowiada_na_json_rpc_z_konfiguracji_natywnej():
         pytest.skip("brak node albo inspo-mcp w NODE_PATH (narzędzia npm floty)")
     zrodlo = fl.load_yaml(fl.REPO_ROOT / "profiles" / "jarvo-web" / "config.yaml")
     cfg = {"mcp_servers": {"inspo": dict(zrodlo["mcp_servers"]["inspo"])}}
-    build.ustaw_mcp(cfg, build.Uklad(nazwa="natywny", system=build.system_tego_komputera(),
-                                     node_modules=nm.as_posix()))
+    build.ustaw_mcp(cfg, build.Uklad(system=build.system_tego_komputera(), node_modules=nm.as_posix()))
     inspo = cfg["mcp_servers"]["inspo"]
     assert inspo["command"] == "node" and inspo["env"]["NODE_USE_SYSTEM_CA"] == "1"
     env = {k: v for k, v in os.environ.items() if k in BEZPIECZNE or k.upper() in BEZPIECZNE_WINDOWS

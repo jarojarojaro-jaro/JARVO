@@ -278,7 +278,9 @@ def test_style_z_rejestru_silnika():
 @pytest.mark.skipif(not shutil.which("node"), reason="brak node")
 @pytest.mark.parametrize("testy", ["tests", ".claude/skills/malarz/tests"])
 def test_silnik_node(testy):
-    p = subprocess.run(["node", "--test", testy], cwd=SJ, capture_output=True, text=True, timeout=300)
+    pliki = sorted(p.relative_to(SJ).as_posix() for p in (SJ / testy).rglob("*.test.mjs"))
+    assert pliki, f"Brak prób w {testy}"
+    p = subprocess.run(["node", "--test", *pliki], cwd=SJ, capture_output=True, text=True, timeout=300)
     assert p.returncode == 0, p.stdout[-2000:] + p.stderr[-1000:]
 
 
