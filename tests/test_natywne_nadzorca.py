@@ -809,6 +809,75 @@ def test_limit_zatrzymania_osobno_dla_uslugi(u, tmp_path):
     assert 1.5 <= czas < 15
 
 
+@pytest.mark.parametrize("pisarz", ["kompilacja", "rutyny"])
+def test_stop_czeka_na_zapis_przed_oddaniem_instalacji(u, tmp_path, monkeypatch, pisarz):
+    from jarvo import wiedza_cli
+
+    gotowy, zwolnij, zapis = (tmp_path / x for x in ("gotowy", "zwolnij", "zapis"))
+    n = nowy(u, [], kanal=True, co_ile_kompilacja=0.02)
+    monkeypatch.setattr(wiedza_cli, "pora_kompilacji", lambda _u: pisarz == "kompilacja")
+    monkeypatch.setattr(wiedza_cli, "rutyny_czekaja", lambda _u: pisarz == "rutyny")
+    kod = """
+import sys, time
+from pathlib import Path
+gotowy, zwolnij, zapis = map(Path, sys.argv[1:])
+gotowy.touch()
+koniec = time.monotonic() + 20
+while not zwolnij.exists():
+    if time.monotonic() >= koniec: sys.exit(5)
+    time.sleep(0.01)
+zapis.write_text('ok')
+"""
+    monkeypatch.setattr(wiedza_cli, "polecenie_kompilacji", lambda _u, env, _a:
+                        ([PY, "-c", kod, str(gotowy), str(zwolnij), str(zapis)], dict(env), None))
+
+    def zapisz(_u, _env):
+        gotowy.touch()
+        czekaj(zwolnij.exists)
+        zapis.write_text("ok")
+
+    monkeypatch.setattr(wiedza_cli, "wlacz_po_mozgu", zapisz)
+    with dziala(n) as watek:
+        try:
+            czekaj(gotowy.exists)
+            klient = nadzorca.polacz(u)
+            klient.stop()
+            czekaj(lambda: n.stan()["nadzorca"]["stan"] != "dziala")
+            watek.join(0.3)
+            assert watek.is_alive() and not zapis.exists()
+            assert klient.status()["nadzorca"]["stan"] == "zatrzymuje"
+            drugi = nowy(u, [])
+            drugi.zatrzymaj()
+            with pytest.raises(nadzorca.NadzorcaJuzDziala):
+                drugi.uruchom()
+        finally:
+            zwolnij.touch()
+    assert zapis.read_text() == "ok" and n.stan()["nadzorca"]["stan"] == "zatrzymany"
+    assert n._kompilacja is None and not (n._rutyny and n._rutyny.is_alive())
+
+
+def test_stop_w_trakcie_sprawdzania_nie_uruchamia_nowej_pracy(u, tmp_path, monkeypatch):
+    from jarvo import wiedza_cli
+
+    n = nowy(u, [])
+    plik = tmp_path / "niechodz"
+    def start(_u, env, _a):
+        n.zatrzymaj()
+        return [PY, "-c", "import pathlib,sys; pathlib.Path(sys.argv[1]).touch()", str(plik)], dict(env), None
+
+    monkeypatch.setattr(wiedza_cli, "pora_kompilacji", lambda _u: True)
+    monkeypatch.setattr(wiedza_cli, "polecenie_kompilacji", start)
+    monkeypatch.setattr(wiedza_cli, "rutyny_czekaja", lambda _u: True)
+    monkeypatch.setattr(wiedza_cli, "wlacz_po_mozgu", lambda *_: plik.touch())
+    n._kompiluj_skarbiec()
+    n._wlacz_rutyny(time.monotonic())
+    if n._kompilacja:
+        n._kompilacja.wait(10)
+    if n._rutyny:
+        n._rutyny.join(10)
+    assert not plik.exists()
+
+
 def test_kompilacja_skarbca_jeden_przebieg_naraz_i_wynik_w_dzienniku(u, tmp_path, monkeypatch):
     """Szkice czekają (pora_kompilacji): nadzorca puszcza przebieg kompilacji osobnym procesem, drugiego nie puszcza,
     póki pierwszy trwa, a po końcu wpisuje wynik do dziennika. Bez pory nic nie startuje (11.11 szkice czekały na

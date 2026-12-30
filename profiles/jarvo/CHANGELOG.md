@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Zatrzymanie Jarva czeka na zakończenie zapisu skarbca i zmian rutyn przed przekazaniem instalacji kolejnej wersji.
+
 - Eksport rozmów obejmuje starsze odpowiedzi Operatora i Kernela, ostrzega o brakach lub osiągnięciu limitu i używa języka panelu.
 
 - Paczka misji zawiera tylko wyniki z bieżącej listy, bez wycofanych materiałów i prywatnych dodatków.

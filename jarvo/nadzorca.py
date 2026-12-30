@@ -1002,7 +1002,7 @@ class Klient:
     def stop(self, czekaj: float = 0.0, powod: str = "") -> dict:
         """Zatrzymuje nadzorcę i usługi i zapisuje znacznik trwałego zatrzymania (odpowiedź: "trwale"), więc
         autostart nie podniesie floty, aż ktoś go zdejmie (zdejmij_zatrzymanie). Z `czekaj` czeka, aż proces
-        nadzorcy się skończy (całe zatrzymanie trwa najdłużej CZAS_ZATRZYMANIA)."""
+        nadzorcy się skończy. Przekroczenie czasu oczekiwania nie potwierdza zakończenia zapisów."""
         odp = self._zapytaj({"polecenie": "stop", "powod": powod or "stop z kanału"})
         if czekaj > 0:
             koniec = time.monotonic() + czekaj
@@ -1579,6 +1579,7 @@ class Nadzorca:
                 self._sprzatnij_awaryjnie()
             except Exception as e:            # kanał i stan mimo to zamykamy; blokadę zwalnia uruchom()
                 self._log(f"nadzorca: sprzątanie nie wyszło: {type(e).__name__}: {str(e)[:200]}")
+            self._dokoncz_zapisy()
             if self._kanal is not None:
                 self._kanal.zamknij()
             self._zapisz_stan(koniec=True)
@@ -1690,6 +1691,8 @@ class Nadzorca:
         if not wiedza_cli.pora_kompilacji(self.u):
             return
         argv, env, cwd = wiedza_cli.polecenie_kompilacji(self.u, self.env, [])
+        if self._stop.is_set():
+            return
         self._kompilacja = subprocess.Popen(argv, env=env, cwd=str(cwd) if cwd else None, stdin=subprocess.DEVNULL,
                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -1702,6 +1705,8 @@ class Nadzorca:
         from . import wiedza_cli
         w = self._rutyny
         if (w is not None and w.is_alive()) or teraz < self._rutyny_nie_przed or not wiedza_cli.rutyny_czekaja(self.u):
+            return
+        if self._stop.is_set():
             return
         self._rutyny_nie_przed = teraz + self.co_ile_rutyny
         self._rutyny = threading.Thread(target=self._rutyny_po_mozgu, name="jarvo-rutyny", daemon=True)
@@ -2012,6 +2017,25 @@ class Nadzorca:
         self._koniec_calosci = max((s.termin for s in self._stany.values() if s.stan == "zatrzymywanie"),
                                    default=time.monotonic()) + 10
         self._brudny = True
+
+    def _dokoncz_zapisy(self) -> None:
+        """Kompilacja i zmiana rutyn działają poza usługami. Do ich końca kanał i blokada jednej kopii
+        muszą zostać otwarte: instalator może przekroczyć swój czas oczekiwania, ale nie może ruszyć dalej."""
+        proces, watek = self._kompilacja, self._rutyny
+        if proces is None and watek is None:
+            return
+        self._stop.set()
+        self._calosc = True
+        self._zapisz_stan()
+        if proces is not None:
+            if proces.poll() is None:
+                self._log(f"nadzorca: czekam na koniec zapisu skarbca (pid {proces.pid})")
+            kod = proces.wait()
+            self._kompilacja = None
+            self._log(f"nadzorca: zakończono kompilację skarbca (kod {kod})")
+        if watek is not None and watek.is_alive():
+            self._log("nadzorca: czekam na zakończenie zmiany rutyn")
+            watek.join()
 
     def _sprzatnij_awaryjnie(self) -> None:
         """Po błędzie albo przekroczeniu czasu: nic, co uruchomiliśmy, nie zostaje bez nadzoru."""
