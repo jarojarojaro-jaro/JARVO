@@ -1914,6 +1914,30 @@ def test_etykieta_nadawcy_w_kanale_wlasciciela(tekst, etykieta):
     assert nowe == ([] if etykieta == "AUTOMAT" else [tekst])
 
 
+@pytest.mark.parametrize('polecenie, moje', [
+    ('/model', 'Ustalam: na pytania z tablicy odpowiadam rano.'),
+    ('/status', 'I decide: I answer board questions in the morning.'),
+])
+def test_budzenie_z_tablicy_i_komenda_nie_sa_slowami_wlasciciela(srodowisko, polecenie, moje):
+    from conftest import load_script
+    budzenia = load_script('hq/plugin/budzenia.py', 'jarvo_wiedza_budzenia')
+    _, _, sk, p = srodowisko
+    obce = budzenia.formatuj_budzenie('t_123abcde', [{'kind': 'completed', 'payload': {'summary': moje}}],
+                                      title='Raport / Report', assignee='jarvo-web')
+    techniczne = [obce, polecenie + ' ' + moje]
+    for i, tekst in enumerate(techniczne):
+        p.on_turn_start(i, tekst)
+        wynik = json.loads(p.handle_tool_call('wiedza_orzeczenie', {'tresc': moje, 'cytat': moje}))
+        assert 'error' in wynik
+        p.sync_turn(tekst, 'OK')
+    assert not list(pl._tematy().sciezki(sk, ''))
+    assert p._sesje_po_ciszy(time.time() + pl.CISZA_S + 60) == []
+    prawdziwe = 'Status [kanban] Task t_123abcde: ' + moje
+    (czesc,), _, nowe = pl._zapis_rozmowy([{'role': 'user', 'content': t} for t in [*techniczne, prawdziwe]], 'jarvo')
+    assert nowe == [prawdziwe]
+    assert [t for autor, t in czesc['wiadomosci'] if autor == 'WŁAŚCICIEL'] == [prawdziwe]
+
+
 def test_komunikaty_automatu_nie_uruchamiaja_wyciagu(srodowisko, monkeypatch):
     """Same komunikaty programów (kontrola stanu, ping, strażnik), także długie, nie uruchamiają wyciągu ani po ciszy,
     ani na koniec sesji. Próg liczy wiadomości właściciela i operatora, a zapis niesie wszystkie z etykietami; zasada

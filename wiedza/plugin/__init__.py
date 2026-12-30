@@ -687,7 +687,8 @@ def _czas_tury(m: dict, *, dokladnie=False) -> str:
 # właściciela” cytowało takie wiadomości. Wielkość liter bez znaczenia, białe znaki na początku pominięte; automaty
 # idą pierwsze („[Automat Operatora…” to automat), a wiadomość bez znacznika, także „[jaro] …”, to właściciel.
 NADAWCY_KANALU = (
-    ("AUTOMAT", re.compile(r"\s*(?:\[(?:automat|kontrola|ping|strażnik|system|aktualizacje|zlecenie od|panel:|karta|task|brief|cron|reminder)|kontrola stanu|work kanban task|/[\w-]+(?:\s|$))", re.I)),
+    ("AUTOMAT", re.compile(r"\s*(?:\[(?:automat|kontrola|ping|strażnik|system|aktualizacje|zlecenie od|panel:|karta|task|brief|cron|reminder)|"
+                               r"\[kanban\]\s+task\b|kontrola stanu|work kanban task|/[\w-]+(?:\s|$))", re.I)),
     ("OPERATOR", re.compile(r"\s*(?:operator[: ]|[\[(]operator|od operatora|zlecenie od |polecenie właściciela \()", re.I)),
 )
 
