@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Przy zwężeniu terminala pasek pobierania w instalatorze nie zasłania już nazwy bieżącego kroku.
+- Użycie pokazuje ostatni odczyt z paska podczas sprawdzania limitów u dostawcy i usuwa go po zmianie konta.
 - W Aktualizacjach krótkie pytania zachowują strefę czasową terminu z raportu, a rezygnacja ze sprawy po nazwie nie zamyka sąsiednich pytań.
 - Po odebraniu meldunku w trakcie pracy historia Operatora i Kernela zachowuje powiązanie odpowiedzi z pierwotnym zleceniem.
 - Gdy panel nowej wersji nie startuje, Jarvo szybciej wraca do poprzedniej wersji, nadal sprawdzając cztery nieudane starty.

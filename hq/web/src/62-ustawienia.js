@@ -501,7 +501,8 @@ function wierszeUzycia(d) {
 }
 
 function SekcjaUzycie() {
-  const [d, setD] = useState(null);
+  const limity = Zasoby.wez("limityUzycia");
+  const [d, setD] = useState(() => limity?.ostatnie() || null);
   const [trwa, setTrwa] = useState(true);
   const zywy = useRef(true), pytanie = useRef(0);
   const wczytaj = async (swieze, cicho) => {
@@ -509,16 +510,25 @@ function SekcjaUzycie() {
     if (!cicho) setTrwa(true);
     let r = null;
     try { r = await api.limity(swieze && 2); } catch (_) { /* zostaje poprzedni stan */ }
-    if (!zywy.current || ten !== pytanie.current) return;
+    if (!zywy.current || ten !== pytanie.current) return false;
     setD((x) => r || x || { blad: true });
     if (r) Zasoby.wez("limityOdczytane")?.(r);
     setTrwa(false);
+    return true;
   };
   useEffect(() => {
     zywy.current = true;
-    wczytaj(false).then(() => zywy.current && wczytaj(true));
+    const odlacz = limity?.obserwuj((wynik, inneKonto) => {
+      if (inneKonto) {
+        pytanie.current++;
+        setTrwa(false);
+      }
+      if (inneKonto || wynik) setD(wynik);
+    });
+    if (d) wczytaj(true);
+    else wczytaj(false).then((aktualne) => { if (aktualne && zywy.current) wczytaj(true); });
     const t = setInterval(() => { if (!document.hidden) wczytaj(false, true); }, 60 * 1000);
-    return () => { zywy.current = false; clearInterval(t); };
+    return () => { zywy.current = false; odlacz?.(); clearInterval(t); };
   }, []);
   const wiersze = wierszeUzycia(d);
   return html`<${Naglowek} id="uzycie"/>

@@ -44,6 +44,7 @@ function Widok() {
   window.pokaz = setW; window.koordynuj = setKoord;
   const [ust, setUst] = useState(false);
   window.ustawienia = setUst;
+  window.zmienKonto = limityPoZapisie;
   return html`<div class="jarvo-app" style=${{ height: "100vh", display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
     <${Kompozytor} key=${w || "start"} watek=${w || null} start=${!w} staly=${!!w} koordynator=${koord}/>${ust && html`<${SekcjaUzycie}/>`}<${Toasty}/></div>`;
 }
@@ -495,22 +496,55 @@ def test_ten_sam_model_u_dwoch_dostawcow_wycofany_u_jednego(s):
         assert "is-uwaga" not in pigulka.get_attribute("class")
 
 
-def test_uzycie_w_ustawieniach_i_pasek_pokazuja_ten_sam_odczyt(s):
-    """307/1: odczyt z Ustawień jest od razu w pasku, a wyjście przed końcem pierwszego nie pyta drugi raz."""
-    with _strona(s, s.op) as page:
-        limit = page.locator(".j-pig-l")
-        limit.get_by_text("97% · 60%").wait_for()
+@pytest.mark.parametrize("jezyk,szerokosc", [("pl", 390), ("en", 1366)])
+def test_uzycie_w_ustawieniach_i_pasek_pokazuja_ten_sam_odczyt(s, jezyk, szerokosc):
+    """Pasek i Użycie nie czekają na siebie, odświeżenie nie przesłania ostatniej próbki."""
+    with _strona(s, s.op, jezyk=jezyk, szerokosc=szerokosc) as page:
+        def pasek(etykieta, szerokosci):
+            # Na telefonie widoczne są dwa paski, napis z liczbami tylko na komputerze.
+            limit = page.locator(".j-pig-l", has_text=etykieta)
+            limit.locator(".j-lim").wait_for()
+            assert limit.locator(".j-lim i b").evaluate_all("bs => bs.map(b => b.style.width)") == szerokosci
+            if szerokosc > 640:
+                limit.get_by_text(etykieta).wait_for()
+
+        pasek("97% · 60%", ["97%", "60%"])
         s.zuzycie(("5h", 0, 18000), ("7d", 5, 90000))
         page.evaluate("ustawienia(true)")
-        page.locator(".j-uz-k").first.wait_for()
-        limit.get_by_text("0% · 5%").wait_for()
+        konto = page.locator(".j-uz-k")
+        pasek("0% · 5%", ["0%", "5%"])
+        konto.get_by_text("5%", exact=True).first.wait_for()
         page.evaluate("ustawienia(false)")
+        konto.first.wait_for(state="detached")
         pytania = []
-
         page.route("**/limity**", pytania.append)
         page.evaluate("ustawienia(true)")
         _do(page, lambda: pytania)
+        konto.get_by_text("5%", exact=True).first.wait_for(timeout=1500)
+        assert "swieze=2" in pytania[0].request.url
         page.evaluate("ustawienia(false)")
+        konto.first.wait_for(state="detached")
         pytania[0].continue_()
         page.wait_for_timeout(1000)
-        assert len(pytania) == 1 and "swieze" not in pytania[0].request.url
+        assert len(pytania) == 1
+
+
+def test_zmiana_konta_przerywa_wyswietlanie_starego_odczytu_w_uzyciu(s):
+    with _strona(s, s.op) as page:
+        page.locator(".j-pig-l").get_by_text("97% · 60%").wait_for()
+        pytania = []
+        page.route("**/limity**", pytania.append)
+        page.evaluate("ustawienia(true)")
+        _do(page, lambda: pytania)
+        poprzednie = pytania[0].fetch().json()
+        konto = page.locator(".j-uz-k")
+        konto.get_by_text("97%", exact=True).first.wait_for()
+        page.evaluate("zmienKonto(null)")
+        konto.first.wait_for(state="detached")
+        page.evaluate("zmienKonto({konta: [{nazwa: 'Coral', okna: [{id: '5h', procent: 31}]}]})")
+        konto.get_by_text("31%", exact=True).wait_for()
+        with page.expect_event("requestfinished", predicate=lambda r: "/limity" in r.url):
+            pytania[0].fulfill(json=poprzednie)
+        page.evaluate("() => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))")
+        assert konto.count() == 1 and "Coral" in konto.inner_text() and "31%" in konto.inner_text()
+        assert "97%" not in page.locator("main").inner_text()

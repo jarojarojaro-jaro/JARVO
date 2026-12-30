@@ -847,4 +847,18 @@ function limityPoZapisie(wynik) {
   limityInnegoKonta(wynik);
   OPCJE.clear();
 }
-Zasoby.daj({ Stopka, ModelStartu, opcjeWatku, limityPoZapisie, limityOdczytane });
+// Ostatnia próbka paska tylko z tej karty przeglądarki. Zmiana konta unieważnia też trwające odczyty Użycia.
+const limityUzycia = {
+  ostatnie: () => Date.now() - LIMITY.t < LIMITY_PO_POWROCIE_MS ? LIMITY.d : null,
+  obserwuj(pokaz) {
+    let konto = LIMITY.zmiana;
+    const odczyt = () => {
+      const inne = konto !== LIMITY.zmiana;
+      konto = LIMITY.zmiana;
+      pokaz(LIMITY.d, inne);
+    };
+    LIMITY.sluchacze.add(odczyt);
+    return () => LIMITY.sluchacze.delete(odczyt);
+  },
+};
+Zasoby.daj({ Stopka, ModelStartu, opcjeWatku, limityPoZapisie, limityOdczytane, limityUzycia });
