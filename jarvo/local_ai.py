@@ -247,7 +247,8 @@ def _zapisz_i_ustaw(u: Uklad, d: dict, co: str, lista: dict[str, dict] | None = 
                     domyslny: bool = False) -> int:
     from . import telefon
     w = _zapisz(u, d, lista, domyslny=domyslny)
-    zmienione, wszystkie = len(w["profile"]), len(w["agenci"])
+    # Profil lekki ma osobną konfigurację, ale nie jest kolejnym agentem floty.
+    zmienione, wszystkie = len(w["profile"]), len(w["agenci"]) + 1
     print(_w_jezyku(f"{co}: zmienione profile {zmienione} z {wszystkie}.",
                     f"{co}: {zmienione} of {wszystkie} profiles changed."))
     return telefon.restart_gdy_wolno(u, co, jezyk=angielski.jezyk()) if w["profile"] else 0
@@ -267,7 +268,7 @@ def polecenie_on(u: Uklad, a, _reszta, _ot) -> int:
                          " (the server is not responding now: models will appear once it is up)")
     elif brak:
         opis = f" ({_w_jezyku(*BRAK[brak])})"
-    print(_w_jezyku(f"Local AI: {len(lista)} modeli pod {adres}", f"Local AI: {len(lista)} models at {adres}") + opis)
+    print(_w_jezyku(f"Local AI: {adres}, liczba modeli: {len(lista)}", f"Local AI: {adres}, model count: {len(lista)}") + opis)
     d, zmien_model = _nowe_ustawienie(u, adres, a.nazwa or "", lista, bool(klucz))
     return _zapisz_i_ustaw(u, d, _w_jezyku("Local AI w wyborze modelu", "Local AI in the model list"), lista,
                            domyslny=zmien_model)

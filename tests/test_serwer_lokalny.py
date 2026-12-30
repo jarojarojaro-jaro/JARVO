@@ -198,6 +198,8 @@ def test_polecenia_local_ai_w_jezyku_systemu_z_prawdziwa_praca_agentow(u, monkey
         return (w.out + w.err).splitlines()
 
     pl, en = wyjscie("pl_PL.UTF-8"), wyjscie("en_US.UTF-8")
+    assert any("zmienione profile 2 z 2" in w for w in pl), pl
+    assert any("2 of 2 profiles changed" in w for w in en), en
     assert len(pl) == len(en) and all(a != b for a, b in zip(pl, en))
     assert not [w for w in en if POLSKIE.search(w)]
     assert any("(Jarvo: rozmowa, Web: karta „Report”, Ads: tura (telegram) +1)" in w for w in pl), pl
