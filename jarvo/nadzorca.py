@@ -1080,6 +1080,38 @@ def stan_z_pliku(u: Uklad) -> dict:
     return dane
 
 
+def potwierdzony_koniec_bramy(u: Uklad) -> float:
+    """Granica starych tur po `down`. Sam znacznik zatrzymania albo brak PID nie wystarcza."""
+    if not zatrzymany(u):
+        return 0.0
+    try:
+        stan = stan_z_pliku(u)
+        n = stan.get('nadzorca')
+        uslugi = stan.get('uslugi')
+        if (not isinstance(n, dict) or n.get('stan') != 'zatrzymany' or n.get('korzen') != str(u.root)
+                or not isinstance(uslugi, dict) or not stan.get('zatrzymanie')):
+            return 0.0
+        for nazwa in ('brama', 'panel'):
+            wpis = uslugi.get(nazwa)
+            if not isinstance(wpis, dict) or wpis.get('stan') != 'zatrzymana' or wpis.get('pid', -1) is not None:
+                return 0.0
+        with (u.dane / 'gateway_state.json').open('rb') as f:
+            koniec = os.fstat(f.fileno()).st_mtime
+            brama = json.load(f)
+        if (not isinstance(brama, dict) or brama.get('gateway_state') != 'stopped' or type(brama.get('active_agents')) is not int
+                or brama['active_agents'] != 0
+                or type(brama.get('pid')) is not int or brama['pid'] <= 0 or _odcisk(brama['pid'])
+                or koniec > (u.stan / 'nadzorca.json').stat().st_mtime or koniec > time.time()):
+            return 0.0
+        # Po odczycie powtórz sprawdzenie startu: inny nadzorca mógł już przejąć instalację.
+        if (zapytaj_brame(u.dane) is not None or _zajety(u) or not zatrzymany(u)
+                or (u.dane / 'gateway.pid').exists()):
+            return 0.0
+        return koniec
+    except (OSError, ValueError):
+        return 0.0
+
+
 # --- brama i panel Hermesa ----------------------------------------------------------------------------------------
 
 def potok_bramy(dane: Path) -> str:

@@ -451,7 +451,7 @@ TEKSTY: tuple[tuple[str, str], ...] = (
     ("Jest zmiana do instalacji: {}. Aktualizacja: jarvo update", "There is something to install: {0}. Run: jarvo update"),
     ("Na tablicy pracuje agent ({} kart): {}",
      "Agents are working ({0} tasks) and the restart would interrupt them. Update when they finish: jarvo update "
-     "--po-kartach; right now anyway: jarvo update --mimo-kart."),
+     "--po-kartach; jarvo update --mimo-kart can interrupt the listed tasks but still waits for gateway replies."),
     ("Czekam na koniec {} kart {}", "Waiting for {0} tasks to finish"),
     ("W trakcie pobierania ruszyło {} kart: czekam na ich koniec", "{0} tasks started during the download: waiting for them"),
     ("w toku: {}", "in progress: {0}"), ("opcje instalacji: {}", "installation options: {0}"), ("domyślne", "default"),

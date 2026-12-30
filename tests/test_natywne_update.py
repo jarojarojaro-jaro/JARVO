@@ -892,6 +892,54 @@ def test_nieczytelny_stan_pracy_blokuje_instalator_nawet_przy_wymuszeniu(tmp_pat
         assert "Nie można sprawdzić" in aktualizacja.stan_panelu(u)["error"]
 
 
+def test_zakonczona_brama_pomija_tylko_dawne_tury_i_delegacje(tmp_path):
+    import sqlite3
+    from jarvo import nadzorca
+    u, _ = _instalacja(tmp_path)
+    stan = u.dane / 'jarvo/state'
+    stan.mkdir(parents=True, exist_ok=True)
+    delegacja = u.dane / 'profiles/jarvo/cache/delegation/live/dawna/manifest.json'
+    delegacja.parent.mkdir(parents=True)
+    delegacja.write_text(json.dumps({'tasks': [{'status': 'running'}]}), encoding='utf-8')
+    dawniej = time.time() - 600
+    os.utime(delegacja, (dawniej, dawniej))
+    with sqlite3.connect(stan / 'rozmowy.db') as c:
+        c.execute('CREATE TABLE przebiegi(id,agent,zaplecze,stan,utworzony_at,ostatnie_zdarzenie_at)')
+        c.executemany("INSERT INTO przebiegi VALUES (?, 'jarvo', 'hermes', ?, ?, NULL)",
+                      [('stara', 'pracuje', dawniej), ('oczekuje', 'kolejka', dawniej)])
+    c.close()
+    with sqlite3.connect(u.dane / 'kanban.db') as c:
+        c.execute('CREATE TABLE tasks(id,assignee,title,status)')
+        c.execute("INSERT INTO tasks VALUES ('karta','jarvo','Nie przerywaj','running')")
+    c.close()
+    nadzorca.oznacz_zatrzymanie(u)
+    assert {k.split()[0] for k in aktualizacja.karty_w_toku(u)} == {'stara', 'oczekuje', 'karta', 'dawna'}
+    plik = stan / 'praca.json'
+    plik.write_text(json.dumps({'opis': ['Jarvo: praca'], 'at': dawniej}), encoding='utf-8')
+    os.utime(plik, (dawniej, dawniej))
+    with pytest.raises(aktualizacja.BladAktualizacji, match='praca.json'):
+        aktualizacja.karty_w_toku(u)
+    proces = subprocess.run([sys.executable, '-c', 'import os;print(os.getpid())'], check=True, capture_output=True)
+    koniec = time.time() - 10
+    brama = u.dane / 'gateway_state.json'
+    brama.write_text(json.dumps({'gateway_state':'stopped', 'active_agents':0, 'pid': int(proces.stdout)}), encoding='utf-8')
+    os.utime(brama, (koniec, koniec))
+    wpis = {'stan':'zatrzymana', 'pid':None}
+    (u.stan / 'nadzorca.json').write_text(json.dumps({'nadzorca': {'stan':'zatrzymany', 'korzen':str(u.root)},
+                                                       'uslugi': {'brama':wpis,'panel':wpis}}), encoding='utf-8')
+    assert {k.split()[0] for k in aktualizacja.karty_w_toku(u)} == {'karta', 'oczekuje'}
+    with sqlite3.connect(stan / 'rozmowy.db') as c:
+        c.execute("INSERT INTO przebiegi VALUES ('nowa','jarvo','hermes','pracuje',?,NULL)", (time.time(),))
+    c.close()
+    assert {k.split()[0] for k in aktualizacja.karty_w_toku(u)} == {'karta', 'oczekuje', 'nowa'}
+    with przenosne.Zamek(u.stan / 'nadzorca.lock', czekaj=False):
+        with pytest.raises(aktualizacja.BladAktualizacji, match='praca.json'):
+            aktualizacja.karty_w_toku(u)
+    nadzorca.zdejmij_zatrzymanie(u)
+    with pytest.raises(aktualizacja.BladAktualizacji, match='praca.json'):
+        aktualizacja.karty_w_toku(u)
+
+
 def test_tura_rozmowy_w_panelu_to_praca_w_toku(tmp_path):
     """24.11: wgranie po kartach zrestartowało bramę w trakcie tury Jarva z odpowiedzią dla właściciela („Operation
     interrupted”). Cisza w trwającej turze nie oznacza zakończenia. Sesja omp ma własną usługę."""
@@ -2612,6 +2660,35 @@ def test_ctrl_c_w_instalatorze_zostawia_stara_wersje_i_serwis(tmp_path):
     assert kod == 0 and raport["wynik"] == "zaktualizowano", log
 
 
+@pytest.mark.parametrize('gdzie', ['instalator', 'serwis', 'zapis'])
+def test_przerwanie_powrotu_nie_powtarza_instalacji(tmp_path, monkeypatch, gdzie):
+    u, stara = _instalacja(tmp_path)
+    inst = Instalator(u, kody=(1, 0), przelacz=(True, True))
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / 'zrodlo', SHA_NOWA))},
+             moduly={'nadzorca': Nadzorca(), 'autostart': Autostart()})
+    def strumien(argv, **kw):
+        kod = inst(argv, **kw)
+        if len(inst.wywolania) == 2 and gdzie == 'instalator':
+            raise KeyboardInterrupt
+        return kod
+    def przerwij(*a, **kw):
+        raise KeyboardInterrupt
+    if gdzie == 'serwis':
+        monkeypatch.setattr(aktualizacja._Aktualizacja, '_wznow_serwis', przerwij)
+    if gdzie == 'zapis':
+        zapisz = aktualizacja._Aktualizacja._zapisz_wynik
+        def zatrzymaj(self, wynik, *args, **kw):
+            if wynik == 'wycofano':
+                raise KeyboardInterrupt
+            return zapisz(self, wynik, *args, **kw)
+        monkeypatch.setattr(aktualizacja._Aktualizacja, '_zapisz_wynik', zatrzymaj)
+    with pytest.raises(KeyboardInterrupt):
+        _aktualizuj(u, ot, _zaplecze(strumien=strumien, przechwyc=Doctor()))
+    assert inst.aplikacje() == [SHA_NOWA[:12], SHA_STARA[:12]]
+    assert srodowisko.biezace(u)['app'] == str(stara)
+    zapis = aktualizacja.stan(u)
+    assert zapis['wynik'] == 'przerwano' and zapis['wersja'] == SHA_STARA[:12]
+    assert aktualizacja.stan_panelu(u)['state'] == 'failed'
 def test_przerwanie_sprzatania_nie_cofa_udanej_diagnozy(tmp_path, monkeypatch):
     u, _ = _instalacja(tmp_path)
     ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},

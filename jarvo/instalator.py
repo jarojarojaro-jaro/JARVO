@@ -953,7 +953,7 @@ def usluga_nadzorcy(stan: dict | None, nazwa: str) -> dict:
     return us if isinstance(us, dict) else {}
 
 
-def tury_panelu(u: Uklad) -> list[str]:
+def tury_panelu(u: Uklad, *, koniec_bramy: float = 0.0) -> list[str]:
     """Praca zależna od bramy. Panel odświeża praca.json co minutę i skraca długie listy."""
     plik = u.dane / "jarvo" / "state" / "praca.json"
     try:
@@ -972,6 +972,8 @@ def tury_panelu(u: Uklad) -> list[str]:
     # Sesje omp żyją poza bramą. Za ostatnim widocznym wpisem może jednak pracować Hermes.
     trwa = [x for x in opis if not x.startswith("s:")]
     if not trwa and aktywne == len(opis):
+        return []
+    if koniec_bramy > at and koniec_bramy > plik.stat().st_mtime:
         return []
     if time.time() - at >= 120:
         # Sam wiek pliku nie dowodzi końca tury. Stary wpis można pominąć po zmianie bramy.

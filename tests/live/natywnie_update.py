@@ -27,6 +27,7 @@ a nową wersję test podkłada, zmieniając jego treść. Na końcu serwis wraca
          obserwator panelu po 30 s bez pracy, pomocnik ją zabiera → „done”,
       8. sprzątanie: znowu ta sama wersja usuwa stare wersje kodu, z których nic nie korzysta (zostaje bieżąca
          i stała ścieżka `<program>/app/current`, która na nią wskazuje).
+      9. po zatrzymaniu usługi aktualizacja tej samej wersji nie usuwa Hermesa ani nie uruchamia usługi.
   odinstalowanie [--korzen R] [--migawka-przed PLIK]
       `jarvo uninstall --all --yes --json`, czekanie na proces sprzątający (Windows), potem migawka: korzeń, logi
       i cache usunięte, PATH użytkownika, blok w pliku startowym, polecenie jarvo, autostart i procesy bez śladów
@@ -123,12 +124,10 @@ def kopia_kodu(app: Path, cel: Path, sha: str, *, zepsuj_nadzorce: bool = False)
 
 
 def wolanie(inst: e2e.Instalacja) -> list[str]:
-    """Jak uruchomić polecenie jarvo tej instalacji. Zwykle jej polecenie (jarvo.cmd, ~/.local/bin/jarvo). Windows,
-    kod spoza `<program>/app` (instalacja z kopii repo): aktualizacja przepisze jarvo.cmd na ścieżkę innej długości,
-    a cmd.exe czyta plik wsadowy dalej od starego miejsca, więc wtedy wprost Pythonem Jarva."""
-    app = inst.app
-    if inst.jarvo is not None and (not WINDOWS or odinstalowanie.w_katalogu(str(app), inst.u.program / "app")):
+    """Sprawdzamy polecenie właściciela także przy zmianie długości ścieżki w jarvo.cmd."""
+    if inst.jarvo is not None:
         return [str(inst.jarvo)]
+    app = inst.app
     return [str(instalator.python_jarva(inst.u)), "-I", "-X", "utf8", str(app / "jarvo" / "start.py"),
             *instalator.argumenty_korzenia(inst.u)]
 
@@ -498,12 +497,39 @@ def polecenie_aktualizacja(a) -> int:
                       f"{sp.get('zwolnione_mb')} MB; w użyciu: {sp.get('w_uzyciu')}"
                       + (f"; wstrzymane przez: {sp.get('wstrzymane')}" if sp.get("wstrzymane") else ""),
                       czas_s=round(w.sekundy, 1))
+        if krok("po-wylaczeniu"):
+            _po_wylaczeniu(inst, rap, art, zrodla, szczegoly, budzet, serwis_przed)
     finally:
         szczegoly["czas_s"] = round(time.monotonic() - budzet.t0, 1)
         e2e.zapisz_json(art / "raport-update.json", szczegoly)
         if not a.zostaw_zrodla:
             odinstalowanie.usun_drzewo(zrodla)
     return 1 if rap.bledy else 0
+
+
+def _po_wylaczeniu(inst, rap, art, zrodla, szczegoly, budzet, serwis_przed):
+    """Po zamknięciu procesów ich otwarte pliki nie chronią środowiska przed sprzątaniem."""
+    zrodlo = kopia_kodu(inst.app, zrodla / 'po-wylaczeniu', aktualizacja.wersja_kodu(inst.app) or sha_testowy('biezaca'))
+    hermes = inst.checkout
+    dane = szczegoly['kroki']['po-wylaczeniu'] = {}
+    try:
+        if serwis_przed:
+            w = jarvo(inst, 'down', czas=budzet.czas(300))
+            zapisz_log(art, 'po-wylaczeniu-down', w)
+            dane['down'] = w.kod
+        s = status(inst)
+        if dane.get('down', 0) == 0 and (s.get('serwis') or {}).get('dziala') is False:
+            w, r = update_json(inst, fake=zrodlo, art=art, nazwa='po-wylaczeniu', czas=budzet.czas(900))
+            dane.update(kod=w.kod, wynik=r.get('wynik'), zatrzymany=(status(inst).get('serwis') or {}).get('dziala') is False)
+            dane['hermes'] = bool(hermes and hermes == inst.checkout and inst.hermes('--version').kod == 0)
+    finally:
+        if serwis_przed:
+            w = jarvo(inst, 'up', czas=600)
+            zapisz_log(art, 'po-wylaczeniu-up', w)
+            dane['wznowiony'] = w.kod == 0 and bool(czekaj(lambda: dziala(status(inst)), CZAS_SERWISU, 5))
+    rap.punkt('update-po-wylaczeniu', 'Aktualizacja po jarvo down zachowuje działające polecenie Hermesa i stan usługi',
+              dane.get('kod') == 0 and dane.get('wynik') == 'aktualne' and dane['hermes'] and dane['zatrzymany']
+              and (not serwis_przed or dane['wznowiony']), str(dane))
 
 
 def czekaj_na_stare_wersje(u, obecna: Path, czas: float = 180) -> None:

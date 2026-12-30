@@ -1010,13 +1010,18 @@ def karty_w_toku(u: Uklad) -> list[str]:
         tablice = sprzatanie_kart.sciezki_tablic(u.dane)
     except OSError as e:
         raise BladAktualizacji(f"Nie można sprawdzić pracy agentów: {e}.") from e
+    start = _start_bramy(u)
+    koniec = 0.0
+    if not start:
+        from . import nadzorca
+        koniec = nadzorca.potwierdzony_koniec_bramy(u)
     pytanie = "SELECT id, assignee, title FROM tasks WHERE status = 'running' ORDER BY id"
     for db, zapytanie, arg in (
             *((b, pytanie, ()) for b in tablice),
             (u.dane / "jarvo" / "state" / "rozmowy.db",
              f"SELECT id, agent, 'tura rozmowy w panelu' FROM przebiegi WHERE zaplecze = 'hermes' AND stan IN "
              f"({','.join('?' * len(PRZEBIEGI_W_TOKU))}) AND (stan IN ('kolejka','czeka_na_ture','dopisany') "
-             "OR COALESCE(ostatnie_zdarzenie_at, utworzony_at) >= ?) ORDER BY id", (*PRZEBIEGI_W_TOKU, _start_bramy(u)))):
+             "OR COALESCE(ostatnie_zdarzenie_at, utworzony_at) >= ?) ORDER BY id", (*PRZEBIEGI_W_TOKU, start or koniec))):
         try:
             db.stat()
         except FileNotFoundError:
@@ -1037,10 +1042,10 @@ def karty_w_toku(u: Uklad) -> list[str]:
         except sqlite3.Error as e:
             raise BladAktualizacji(f"Nie można sprawdzić pracy agentów: {db.name} ({e}).") from e
     try:
-        tury = instalator.tury_panelu(u)
+        tury = instalator.tury_panelu(u, koniec_bramy=koniec)
     except (OSError, ValueError) as e:
         raise BladAktualizacji("Nie można sprawdzić pracy agentów: praca.json.") from e
-    return wynik + podagenci_w_toku(u) + [f"praca {x}" for x in tury]
+    return wynik + podagenci_w_toku(u, start or koniec) + [f"praca {x}" for x in tury]
 
 
 def _klucz_pracy(wpis: str) -> str:
@@ -1052,17 +1057,16 @@ def _klucz_pracy(wpis: str) -> str:
 KONIEC_PODAGENTA = re.compile(r"^\S+ final\s*\|\s*(?:end )?status=\w+", re.M)
 
 
-def podagenci_w_toku(u: Uklad) -> list[str]:
+def podagenci_w_toku(u: Uklad, granica: float) -> list[str]:
     """Delegacje Hermesa (`<dane>/profiles/<agent>/cache/delegation/live/<id>`) z zadaniem bez końca w manifeście
     i w dzienniku, zapisane po starcie bramy. Sam brak zdarzeń nie jest dowodem zakończenia."""
-    start_bramy = _start_bramy(u)
     wynik = []
     for manifest in sorted(u.dane.glob("profiles/*/cache/delegation/live/*/manifest.json")):
         for proba in (1, 2):                  # druga próba: manifest akurat zapisywany przez Hermesa
             try:
                 ostatni = max([manifest.stat().st_mtime]
                               + [p.stat().st_mtime for p in manifest.parent.glob("task-*.log")])
-                if ostatni < start_bramy:
+                if ostatni < granica:
                     zadania = None
                     break
                 zadania = json.loads(manifest.read_text(encoding="utf-8"))["tasks"]
@@ -1137,6 +1141,8 @@ class _Aktualizacja:
         self.opcje: list[str] = []            # opcje instalatora i migawka plików stanu z _kroki: potrzebne do powrotu
         self.migawka: dict = {}               # także po nieprzewidzianym błędzie (_aktualizuj)
         self.zainstalowana: str | None = None  # wersja, której instalator skończył bez błędu (_przerwana)
+        self._stan_powrotu: str | None = None  # ponowne przerwanie nie uruchamia instalatora drugi raz
+        self._przerwano_powrot = False
         self.t0 = time.monotonic()
         self._puls_stop = threading.Event()
         self._puls: threading.Thread | None = None
@@ -1253,7 +1259,7 @@ class _Aktualizacja:
             zapisz_panel(u, error=odmowa[:300])
             return self._koniec("karty", f"Na tablicy pracuje agent ({len(karty)} kart): aktualizuję po ich końcu, bo "
                                 "restart bramy przerywa kartę. Poczekaj na koniec: jarvo update --po-kartach; "
-                                "teraz mimo to: jarvo update --mimo-kart.", kod=1)
+                                "jarvo update --mimo-kart pozwala przerwać wskazane zadania, ale nadal czeka na odpowiedzi bramy.", kod=1)
         # kod nowszy niż wydany zostaje, gdy zmieniła się sama nakładka
         return self._aktualizuj(Path(app), (przed if nakladka else None) or zdalna, ref)
 
@@ -1406,6 +1412,8 @@ class _Aktualizacja:
         wynik, opis = "blad", f"Aktualizacja się nie udała: {powod}."
         if wycofaj:
             przywrocono, stan = self._powrot(stara, opcje, migawka)
+            if self._przerwano_powrot:
+                raise KeyboardInterrupt
             if przywrocono:
                 wynik = "wycofano"
             opis += " " + stan
@@ -1433,6 +1441,8 @@ class _Aktualizacja:
             if self.migawka:
                 _, stan = self._powrot(stara, self.opcje, self.migawka)
                 opis += " " + stan
+                obecna = srodowisko.biezace(self.u)
+                wersja = (wersja_kodu(obecna.get('app')) or str(obecna.get('wersja') or '?'))[:12]
         self._zapisz_wynik("przerwano", opis, wersja)
         zapisz_panel(self.u, state="failed", finished_at=time.time(), log="\n".join(self.ogon),
                      error=("aktualizację przerwano (Ctrl+C). " + opis)[:500])
@@ -1446,6 +1456,18 @@ class _Aktualizacja:
                     poprzednia=self.wynik["wersja_przed"], cel=self.wynik["zdalna"], **pola)
 
     def _powrot(self, stara: Path, opcje: list[str], migawka: dict) -> tuple[bool, str]:
+        """Wersję odtwarzamy najwyżej raz, również gdy Ctrl+C trafi w samo odtwarzanie."""
+        if self._stan_powrotu is not None:
+            return False, self._stan_powrotu
+        self._stan_powrotu = "Nie potwierdzono powrotu do poprzedniej wersji. Sprawdź `jarvo doctor` i `jarvo status`."
+        try:
+            ok, self._stan_powrotu = self._odtworz(stara, opcje, migawka)
+        except KeyboardInterrupt:
+            self._przerwano_powrot = True
+            return False, self._stan_powrotu
+        return ok, self._stan_powrotu
+
+    def _odtworz(self, stara: Path, opcje: list[str], migawka: dict) -> tuple[bool, str]:
         """Pełny powrót tylko po udanej instalacji i potwierdzeniu stanu. Brak zmiany wskaźnika nie dowodzi pracy usługi."""
         wersja = self.wynik["wersja_przed"]
         try:
@@ -1464,6 +1486,7 @@ class _Aktualizacja:
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
             self.podlog(f"BŁĄD: instalator poprzedniej wersji: {type(exc).__name__}")
             kod = 130 if isinstance(exc, KeyboardInterrupt) else 1
+        self._przerwano_powrot = kod == 130
         if (kod == 0 and instalator.ten_sam_katalog(str(srodowisko.biezace(self.u).get("app") or ""), stara)
                 and (not self.nakladka or self._zainstalowano_nakladke(self.nakladka.poprzednia))):
             sciezki_ok = self._stale_sciezki()
