@@ -2,7 +2,8 @@
 
 ## Niewydane
 
-Aktywne zadania i podagenci Jarva są w rozwijanym pasku nad polem wiadomości, a wyniki zostają przy zleceniu w rozmowie.
+- Informacja o dołączeniu agenta do rozmowy wyświetla się w języku panelu także w starszych wiadomościach.
+- Aktywne zadania i podagenci Jarva są w rozwijanym pasku nad polem wiadomości, a wyniki zostają przy zleceniu w rozmowie.
 - Przy rozpoznawaniu cytatów w długim tekście panel potrzebuje mniej pamięci na położenie znaków.
 - Odczyt historii po numerze sesji i podsumowanie ostatnich prac agenta nie przenoszą treści rozmowy próbnej do zwykłego zadania.
 - Oś floty pokazuje telefon i przewidywany koniec pracy także przy dopisku z innej sesji, a wykrycie maszyny zdalnej nie usuwa wcześniejszych zasobów zadania.

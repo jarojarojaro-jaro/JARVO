@@ -733,6 +733,8 @@ function PozycjaSystemowa({ x }) {
     const b = x.budzenie || {};
     tekst = T("os.budzenie", { tytul: b.tytul || "", stan: (isPL() ? b.status_pl : b.status_en) || b.status || "" });
     ikona = "repeat";
+  } else if (dane.typ === "dolaczyl" && dane.agent) {
+    tekst = T("os.dolaczyl", { agent: nazwaAgenta(dane.agent) });
   } else if (dane.typ === "tryb_zmiana") {
     tekst = (isPL() ? dane.powod : dane.powod_en || dane.powod) || tekst;
     ikona = "bolt";

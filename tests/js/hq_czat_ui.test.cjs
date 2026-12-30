@@ -255,8 +255,11 @@ async function zachowanie(browser, lang, telefon) {
       await pakiet.promise;
       await r.continue();
     });
+    d.osie[B].splice(2, 0, { id: "dolaczenie", rodzaj: "system", ts: T0 + 5, tekst: "Dołącza: Jarvo",
+      wpis: { id: "dolaczenie", rodzaj: "system", dane: { typ: "dolaczyl", agent: "jarvo" } } });
     // Chromium może zacząć pobierać moduł przed load. Zwolnimy go dopiero po zmianie zdjęcia.
     await page.goto(`${s.url}#/o/f:web`, { waitUntil: "domcontentloaded" });
+    await page.locator(".j-msg-sys.is-dolaczyl").getByText(S("Dołącza: Jarvo", "Jarvo joined the conversation"), { exact: true }).waitFor();
     // cytat wklejki osobno, pod nim słowa właściciela
     const e2 = page.locator('[data-wpis="e2"]');
     await e2.locator(".j-cytat").waitFor();
