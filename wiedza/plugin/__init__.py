@@ -437,6 +437,12 @@ def _czeka_na_wyciag(b: Dict[str, Any]) -> bool:
     return _dosc_tresci([t[0] for t in b["tury"][b["wyciagnieto"]:] if _nadawca(t[0]) != "AUTOMAT"])
 
 
+def _wersja_bufora(plik: Path) -> tuple:
+    # Zapisy przez os.replace mogą mieć tę samą długość i czas, ale podmieniają plik.
+    st = plik.stat()
+    return st.st_dev, st.st_ino or object(), st.st_size, st.st_mtime_ns, st.st_ctime_ns
+
+
 def _bufor_z_pliku(plik: Path) -> Optional[tuple]:
     """(sesja, agent, bufor) z pliku bufora tur; None, gdy jest za stary (BUFOR_DNI, a z ustaleniami bez
     wyciągu BUFOR_CZEKA_DNI). OSError i ValueError przy pliku, którego nie da się przeczytać."""
@@ -831,10 +837,13 @@ def _zapis_rozmowy(messages: List[Dict[str, Any]], agent: str, od_tury: int = 0,
             czas = _czas_tury(m)
             for tc in m.get("tool_calls") or []:
                 fn = (tc.get("function") or {}) if isinstance(tc, dict) else {}
-                dodaj(kto, f"(narzędzie {fn.get('name', '?')}) {str(fn.get('arguments', ''))[:200]}", czas)
-            if tresc:
+                # Wyciąg potrzebuje nazwy czynności, nie parametrów wysłanych do narzędzia.
+                nazwa = fn.get("name") or "?"
+                if isinstance(nazwa, str) and not _poufne(nazwa):
+                    dodaj(kto, f"(narzędzie {nazwa})", czas)
+            if tresc and not _poufne(tresc):
                 dodaj(kto, tresc[:4000], czas)
-        elif rola == "tool" and tresc:
+        elif rola == "tool" and tresc and not _poufne(tresc):
             dodaj("NARZĘDZIE", tresc[:300], _czas_tury(m))
     czesci: List[Dict[str, Any]] = []
     dlugosc = 0                               # znaki zapisu ostatniej części razem z końcem linii po każdej turze
@@ -954,6 +963,26 @@ def _kontrola_decyzji(wyciag, wiadomosci, en=False):
     return wy.zloz(sekcje).strip()
 
 
+def _potwierdza_zasade(cytat: str, wypowiedzi: List[str]) -> bool:
+    """Polecenie w innym zdaniu nie unieważnia zasady. Nie wyrywaj cytatu z pytania ani zlecenia tekstu."""
+    tematy = _tematy()
+    for t in wypowiedzi:
+        # Granice wyznaczaj po obu stronach cytatu: w środku może być wielokropek lub kilka zdań.
+        koniec = 0
+        while cytat and (i := t.find(cytat, koniec)) >= 0:
+            koniec = i + len(cytat)
+            poczatek = max(t.rfind(z, 0, i) for z in ('?', '!', ';', '. ')) + 1
+            zdanie = t[poczatek:koniec].strip()
+            if '?' in cytat or re.match(r'^[^.!?;]*\?', t[koniec:]):
+                continue
+            if not tematy.PROSBA.match(zdanie) and not tematy.PROSBA.match(cytat):
+                return True
+            if (re.match(r'^(?:(?:please|proszę)[, ]+)?(?:send|wyślij)\b', zdanie) and not tematy.PROJEKT_TEKSTU.match(zdanie)
+                    and re.search(r'\b(?:od teraz|od dzi[śs]|from now on|as of today)\b', cytat)):
+                return True
+    return False
+
+
 def _kontrola_zasad(wyciag: str, wiadomosci: List[tuple], en: bool = False) -> str:
     """Wyciąg (bez linii tytułu), w którym „## Zasady właściciela” mają tylko zasady poparte słowami właściciela: cytat
     linii (`| cytat: „…”`) po ujednoliceniu (_ujednolic, bez kropek na brzegach) ma co najmniej MIN_CYTATU znaków i jest
@@ -978,7 +1007,7 @@ def _kontrola_zasad(wyciag: str, wiadomosci: List[tuple], en: bool = False) -> s
             cytat = _ujednolic(m.group(1)).strip(" .") if m else ""
             padlo = _slowa_wiadomosci(cytat, slowa["WŁAŚCICIEL"]) if len(cytat) >= MIN_CYTATU else None
             if padlo is not None:
-                if _tematy().PROSBA.match(padlo) or all(_tematy().PROSBA.match(t) for t in slowa['WŁAŚCICIEL'] if padlo in t):
+                if not _potwierdza_zasade(padlo, slowa['WŁAŚCICIEL']):
                     continue
                 zostaje.append(linia if padlo == cytat else
                                f"{linia[:m.start(1)]}{'“' if en else '„'}{padlo}”{linia[m.end(1):]}")
@@ -1133,7 +1162,9 @@ def _arsenal(sk, pytanie: str = "") -> str:
 
 PROFIL_WLASCICIELA = "user/USER.md"
 SEKCJA_FORMULARZY = "Dane do formularzy i kont"          # sekcja USER.md: imię i nazwisko, telefon, kraj, data urodzenia
-_POLE_WLASCICIELA = re.compile(r"^-\s*(Imię / jak się zwracać|Czym się zajmuję|Firma / marki)[^:\n]*:[ \t]*(.*)$", re.M)
+_POLE_WLASCICIELA = re.compile(
+    r"^-[ \t]*(?:(?P<imie>Imię / jak się zwracać|Name)|(?P<zajecie>Czym się zajmuję|What I do)|"
+    r"(?P<marki>Firma / marki|Company / brands))\b(?:[ \t]+[(/][^:\n]*)?[ \t]*:[ \t]*(?P<wartosc>.*)$", re.M | re.I)
 
 
 def _pola_wlasciciela(skarbiec: Optional[Path]) -> Dict[str, Any]:
@@ -1144,14 +1175,17 @@ def _pola_wlasciciela(skarbiec: Optional[Path]) -> Dict[str, Any]:
         tekst = (Path(skarbiec) / PROFIL_WLASCICIELA).read_text(encoding="utf-8", errors="replace")[:20_000]
     except (OSError, TypeError):
         tekst = ""
-    pola = {m.group(1): m.group(2).strip() for m in _POLE_WLASCICIELA.finditer(tekst)}
-    czyste = {k: ("" if (v.startswith("<") and v.endswith(">")) or v.lower().startswith("nie podan") else v)
-              for k, v in pola.items()}
-    imie = re.sub(r"[^\w \-]", "", re.split(r"[,(]", czyste.get("Imię / jak się zwracać", ""))[0]).strip()[:40]
+    formularze = re.search(r"^## (?:" + re.escape(SEKCJA_FORMULARZY) + r"|Data for forms and accounts)\s*$", tekst, re.M | re.I)
+    czyste = {}
+    for m in _POLE_WLASCICIELA.finditer(tekst, 0, formularze.start() if formularze else len(tekst)):
+        v = m['wartosc'].strip()
+        if not (v.startswith('<') and v.endswith('>')) and not v.lower().startswith(('nie podan', 'not provided')):
+            czyste[next(k for k in ('imie', 'zajecie', 'marki') if m[k])] = v
+    imie = re.sub(r"[^\w \-]", "", re.split(r"[,(]", czyste.get("imie", ""))[0]).strip()[:40]
     if imie.isupper() and len(imie) > 1:                     # „JARO” z wywiadu: w zdaniu imię pisze się „Jaro”
         imie = imie.capitalize()
-    return {"imie": imie, "zajecie": czyste.get("Czym się zajmuję", ""), "marki": czyste.get("Firma / marki", ""),
-            "formularze": bool(re.search(r"^## " + re.escape(SEKCJA_FORMULARZY) + r"\s*$", tekst, re.M))}
+    return {"imie": imie, "zajecie": czyste.get("zajecie", ""), "marki": czyste.get("marki", ""),
+            "formularze": bool(formularze)}
 
 
 def _wlasciciel_i_ja(skarbiec: Optional[Path], nazwa: str, marka: str, *, en=False) -> str:
@@ -1232,10 +1266,10 @@ class SkarbiecProvider(MemoryProvider):
         self._stan: Optional[Path] = None
         self._meta: Dict[str, Any] = {}
         self._bufor: Dict[str, Dict[str, Any]] = {}        # sesja → tury (właściciel, agent, ekran, czas), ts, wyciagnieto, proby
-        self._wersje: Dict[str, int] = {}                   # sesja → mtime_ns pliku bufora z ostatniego odczytu albo zapisu
+        self._wersje: Dict[str, tuple] = {}                 # sesja → ostatnio odczytana lub zapisana wersja bufora
         self._nieczytelne: set[str] = set()
         self._osierocone: set[str] = set()                  # sesje innych instancji, po których wyciąg robi ta (po ciszy)
-        self._obejrzane: Dict[str, int] = {}                # plik bufora → mtime_ns, przy którym nie było co wyciągać
+        self._obejrzane: Dict[str, tuple] = {}              # plik bufora → wersja, w której nie było co wyciągać
         self._biezaca: Dict[str, str] = {}                  # sesja → bieżąca wiadomość użytkownika (strażnik orzeczeń)
         self._od_bota: set[str] = set()
         self._probna = False
@@ -1407,7 +1441,12 @@ class SkarbiecProvider(MemoryProvider):
         if self._kontekst == 'primary' and not self._probna and not _proba(self._session_id, self._stan):
             _tematy().odswiez_jezyk(_lib(), sk, marka)
         if _tematy().angielski(sk):
-            zakres = f'Only use my own brand {marka} and agent profile.' if marka else 'I share the fleet knowledge vault.'
+            zakres = 'I share the fleet knowledge vault.'
+            if marka:
+                dozwolone = ', '.join(f'`{z}`' for z in self._zakres())
+                zakres = (f'For brand `{marka}` I can only read {dozwolone}. I do not look up other brands, projects, '
+                          f'conversations or personal notes about the owner. My drafts go to `brands/{marka}/` or '
+                          f'`agenci/{self._agent}/`. Brand rules: `orzeczenia/marki/{marka}`.')
             zasady = '\n\n## Owner decisions (newer rules take precedence)\n' + '\n'.join(orzeczenia) if orzeczenia else ''
             return (f'# Knowledge vault\n{zakres} My hub: `{self._moj_hub()}`. My rules: `{self._moje_orzeczenia()}`.\n'
                     'For a memory question, search once with wiedza_szukaj, read one source with wiedza_czytaj, and cite it or say I do not know. '
@@ -1416,7 +1455,7 @@ class SkarbiecProvider(MemoryProvider):
                     'A withdrawal does not restore an earlier decision. Never store credentials. On a tool error, check the error registry first. '
                     'I give the company headcount first or say it is unknown. I list AI agents separately and never add them to people. '
                     'I draft short posts, texts and emails directly in chat in the owner’s casual voice. I reply to feedback with only the '
-                    'revised draft, applying all changes in tone and content. I delegate visuals and larger packages to Studio.'
+                    'revised draft, applying all changes in tone and content.'
                     + _wlasciciel_i_ja(self._skarbiec, (self._meta.get(self._agent) or {}).get('short') or self._agent, marka, en=True)
                     + zasady + _tematy().spis(sk, marka) + _arsenal(sk) + (f'\n\n{krytyczne}' if krytyczne else ''))
         return (
@@ -1463,6 +1502,8 @@ class SkarbiecProvider(MemoryProvider):
         tekst, zrodlo, silnik = query, "wiadomosc", ""
         try:
             tekst, zrodlo = self._tekst_zapytania(query)
+            if zrodlo == "kanban-poufne":
+                return ""
             sid = session_id or self._session_id
             if zrodlo == "wiadomosc":
                 with self._lock:
@@ -1476,7 +1517,7 @@ class SkarbiecProvider(MemoryProvider):
             wynik = ""
         ms = round((time.perf_counter() - start) * 1000, 1)
         sid = session_id or self._session_id
-        if wynik and not self._probna and not _proba(sid, self._stan) and not _czat_sesji(sid, self._stan)[0] and not _poufne(query):
+        if wynik and not self._probna and not _proba(sid, self._stan) and not _czat_sesji(sid, self._stan)[0]:
             self._zapisz_przypomnienie(query, wynik, session_id or self._session_id, szukano=tekst, zrodlo=zrodlo, ms=ms,
                                        silnik=silnik)
         return wynik
@@ -1491,6 +1532,8 @@ class SkarbiecProvider(MemoryProvider):
             db = Path(os.environ.get("HERMES_KANBAN_DB") or _korzen(self._home) / "kanban.db")
             karta = _karta_z_bazy(db, task_id)
             tekst = " ".join(str(karta.get(k) or "") for k in ("title", "body")).strip()
+            if _poufne(tekst):  # przed skróceniem: granica zapytania może wypaść w środku danych
+                return "", "kanban-poufne"
             return (tekst[:MAX_ZNAKOW_KARTY], "kanban") if tekst else ("", "kanban-brak")
         if _CRON_RE.search(query):
             return prompt_rutyny(query), "cron"
@@ -1600,17 +1643,22 @@ class SkarbiecProvider(MemoryProvider):
         """Hermes bierze schematy (i trasę wywołań) w add_provider, ZANIM wywoła initialize(): agent z HERMES_HOME
         tej sesji, nie z initialize (11.11: `schemat` i `pobierz_link` nie były wystawione, „Unknown tool”). Agent
         biznesowy (marka z wiedza-agenci.json) dostaje opisy pól w swoim zakresie."""
-        agent = self._agent if self._home else _profil(_hermes_home())
-        meta = self._meta if self._home else _lib().meta_agentow(_sciezki(_hermes_home())[1])
-        return self._narzedzia_skarbca(_marka(meta, agent), agent) + (_narzedzia_jarva() if agent in SCHEMAT_DLA else [])
+        if self._home:
+            agent, meta, sk = self._agent, self._meta, self._sk()
+        else:
+            home = _hermes_home()
+            root, stan = _sciezki(home)
+            agent, meta, sk = _profil(home), _lib().meta_agentow(stan), _lib().Skarbiec(root, stan)
+        en = bool(sk and _tematy().angielski(sk))
+        return self._narzedzia_skarbca(_marka(meta, agent), agent, en) + (_narzedzia_jarva() if agent in SCHEMAT_DLA else [])
 
-    def _narzedzia_skarbca(self, marka: str = "", agent: str = "") -> List[Dict[str, Any]]:
+    def _narzedzia_skarbca(self, marka: str = "", agent: str = "", en: bool = False) -> List[Dict[str, Any]]:
         narzedzia = [
             {"name": "wiedza_szukaj",
              "description": "Szuka w skarbcu wiedzy floty (notatki o użytkowniku, markach, projektach, agentach, narzędziach, "
                             "orzeczenia). Zwraca ścieżki i streszczenia; całą notatkę czyta wiedza_czytaj.",
              "parameters": {"type": "object", "properties": {
-                 "zapytanie": {"type": "string", "description": "po polsku, kilka słów"},
+                 "zapytanie": {"type": "string", "description": "A few words in the owner's language" if en else "kilka słów w języku właściciela"},
                  "folder": {"type": "string", "description": "opcjonalnie: agenci, projekty, brands, inspiracje (strony referencyjne branż), user, podmioty, pojecia, orzeczenia, rozmowy, fleet (lekcje i skille floty), bledy (księga błędów)"},
                  "limit": {"type": "integer", "description": "domyślnie 5, najwyżej 12"}},
                  "required": ["zapytanie"]}},
@@ -1645,7 +1693,30 @@ class SkarbiecProvider(MemoryProvider):
                  "cytat": {"type": "string", "description": "słowa użytkownika z tej tury"}},
                  "required": ["tresc", "cytat"]}},
         ]
-        if marka:
+        if en:
+            szukaj, czytaj, zapisz, orzeczenie = narzedzia
+            szukaj['description'] = (f'Search the vault within the scope of brand `{marka}` only.' if marka else
+                                     'Search the fleet knowledge vault for notes, decisions and corrections.') + ' Read a result by path with wiedza_czytaj.'
+            pola = szukaj['parameters']['properties']
+            pola['folder']['description'] = (f'Optional: brands/{marka}, agenci/{agent}, fleet, inspiracje, bledy, orzeczenia' if marka else
+                                             'Optional: agenci, projekty, brands, inspiracje, user, podmioty, pojecia, orzeczenia, rozmowy, fleet, bledy')
+            pola['limit']['description'] = 'Default 5, maximum 12'
+            czytaj['description'] = 'Read the full note using a path from wiedza_szukaj without .md.'
+            zapisz['description'] = ('Submit a sourced draft: a lasting fact, decision, lesson, entity, concept, project, topic or error. '
+                                     'Keep a stable topic title. Only the owner can make or withdraw a decision. No work output or secrets.')
+            pola = zapisz['parameters']['properties']
+            pola['tytul']['description'] = 'Short title, up to 70 characters'
+            pola['tresc']['description'] = '50 to 150 words. For blad include the symptom, cause and correct next step.'
+            pola['zrodlo']['description'] = 'Task ID, conversation, file or URL'
+            pola['sekcja']['description'] = 'Only for temat'
+            pola['powiazane']['description'] = 'Paths of related topic notes'
+            pola['sygnatury']['description'] = 'Required for blad: short literal fragments of tool errors or /regex/ patterns'
+            orzeczenie['description'] = 'Record a correction the owner just made as a binding rule, quoting their words from this turn.'
+            pola = orzeczenie['parameters']['properties']
+            pola['kogo']['description'] = f'ja (default) or marki/{marka}' if marka else 'ja (default), wszyscy or marki/<brand>'
+            pola['tresc']['description'] = 'One imperative sentence. To revoke: Orzeczenie z YYYY-MM-DD „<start of the old text>” jest uchylone.'
+            pola['cytat']['description'] = 'Exact words of the owner in this turn'
+        elif marka:
             narzedzia[0]["description"] = (f"Szuka w Twoim zakresie skarbca (marka `{marka}`: brand kit i notatki marki, Twoje notatki, "
                                            "wiedza o flocie, inspiracje, orzeczenia). Zwraca ścieżki i streszczenia; całą notatkę "
                                            "czyta wiedza_czytaj.")
@@ -2004,7 +2075,7 @@ class SkarbiecProvider(MemoryProvider):
         b = self._bufor.get(sid)
         try:
             try:
-                wersja = plik.stat().st_mtime_ns if plik else None
+                wersja = _wersja_bufora(plik) if plik else None
             except FileNotFoundError:
                 wersja = None
             if wersja is None:
@@ -2074,7 +2145,7 @@ class SkarbiecProvider(MemoryProvider):
             if plik.name in znane or not re.fullmatch(re.escape(agent) + r"-[0-9a-f]{16}\.json", plik.name):
                 continue
             try:
-                wersja = plik.stat().st_mtime_ns
+                wersja = _wersja_bufora(plik)
                 if self._obejrzane.get(plik.name) == wersja:
                     continue
                 wczytany = _bufor_z_pliku(plik)
@@ -2130,7 +2201,7 @@ class SkarbiecProvider(MemoryProvider):
             logger.warning("jarvo-wiedza: bufor tur sesji %s niezapisany: %s", sid, e)
             return False
         try:
-            self._wersje[sid] = plik.stat().st_mtime_ns
+            self._wersje[sid] = _wersja_bufora(plik)
         except OSError:
             self._wersje.pop(sid, None)  # podmiana się udała; ponownie odczytaj plik przy następnym dostępie
         if b.get("odebrane"):

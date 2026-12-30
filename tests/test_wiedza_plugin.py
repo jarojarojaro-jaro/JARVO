@@ -298,6 +298,31 @@ def test_uchylone_orzeczenie_nie_trafia_do_promptu(srodowisko):
     assert "Takiej linii nie ma" in p.system_prompt_block()                         # zostaje widoczne, nic nie znika po cichu
 
 
+def test_angielski_profil_i_zakres_marki_przed_i_po_inicjalizacji(srodowisko):
+    root, home, sk, p = srodowisko
+    sk.zapisz_plik('user/USER', '# Owner\n- Language: English\n- Name: Maya\n- What I do: Bookbinding\n'
+                   '- Company / brands: North Press\n## Data for forms and accounts\n- Name: Private Legal Name\n')
+    ogolny = p.system_prompt_block()
+    assert 'The owner is Maya.' in ogolny and 'Bookbinding' in ogolny and 'North Press' in ogolny
+    assert 'Private Legal Name' not in ogolny and 'to Studio' not in ogolny
+    plik = root / 'jarvo/state/wiedza-agenci.json'
+    meta = json.loads(plik.read_text(encoding='utf-8'))
+    meta['jarvo-web']['marka'] = 'acme'
+    plik.write_text(json.dumps(meta), encoding='utf-8')
+    q = pl.SkarbiecProvider()
+    przed = {x['name']: x for x in q.get_tool_schemas()}
+    q.initialize('sesja-marki', hermes_home=str(home), platform='api_server', agent_context='primary')
+    assert przed == {x['name']: x for x in q.get_tool_schemas()}
+    szukaj = przed['wiedza_szukaj']['parameters']['properties']
+    assert 'brands/acme' in szukaj['folder']['description'] and 'user' not in szukaj['folder']['description']
+    assert 'language' in szukaj['zapytanie']['description']
+    assert 'wszyscy' not in przed['wiedza_orzeczenie']['parameters']['properties']['kogo']['description']
+    kontekst = q.system_prompt_block()
+    assert 'The owner is Maya.' in kontekst and 'orzeczenia/marki/acme' in kontekst
+    assert all(f'`{z}`' in kontekst for z in q._zakres())
+    assert all(x not in kontekst for x in ('Bookbinding', 'North Press', 'Private Legal Name', 'to Studio'))
+
+
 def test_ostatni_blok_critical_z_soul_na_koncu(srodowisko):
     """Najważniejsze zasady na obu krawędziach promptu: ostatni blok <critical> z SOUL.md profilu stoi na końcu
     bloku skarbca (dosłownie); SOUL bez bloku albo bez pliku: nic."""
@@ -1523,8 +1548,12 @@ def test_historia_w_poleceniu_pracownika_nie_cytuje_proby(srodowisko, monkeypatc
             assert kb.claim_task(c, k) and kb.complete_task(c, k, summary=wynik)
             return k
 
+        mapa, tura = _rozmowy_z_czatem(root / 'jarvo/state', 'ukryty-czat', 'jarvo-web')
+        tura('Rozmowa bez pamięci', True, time.time())
+        mapa.zamknij()
         jawna = zakoncz("Zwykła dostawa", "do 17:00", None)
         probne = [zakoncz(f"Próba kuriera {i}", "wyłącznie w próbie", f"jarvo_wp_{i:021x}_jarvo") for i in range(6)]
+        probne.append(zakoncz('Prywatny odbiór', 'wyłącznie w próbie', 'ukryty-czat'))
         nowa = kb.create_task(c, title="Real order", assignee="jarvo-web")
         for archiwum in (False, True):
             if archiwum:
@@ -1999,6 +2028,26 @@ def test_tik_dyspozytora_kompiluje_bez_rozmowy_w_bramie(srodowisko, monkeypatch)
     assert argv[argv.index("--skarbiec") + 1] == str(root / "jarvo" / "knowledge") and "--json" in argv
 
 
+@pytest.mark.parametrize('hak', ['on_session_end', 'on_pre_compress'])
+@pytest.mark.parametrize('rola', ['assistant', 'tool', 'tool_calls'])
+def test_wyciag_pomija_poufne_przed_przekazaniem_do_modelu(srodowisko, monkeypatch, hak, rola):
+    _, _, _, p = srodowisko
+    wyslane = []
+    monkeypatch.setattr(p, '_model', lambda system, tekst: wyslane.append(tekst) or 'BRAK USTALEŃ')
+    poufne = json.dumps({'password': 'syntetycznyZnacznik'})
+    wiadomosc = {'role': rola, 'content': poufne}
+    if rola == 'tool_calls':
+        wiadomosc = {'role': 'assistant', 'content': 'Zawartość publiczna',
+                     'tool_calls': [{'function': {'name': 'formularz', 'arguments': poufne}}]}
+    elif rola == 'assistant':
+        wiadomosc['content'] = [{'type': 'text', 'text': 'Hasło do panelu: syntetycznyZnacznik'}]
+    getattr(p, hak)([{'role': 'user', 'content': 'Nasze zamówienia odbieramy w magazynie przy ul. Jasnej. ' * 6},
+                     wiadomosc, {'role': 'tool', 'content': 'Numer katalogowy: ABCZ'}])
+    assert wyslane and all('przy ul. Jasnej' in x and 'ABCZ' in x and 'syntetycznyZnacznik' not in x for x in wyslane)
+    if rola == 'tool_calls':
+        assert 'formularz' in wyslane[0] and 'Zawartość publiczna' in wyslane[0]
+
+
 def test_zapis_rozmowy_odroznia_slowa_agenta_od_zasady_wlasciciela(srodowisko, monkeypatch):
     _, _, _, p = srodowisko
     zapisy = []
@@ -2186,6 +2235,21 @@ def test_nieudana_czesc_zostawia_swoje_tury_w_buforze(srodowisko, monkeypatch, p
     assert zakresy == ["1–2)", "3–4)", "5–6)"] and len(list((sk.root / "skrzynka").glob("*.md"))) == 3
 
 
+@pytest.mark.parametrize('wstep,zasada,polecenie', [
+    ('Sprawdź stronę Acme. ', 'Od teraz zawsze rób zrzuty na telefonie', 'Napisz artykuł ze zdaniem: '),
+    ('Write a post about our hours. ', 'Always send drafts to me before publishing', 'Translate this sentence: '),
+    ('', 'Please send weekly reports on Friday from now on', 'Write an email saying: '),
+])
+def test_zasada_po_poleceniu_nie_jest_czescia_polecenia(wstep, zasada, polecenie):
+    wyciag = '## Zasady właściciela\n- Obowiązuje | cytat: „' + zasada + '”'
+    def sprawdz(tresc):
+        return pl._kontrola_zasad(wyciag, [('WŁAŚCICIEL', tresc)])
+    assert sprawdz(wstep + zasada + '.') == wyciag
+    assert 'Obowiązuje' not in sprawdz(polecenie + zasada + '.')
+    assert 'Obowiązuje' not in sprawdz(zasada + '?')
+    assert sprawdz(polecenie + zasada + '. ' + zasada + '.') == wyciag
+
+
 def test_zasada_wlasciciela_tylko_z_cytatem_ktory_padl():
     """Linia „Zasad właściciela” zostaje tylko z cytatem (po ujednoliceniu odstępów, wielkości liter, cudzysłowów
     i wielokropka, od 12 znaków), który jest fragmentem jednej wiadomości właściciela. Cytat operatora: decyzja
@@ -2303,6 +2367,20 @@ def test_karta_kanbana_szuka_po_tytule_i_tresci_karty(srodowisko, monkeypatch):
     assert p._tekst_zapytania("work kanban task t_nie_ma") == ("", "kanban-brak")
     r2 = p.prefetch("work kanban task t_nie_ma")                         # brak karty: tylko orzeczenia, bez losowych notatek
     assert r2.startswith("## Orzeczenia") and _dziennik(root)["zrodlo_zapytania"] == "kanban-brak"
+
+
+@pytest.mark.parametrize('pole', ['title', 'body'])
+def test_karta_z_danymi_logowania_nie_jest_zapytaniem(srodowisko, monkeypatch, pole):
+    root, _, sk, p = srodowisko
+    monkeypatch.delenv('HERMES_KANBAN_DB', raising=False)
+    pola = {'title': 'Lightpanda', 'body': 'Widok strony z three.js'}
+    pola[pole] = 'Password is syntetycznyZnacznik'
+    with sqlite3.connect(root / 'kanban.db') as db:
+        db.execute('CREATE TABLE tasks(id TEXT PRIMARY KEY, title TEXT, body TEXT, workspace_path TEXT, result TEXT, assignee TEXT, status TEXT)')
+        db.execute("INSERT INTO tasks VALUES ('t_k1', :title, :body, '', '', 'jarvo-web', 'running')", pola)
+    db.close()
+    assert not p.prefetch('work kanban task t_k1')
+    assert not (sk.stan / 'wiedza-przypomnienia.jsonl').exists()
 
 
 def test_rutyna_bez_reguly_harmonogramu(srodowisko):
@@ -2589,6 +2667,44 @@ def test_tury_podczas_awarii_wraca_po_restarcie_bez_nadpisania(srodowisko, monke
     assert len(wywolania) == 1 and all(wywolania[0].count(t) == 1 for t in slowa)
     assert [wywolania[0].index(t) for t in slowa] == sorted(wywolania[0].index(t) for t in slowa)
     assert json.loads(plik.read_text(encoding="utf-8"))["wyciagnieto"] == 3
+
+
+def test_dwie_instancje_nie_traca_tury_przy_tym_samym_czasie_zapisu(srodowisko):
+    _, home, _, p = srodowisko
+    sid = 'sesja-123'
+    plik = p._plik_bufora(sid)
+    p.sync_turn('Pierwsze zamówienie', 'A')
+    czas = plik.stat().st_mtime_ns
+    q = _dostawca(home, sid)
+    q.sync_turn('Drugie zamówienie', 'B')
+    os.utime(plik, ns=(czas, czas))
+    p.sync_turn('Trzecie zamówienie', 'C')
+    assert [t[0] for t in json.loads(plik.read_text(encoding='utf-8'))['tury']] == [
+        'Pierwsze zamówienie', 'Drugie zamówienie', 'Trzecie zamówienie']
+
+
+def test_osierocona_sesja_wykrywa_podmiane_o_tym_samym_czasie_i_rozmiarze(srodowisko, monkeypatch):
+    _, home, _, p = srodowisko
+    sid = 'sesja-123'
+    plik = p._plik_bufora(sid)
+    tekst = 'Dostawy ruchomego sprzętu do firmy przychodzą w sobotę. ' * 6
+    p.sync_turn(tekst, 'OK')
+    przed = plik.read_text(encoding='utf-8')
+    assert '"wyciagnieto": 0' in przed
+    plik.write_text(przed.replace('"wyciagnieto": 0', '"wyciagnieto": 1'), encoding='utf-8')
+    czas = plik.stat().st_mtime_ns
+    q = _dostawca(home, 'inna')
+    wyslane = []
+    monkeypatch.setattr(q, '_model', lambda system, tresc: wyslane.append(tresc) or '## Fakty\n- ' + tekst)
+    q._obieg_ciszy(time.time() + pl.CISZA_S + 1)
+    assert not wyslane
+    nowy = plik.with_suffix('.tmp')
+    nowy.write_text(przed, encoding='utf-8')
+    os.utime(nowy, ns=(czas, czas))
+    assert nowy.stat().st_size == plik.stat().st_size
+    nowy.replace(plik)
+    q._obieg_ciszy(time.time() + pl.CISZA_S + 2)
+    assert len(wyslane) == 1 and tekst.strip() in wyslane[0]
 
 
 def test_osierocona_sesja_wznawia_odczyt_bez_zmiany_pliku(srodowisko, monkeypatch):
