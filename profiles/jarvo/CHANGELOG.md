@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- W Aktualizacjach zbyt długa odpowiedź zostaje w polu, a zamknięcie karty nie wymaga przesyłania wpisanego tekstu dwukrotnie.
 - Poufna ścieżka albo nazwa raportu nie trafia do pamięci i nie odbiera zadaniu jawnego podsumowania.
 - Przy ponownym wklejeniu długiego tekstu Jarvo szybciej rozpoznaje cytat, a przy długim poleceniu szuka narzędzia do ukrywania danych raz na analizę.
 - Po dodaniu agenta Jarvo czeka na gotowość nowych procesów i odpowiedź panelu, a rozpoczęta w trakcie budowy praca wstrzymuje restart.

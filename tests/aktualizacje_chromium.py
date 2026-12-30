@@ -353,6 +353,78 @@ def test_zamkniecie_karty_z_dwiema_odpowiedziami(p, adres, jezyk, monkeypatch): 
             b.close()
 
 
+@pytest.mark.parametrize("jezyk", ["pl", "en"])
+def test_za_dluga_odpowiedz_zostaje_w_polu(p, adres, jezyk):  # noqa: F811
+    k = T.z_faktura(p)
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=os.environ.get("CHROME") or shutil.which("chromium"))
+        try:
+            st, bledy = otworz(b, adres, p, jezyk, 390)
+            karta = st.locator(f'[data-sprawa="{k["id"]}"]')
+            karta.get_by_role("button", name="Odpowiedz" if jezyk == "pl" else "Reply").click()
+            karta.get_by_role("button", name="Napisz" if jezyk == "pl" else "Write").click()
+            pole = karta.locator("textarea")
+            tekst = ("Numer zamówienia z piątku. " if jezyk == "pl" else "Friday order reference. ") * 180
+            pole.fill(tekst[:4000] + "x")
+            pole.press("Control+Enter")
+            expect(pole).to_have_value(tekst[:4000] + "x")
+            expect(karta.get_by_role("alert")).to_contain_text("Skróć" if jezyk == "pl" else "Shorten")
+            expect(karta.locator('[type="submit"]')).to_be_disabled()
+            zrzut(st, "limit-" + jezyk)
+            pole.fill(tekst[:3999] + "x")
+            expect(karta.locator('[type="submit"]')).to_be_enabled()
+            expect(karta.get_by_role("alert")).to_have_count(0)
+            assert not bledy and not p.wpisy("jarvo-web")
+        finally:
+            b.close()
+
+
+@pytest.mark.parametrize("jezyk", ["pl", "en"])
+def test_trzy_pelne_odpowiedzi_po_zamknieciu(p, adres, jezyk, monkeypatch):  # noqa: F811
+    pary = [("jarvo-web", FAKTURA), ("jarvo-hacker", APARAT), ("jarvo", {"pl": "Kiedy wysyłka?", "en": "When do we ship?"})]
+    for profil, pytanie in pary:
+        p.raport(f"Do decyzji:\n1. {pytanie['pl']}", profil)
+        karta = decyzja(pytanie["pl"])["karty"][0]
+        karta["pytania"][0]["en"] = pytanie["en"]
+        p.redaguj({"karty": [karta]})
+    gotowe = threading.Event()
+    nadaj = p.hub.nadaj
+
+    def po_zapisie(typ, dane, *args, **kwargs):
+        wynik = nadaj(typ, dane, *args, **kwargs)
+        if typ == "raporty.licznik" and dane.get("lista") and len(p.a.aktualizacje()["w_toku"]) == 3:
+            gotowe.set()
+        return wynik
+
+    monkeypatch.setattr(p.hub, "nadaj", po_zapisie)
+    odpowiedzi = {}
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=os.environ.get("CHROME") or shutil.which("chromium"))
+        try:
+            st, bledy = otworz(b, adres, p, jezyk, 390)
+            for i, k in enumerate(p.lista()["wierzch"]):
+                karta = st.locator(f'[data-sprawa="{k["id"]}"]')
+                karta.get_by_role("button", name="Odpowiedz" if jezyk == "pl" else "Reply").click()
+                podpis = ("Podaj", "Tell them") if k["pytania"][0]["dane"] else ("Napisz", "Write")
+                karta.get_by_role("button", name=podpis[jezyk == "en"]).click()
+                pole = karta.locator("textarea")
+                tekst = f"{i}\n\n" + "𐍈" * 3997
+                odpowiedzi[k["profil"]] = tekst
+                pole.fill(tekst)
+                pole.press("Control+Enter")
+                expect(karta.locator(".j-akt-odp")).to_be_visible()
+            assert len(odpowiedzi) == 3 and not any(p.wpisy(profil) for profil, _ in pary)
+            st.close(run_before_unload=True)
+            assert gotowe.wait(5) and not bledy, bledy
+            for profil, pytanie in pary:
+                wpis, = p.wpisy(profil)
+                assert wpis["tekst"].endswith("\n\n" + odpowiedzi[profil]) and pytanie[jezyk] in wpis["tekst"]
+                assert len(p.przebiegi(profil)) == 1
+            assert {k["profil"]: k["pytania"][0]["odp"] for k in p.lista()["w_toku"]} == odpowiedzi
+        finally:
+            b.close()
+
+
 @pytest.mark.parametrize("jezyk,szerokosc", [("pl", 360), ("en", 1366)])
 def test_rozstrzygniecie_bez_pustego_raportu(p, request, jezyk, szerokosc):  # noqa: F811
     pytania = ["Czy zapisać nas na Pulsar?", "Czy zapisać nas na Kalipso?"]

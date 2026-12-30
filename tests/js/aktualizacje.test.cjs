@@ -36,6 +36,8 @@ test("Aktualizacje: odpowiedź w drodze trzyma się treści pytania, a nie jego 
   const p = (pl) => ({ pl }), stara = { id: 5, pytania: [p("Kupić domenę?")] }, nowa = { id: 5, pytania: [p("Wpłacić 200 USDC?"), p("Kupić domenę?")] };
   assert.strictEqual(M.kluczAkt(stara, [0]), M.kluczAkt(nowa, [1]));
   assert.notStrictEqual(M.kluczAkt(stara, [0]), M.kluczAkt(nowa, [0]));
+  const grupy = { id: 5, pytania: [p("A|B"), p("C"), p("A"), p("B|C")] };
+  assert.notStrictEqual(M.kluczAkt(grupy, [0, 1]), M.kluczAkt(grupy, [2, 3]));
 });
 test("Aktualizacje: zaczęta odpowiedź przeżywa odświeżenie, a tabela w źródle nie odkłada karty", () => {
   Object.assign(kontekst, { html: (s, ...v) => ({ s: [...s], v }), useState: (v) => [v, () => {}], cx: (...a) => a.filter(Boolean).join(" "),
@@ -118,6 +120,16 @@ ASYNC_AKT.push(async () => {
   w = odpowiedziAkt();
   w.ctx.Odpowiedzi.dodaj(k, [1], "Warszawa", r); w.ctx.Odpowiedzi.cofnij(k, [1]); w.ctx.Odpowiedzi.dodaj(k, [0], "tak", r); w.ctx.Odpowiedzi.cofnij(k, [0]);
   eq([w.ctx.SzkiceAkt.get(w.ctx.kluczAkt(k, [1])), w.ctx.SzkiceAkt.has(w.ctx.kluczAkt(k, [0]))], ["Warszawa", false]);
+  // Przy zamknięciu wszystkie żądania w locie dzielą 64 KiB. Nadmiar nie może udawać przyjętej decyzji.
+  w = odpowiedziAkt();
+  const dluga = "𐍈".repeat(4000), cztery = [1, 2, 3, 4].map((id) => ({ ...k, id }));
+  eq(cztery.map((a) => w.ctx.Odpowiedzi.dodaj(a, [1], dluga, r)), [true, true, true, false]);
+  assert.ok(w.toasty.length && !w.ctx.Odpowiedzi.daj(cztery[3], [1]));
+  w.ctx.Odpowiedzi.cofnij(cztery[0], [1]);
+  assert.strictEqual(w.ctx.Odpowiedzi.dodaj(cztery[3], [1], dluga, r), true);
+  w.schowaj(); await w.chwila();
+  eq(w.zadania.map((z) => [z.cialo.odp === dluga, z.keepalive, z.url.split("/").pop()]), [[true,true,"2"],[true,true,"3"],[true,true,"4"]]);
+  assert.ok(w.zadania.reduce((n, z) => n + Buffer.byteLength(z.body), 0) < 65536);
   // nieudana wysyłka: komunikat, a wpisana treść wraca do pola
   w = odpowiedziAkt();
   w.odp = async () => ({ ok: false, status: 409, json: async () => ({ blad: { kod: "inne_pytanie", komunikat: "Karta zmieniła się." } }) });

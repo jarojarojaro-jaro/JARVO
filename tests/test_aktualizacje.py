@@ -337,10 +337,23 @@ def test_zle_dane_nie_zmieniaja_karty(p, cialo):
     assert len(p.lista()["wierzch"]) == 1 and not p.wpisy("jarvo-web")
 
 
+@pytest.mark.parametrize("odp, wiadomosc", [
+    ("nie", {"tekst": "> Pytanie\n\nTak."}), ("tak", {"tekst": "> Question\n\nNo."}),
+    ("Gdańsk", {"cytat": "> City?\nNot a quote\n\n"}),
+    ("Gdańsk", {"cytat": "> City?\n\n", "tekst": "Kraków"}), ("x" * 4001, {"cytat": "> City?\n\n"}),
+])
+def test_decyzja_nie_moze_roznic_sie_od_wiadomosci(p, odp, wiadomosc):
+    k = z_faktura(p)
+    r = p.zmien(k["id"], akcja="odpowiedz", pytanie=[HOSTING], odp=odp, klucz="klucz-pytanie",
+                wiadomosc={"watek": p.watek("jarvo-web"), **wiadomosc})
+    assert r.status_code == 422 and not p.wpisy("jarvo-web") and not p.przebiegi("jarvo-web")
+    assert p.lista()["wierzch"][0]["pytania"][0]["odp"] is None
+
+
 def test_brak_sprawy_rozmowy_silnika_i_obca_strona(p):
     k = z_faktura(p)
     assert p.zmien(999, akcja="zalatwione").status_code == 404 and p.c.get("/aktualizacje/999/wpisy").status_code == 404
-    zla = dict(akcja="odpowiedz", pytanie=[HOSTING], odp="tak", klucz="klucz-0002", wiadomosc={"watek": "w_brak", "tekst": "x"})
+    zla = dict(akcja="odpowiedz", pytanie=[HOSTING], odp="tak", klucz="klucz-0002", wiadomosc={"watek": "w_brak", "tekst": "> Hosting\n\nTak."})
     assert p.zmien(k["id"], **zla).status_code == 404 and len(p.lista()["wierzch"]) == 1
     p.dziala = False
     assert p.odpowiedz(k).json()["blad"]["kod"] == "silnik" and len(p.lista()["wierzch"]) == 1
@@ -1044,7 +1057,7 @@ def test_pytanie_przeniesione_z_wczoraj_innymi_slowami_ma_jedna_karte_i_nowy_num
     k = next(c for c in p.lista()["wierzch"] if "Which date?" in [x["pl"] for x in c["pytania"]])
     assert p.odpowiedz(k, pytania=["Do kiedy?"]).status_code == 409
     p.zmien(k["id"], akcja="odpowiedz", pytanie=["Which date?"], odp="2 days", klucz="klucz-0003", wiadomosc={
-        "watek": p.watek("jarvo"), "tekst": "> quote from an earlier conversation:\n> Updates: Date\n> Which date?\n\n2 days"}).raise_for_status()
+        "watek": p.watek("jarvo"), "cytat": "> quote from an earlier conversation:\n> Updates: Date\n> Which date?\n\n"}).raise_for_status()
     wpis, = p.wpisy("jarvo")
     assert wpis["tekst"].startswith("> Morning brief B-2026-12-24/1 · ")
 

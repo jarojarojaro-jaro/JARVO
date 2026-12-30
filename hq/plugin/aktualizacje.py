@@ -784,12 +784,26 @@ def czytaj_zmiane(cialo: bytes) -> dict:
     if isinstance(klucz, str) and KLUCZ.fullmatch(klucz) and akcja in ("odpowiedz", "zalatwione"):
         out["klucz"] = klucz
     if w is not None:
-        if akcja == "odpowiedz" and (odp is None or len(set(pytania)) != len(pytania)):
+        if not isinstance(w, dict) or "klucz" not in out or not isinstance(w.get("watek"), str):
             raise ValueError
-        if (not isinstance(w, dict) or "klucz" not in out or not isinstance(w.get("watek"), str)
-                or not isinstance(w.get("tekst"), str) or not 0 < len(w["tekst"]) <= 20_000):
+        tekst = w.get("tekst")
+        if akcja == "odpowiedz":
+            if odp is None or len(set(pytania)) != len(pytania):
+                raise ValueError
+            # Tekst wpisany przez właściciela przesyłamy tylko raz. Dopisujemy go po cytacie bez zmiany akapitów.
+            if out["odp"] not in ("tak", "nie"):
+                cytat = w.get("cytat")
+                if ("tekst" in w or not isinstance(cytat, str) or not cytat.endswith("\n\n")
+                        or not all(linia.startswith("> ") for linia in cytat[:-2].split("\n"))):
+                    raise ValueError
+                tekst = cytat + out["odp"]
+            else:
+                dopuszczalne = ("tak.", "yes.", "zrobione.", "done.") if out["odp"] == "tak" else ("nie.", "no.")
+                if "cytat" in w or not isinstance(tekst, str) or tekst.partition("\n\n")[2].lower() not in dopuszczalne:
+                    raise ValueError
+        if not isinstance(tekst, str) or not 0 < len(tekst) <= 20_000:
             raise ValueError
-        out["wiadomosc"] = {"watek": w["watek"], "tekst": w["tekst"]}
+        out["wiadomosc"] = {"watek": w["watek"], "tekst": tekst}
     elif "klucz" in out:
         raise ValueError                        # praca bez wiadomości nigdy się nie skończy
     return out

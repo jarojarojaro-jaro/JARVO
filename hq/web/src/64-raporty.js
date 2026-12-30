@@ -41,6 +41,8 @@ Object.assign(SLOWNIK.pl, {
   "akt.w_toku": "Robi się", "akt.zlecone": "Agenci rozstrzygają sami", "akt.zlecone_pod": "O to agenci chcieli Cię zapytać. Twoje zasady już na to odpowiadają, więc nic nie musisz robić.", "akt.zlecone_pod_otwarte": "O to agenci chcieli Cię zapytać, a Twoje zasady już na to odpowiadają. Przy niedokończonych stoi, co wyszło i do kiedy.", "akt.decyzja": "Czeka na Ciebie", "akt.zepsute": "Nie działa", "akt.gotowe": "Dobre wiadomości", "akt.wiedz": "Warto wiedzieć",
   "akt.tak": "Tak", "akt.zrobione": "Zrobione", "akt.gdzie": "Zrób to na {gdzie}", "akt.wyslane": "Wysłane do: {kto}", "akt.nie": "Nie", "akt.napisz": "Napisz", "akt.podaj": "Podaj", "akt.podaj_razem": "Potrzebne od Ciebie, w jednej wiadomości:", "akt.radzi": "radzi {kto}", "akt.wyslij": "Wyślij", "akt.anuluj": "Anuluj",
   "akt.pole": "Twoja odpowiedź", "akt.wysylam": "Wyślę za chwilę do: {kto}", "akt.cofnij": "Cofnij",
+  "akt.za_dluga": "Skróć odpowiedź do 4000 znaków. Tekst zostaje w polu.",
+  "akt.pelna_kolejka": "Nie wysłano. Dokończ poprzednie wysyłki i spróbuj ponownie.",
   "akt.po_tak": "Po „Tak”: {co}", "akt.po_podaniu": "Gdy podasz: {co}", "akt.po_zrobieniu": "Gdy zrobisz: {co}", "akt.pr_czeka": "{kto} zaraz zacznie", "akt.pr_pracuje": "{kto} już to robi, od {g}",
   "akt.pr_gotowe": "{kto} skończył {g}", "akt.pr_blad": "{kto} przerwał pracę. Zajrzyj do rozmowy.", "akt.odpowiedzial": "Twoja odpowiedź: {odp}",
   "akt.pozniej": "Później",
@@ -82,6 +84,8 @@ Object.assign(SLOWNIK.en, {
   "akt.w_toku": "In progress", "akt.zlecone": "Agents decide these themselves", "akt.zlecone_pod": "Agents wanted to ask you this. Your rules already answer it, so there is nothing for you to do.", "akt.zlecone_pod_otwarte": "Agents wanted to ask you this and your rules already answer it. Unfinished ones say what came of them and the deadline.", "akt.decyzja": "Waiting for you", "akt.zepsute": "Not working", "akt.gotowe": "Good news", "akt.wiedz": "Good to know",
   "akt.tak": "Yes", "akt.zrobione": "Done", "akt.gdzie": "Do it at {gdzie}", "akt.wyslane": "Sent to: {kto}", "akt.nie": "No", "akt.napisz": "Write", "akt.podaj": "Tell them", "akt.podaj_razem": "Needed from you, in one message:", "akt.radzi": "{kto} suggests", "akt.wyslij": "Send", "akt.anuluj": "Cancel",
   "akt.pole": "Your answer", "akt.wysylam": "Sending shortly to: {kto}", "akt.cofnij": "Undo",
+  "akt.za_dluga": "Shorten your answer to 4000 characters. Your text stays in the field.",
+  "akt.pelna_kolejka": "Not sent. Wait for the previous replies to finish sending and try again.",
   "akt.po_tak": "After “Yes”: {co}", "akt.po_podaniu": "Once you answer: {co}", "akt.po_zrobieniu": "Once done: {co}", "akt.pr_czeka": "{kto} is about to start", "akt.pr_pracuje": "{kto} is on it since {g}",
   "akt.pr_gotowe": "{kto} finished {g}", "akt.pr_blad": "{kto} stopped. Check the conversation.", "akt.odpowiedzial": "Your answer: {odp}",
   "akt.pozniej": "Later",
@@ -495,7 +499,7 @@ const Slady = {
   },
 };
 // pytanie poznaje się po treści: jego miejsce na karcie zmienia się, gdy redaktor ją przepisze
-const kluczAkt = (k, nry) => `${k.id}:${nry ? nry.map((i) => k.pytania[i].pl).join("|") : ""}`;
+const kluczAkt = (k, nry) => JSON.stringify([k.id, nry && nry.map((i) => k.pytania[i].pl)]);
 // zaczęte odpowiedzi: przeżywają odświeżenie listy, wejście briefu i przejście na inny ekran
 const SzkiceAkt = new Map();
 const Odpowiedzi = (() => {
@@ -508,17 +512,8 @@ const Odpowiedzi = (() => {
     if (!w || w.idzie) return;
     clearTimeout(w.t);
     w.idzie = true;
-    const { k, nry, odp, rozmowca } = w, watek = rozmowca.watek_id;
-    let p = nieudane.get(klucz);
-    if (!p || p.odp !== odp || p.wiadomosc.watek !== watek || Date.now() - p.kiedy > PONOWIENIE_MS) {
-      p = { odp, kiedy: Date.now(), klucz: Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16))),
-        wiadomosc: { watek, tekst: tekstOdpowiedzi(k, nry && nry.map((i) => k.pytania[i]), odp) } };
-    }
-    // jedno żądanie: panel sprawdza kartę, wysyła wiadomość i zapisuje odpowiedź, także gdy ta karta już się zamknęła
-    const pytania = nry && nry.map((i) => k.pytania[i]);
-    const poszla = await zmienSprawe(k.id, { ...(pytania ? { akcja: "odpowiedz", pytanie: pytania.map((q) => q.pl), odp,
-      widziane: pytania.map((q) => [q.od, q.en, q.termin, q.odp, q.odp_at]) } : { akcja: "zalatwione" }),
-      klucz: p.klucz, wiadomosc: p.wiadomosc });
+    const { k, nry, odp, p } = w;
+    const poszla = await zmienSprawe(k.id, p.zmiana);
     if (poszla) nieudane.delete(klucz); else nieudane.set(klucz, p);
     if (!poszla && nry && odp !== "tak" && odp !== "nie") SzkiceAkt.set(klucz, odp);     // wpisana treść wraca do pola
     wDrodze.delete(klucz);
@@ -529,9 +524,28 @@ const Odpowiedzi = (() => {
   return {
     daj: (k, nry) => wDrodze.get(kluczAkt(k, nry)),
     dodaj(k, nry, odp, rozmowca) {
-      const klucz = kluczAkt(k, nry);
-      wDrodze.set(klucz, { k, nry, odp, rozmowca, t: setTimeout(() => wyslij(klucz), CZAS_MS) });
+      const klucz = kluczAkt(k, nry), watek = rozmowca.watek_id;
+      if (wDrodze.has(klucz)) return false;
+      let p = nieudane.get(klucz);
+      if (!p || p.odp !== odp || p.zmiana.wiadomosc.watek !== watek || Date.now() - p.kiedy > PONOWIENIE_MS) {
+        const pytania = nry && nry.map((i) => k.pytania[i]);
+        const wiadomosc = pytania && odp !== "tak" && odp !== "nie"
+          ? { watek, cytat: tekstOdpowiedzi(k, pytania, "") } : { watek, tekst: tekstOdpowiedzi(k, pytania, odp) };
+        const zmiana = { ...(pytania ? { akcja: "odpowiedz", pytanie: pytania.map((q) => q.pl), odp,
+          widziane: pytania.map((q) => [q.od, q.en, q.termin, q.odp, q.odp_at]) } : { akcja: "zalatwione" }),
+          klucz: Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16))), wiadomosc };
+        p = { odp, kiedy: Date.now(), zmiana, bajty: new Blob([JSON.stringify(zmiana)]).size };
+      }
+      // Wszystkie odpowiedzi, także te już wysyłane, dzielą limit przeglądarki po zamknięciu karty.
+      let bajty = p.bajty;
+      for (const inna of wDrodze.values()) bajty += inna.p.bajty;
+      if (bajty >= 60000) {
+        Komunikaty.pokaz(T("akt.pelna_kolejka"), { rodzaj: "blad" });
+        return false;
+      }
+      wDrodze.set(klucz, { k, nry, odp, p, t: setTimeout(() => wyslij(klucz), CZAS_MS) });
       powiadom();
+      return true;
     },
     // „Cofnij” oddaje wpisaną odpowiedź do pola
     cofnij(k, nry) { const klucz = kluczAkt(k, nry), w = wDrodze.get(klucz); if (!w || w.idzie) return; clearTimeout(w.t); wDrodze.delete(klucz); if (nry && w.odp !== "tak" && w.odp !== "nie") SzkiceAkt.set(klucz, w.odp); powiadom(); },
@@ -579,7 +593,9 @@ function PytanieAkt({ k, nry, rozmowca, kto, termin, zwiniete }) {
   const setPisze = (tak) => { if (tak) SzkiceAkt.set(klucz, tekst); else SzkiceAkt.delete(klucz); odswiez((n) => n + 1); };
   const pole = useRef(null);
   useEffect(() => { if (pisze && pole.current) pole.current.focus(); }, [pisze]);
-  const daj = (o) => { setPisze(false); Odpowiedzi.dodaj(k, nry, o, rozmowca); };
+  const gotowa = tekst.trim(), zaDluga = gotowa.length > 4000 && (gotowa.length > 8000 || [...gotowa].length > 4000);
+  const daj = (o) => { if (Odpowiedzi.dodaj(k, nry, o, rozmowca)) setPisze(false); };
+  const wyslij = (e) => { e.preventDefault(); if (gotowa && !zaDluga) daj(gotowa); };
   const id = `akt-p-${k.id}-${nry[0]}`, potem = p.po_tak && jezykAkt(p.po_tak);
   return html`<div class=${cx("j-akt-p", odp && "is-odp")} role="group" aria-labelledby=${id}>
     ${nry.length > 1 ? html`<div id=${id} class="j-akt-razem"><p>${T("akt.podaj_razem")}</p><ul>${nry.map((i) => html`<li key=${i}>${jezykAkt(k.pytania[i])}</li>`)}</ul></div>`
@@ -589,11 +605,12 @@ function PytanieAkt({ k, nry, rozmowca, kto, termin, zwiniete }) {
         ${wDrodze && html`<${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k, nry)}>${T("akt.cofnij")}</${Przycisk}>`}</p>`
       : html`${potem && html`<p class="j-akt-potem">${T(p.dane ? "akt.po_podaniu" : p.powod === "reka" ? "akt.po_zrobieniu" : "akt.po_tak", { co: potem })}</p>`}
       ${!zwiniete && p.link && html`<p class="j-akt-gdzie"><a href=${p.link} target="_blank" rel="noopener noreferrer">${T("akt.gdzie", { gdzie: p.link.replace(/^https?:\/\/(?:www\.)?([^/?#:]*).*$/, "$1") })}<${Ikona} n="ext" r=${14}/></a></p>`}
-      ${pisze ? html`<form class="j-akt-pisz" onSubmit=${(e) => { e.preventDefault(); if (tekst.trim()) daj(tekst.trim()); }}>
-          <textarea ref=${pole} rows=${nry.length + 1} aria-label=${T("akt.pole")} placeholder=${T("akt.pole")} value=${tekst} onInput=${(e) => setTekst(e.target.value)}
-            onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && tekst.trim()) { e.preventDefault(); daj(tekst.trim()); } if (e.key === "Escape") { e.stopPropagation(); setPisze(false); } }}></textarea>
+      ${pisze ? html`<form class="j-akt-pisz" onSubmit=${wyslij}>
+          <textarea ref=${pole} rows=${nry.length + 1} aria-label=${T("akt.pole")} aria-invalid=${zaDluga} placeholder=${T("akt.pole")} value=${tekst} onInput=${(e) => setTekst(e.target.value)}
+            onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) wyslij(e); if (e.key === "Escape") { e.stopPropagation(); setPisze(false); } }}></textarea>
+          ${zaDluga && html`<p class="j-akt-potem" role="alert">${T("akt.za_dluga")}</p>`}
           <div><${Przycisk} rodzaj="cichy" onClick=${() => setPisze(false)}>${T("akt.anuluj")}</${Przycisk}>
-            <${Przycisk} rodzaj="glowny" type="submit" disabled=${!tekst.trim()}>${T("akt.wyslij")}</${Przycisk}></div></form>`
+            <${Przycisk} rodzaj="glowny" type="submit" disabled=${!gotowa || zaDluga}>${T("akt.wyslij")}</${Przycisk}></div></form>`
       : rozmowca && !zwiniete && html`<div class="j-akt-pb">
           ${p.dane && html`<${Przycisk} rodzaj="glowny" ikona="pen" onClick=${() => setPisze(true)}>${T("akt.podaj")}</${Przycisk}>`}
           ${(p.dane ? ["nie"] : ["tak", "nie"]).map((o) => html`<${Przycisk} key=${o} rodzaj=${p.radzi === o ? "glowny" : "zwykly"} data-odp=${o} onClick=${() => daj(o)}>
