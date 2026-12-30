@@ -104,8 +104,9 @@ def dopiski(rozmowy: Path, od: float) -> list[dict]:
     automatów w nawiasie kwadratowym), od najnowszej."""
     wiersze = odczytaj(rozmowy, "SELECT w.utworzony_at, t.koordynator, COALESCE(json_extract(w.dane, '$.wlasne'), w.tekst) "
                        "AS tekst FROM wpisy w JOIN watki t ON t.id = w.watek_id WHERE w.rodzaj = 'wlasciciel' "
+                       "AND t.id NOT GLOB ? AND t.rodzaj <> 'test' AND t.czat = 0 AND t.usuniety_at IS NULL "
                        "AND w.utworzony_at >= ? AND (w.tekst NOT LIKE '[%' OR w.tekst LIKE '[Operator%') "
-                       "ORDER BY w.utworzony_at DESC LIMIT 4000", (od,))
+                       "ORDER BY w.utworzony_at DESC LIMIT 4000", (raporty.proba.PREFIKS + "_*", od))
     return [{"ts": r["utworzony_at"], "do_kogo": r["koordynator"] or "", "tekst": t}
             for r in wiersze if (t := jego_slowa(str(r["tekst"] or "")))]
 

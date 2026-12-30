@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Słowa z prób i zwykłego czatu nie zamykają spraw w porannej gazecie, a tytuły próbnych zadań nie trafiają do jej redaktora.
+
 - Poranne podsumowanie sprawdza w obu językach, czy cytat dotyczy wskazanego agenta z floty, i pomija lokalne ścieżki do plików.
 
 - Odmowa podczas przygotowywania zgody zatrzymuje zlecenie, a usuwana próba nie przerywa przywracania pozostałych rozmów.

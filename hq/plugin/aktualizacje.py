@@ -212,8 +212,9 @@ class Aktualizacje(bd.BriefDnia):
     def _zadania(self, teraz: float) -> list[str]:
         """Zadania z tablicy: stan, agent i tytuł."""
         out = []
-        for r in raporty.odczytaj(self.dane / "kanban.db", "SELECT title, COALESCE(assignee, '') AS kto, status, "
-                                  "completed_at FROM tasks WHERE created_at <= ? AND created_at >= ? "
+        kanban = self.dane / "kanban.db"
+        for r in raporty.odczytaj(kanban, "SELECT title, COALESCE(assignee, '') AS kto, status, completed_at FROM tasks t "
+                                  f"WHERE created_at <= ? AND created_at >= ? AND {raporty.poza_proba(kanban)} "
                                   "ORDER BY created_at DESC LIMIT 400", (teraz, teraz - 3 * PAMIEC_SPRAW_S)):
             koniec = r["completed_at"]
             stan = (f"zrobione {raporty.dzien_iso(koniec)}" if koniec and koniec <= teraz

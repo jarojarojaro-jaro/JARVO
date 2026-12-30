@@ -519,21 +519,24 @@ def odczytaj(plik: Path | str, sql: str, arg=()) -> list[sqlite3.Row]:
         db.close()
 
 
+def poza_proba(kanban: Path) -> str:
+    """Warunek dla tasks t przed sortowaniem i limitem. Brak odczytu schematu nie jest starszą wersją Hermesa."""
+    kolumny = {r[1] for r in odczytaj(kanban, 'PRAGMA table_info(tasks)')}
+    if not kolumny:
+        return "0"
+    if 'session_id' not in kolumny:
+        return "1"
+    return f"(t.session_id IS NULL OR t.session_id NOT GLOB 'jarvo_{proba.PREFIKS}_*')"
+
+
 def zadania_skonczone(kanban: Path, od: float, en: bool = False) -> list[dict]:
     out = []
     tytul, pliki = ('Completed task', 'Files') if en else ('Skończone zadanie', 'Pliki')
-    # Wcześniejsze wersje Hermesa nie zapisywały session_id. Brak odczytu schematu nie jest starszą wersją.
-    kolumny = {r[1] for r in odczytaj(kanban, 'PRAGMA table_info(tasks)')}
-    if not kolumny:
-        return []
-    sesja = 't.session_id' if 'session_id' in kolumny else 'NULL'
-    for r in odczytaj(kanban, f"SELECT {sesja} AS sesja, t.id, t.title, COALESCE(t.assignee, '') AS profil, t.completed_at AS ts, COALESCE("
+    for r in odczytaj(kanban, "SELECT t.id, t.title, COALESCE(t.assignee, '') AS profil, t.completed_at AS ts, COALESCE("
                       "(SELECT r.summary FROM task_runs r WHERE r.task_id = t.id AND r.summary IS NOT NULL ORDER BY r.id DESC "
                       "LIMIT 1), t.result, '') AS wynik, COALESCE((SELECT group_concat(a.stored_path, char(10)) FROM "
                       "task_attachments a WHERE a.task_id = t.id), '') AS pliki FROM tasks t "
-                      "WHERE t.status = 'done' AND t.completed_at >= ?", (od,)):
-        if proba.sesja(r['sesja']):
-            continue
+                      f"WHERE t.status = 'done' AND t.completed_at >= ? AND {poza_proba(kanban)}", (od,)):
         ts = float(r["ts"])
         # zapis czasu jak w Jarvie natywnym: ten sam koniec zadania ma w obu aplikacjach ten sam identyfikator
         czas = int(ts) if ts == int(ts) else ts

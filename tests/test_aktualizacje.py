@@ -403,6 +403,53 @@ def test_zasada_i_slowa_wlasciciela_po_polsku_i_angielsku(p, zasada, slowa, pyta
     assert not p.lista()["wierzch"] and not p.lista()["dawno"]
 
 
+@pytest.mark.parametrize("slowa", ["Odpuszczamy OOBE", "let's not do the OOBE contest"])
+@pytest.mark.parametrize("tryb", [{"probna": True}, {"czat": True}, {"rodzaj": "test"}])
+def test_prywatne_slowa_nie_zamykaja_sprawy_w_gazecie(p, slowa, tryb):
+    pytanie = "OOBE: fundujemy portfel agenta 20 USDC?"
+    p.raport(f"Do decyzji:\n1. {pytanie}")
+    p.redaguj(decyzja(pytanie))
+    assert p.karty() == [pytanie]
+    p.teraz += GODZ
+
+    def napisz():
+        wid = p.db.utworz_watek(**tryb)["id"]
+        p.db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=slowa, at=p.teraz)
+
+    p.na_petli(napisz)
+    p.redaguj(PUSTO)
+    p.otworz()
+    assert p.karty() == [pytanie]
+    p.teraz += GODZ
+    p.napisz(slowa)
+    p.redaguj(PUSTO)
+    assert not p.karty()
+
+
+@pytest.mark.parametrize("temat", ["Przygotowanie materiałów piekarni", "Preparing bakery materials"])
+def test_redaktor_nie_dostaje_tresci_proby_ani_nazwy_jej_zadania(p, temat):
+    def napisz():
+        wid = p.db.utworz_watek(probna=True)["id"]
+        p.db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=f"{temat} POLEPROBY", at=p.teraz)
+
+    p.na_petli(napisz)
+    p.napisz(f"{temat} WIADOMOSCDOFLOTY")
+    db = sqlite3.connect(p.tmp / "kanban.db")
+    try:
+        db.execute("CREATE TABLE tasks(title TEXT, assignee TEXT, status TEXT, created_at REAL, completed_at REAL, session_id TEXT)")
+        db.executemany("INSERT INTO tasks VALUES (?, 'jarvo-web', 'running', ?, NULL, ?)",
+                       [(f"{temat} WAŻNEZADANIE", p.teraz - 1, None),
+                        *[(f"{temat} KARTAPROBY", p.teraz, f"jarvo_wp_{i}_jarvo") for i in range(400)]])
+        db.commit()
+    finally:
+        db.close()
+    p.raport(f"{temat}: gotowa propozycja oferty dla klienta.")
+    p.redaguj(PUSTO)
+    wejscie = "\n".join(p.pytania)
+    assert "WIADOMOSCDOFLOTY" in wejscie and "WAŻNEZADANIE" in wejscie
+    assert "POLEPROBY" not in wejscie and "KARTAPROBY" not in wejscie
+
+
 def test_model_poprawia_to_co_wytknal_mu_kod(p):
     p.raport(f"Do decyzji:\n1. {HOSTING}", "jarvo-web")
     p.redaguj(PUSTO, decyzja(HOSTING))
