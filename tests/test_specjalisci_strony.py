@@ -177,6 +177,26 @@ def test_eksport_angielski_z_przecinkami_tysiecy(tmp_path, capsys):
     assert (b["wyswietlenia"], b["klikniecia"], b["wydatek"], b["konwersje"]) == (1234567, 12345, 2345.5, 1200)
 
 
+@pytest.mark.parametrize("naglowek", ["Ad set name,Impr.,Cost,Conv. value", "Nazwa zestawu reklam,Wyświetlenia,Koszt,Wartość konwersji"])
+def test_eksport_wartosci_zestawu(naglowek):
+    (w,), mapa = eksport.czytaj(f'{naglowek}\nŁąka,"1,234",25,"12,345"\n')
+    assert w["zestaw"] == w["nazwa"] == "Łąka" and "reklama" not in mapa
+    assert w["wyswietlenia"] == 1234 and w["przychod"] == 12345 and eksport.wskazniki(w)["roas"] == 493.8
+
+
+def test_eksport_reklama_i_zestaw_nie_sa_zamienne():
+    (w,), _ = eksport.czytaj("Ad ID,Ad set name,Ad group ad,Impressions\n120,Lato,Kwiaty,1234\n")
+    assert (w["nazwa"], w["zestaw"]) == ("Kwiaty", "Lato")
+
+
+def test_pusty_eksport_odmawia_bez_wyniku(tmp_path, capsys):
+    f = tmp_path / "pusty.csv"
+    f.write_bytes(b"")
+    assert eksport.main([str(f), "--json"]) == 2
+    wy = capsys.readouterr()
+    assert not wy.out and "nie rozpoznano kolumn" in wy.err
+
+
 def test_eksport_z_przecinkiem_dziesietnym_bez_zmian():
     (a, b, c), _ = eksport.czytaj("Nazwa reklamy;Wyświetlenia;Wydana kwota (PLN);Wyniki\n"
                                   "A;12.345;1,234;3\nB;1 234 567;9,50 zł.;1.200\nC;--;1.234,56;—\n")
@@ -221,8 +241,13 @@ OGLOSZENIE = {"objectId": "a1", "publicationDate": "2026-10-22T08:00:00Z", "orde
 
 @pytest.mark.parametrize("awaria", [(503, "text/html", b"Service Unavailable"), (404, "text/html", b"nie ma"),
                                     (200, "application/json", b'{"title": "Internal error"}'),
-                                    (200, "application/json", b'[{"objectId": "uci')],
-                         ids=["503", "404", "obiekt-bledu", "uciety-json"])
+                                    (200, "application/json", b'[{"objectId": "uci'),
+                                    (200, "application/json", b'[{"error":"brak"}]'),
+                                    (200, "application/json", b'[null]'),
+                                    (200, "application/json", json.dumps([OGLOSZENIE, {"error": "blad"}]).encode()),
+                                    (200, "application/json", json.dumps([OGLOSZENIE | {"publicationDate": "2026-02-31"}]).encode()),
+                                    (200, "application/json", json.dumps([OGLOSZENIE | {"contractors": [None]}]).encode())],
+                         ids=["503", "404", "obiekt-bledu", "uciety-json", "blad-w-liscie", "null", "czesciowe", "data", "wykonawca"])
 def test_awaria_bzp_to_blad_a_nie_pusta_lista(lowca, serwer, monkeypatch, tmp_path, capsys, awaria):
     dobra = (200, "application/json", json.dumps([OGLOSZENIE]).encode())
     baza, zadania = serwer(lambda _s, n: awaria if n == 1 else dobra)
@@ -234,6 +259,16 @@ def test_awaria_bzp_to_blad_a_nie_pusta_lista(lowca, serwer, monkeypatch, tmp_pa
     assert not (tmp_path / "s.jsonl").exists()
     assert przetargi.main(argv) == 0 and len(zadania) == 2                   # awaria nie została w pamięci
     assert len((tmp_path / "s.jsonl").read_text(encoding="utf-8").splitlines()) == 1
+
+
+@pytest.mark.parametrize("zrodlo,odpowiedz", [("bzp", [None]), ("ted", {"notices": [{"error": "no results"}]}),
+                                               ("ted", {"notices": [], "timedOut": True})])
+def test_wadliwa_lista_nie_potwierdza_dzialania_zrodla(lowca, serwer, monkeypatch, capsys, zrodlo, odpowiedz):
+    baza, _ = serwer(lambda _s, _n: (200, "application/json", json.dumps(odpowiedz).encode()))
+    monkeypatch.setattr(przetargi, zrodlo.upper(), baza)
+    assert przetargi.main(["sprawdz", zrodlo]) == 1
+    wy = capsys.readouterr()
+    assert not wy.out and "bez oczekiwanych danych" in wy.err
 
 
 def test_bzp_bez_ogloszen_to_nadal_wynik(lowca, serwer, monkeypatch, capsys):

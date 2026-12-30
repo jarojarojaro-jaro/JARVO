@@ -124,15 +124,17 @@ def test_bzp_frazy_w_api_i_limit_czasu(monkeypatch):
 
 
 
-def test_tender_healthcheck(monkeypatch, capsys):
-    monkeypatch.setattr(ll, "json_z", lambda url, **kw: [] if kw.get("pamiec_h") == 0 and "PageSize=1" in url else None)
+def test_tender_healthcheck(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(ll, "CACHE", tmp_path)
+    monkeypatch.setattr(ll, "LICZNIK", {"zapytania": 0, "z_pamieci": 0, "bledy": 0})
+    monkeypatch.setattr(ll, "http", lambda url, **kw: (200, "[]") if kw.get("pamiec_h") == 0 and "PageSize=1" in url else (500, ""))
     assert przetargi.main(["sprawdz", "bzp"]) == 0 and "BZP odpowiada" in capsys.readouterr().out
     monkeypatch.setattr(ll, "http", lambda url, **kw: (200, '{"notices": [], "totalNoticeCount": 0}'))
     assert przetargi.main(["sprawdz", "ted"]) == 0
 
     def blokada(url, **kw):
         raise ll.Blokada("ezamowienia.gov.pl odmówił (200)")
-    monkeypatch.setattr(ll, "json_z", blokada)
+    monkeypatch.setattr(ll, "http", blokada)
     assert przetargi.main(["sprawdz", "bzp"]) == 3                              # blokada = czerwony healthcheck
     monkeypatch.setattr(ll, "http", lambda url, **kw: (500, "błąd"))
     assert przetargi.main(["sprawdz", "ted"]) == 1

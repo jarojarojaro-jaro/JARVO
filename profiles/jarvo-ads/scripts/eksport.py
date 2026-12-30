@@ -31,7 +31,7 @@ POLA = {
     "klikniecia": ["klikniecia linku", "link clicks", "clicks", "klikniecia"],
     "konwersje": ["wyniki", "results", "conversions", "konwersje"],
     "obejrzenia3s": ["3-sekundowe odtworzenia filmu", "3-second video plays", "odtworzenia filmu 3 s", "video plays at 3s"],
-    "przychod": ["wartosc konwersji", "purchase conversion value", "conv. value", "conversion value", "wartosc konw"],
+    "przychod": ["wartosc konwersji", "purchase conversion value", "conv value", "conversion value", "wartosc konw"],
 }
 LICZBOWE = {"wydatek", "wyswietlenia", "klikniecia", "konwersje", "obejrzenia3s", "przychod"}
 CALKOWITE = {"wyswietlenia", "klikniecia", "obejrzenia3s"}      # sztuki: znak przed trzema cyframi dzieli tysiące
@@ -40,19 +40,26 @@ CALKOWITE = {"wyswietlenia", "klikniecia", "obejrzenia3s"}      # sztuki: znak p
 def norm(s: str) -> str:
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
     s = re.sub(r"\(.*?\)", "", s)
-    return re.sub(r"[^a-z0-9 -]+", " ", s).strip().rstrip(".")
+    return re.sub(r"[^a-z0-9-]+", " ", s).strip()
 
 
 def mapuj(naglowki: list[str]) -> dict[str, str]:
     wynik: dict[str, str] = {}
-    n = {h: re.sub(r"\s+", " ", norm(h)) for h in naglowki}
-    for pole, aliasy in POLA.items():
-        for alias in aliasy:                       # najpierw dokładne dopasowanie, potem prefiks
-            hit = next((h for h, v in n.items() if v == alias and h not in wynik.values()), None) or \
-                  next((h for h, v in n.items() if v.startswith(alias) and h not in wynik.values()), None)
-            if hit:
-                wynik[pole] = hit
-                break
+    wolne = {h: norm(h) for h in naglowki}
+    # Krótki prefiks („Ad”) nie może zabrać nazwy zestawu ani identyfikatora reklamy.
+    for dokladnie in (True, False):
+        for pole, aliasy in POLA.items():
+            if pole in wynik:
+                continue
+            for alias in aliasy:
+                if not dokladnie and alias == "ad":
+                    continue
+                hit = next((h for h, v in wolne.items() if v == alias), None) if dokladnie else next(
+                    (h for h, v in wolne.items() if v.startswith(alias + " ")), None)
+                if hit is not None:
+                    wynik[pole] = hit
+                    del wolne[hit]
+                    break
     return wynik
 
 
@@ -94,6 +101,8 @@ def liczba(s: str | None, calkowita: bool = False, dziesietny: bool = False) -> 
 def czytaj(tekst: str) -> tuple[list[dict], dict[str, str]]:
     linie = tekst.lstrip("﻿").splitlines()
     # Google Ads dokleja 1–2 linie tytułu nad nagłówkiem: szukamy linii z największą liczbą znanych kolumn
+    if not linie:
+        return [], {}
     start = max(range(min(len(linie), 6)), key=lambda i: len(mapuj(next(csv.reader([linie[i]], dialect=sniff(linie[i]))))))
     tekst = "\n".join(linie[start:])
     rd = csv.DictReader(io.StringIO(tekst), dialect=sniff(linie[start]))

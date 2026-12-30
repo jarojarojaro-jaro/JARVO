@@ -58,6 +58,35 @@ def tekst(html_body: str | None, n: int = 600) -> str:
     return t[:n]
 
 
+def _ogloszenie_bzp(n) -> bool:
+    if not isinstance(n, dict) or not isinstance(n.get("publicationDate"), str):
+        return False
+    try:
+        dt.date.fromisoformat(n["publicationDate"][:10])
+    except ValueError:
+        return False
+    ident = n.get("objectId") or n.get("noticeNumber")
+    if not isinstance(ident, str) or not ident.strip():
+        return False
+    for pole in ("cpvCode", "orderObject", "htmlBody", "submittingOffersDate", "organizationProvince"):
+        if n.get(pole) is not None and not isinstance(n[pole], str):
+            return False
+    wykonawcy = n.get("contractors")
+    return wykonawcy is None or (isinstance(wykonawcy, list) and all(
+        isinstance(c, dict) and (c.get("contractorProvince") is None or isinstance(c["contractorProvince"], str))
+        for c in wykonawcy))
+
+
+def _lista_bzp(d) -> bool:
+    return isinstance(d, list) and all(_ogloszenie_bzp(n) for n in d)
+
+
+def _lista_ted(d) -> bool:
+    return (isinstance(d, dict) and not d.get("timedOut") and isinstance(d.get("notices"), list)
+            and all(isinstance(n, dict) and isinstance(n.get("publication-number"), str)
+                    and n["publication-number"].strip() for n in d["notices"]))
+
+
 def bzp_sygnaly(n: dict, wyniki: bool) -> list[dict]:
     kody = cpv_kody(n.get("cpvCode"))
     link = BZP_LINK.format(n["objectId"]) if n.get("objectId") else "https://ezamowienia.gov.pl"
@@ -106,7 +135,7 @@ def bzp(od: str, do: str, cpv: list[str], woj: list[str], wyniki: bool, szukaj: 
             if fraza:
                 q += f"&OrderObject={urllib.parse.quote(fraza)}"
             try:
-                return ll.json_z(q, poprawna=lambda d: isinstance(d, list), pamiec_h=6, max_mb=60, timeout=90,
+                return ll.json_z(q, poprawna=_lista_bzp, pamiec_h=6, max_mb=60, timeout=90,
                                  pauza=PAUZA_FRAZY_S if fraza else None)    # pełny HTML ogłoszeń: kilka MB na dzień
             except ConnectionError as e:                                 # awaria to nie „nic nie ogłoszono” ([])
                 raise ConnectionError(f"BZP nie oddało listy ogłoszeń z {dzien}: {e}. Uruchom ponownie: pobrane dni "
@@ -151,7 +180,7 @@ def ted(od: str, do: str, cpv: list[str], kraj: str) -> tuple[list[dict], list[s
                      "fields": ["publication-number", "notice-title", "buyer-name", "publication-date", "classification-cpv",
                                 "notice-type", "deadline-receipt-tender-date-lot", "links"]}
         odp = ll.json_z(TED, metoda="POST", dane=zapytanie, pamiec_h=6,      # timedOut: TED oddał tylko część wyników
-                        poprawna=lambda d: isinstance(d, dict) and isinstance(d.get("notices"), list) and not d.get("timedOut"))
+                        poprawna=_lista_ted)
         partia = odp["notices"]
         wszystkich = odp.get("totalNoticeCount", wszystkich)
         notices += partia
@@ -184,14 +213,10 @@ def sprawdz(zrodlo: str) -> str:
     if zrodlo == "bzp":
         wczoraj = (dt.date.today() - dt.timedelta(days=1)).isoformat()
         lista = ll.json_z(f"{BZP}?NoticeType=ContractNotice&PublicationDateFrom={wczoraj}&PublicationDateTo={wczoraj}"
-                          "&PageSize=1&OrganizationProvince=PL14", pamiec_h=0, timeout=30)
-        if not isinstance(lista, list):
-            raise ConnectionError("BZP: odpowiedź bez listy ogłoszeń")
+                          "&PageSize=1&OrganizationProvince=PL14", poprawna=_lista_bzp, pamiec_h=0, timeout=30)
         return f"BZP odpowiada ({len(lista)} ogłoszenie z {wczoraj})"
-    kod, tresc = ll.http(TED, metoda="POST", dane={"query": "buyer-country=POL", "limit": 1, "fields": ["publication-number"]},
-                         pamiec_h=0, timeout=30)
-    if kod != 200 or "notices" not in tresc[:200]:
-        raise ConnectionError(f"TED {kod}: {tresc[:200]}")
+    ll.json_z(TED, metoda="POST", dane={"query": "buyer-country=POL", "limit": 1, "fields": ["publication-number"]},
+              poprawna=_lista_ted, pamiec_h=0, timeout=30)
     return "TED odpowiada"
 
 

@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Łowca zgłasza nieprawidłową listę ogłoszeń jako błąd źródła, a w eksporcie reklam rozróżnia nazwę reklamy i zestawu oraz odczytuje wartość konwersji z kolumny „Conv. value”.
 
 - Spóźniona odpowiedź nie cofa szczegółów podagenta do starszego kroku ani nie pojawia się w podglądzie następnej pracy o tej samej nazwie.
 
