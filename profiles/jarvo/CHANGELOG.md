@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Spóźniona odpowiedź nie cofa szczegółów podagenta do starszego kroku ani nie pojawia się w podglądzie następnej pracy o tej samej nazwie.
+
 - Podgląd pulpitu zachowuje informację o trwającej pracy po cofnięciu zegara, a pisanie nie zmienia klawiatury, jeśli brakuje czasu na kolejny znak.
 
 - Jarvo potwierdza wersję prywatnych profili po instalacji, a przy wycofaniu odtwarza poprzednie pliki z lokalnej historii bez cofania pracy właściciela.

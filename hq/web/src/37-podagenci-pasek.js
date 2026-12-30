@@ -166,12 +166,16 @@ function PodgladPomocnika({ d, p, watek, zywe }) {
 function PodgladPracy({ watek, p, tyk }) {
   const id = idPodagenta(p);
   const [d, setD] = useState(null);
-  const ost = useRef(0);
+  const ost = useRef(0), odczyt = useRef(0);
   const slad = [p.stan, p.faza, p.narzedzie, p.kroki, p.teraz, tyk].join("|");
   useEffect(() => {
     const t = setTimeout(() => {
       ost.current = Date.now();
-      api.rozmowy.praca(watek, id).then(setD, () => setD((s) => s || { rodzaj: "blad" }));
+      // Kroki napływają w trakcie odczytu. Dopiero nowsze żądanie unieważnia poprzednie.
+      const nr = ++odczyt.current;
+      api.rozmowy.praca(watek, id).then(
+        (wynik) => { if (nr === odczyt.current) setD(wynik); },
+        () => { if (nr === odczyt.current) setD((s) => s || { rodzaj: "blad" }); });
     }, Math.max(0, ost.current + PODGLAD_CO_MS - Date.now()));
     return () => clearTimeout(t);
   }, [watek, id, slad]);
@@ -245,7 +249,7 @@ function ListaPrac({ klucz, watek, lista, etykieta, ctx, naDole }) {
   const trwa = lista.some((p) => p.stan === "pracuje");
   const teraz = useTeraz(1000, otwarte && trwa);
   const id = `j-po-l-${klucz.replace(/[^\w-]/g, "_")}`;
-  const wiersze = (l) => l.map((p) => html`<${WierszPracy} key=${idPodagenta(p)} p=${p} watek=${watek}
+  const wiersze = (l) => l.map((p) => html`<${WierszPracy} key=${`${watek}:${idPodagenta(p)}:${p.od ?? ""}`} p=${p} watek=${watek}
     teraz=${teraz} otwarty=${wiersz === idPodagenta(p)} przelacz=${przelacz} ctx=${ctx}/>`);
   return html`<section class=${cx("j-po", ctx ? `is-zadania ${klasaZadan(lista)}` : subagenci.length > 0 && "is-pracuje", otwarte && "is-otwarte")} aria-label=${etykieta}
       data-zespol=${ctx && klucz} onClickCapture=${ctx && (() => { naDole.current = false; })}>

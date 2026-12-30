@@ -15,7 +15,7 @@ from playwright.sync_api import expect, sync_playwright
 
 import atrapa_omp
 from proba_chromium import uruchom_panel
-from test_prace_w_centrum import dopisz, iso, wiadomosc
+from test_prace_w_centrum import czekaj, dopisz, iso, wiadomosc
 
 SESJE = {"op-pl": "0a0b0c0d-pl", "op-en": "0a0b0c0d-en"}
 TEKSTY = {
@@ -264,6 +264,61 @@ def test_podagenci_w_rozmowie(prace, jezyk, szer, wys):
         expect(belka).to_contain_text(t["dwa"])
         expect(koniec).to_contain_text(t["odp"])
         assert not bledy, bledy
+        k.browser.close()
+
+
+@pytest.mark.parametrize("jezyk,szer", [("pl", 390), ("en", 1366)])
+def test_spozniony_podglad_nie_cofa_pracy_i_nie_przechodzi_do_innej_sesji(prace, jezyk, szer):
+    """Dwie sesje z tym samym katalogiem i nazwą pracy. Starszy odczyt wraca po nowszym."""
+    klucz, drugi = "op-pl", "op-en"
+    plik = prace.pliki[klucz].with_suffix("") / "PrzegladRaportu.jsonl"
+    # Odwracamy kolejność odczytów już istniejącej pracy, nie pierwszej synchronizacji czujnika.
+    czujnik = prace.panel.api._silnik().rozmowcy.podagenci
+    for sesja in (klucz, drugi):
+        czekaj(lambda: any(p["nazwa"] == "PrzegladRaportu" and p["stan"] == "pracuje"
+                           for p in czujnik.stan(f"s:{sesja}")["podagenci"]), opis=f"podagent {sesja}")
+    znacznik = "Nowy pomiar A" if jezyk == "pl" else "New measurement A"
+    with sync_playwright() as pw:
+        k = _kontekst(pw, prace, jezyk, szer, 860)
+        s = k.new_page()
+        s.set_default_timeout(12000)
+        belka = s.locator(".j-dok .j-po-g")
+        wiersz = s.locator(".j-dok .j-po-w", has_text="PrzegladRaportu")
+        widok = s.locator(".j-dok .j-po-p")
+        def otworz(sesja):
+            s.goto(f"{prace.panel.adres}/jarvo#/o/s:{sesja}")
+            expect(belka).to_contain_text(TEKSTY[jezyk]["pasek"])
+            belka.click()
+            wiersz.click()
+        oczekuje = []
+        adres = "**/praca/p.PrzegladRaportu"
+        s.route(adres, oczekuje.append, times=1)
+        with s.expect_request(adres) as pierwsza:
+            otworz(klucz)
+        expect(widok).to_be_visible()
+        droga, = oczekuje
+        starsza = droga.fetch()
+        assert starsza.ok and "Krok 12" in starsza.text() and znacznik not in starsza.text()
+        t = time.time()
+        dopisz(plik, wiadomosc("r11", "n11", t, "toolResult", [{"type": "text", "text": "wynik 11"}],
+                              toolCallId="c11", toolName="bash", isError=False),
+               wiadomosc("a12", "r11", t, "assistant", [{"type": "text", "text": znacznik},
+                          {"type": "toolCall", "id": "c12", "name": "read", "arguments": {"path": "dane.txt"}}],
+                          stopReason="toolUse"),
+               {"type": "custom", "customType": "tool_execution_start", "id": "n12", "parentId": "a12",
+                "timestamp": iso(t), "data": {"toolCallId": "c12", "toolName": "read", "args": {"path": "dane.txt"}}})
+        expect(widok).to_contain_text(znacznik, timeout=12000)
+        droga.fulfill(response=starsza)
+        pierwsza.value.response().finished()
+        s.evaluate("() => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))")
+        assert znacznik in widok.inner_text()
+        if katalog := os.environ.get("JARVO_ZRZUT"):
+            s.screenshot(path=Path(katalog) / f"kroki-{jezyk}.png")
+        otworz(drugi)
+        expect(widok).to_contain_text("Krok 12")
+        expect(widok).not_to_contain_text(znacznik)
+        otworz(klucz)
+        expect(widok).to_contain_text(znacznik)
         k.browser.close()
 
 

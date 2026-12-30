@@ -1537,7 +1537,7 @@ for (const jezyk of ["pl", "en"]) ASYNC_AKT.push(async () => {
       ctx.api.rozmowy.wez = async () => ({ watek: { id: "w1", przebiegi_do_ponowienia: piec } });
       ctx.api.przebiegi.wez = async (id) => ({ przebieg: id === szosty.id ? szosty : null });
     }
-    const { sklep, akcje } = vm.runInContext(["02-sklep.js", "15-os.js", "16-akcje.js"].map(zrodloStartu).join("\n") + "\n;({ sklep, akcje })", ctx);
+    const { sklep, akcje } = vm.runInContext(["02-sklep.js", "15-os.js", "16-akcje.js", "33-komendy.js"].map(zrodloStartu).join("\n") + "\n;({ sklep, akcje })", ctx);
     await droga(akcje, sklep);
     await new Promise((ok) => setTimeout(ok, 0));
     const s = sklep.stan();
