@@ -121,7 +121,7 @@ NIE_ZROBIONE = re.compile(
     r" not) (?:start|run)\b|won['’]?t start|missing tools?|failed to start", re.I)
 # Zasada o tym, o co agent ma pytać właściciela, a co robi sam.
 O_PYTANIU = re.compile(
-    r"bez pytania|nie pytaj|pytasz|pyta tylko|bez zgody|zgod[aęy] jaro|od razu na każdy|zgod[aęy] właściciela|"
+    r"bez pytania|nie pytaj|pytasz|pyta tylko|bez zgody|wymaga zgod[ay]|od razu na każdy|zgod[aęy] właściciela|"
     r"bez prośby|without asking|don['’]?t ask|asks? (?:me |the owner )?(?:only|first)|without (?:my |"
     r"the owner['’]?s )?approval", re.I)
 # Zlecenie, które dotyka pieniędzy albo kasowania, nie idzie do agenta bez właściciela, choćby model tak uznał.
@@ -161,8 +161,10 @@ PRACA_AGENTA = re.compile(
     r"^(?:should|can|shall) (?:I|we|the agent|\w+) (?:fill (?:out|in)|assign|delegate|register|submit|send|apply|"
     r"build|check|publish|click|play|compete)\b", re.I)
 # Pierwsze wyjście biznesu do ludzi jest decyzją właściciela, choć samo pisanie robi agent.
-START_BIZNESU = re.compile(r"pierwsz\w* (?:ofert|klient|próbk|kontakt|wiadomo|maile)|biznes|"
-                           r"\bfirst (?:offer|client|customer|sample|contact|message|email)|\bbusiness\b", re.I)
+START_BIZNESU = re.compile(
+    r"pierwsz\w* (?:ofert|klient|próbk|kontakt|wiadomo|maile)|biznes|\b(?:założy|zarejestr|rejestrac)\w* (?:nową |nowej )?firm|"
+    r"\bfirst (?:offer|client|customer|sample|contact|message|email)|\bbusiness\b|"
+    r"\b(?:register|incorporate|start|set up) (?:a |the |our |your )?(?:new )?company\b", re.I)
 # Start albo koniec biznesu i priorytety: jedyne „cele”, które rozstrzyga właściciel.
 O_BIZNESIE = re.compile(r"rusz(?:y|a)|biznes|firm|priorytet|\b(?:company|business|priorit(?:y|ies))\b", re.I)
 # Fakty o właścicielu: agent ich nie rozstrzyga, choćby pytał „czy wpisywać”.
@@ -260,6 +262,8 @@ NAZWA_PLIKU = re.compile(r"\w[\w-]*\.(?:mp4|mov|md|csv|py|html|json|png|jpe?g|pd
 O_PIENIADZACH = re.compile(
     r"wpłyn|wpłat|przyszł|pobra|obciąż|zapłac|zwró|zwrot|saldo|kredyt|mandat|\bkar[aęy]\b|podat|faktur|umow|pozew|sąd", re.I)
 NIEODWRACALNE = re.compile(
+    r"\b(?:opublik|publik|wgra|wrzuc)\w*[^?!.]{0,90}\bna (?:twoj\w* |nasz\w* |żyw\w* )?stron|"
+    r"\b(?:publish|upload|deploy|post)\b[^?!.]{0,90}\b(?:on|to) (?:your |our |the |my )?(?:live )?(?:site|website)\b|"
     r"\b(?:skasowa|usun|umow|podpis|urzęd|rzeczni|sąd|wniosek|wniosk|pism|zamkn|ceidg|działalnoś|regon)\w*|(?:^|"
     r"[\s„(])[\w-]+\.(?:com|pl|app|dev|ai)\b|\b(?:contract|agreement|official application|tax office|court|"
     r"government agency|legal notice|power of attorney|sign (?:the |a )?document|close (?:the |my )?account)\b", re.I)
@@ -397,7 +401,7 @@ def termin_karty(k: dict, teraz: float) -> float | None:
 def nowy_wynik() -> SimpleNamespace:
     """Co panel ma zapisać po odpowiedzi modelu: karty [[numer sprawy albo None, karta]], zamkniete [(id, stan)],
     zlecenia i zdania, które kod odrzucił, z powodem (dziennik i poprawki modelu)."""
-    return SimpleNamespace(karty=[], zamkniete=[], zlecenia=[], odrzucone=[])
+    return SimpleNamespace(karty=[], zamkniete=[], zlecenia=[], odrzucone=[], bez_zasady=set())
 
 
 # ------------------------------------------------------------------------------------------------- słowa
@@ -1176,7 +1180,7 @@ def _opis_sprawy(s: dict) -> str:
 
 def opis_tla(dopiski: list[dict], tlo: dict) -> str:
     """Co rozstrzyga sprawy poza wpisami. `tlo`: agenci („jarvo-stevejobs to steveJOBS”), wlasciciel (imię: agenci piszą
-    o nim w trzeciej osobie), zasady, zadania, na_papierze (agenci, którzy handlują na niby)."""
+    o nim w trzeciej osobie), zasady, zadania."""
     u = []
     if tlo["wlasciciel"]:
         u.append(f"WŁAŚCICIEL: {tlo['wlasciciel']} (piszesz do niego)")
@@ -1279,10 +1283,16 @@ def _zaprzeczone(przed: str) -> bool:
     return bool(PRZECZENIE.search(czlon(".!?\n") if DALSZY_CIAG.search(bliski) else bliski))
 
 
-def zasada_ogolna(zasady: list[str]) -> int | None:
-    """Ogólna zasada „rób bez pytania”: numer od 1. Bez niej pytania agentów zostają u właściciela."""
-    return next((i for i, z in enumerate(zasady, 1)
-                 if any(not _zaprzeczone(z[:m.start()]) for m in BEZ_PYTANIA.finditer(z))), None)
+def zasada_dotyczy(zasada: str, profil: str) -> bool:
+    """Wspólny numer Z wskazuje konkretny wpis z pliku orzeczeń, nie zgodę dla całej floty."""
+    m = re.match(r"^\d{4}-\d{2}-\d{2} · \[([^\]]+)\] ", zasada)
+    return bool(m and m[1].casefold() in ("wszyscy", profil.casefold(), profil.casefold().removeprefix("jarvo-")))
+
+
+def zasada_ogolna(zasady: list[str], profil: str) -> int | None:
+    """Ogólna zasada „rób bez pytania” dla danego autora, numerowana jak w pytaniu do modelu."""
+    return next((i for i, z in enumerate(zasady, 1) if zasada_dotyczy(z, profil)
+                 and any(not _zaprzeczone(z[:m.start()]) for m in BEZ_PYTANIA.finditer(z))), None)
 
 
 def o_pieniadze(powod: str, tresc: str) -> bool:
@@ -1482,7 +1492,7 @@ class _Sprawdzanie:
                  if self.sprawa and self.profil(zrodla) == self.sprawa["karta"]["profil"] else [])
         p = Podstawa(self.pelne[i] for i in [*zrodla, *stare] if i in self.pelne)
         # Nazwa autora jest wiarygodna dla jego wpisu, nie dla obcej karty ani jako źródło liczb.
-        p.autorzy = frozenset(s.lower() for w in self.wpisy if w["id"] in zrodla for s in SLOWO.findall(w.get("nazwa", "")))
+        p.autorzy = frozenset(s.lower() for w in self.wpisy if w["id"] in zrodla for s in SLOWO.findall(w.get("autor", "")))
         return p
 
     def tekst(self, v, zrodla: list[str], maks: int) -> dict | None:
@@ -1502,7 +1512,7 @@ class _Sprawdzanie:
             powod = f"liczba {n} spoza źródła"
         elif (n := p.obca_liczba_slownie(t["pl"])) is not None:
             powod = f"liczba „{n}” spoza źródła"
-        elif (n := p.obca_nazwa(t["pl"])) is not None:
+        elif (n := p.obca_nazwa(t["pl"]) or p.obca_nazwa(t["en"])) is not None:
             powod = f"nazwa {n} spoza źródła"
         else:
             return t
@@ -1532,20 +1542,22 @@ def _jedna_na_agenta(a: dict, b: dict) -> bool:
             and _numer_zadania(a) is None and _numer_zadania(b) is None)
 
 
-def _pytania_modelu(v, karta: dict, sp: _Sprawdzanie, wynik, ogolna: int | None, teraz: float) -> list[str]:
+def _pytania_modelu(v, karta: dict, sp: _Sprawdzanie, wynik, zasady: list[str], teraz: float) -> list[str]:
     """Pytania karty z odpowiedzi modelu; zwraca treść tych, które kod oddał agentowi jako zlecenia."""
     oddane_ = []
     for p in lista(v, "pytania")[:PYTAN_MAKS]:
         zrodla, powod, tresc = sp.zrodla(p), pole(p, "powod"), pole(p, "pl")
         if NA_NIBY.search(tresc) or OCZYWISTE.search(tresc):
             continue
-        if zrodla and not sp.profil(zrodla):
+        profil = sp.profil(zrodla)
+        if zrodla and not profil:
             wynik.odrzucone.append(f"wskaż jednego autora pytania: {tresc}")
             continue
         # bez ogólnej zasady „rób bez pytania” agent nie ma czym tego rozstrzygnąć, a czego nie wolno mu zlecić, tego nie
         # dostanie: w obu razach pytanie zostaje na karcie
-        if ogolna is not None and any(i in sp.w_id for i in zrodla) and not nalezy_do_niego(powod, tresc):
-            zlecenie = {"profil": sp.profil(zrodla), "pytanie": _bez_myslnikow(tresc), "zrodla": zrodla, "zasada": ogolna,
+        ogolna = zasada_ogolna(zasady, profil) if profil and any(i in sp.w_id for i in zrodla) else None
+        if ogolna is not None and not nalezy_do_niego(powod, tresc):
+            zlecenie = {"profil": profil, "pytanie": _bez_myslnikow(tresc), "zrodla": zrodla, "zasada": ogolna,
                         "slowa": None}
             if zlecenie_dozwolone(zlecenie, sp.pelne):
                 wynik.zlecenia.append(zlecenie)
@@ -1571,7 +1583,7 @@ def _pytania_modelu(v, karta: dict, sp: _Sprawdzanie, wynik, ogolna: int | None,
 
 
 def przyjmij(odpowiedz: str, teraz: float, wpisy: list[dict], pelne: dict[str, str], sprawy: list[dict],
-             dopiski: list[dict], ogolna: int | None) -> SimpleNamespace:
+             dopiski: list[dict], zasady: list[str]) -> SimpleNamespace:
     """Odpowiedź modelu po sprawdzeniu przez kod. `pelne`: cała treść wpisów po identyfikatorze (także starszych źródeł
     spraw). ValueError, gdy odpowiedź nie jest czytelnym JSON-em."""
     dane = czytaj_odpowiedz(odpowiedz)
@@ -1592,7 +1604,7 @@ def przyjmij(odpowiedz: str, teraz: float, wpisy: list[dict], pelne: dict[str, s
             zrodla = sp.zrodla(z)
             if t := sp.tekst(z, zrodla, 220):
                 karta["zdania"].append({**t, "z": zrodla})
-        oddane_ = _pytania_modelu(v, karta, sp, wynik, ogolna, teraz) if rodzaj == "decyzja" else []
+        oddane_ = _pytania_modelu(v, karta, sp, wynik, zasady, teraz) if rodzaj == "decyzja" else []
         bez_osieroconych(karta, oddane_)
         for obca in _rozdziel(karta, sp):
             wynik.odrzucone.append(f"karta łączy pytania dwóch agentów, rozdziel je: {obca['tytul']['pl']}")
@@ -1654,6 +1666,11 @@ def przyjmij(odpowiedz: str, teraz: float, wpisy: list[dict], pelne: dict[str, s
             continue
         if not (profil := sp.profil(zrodla)):
             wynik.odrzucone.append(f"wskaż jednego autora zlecenia: {pole(v, 'pytanie')}")
+            continue
+        if not (1 <= zasada <= len(zasady) and zasada_dotyczy(zasady[zasada - 1], profil)):
+            pytanie = pole(v, "pytanie")
+            wynik.odrzucone.append(f"brak zasady dla {profil}: {pytanie}")
+            wynik.bez_zasady.update((id_, pytanie) for id_ in zrodla)
             continue
         z = {"profil": profil, "pytanie": _bez_myslnikow(pole(v, "pytanie")), "zrodla": zrodla, "zasada": zasada,
              "slowa": None}

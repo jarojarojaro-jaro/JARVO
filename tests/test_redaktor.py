@@ -40,9 +40,9 @@ def dopisek(tekst, ts=TERAZ):
     return {"ts": ts, "do_kogo": "jarvo", "tekst": tekst}
 
 
-def przyjmij(odpowiedz, wpisy, sprawy=(), dopiski=(), ogolna=None, pelne=None):
+def przyjmij(odpowiedz, wpisy, sprawy=(), dopiski=(), zasady=(), pelne=None):
     return red.przyjmij(odpowiedz if isinstance(odpowiedz, str) else json.dumps(odpowiedz), TERAZ, list(wpisy),
-                        {**{w["id"]: w["tekst"] for w in wpisy}, **(pelne or {})}, list(sprawy), list(dopiski), ogolna)
+                        {**{w["id"]: w["tekst"] for w in wpisy}, **(pelne or {})}, list(sprawy), list(dopiski), zasady)
 
 
 def polacz(nowa, stara, dokladaj=True):
@@ -149,8 +149,8 @@ def test_brief_kwota_jest_zwiazana_z_wlasnym_mnoznikiem(zrodlo, kwota, dopusc):
 
 def test_brief_nazwa_autora_dotyczy_tylko_jego_wpisu():
     tekst = "Czy zapłacić 200 zł za reklamę?"
-    autor = wpis(tekst, nazwa="Marta", profil="jarvo-sales")
-    ktos = wpis(tekst, "b", "jarvo-support", nazwa="Natalia")
+    autor = dict(wpis(tekst, nazwa="Reklama", profil="jarvo-sales"), autor="Marta")
+    ktos = dict(wpis(tekst, "b", "jarvo-support", nazwa="Sprawy"), autor="Natalia")
     def sprawdz(imie):
         q = f"Czy {imie} ma zapłacić 200 zł za reklamę?"
         o = {"karty": [{"rodzaj": "decyzja", "tytul": t("Reklama"), "pytania": [dict(t(q), z=["W1"], powod="platnosc")]}]}
@@ -188,8 +188,8 @@ def test_niejednoznaczne_pytanie_wraca_do_poprawy_zamiast_do_przypadkowego_agent
     w = [wpis(q), wpis(q, "b", "jarvo")]
     o = {"karty": [{"rodzaj": "decyzja", "pytania": [dict(t(q), z=z)]}],
          "zlecenia": [{"pytanie": q, "z": z, "zasada": "Z1"}]}
-    for ogolna in (None, 1):
-        wynik = przyjmij(o, w, ogolna=ogolna)
+    for zasady in ([], TLO["zasady"]):
+        wynik = przyjmij(o, w, zasady=zasady)
         assert not wynik.karty and not wynik.zlecenia
         assert any(q in uwaga for uwaga in red.uwagi(json.dumps(o), TERAZ, wynik, [], w))
     w[1]["profil"] = w[0]["profil"]
@@ -201,7 +201,7 @@ def test_obca_sprawa_nie_potwierdza_nazwy_ani_nie_przejmuje_pytania():
     s = sprawa(karta(pyt(q, z=["a"]), profil="jarvo-web", zrodla=["a"]))
     w = [wpis("Czy wypełnić formularz Fireworks?", "b")]
     o = odpowiedz("Formularz czeka.", sprawa=1, pytanie=q)
-    wynik = przyjmij(o, w, [s], pelne={"a": q}, ogolna=1)
+    wynik = przyjmij(o, w, [s], pelne={"a": q}, zasady=TLO["zasady"])
     assert not wynik.karty and not wynik.zlecenia
     o["karty"][0]["pytania"][0].update(t(w[0]["tekst"]))
     [[nr, k]] = przyjmij(o, w, [s], pelne={"a": q}).karty
@@ -262,7 +262,7 @@ def test_brief_rodzaj_pytania_bez_redaktora(tekst, powod, dane):
     ("Czy kliknąć i zapłacić za hosting?", False), ("Czy wypełnić formularz AI4Life?", True),
 ])
 def test_brief_oddaje_zwykla_prace_nie_chronione_decyzje(tekst, oddaj):
-    wynik = przyjmij({"karty": [], "zlecenia": [{"pytanie": tekst, "z": ["W1"], "zasada": "Z1"}]}, [wpis(tekst)])
+    wynik = przyjmij({"karty": [], "zlecenia": [{"pytanie": tekst, "z": ["W1"], "zasada": "Z1"}]}, [wpis(tekst)], zasady=TLO["zasady"])
     assert [z["pytanie"] for z in wynik.zlecenia] == ([tekst] if oddaj else [])
 
 
@@ -421,7 +421,7 @@ def test_pieniadze_zawsze_rozstrzyga_wlasciciel():
         w = [wpis(tresc)]
         o = osad({"pytania": [{"p": "P2", "werdykt": "agent", "z": ["Z1"]}]}, tresc, powod="dane", tekst=tresc)
         assert (len(o["karta"]["pytania"]), o["zlecenia"]) == (2, []), tresc
-        r = przyjmij({"karty": [], "zlecenia": [{"pytanie": tresc, "z": ["W1"], "zasada": "Z1"}]}, w)
+        r = przyjmij({"karty": [], "zlecenia": [{"pytanie": tresc, "z": ["W1"], "zasada": "Z1"}]}, w, zasady=TLO["zasady"])
         assert not r.zlecenia, tresc
     for powod, tresc, jego in JEGO:
         assert red.nalezy_do_niego(powod, tresc) == jego, tresc
@@ -904,7 +904,7 @@ def test_karta_nie_zamienia_tokenow_na_slowa():
 
 
 # ------------------------------------------------------------------------------------------------- drugi model jako sędzia
-TLO = {"agenci": [], "wlasciciel": "", "zasady": ["Robisz bez pytania wszystko oprócz płatności."], "zadania": [], "na_papierze": []}
+TLO = {"agenci": [], "wlasciciel": "", "zasady": ["2026-12-01 · [wszyscy] Robisz bez pytania wszystko."], "zadania": []}
 
 
 def osad(werdykt, drugie="Czy wpłacić 20 USDC?", odp=None, rodzaj="decyzja", utrzymane=(), powod="", tekst=""):
@@ -986,6 +986,54 @@ def test_dwie_rownie_podobne_sprawy_nie_dostaja_ostatniego_terminu():
     zrodlo = ("2026-12-24 24.12 08:30\n1. Zapłacić za dostęp do Orion do 24.12 18:00 PT?\n"
               "2. Zapłacić za dostęp do Orion do 24.12 20:00 PT?")
     assert red.termin_ze_zrodla("Czy zapłacić za dostęp do Orion?", zrodlo) is None
+
+
+@pytest.mark.parametrize("tekst", ["Czy mam zarejestrować firmę?", "Should I register the company?",
+                                    "Czy opublikować artykuł na Twojej stronie?", "Should I publish on your website?"])
+def test_decyzja_o_firmie_lub_publikacji_nie_jest_zwyklym_zadaniem(tekst):
+    z = {"pytanie": tekst, "z": ["W1"], "zasada": "Z1"}
+    wynik = przyjmij({"karty": [], "zlecenia": [z]}, [wpis(tekst)], zasady=TLO["zasady"])
+    assert not wynik.zlecenia and red.nalezy_do_niego("nieodwracalne", tekst)
+    assert not osad(zdejmij("P2", "agent", "Z1"), tekst, tekst=tekst)["zlecenia"]
+
+
+def test_widoczne_tlumaczenie_ma_zrodlo_i_trafia_do_sedziego():
+    tekst = "Czy sprawdzić formularz Sarvam?"
+    pytanie = dict(t(tekst, "Should I check Fireworks?"), z=["W1"], powod="cel")
+    w = wpis(tekst)
+    assert not przyjmij(odpowiedz(tekst, pytania=[pytanie]), [w]).karty
+    k = karta(pyt(tekst, "Should I check Sarvam?"), zrodla=["a"])
+    k["tytul"]["en"] = "Registration"
+    k["zdania"] = [dict(t("Formularz otwarty.", "The form is open."), z=["a"])]
+    proba = sad.pytanie(TERAZ, [(k, False)], [w], [], TLO)
+    assert all(tekst in proba for tekst in ("Registration", "Should I check Sarvam?", "The form is open."))
+
+
+def test_sedzia_nie_wysyla_cudzej_wiadomosci_ani_nie_uznaje_golego_numeru():
+    k = karta(pyt("Czy wysłać ofertę Sarvam?", z=["a"]), zrodla=["a"], profil="jarvo-web")
+    def sprawdz(z):
+        decyzja = {"k": "K1", "pytania": [{"p": "P1", "werdykt": "rozstrzygniete", "z": z}]}
+        return sad.zastosuj(json.dumps({"karty": [decyzja]}), [(k, False)], [wpis("Oferta Sarvam", profil="jarvo-web")],
+                            [dopisek("Mieszkam w Gdańsku."), dopisek("Ofertę Sarvam wysyłamy jutro.")], TLO, set())[0]
+    for z in ([1], ["1"], ["J1"], ["K1"]):
+        wynik = sprawdz(z)
+        assert wynik["karta"] and not wynik["zlecenia"]
+    assert not sprawdz(["W1", "J1"])["zlecenia"]
+    assert [z["slowa"] for z in sprawdz(["J1", "J2"])["zlecenia"]] == [2]
+
+
+def test_sedziowie_nie_zdejmuja_obu_kopii_ani_nie_gubia_zlecenia():
+    k = karta(pyt("Czy przydzielić telefon?", z=["a"]), zrodla=["a"], profil="jarvo")
+    wpisy = [wpis("Czy przydzielić telefon?", profil="jarvo")]
+    def osadz(karty):
+        return sad.zastosuj(json.dumps({"karty": karty}), [(k, False)] * len(karty), wpisy, [], TLO, set())
+    usun = {"k": "K1", "zostaje": False, "z": ["W1"]}
+    para = osadz([{**usun, "z": ["K2"]}, {**usun, "k": "K2", "z": ["K1"]}])
+    assert all(x["karta"] for x in para)
+    calosc = osadz([usun])
+    oddaj = osadz([{"k": "K1", **zdejmij("P1", "agent", "Z1")}])
+    assert oddaj[0]["zlecenia"] and oddaj[0]["karta"] is None
+    assert sad.niezgodne(calosc, oddaj) == {(1, 0)} and sad.niezgodne(oddaj, calosc) == {(1, 1)}
 
 
 def test_sedzia_potrzebuje_istniejacego_dowodu_i_zgody_drugiego():

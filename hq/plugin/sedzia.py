@@ -8,6 +8,7 @@ Do oceny idą pary (karta, przypomnienie: bool). Ocena {karta albo None, zleceni
 
 import copy
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
@@ -68,13 +69,16 @@ def pytanie(teraz: float, karty: list[tuple[dict, bool]], wpisy: list[dict], dop
         u += f"\nW{i} · {red.chwila(w['ts'])} · {w['profil']} · {w['nazwa']}\n{_wyciag(w, karty)}\n"
     u += "\nKARTY DO SPRAWDZENIA:\n"
     numery = {w["id"]: f"W{i}" for i, w in enumerate(wpisy, 1)}
+    def wersje(pole):
+        return pole["pl"] if pole["pl"] == pole["en"] else f"{pole['pl']} | EN: {pole['en']}"
+
     for i, (k, przypomnienie) in enumerate(karty, 1):
         u += (f"\nK{i} · {k['rodzaj']} · {k['profil']} · z wpisów {', '.join(numery[z] for z in k['zrodla'] if z in numery)}"
-              f"{' · PRZYPOMNIENIE' if przypomnienie else ''}\ntytuł: {k['tytul']['pl']}\n")
-        u += "".join(f"zdanie {n}: {z['pl']}\n" for n, z in enumerate(k["zdania"], 1))
+              f"{' · PRZYPOMNIENIE' if przypomnienie else ''}\ntytuł: {wersje(k['tytul'])}\n")
+        u += "".join(f"zdanie {n}: {wersje(z)}\n" for n, z in enumerate(k["zdania"], 1))
         for n, p in enumerate(k["pytania"], 1):
             if p["odp"] is None:
-                u += f"P{n}: {p['pl']}{'' if p['termin'] is None else f' · termin {red.chwila(p["termin"])}'}\n"
+                u += f"P{n}: {wersje(p)}{'' if p['termin'] is None else f' · termin {red.chwila(p["termin"])}'}\n"
     return u
 
 
@@ -83,6 +87,7 @@ def niezgodne(pierwszy: list[dict], drugi: list[dict]) -> set[tuple[int, int]]:
     # Zdjęcie całej karty nie jest zgodą na zlecenie pracy ani na wysłanie czyjejś odpowiedzi.
     return {(i, p) for i, (a, b) in enumerate(zip(pierwszy, drugi), 1) for p in a["zdjete"]
             if (b["karta"] is not None and p not in b["zdjete"])
+            or (p == 0 and b["przekazania"])
             or a["przekazania"].get(p) != b["przekazania"].get(p)}
 
 
@@ -97,38 +102,49 @@ def zastosuj(odpowiedz: str, karty: list[tuple[dict, bool]], wpisy: list[dict], 
     if not werdykty and karty:
         raise ValueError("sędzia: brak werdyktów")
     pelne = {w["id"]: w["tekst"] for w in wpisy}
-    ile = {"W": len(wpisy), "Z": len(tlo["zasady"]), "T": len(tlo["zadania"]), "K": len(karty)}
 
-    def z_numerem(v, znak, razem):
-        return next((n for z in red.lista(v, "z") if (n := red.numer(z, znak)) and n <= razem), None)
+    def numery(v, znak, razem):
+        # W1, Z1 i J1 mają niezależną numerację. Sama 1 nie potwierdza żadnego z tych źródeł.
+        for z in red.lista(v, "z"):
+            if isinstance(z, str) and (m := re.fullmatch(znak + r"([0-9]{1,9})", z.strip())):
+                n = int(m[1])
+                if 1 <= n <= razem:
+                    yield n
 
-    def dowod(v, sprawa):
-        return (any(z_numerem(v, znak, n) for znak, n in ile.items())
-                or any((n := red.numer(z, "J")) and n <= len(dopiski) and red.dotyczy(dopiski[n - 1], sprawa)
-                       for z in red.lista(v, "z")))
+    def zasada(v, profil):
+        zasady = tlo["zasady"]
+        return next((n for n in numery(v, "Z", len(zasady)) if red.zasada_dotyczy(zasady[n - 1], profil)), None)
+
+    def slowa(v, sprawa):
+        return next((n for n in numery(v, "J", len(dopiski)) if red.dotyczy(dopiski[n - 1], sprawa)), None)
+
+    def dowod(v, sprawa, profil, i):
+        return (any(numery(v, "W", len(wpisy))) or any(numery(v, "T", len(tlo["zadania"])))
+                or zasada(v, profil) or slowa(v, sprawa)
+                or any(n != i and werdykty.get(n, {}).get("zostaje") is True for n in numery(v, "K", len(karty))))
 
     def dalej_nie_dziala(v):
         """„Awarię odwołuje nowszy wpis”, który sam mówi, że zadanie znowu nic nie zrobiło, niczego nie odwołuje."""
-        dowody = [wpisy[n - 1] for z in red.lista(v, "z") if (n := red.numer(z, "W")) and n <= len(wpisy)]
+        dowody = [wpisy[n - 1] for n in numery(v, "W", len(wpisy))]
         return bool(dowody) and all(red.nie_zrobione(w) for w in dowody)
 
-    def zdejmuje(p, w, k, o) -> bool:
+    def zdejmuje(p, w, k, o, i) -> bool:
         """Czy werdykt `w` zdejmuje pytanie `p`; dopisuje zlecenie dla agenta."""
         werdykt = red.pole(w, "werdykt")
         zlecenie = {"profil": k["profil"], "pytanie": p["pl"], "zrodla": list(k["zrodla"]), "zasada": 0, "slowa": None}
         if werdykt == "agent":
             if red.nalezy_do_niego(p["powod"], p["pl"]):
                 return False
-            zlecenie["zasada"] = next((n for z in red.lista(w, "z") if (n := red.numer(z, "Z")) is not None), 0)
-            if not 1 <= zlecenie["zasada"] <= ile["Z"] or not red.zlecenie_dozwolone(zlecenie, pelne):
+            zlecenie["zasada"] = zasada(w, k["profil"])
+            if not zlecenie["zasada"] or not red.zlecenie_dozwolone(zlecenie, pelne):
                 return False
             o["zlecenia"].append(zlecenie)
             return True
         if werdykt in ("rozstrzygniete", "nieaktualne"):
-            if not dowod(w, f"{k['tytul']['pl']} {p['pl']}"):
+            if not dowod(w, p["pl"], k["profil"], i):
                 return False
             # odpowiedział w innej rozmowie: agent ma ją dostać, inaczej zapyta jutro znowu
-            zlecenie["slowa"] = z_numerem(w, "J", len(dopiski))
+            zlecenie["slowa"] = slowa(w, p["pl"])
             if werdykt == "rozstrzygniete" and zlecenie["slowa"]:
                 o["zlecenia"].append(zlecenie)
             return True
@@ -141,7 +157,7 @@ def zastosuj(odpowiedz: str, karty: list[tuple[dict, bool]], wpisy: list[dict], 
             return o
         k = copy.deepcopy(karta)
         chronione = {n for n, p in enumerate(k["pytania"], 1) if p["odp"] is None and red.chronione(p["powod"], p["pl"])}
-        if (v.get("zostaje") is False and not chronione and not przypomnienie and dowod(v, red.tekst_karty(k))
+        if (v.get("zostaje") is False and not chronione and not przypomnienie and dowod(v, red.tekst_karty(k), k["profil"], i)
                 and not (k["rodzaj"] == "zepsute" and dalej_nie_dziala(v))):
             return {**o, "karta": None, "zdjete": [0], "powody": [f"{k['tytul']['pl']}: {red.pole(v, 'powod')}"]}
         if isinstance(v.get("zdania"), list):
@@ -159,7 +175,7 @@ def zastosuj(odpowiedz: str, karty: list[tuple[dict, bool]], wpisy: list[dict], 
             w = next((w for w in red.lista(v, "pytania") if isinstance(w, dict) and red.numer(w.get("p"), "P") == nr), None)
             ile_zlecen = len(o["zlecenia"])
             if (w is None or p["odp"] is not None or (i, nr) in utrzymane or nr in chronione
-                    or not zdejmuje(p, w, karta, o)):
+                    or not zdejmuje(p, w, karta, o, i)):
                 zostaja.append(p)
                 continue
             o["zdjete"].append(nr)
@@ -170,7 +186,8 @@ def zastosuj(odpowiedz: str, karty: list[tuple[dict, bool]], wpisy: list[dict], 
             zdjete.append(p["pl"])
         k["pytania"] = zostaja
         red.bez_osieroconych(k, zdjete)
-        pusta = not (k["pytania"] if k["rodzaj"] == "decyzja" else k["zdania"])
+        pusta = (not k["pytania"] if k["rodzaj"] == "decyzja" else
+                 not k["zdania"] and (bool(karta["zdania"]) or not k["tytul"]["pl"]))
         if pusta and not chronione and not przypomnienie:
             if k["rodzaj"] != "decyzja":
                 o["zdjete"].append(0)

@@ -1456,6 +1456,90 @@ def test_przypomnienie_zostaje_choc_model_je_pominie(p, po_briefie):
     l = p.lista()
     assert [k["rodzaj"] for k in l["wierzch"] if k["nowa"]] == ["wiedz"]
     assert l["na_rano"] == 0 and p.c.get("/raporty").json()["nieprzeczytane"] == 1
+    p.teraz += GODZ
+    p.raport("Sprawdzono stronę konkursu.", "jarvo-hacker")
+    assert not p.redaguj(PUSTO, sedzia={"karty": [{"k": "K1", "zostaje": False, "z": ["W1"]}]})
+    assert any("Andre" in t for t in p.karty())
+
+
+def test_awaria_bez_opisu_zostaje_az_do_sukcesu_tego_samego_zadania(p):
+    p.raport("Traceback: KeyError", blad=True)
+    assert p.redaguj(RuntimeError("brak modelu"), ostatnia=True)
+    karta, = p.lista()["wierzch"]
+    assert karta["rodzaj"] == "zepsute" and not karta["zdania"]
+    p.teraz += GODZ
+    p.raport("Artykuł trafił do archiwum.", "jarvo-web")
+    assert not p.redaguj(PUSTO)
+    assert [k["id"] for k in p.lista()["wierzch"]] == [karta["id"]]
+    p.teraz += GODZ
+    p.raport("Wykonano zadanie poprawnie, raport gotowy.")
+    assert not p.redaguj(PUSTO) and not p.lista()["wierzch"]
+
+
+@pytest.mark.parametrize("za_ile", [None, 3, 1])
+def test_rezygnacja_z_powracajacej_sprawy_szanuje_odlozenie(p, za_ile):
+    q = "Czy wysłać ofertę Sarvam?"
+    p.raport("Do decyzji:\n1. " + q)
+    p.redaguj(decyzja(q, powod="cel"))
+    k, = p.lista()["wierzch"]
+    termin = p.teraz + za_ile * GODZ if za_ile is not None else None
+    p.zmien(k["id"], akcja="odloz", do=termin).raise_for_status()
+    p.teraz += GODZ
+    p.napisz("Odpuszczamy Sarvam.")
+    assert not p.redaguj(PUSTO)
+    p.otworz()
+    assert not p.lista()["wierzch"] and bool(p.lista()["odlozone"]) == (za_ile != 1)
+
+
+def test_raport_z_pytaniem_w_jednym_wierszu_nie_gubi_sprawy_bez_zasady(p):
+    p.zasada("Do everything without asking.", "jarvo")
+    q = "Should I fill out the Sarvam form?"
+    p.raport("Do decyzji:1. " + q, "jarvo-web")
+    odp = {"karty": [], "zlecenia": [{"pytanie": q, "z": ["W1"], "zasada": "Z1"}]}
+    assert not p.redaguj(odp) and not p.a.do_wyslania()
+    assert p.lista()["wierzch"][0]["pytania"][0]["en"] == q
+
+
+@pytest.mark.parametrize("wariant", ["karta", "zlecenie", "sedzia"])
+@pytest.mark.parametrize("profil", ["jarvo-web", "jarvo-hacker"])
+def test_zasada_agenta_nie_jest_zasada_calej_floty(p, wariant, profil):
+    p.zasada("Do everything without asking.", "hacker")
+    p.raport("Raport bez otwartych decyzji.", "jarvo-hacker", ts=p.teraz - 100)
+    q = "Should I fill out the Sarvam form?"
+    p.raport("Do decyzji:\n1. " + q, profil, zadanie="inne")
+    odp = decyzja(q, zrodlo="W2", powod="cel")
+    if wariant == "zlecenie":
+        odp = {"karty": [], "zlecenia": [{"pytanie": q, "z": ["W2"], "zasada": "Z1"}]}
+    sad = {"karty": [{"k": "K1", "pytania": [{"p": "P1", "werdykt": "agent", "z": ["Z1"]}]}]}
+    assert not p.redaguj(odp, sedzia=sad if wariant == "sedzia" else None)
+    assert [z["agent"] for z in p.a.do_wyslania()] == ([profil] if profil == "jarvo-hacker" else [])
+    if profil == "jarvo-web":
+        assert p.lista()["wierzch"][0]["pytania"][0]["en"] == q
+
+
+def test_wczesniejsza_symulacja_nie_ukrywa_awarii(p):
+    p.raport("Wczorajszy wynik: tryb papierowy.")
+    p.redaguj(PUSTO)
+    p.teraz += GODZ
+    p.raport("Skrypt kopii nie działa od rana.")
+    p.redaguj(decyzja(None, rodzaj="zepsute", tytul="Kopia zapasowa nie działa", zdanie="Skrypt kopii nie działa od rana."))
+    assert [k["rodzaj"] for k in p.lista()["wierzch"]] == ["zepsute"]
+
+
+def test_autor_z_bazy_nie_jest_nazwa_zadania(p):
+    p.na_petli(p.db.zsynchronizuj_rozmowcow, [{"klucz": "f:jarvo-web", "profil": "jarvo-web", "nazwa": "Marta"}])
+    p.raport("Do decyzji:\n1. Czy wysłać ofertę Sarvam?", "jarvo-web")
+    q = "Czy Marta ma wysłać ofertę Sarvam?"
+    p.redaguj(decyzja(q, powod="cel"))
+    assert p.lista()["wierzch"][0]["pytania"][0]["pl"] == q
+
+
+@pytest.mark.parametrize("imie", ["Anna", "Not specified"])
+def test_imie_wlasciciela_z_angielskiego_profilu(p, imie):
+    plik = p.stan.parent / "knowledge" / "user" / "USER.md"
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_text(f"- Name: {imie}\n", encoding="utf-8")
+    assert p.a._imie_wlasciciela() == ("Anna" if imie == "Anna" else "")
 
 
 def test_pytanie_do_modelu_idzie_do_zapasowego_dostawcy(monkeypatch):

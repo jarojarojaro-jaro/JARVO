@@ -223,9 +223,9 @@ class Aktualizacje(bd.BriefDnia):
             tekst = (self.plik.parent.parent / "knowledge" / "user" / "USER.md").read_text(encoding="utf-8", errors="replace")
         except OSError:
             return ""
-        m = re.search(r"^-\s*Imię / jak się zwracać[^:\n]*:[ \t]*(.*)$", tekst, re.M)
+        m = re.search(r"^-\s*(?:Imię / jak się zwracać|Name)\b[^:\n]*:[ \t]*(.*)$", tekst, re.M | re.I)
         t = m[1].strip() if m else ""
-        if t.startswith("<") or t.lower().startswith("nie podan"):
+        if t.startswith("<") or t.lower().startswith(("nie podan", "not provided", "not specified")):
             return ""
         imie = re.sub(r"[^\w \-]", "", re.split(r"[,(]", t)[0]).strip()[:40]
         return imie.capitalize() if imie.isupper() and len(imie) > 1 else imie
@@ -280,7 +280,9 @@ class Aktualizacje(bd.BriefDnia):
                         pelne[id_] = red.z_data(r["ts"], r["tekst"])
                 if s["stan"] == "zalatwiona":
                     continue
-                for z in [x["z"] for x in k["zdania"]] + [p["z"] for p in k["pytania"] if p["odp"] is None]:
+                grupy = [x["z"] for x in k["zdania"]] + [p["z"] for p in k["pytania"] if p["odp"] is None]
+                # Surowa karta może mieć tylko tytuł. Jej źródło nadal określa rodzaj zadania i autora.
+                for z in grupy or [k["zrodla"]]:
                     for id_ in z[:-3:-1]:
                         if id_ not in nowe_id and id_ not in dawne and (r := db.execute(
                                 "SELECT id, profil, nazwa, ts, jednorazowa FROM raporty WHERE id = ?", (id_,)).fetchone()):
@@ -288,17 +290,16 @@ class Aktualizacje(bd.BriefDnia):
                                           "przypomnienie": bool(r["jednorazowa"])}
             wyciszone = [r[0] for r in db.execute("SELECT tekst FROM wyciszone ORDER BY at DESC LIMIT 30")]
             ulozone = self._ulozone_at(db) or 0.0
-            # jeden raport „PIENIĄDZE: tryb PAPIER” na dobę, a alarmy tego samego agenta w ciągu dnia już tego nie mówią
-            na_papierze = {r["profil"] for r in db.execute(
-                "SELECT profil, tekst FROM raporty WHERE ts BETWEEN ? AND ? AND profil <> 'jarvo' "
-                "AND (tekst LIKE '%papier%' OR tekst LIKE '%paper%')",
-                (teraz - 3 * DZIEN_S, teraz)) if red.TRYB_PAPIER.search(r["tekst"])}
         # reszta czyta inne pliki i trwa dłużej: lista w panelu nie czeka na to
         slowa = [d for d in bd.dopiski(self.rozmowy, teraz - PAMIEC_SPRAW_S) if d["ts"] <= teraz]
         if not wpisy and not red.pasujace_dopiski([d for d in slowa if d["ts"] > ulozone], [], sprawy):
             return None
         agenci = {w["profil"] for w in wpisy} | {s["karta"]["profil"] for s in sprawy if s["stan"] != "zalatwiona"}
-        tlo = {"wlasciciel": self._imie_wlasciciela(), "agenci": self._nazwy_agentow(agenci), "na_papierze": na_papierze,
+        nazwy = self._nazwy_agentow(agenci)
+        autorzy = dict(n.split(" to ", 1) for n in nazwy)
+        for wpis in wpisy:
+            wpis["autor"] = autorzy.get(wpis["profil"], "")
+        tlo = {"wlasciciel": self._imie_wlasciciela(), "agenci": nazwy,
                "zasady": red.pasujace_zasady(self._zasady(agenci, teraz), wpisy, sprawy),
                "zadania": red.pasujace_zadania(self._zadania(teraz), wpisy, sprawy)}
         return {"wpisy": wpisy, "bledy": bledy, "pelne": pelne, "sprawy": sprawy, "wyciszone": wyciszone, "tlo": tlo,
@@ -328,15 +329,15 @@ class Aktualizacje(bd.BriefDnia):
     def _uloz(w: dict, teraz: float, pytaj: Callable[[str, str], str]):
         """Karty z nowych wpisów, po sprawdzeniu przez kod i najwyżej POPRAWEK poprawkach modelu."""
         pytanie = red.pytanie(teraz, w["wpisy"], w["sprawy"], w["dopiski"], w["wyciszone"], w["tlo"])
-        ogolna = red.zasada_ogolna(w["tlo"]["zasady"])
 
         def przyjmij(o):
-            wynik = red.przyjmij(o, teraz, w["wpisy"], w["pelne"], w["sprawy"], w["dopiski"], ogolna)
+            wynik = red.przyjmij(o, teraz, w["wpisy"], w["pelne"], w["sprawy"], w["dopiski"], w["tlo"]["zasady"])
             for _, k in wynik.karty:
                 wyn.popraw_jednostki(k, [w["pelne"][z] for z in k["zrodla"] if z in w["pelne"]])
-            # straty na papierze to nie jego pieniądze
-            wynik.karty = [p for p in wynik.karty
-                           if p[1]["rodzaj"] == "decyzja" or p[1]["profil"] not in w["tlo"]["na_papierze"]]
+            # Symulowany wynik nie jest zarobkiem. Wcześniejsza symulacja nie wycisza innych raportów agenta.
+            wynik.karty = [[nr, k] for nr, k in wynik.karty if k["rodzaj"] not in ("wiedz", "gotowe")
+                           or not (red.NA_NIBY.search(red.tekst_karty(k)) or all(
+                               red.TRYB_PAPIER.search(w["pelne"].get(z, "")) for z in k["zrodla"]))]
             return wynik, red.uwagi(o, teraz, wynik, w["sprawy"], w["wpisy"])
 
         def zgubione(x):
@@ -489,9 +490,12 @@ class Aktualizacje(bd.BriefDnia):
         imiona = self.imiona()
         # Jarvo powtarza w głównym briefie pytania agentów, a odpowiedź ma pójść do tego, kto pytał
         for x in sorted(w["wpisy"], key=lambda x: f"/{raporty.RODZAJ_GLOWNY}/" in x["id"]):
-            for p in raporty.bez_pytan(x["tekst"])[1]:
+            pytania = raporty.bez_pytan(x["tekst"])[1]
+            # Zakres reguły sprawdzamy także dla pytań spoza listy decyzji. Przywracamy tylko dosłowne pytanie agenta.
+            pytania.extend(q for id_, q in wynik.bez_zasady if id_ == x["id"] and q and q in x["tekst"] and q not in pytania)
+            for p in pytania:
                 znane = [k for _, k in wynik.karty] + [s["karta"] for s in w["sprawy"]]
-                if (wyn.prosi(p) and red.chronione("", p)
+                if (wyn.prosi(p) and (red.chronione("", p) or (x["id"], p) in wynik.bez_zasady)
                         and not any(wyn.na_karcie(k, p, imiona) for k in znane)):
                     red.dodaj_karte(wynik, wyn.karta_z_pytania(x, p, teraz), None, w["sprawy"], teraz)
 
@@ -556,8 +560,9 @@ class Aktualizacje(bd.BriefDnia):
                 self._zapisz_zlecenie(db, w, z, imiona, teraz)
             # na końcu: raport zbiorczy mógł wejść też na inną, nieruszoną kartę
             db.executemany("DELETE FROM losy WHERE raport_id = ?", [(x,) for x in jeszcze_raz])
-            db.executemany("UPDATE sprawy SET stan = ?, zmieniona = ?, odlozona_do = NULL WHERE id = ? AND stan = 'otwarta'",
-                           [(stan, teraz, sid) for sid, stan in wynik.zamkniete if sid not in ruszone])
+            db.executemany("UPDATE sprawy SET stan = ?, zmieniona = ?, odlozona_do = NULL WHERE id = ? "
+                           "AND (stan = 'otwarta' OR (stan = 'odlozona' AND odlozona_do <= ?))",
+                           [(stan, teraz, sid, teraz) for sid, stan in wynik.zamkniete if sid not in ruszone])
             # Surowe karty rozliczają raporty, ale nie dopiski, których sędzia jeszcze nie ocenił.
             if osadzone:
                 raporty.zapisz_stan(db, "ulozone_at", repr(teraz))

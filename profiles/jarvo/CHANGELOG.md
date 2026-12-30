@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Aktualizacje zachowują przypomnienia i awarie po kolejnym raporcie, uwzględniają autora zasady oraz sprawdzają obie wersje językowe kart.
+
 - Gdy jedynym ustaleniem jest krótki fakt podany przez właściciela, Jarvo zachowuje go w całości bez dopisków modelu.
 
 - Jarvo przypomina konkretną odpowiedź także z krótkiej notatki, gdy jej streszczenie powtarza tylko tytuł.
