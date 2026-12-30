@@ -1610,7 +1610,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-poz.is-maly .j-poz-akcje { position: static; margin-inline: 0; padding: 4px 0 10px; background: none; box-shadow: none; }
   .j-poz.is-maly[data-krok="historia"] .j-poz-o { display: none; }
   .j-poz.is-maly .j-napis { --n: 2px; }
-  .j-poz.is-maly .j-poz-kartka { min-height: 150px; flex-basis: 150px; }
   /* finał: scena rośnie na cały ekran, treść zostaje pod nią */
   .j-poz.is-final { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); height: 100%; }
   .j-poz.is-final > .j-poz-gora { grid-area: 1 / 1; }
@@ -1679,7 +1678,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-btn-glowny { min-height: 50px; }
 }
 @media (max-width: 640px) and (max-height: 900px) {
-  .j-poz:not(.is-final) .j-napis { --n: 3px; }
+  .j-poz:not(.is-final, .is-maly) .j-napis { --n: 3px; }
   .j-poz:not(.is-final, [data-krok="mozg"]) > .j-poz-tresc { gap: 12px; padding-block: 16px 10px; }
   .j-poz-o { font-size: 16px; line-height: 1.4; }
   .j-poz-wybory { gap: 9px 10px; margin: 3px; }
@@ -1708,8 +1707,14 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 }
 @container app (max-width: 639px) {
   /* Liczba rzędów podpowiedzi zależy od języka. Najpierw układamy formularz, scenie przypada reszta. */
-  .jarvo-app .j-poz[data-krok="cel"]:not([data-pisze]) { height: var(--j-vh, 100dvh); grid-template-rows: auto minmax(66px, 1fr) max-content; }
-  .j-poz[data-krok="cel"]:not([data-pisze]) > .j-bud { height: auto; min-height: 0; }
+  .jarvo-app .j-poz:is([data-krok="cel"], .is-maly:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="historia"])):not([data-pisze]) {
+    height: var(--j-vh, 100dvh); grid-template-rows: auto minmax(66px, 1fr) max-content;
+  }
+  .j-poz:is([data-krok="cel"], .is-maly:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="historia"])):not([data-pisze]) > .j-bud { height: auto; min-height: 0; }
+  .j-poz.is-maly:not(.is-final, [data-pisze], [data-krok="mozg"]) > .j-poz-tresc { padding-block: 10px max(6px, env(safe-area-inset-bottom)); gap: 8px; }
+  .j-poz.is-maly .j-poz-wybory { gap: 8px; }
+  .j-poz.is-maly .j-poz-wybory button { padding-inline: 8px; font-size: 15px; }
+  .j-poz.is-maly:not([data-pisze]) .j-poz-tresc > .j-poz-akcje { gap: 8px 14px; padding-block: 4px; }
 }
 /* otwarta klawiatura telefonu (`data-pisze`, 37-poznajmy.js): zostaje pytanie, pole i przycisk, najniżej w 360 × 329. Scena stoi
    niewidoczna w swoim rozmiarze. Bez zmiany animacji: ruszyłaby od nowa po schowaniu klawiatury */
@@ -1725,7 +1730,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .jarvo-app .j-poz[data-pisze] .j-poz-tresc > .j-poz-akcje > :not(.j-btn-glowny, .j-poz-blad), .jarvo-app .j-poz[data-pisze][data-krok="mozg"] .j-poz-tresc > .j-poz-akcje { display: none; }
 .jarvo-app .j-poz[data-pisze] .j-mozg-panel { height: auto; }
 .jarvo-app .j-poz[data-pisze] .j-mozg-tresc:has(> .j-poz-blad) > .j-mozg-o { display: none; }
-.jarvo-app .j-poz[data-pisze][data-krok="firma"] > .j-poz-tresc { gap: 6px; padding-block: 4px 3px; }
+.jarvo-app .j-poz[data-pisze][data-krok="firma"] > .j-poz-tresc { gap: 6px; padding-block: 0; }
 .jarvo-app .j-poz[data-pisze][data-krok="firma"] .j-poz-imie { gap: 8px; margin-block: 3px; }
 .jarvo-app .j-poz[data-pisze][data-krok="firma"] .j-poz-imie input { min-height: 44px; padding-block: 7px 10px; }
 .jarvo-app .j-poz[data-pisze][data-krok="firma"] .j-poz-e { margin: 0; overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }

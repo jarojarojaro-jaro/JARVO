@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Na małym telefonie pierwsze spotkanie dopasowuje wysokość ilustracji do pytań i przycisków w obu językach.
+- W historii briefu widać godzinę rozstrzygnięcia zamiast godziny zlecenia, raport z samych pytań nie ma pustego rozwinięcia, a pełny wynik zadania nie powtarza tego samego akapitu.
 - W dłuższym pytaniu i przy uzupełnianiu notatki o firmie słowa z niewidocznych szkiców i cudzych marek nie wypierają już właściwej nazwy.
 - Przy otwieraniu rozmowy panel pobiera skompresowane skrypty i style, a przy kolejnym wejściu ponownie wykorzystuje niezmienione pliki.
 - Podczas pisania długiej wiadomości na telefonie widać rozmowę i przycisk wysyłania nad klawiaturą, a po przewinięciu historii nie znika koniec wpisywanego tekstu.

@@ -471,6 +471,7 @@ getcwd
 getdata
 getexif
 getextrema
+getfixturevalue
 getframerate
 gethostname
 getinfo

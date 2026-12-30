@@ -520,9 +520,12 @@ def test_po_angielsku_na_telefonie_z_powrotem_w_polowie(chromium, panel):
     assert not sp.bledy, sp.bledy
 
 
-@pytest.mark.parametrize("w,h,telefon", [(1280, 600, False), (1920, 1080, False), (360, 640, True), (390, 844, True), (768, 1024, True), (820, 1180, True)])
-def test_kazdy_ekran_miesci_sie_bez_przewijania(chromium, panel, w, h, telefon):
-    sp = Spotkanie(chromium, panel, f"bezruchu-{w}", w=w, h=h, telefon=telefon, ruch="reduce")
+@pytest.mark.parametrize("w,h,telefon,jezyk", [
+    (1280, 600, False, "pl-PL"), (1920, 1080, False, "pl-PL"), (320, 568, True, "pl-PL"), (320, 568, True, "en-GB"),
+    (360, 640, True, "pl-PL"), (390, 844, True, "pl-PL"), (768, 1024, True, "pl-PL"), (820, 1180, True, "pl-PL"),
+])
+def test_kazdy_ekran_miesci_sie_bez_przewijania(chromium, panel, w, h, telefon, jezyk):
+    sp = Spotkanie(chromium, panel, f"bezruchu-{w}-{jezyk}", w=w, h=h, telefon=telefon, jezyk=jezyk, ruch="reduce")
     s = sp.s
     sp.krok("witaj")
     sp.stuknij("[data-swiatlo]")
@@ -531,12 +534,23 @@ def test_kazdy_ekran_miesci_sie_bez_przewijania(chromium, panel, w, h, telefon):
     sp.dalej()
     sp.krok("zajecie")
     s.fill("[data-zajecie]", "Buduję własną flotę agentów i uczę innych, jak to robić")
+    sp.miesci("zajecie-wpisane")
     sp.dalej()
     sp.krok("firma")
     sp.stuknij('[data-firma="tak"]')
     s.wait_for_selector("[data-firma-nazwa]")
     s.fill("[data-firma-nazwa]", "Przedsiębiorstwo Wielobranżowe Kometa")
     sp.miesci("firma-nazwa")
+    if telefon and w <= 360:
+        s.set_viewport_size({"width": w, "height": w})
+        s.wait_for_selector(".j-poz[data-pisze]")
+        sp.miesci("firma-nazwa z klawiaturą")
+        s.locator("[data-firma-linki]").tap()
+        s.keyboard.insert_text("kometa.example.org")
+        sp.miesci("firma-linki z klawiaturą")
+        sp.zrzut("firma-klawiatura")
+        s.set_viewport_size({"width": w, "height": h})
+        s.wait_for_selector(".j-poz:not([data-pisze])")
     sp.dalej()
     for k in ("cel", "historia"):
         sp.krok(k)
