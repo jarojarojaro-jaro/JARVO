@@ -194,6 +194,8 @@ function NowyAgent() {
     setWysyla(false);
   };
   const w = (d && d.wdrozenie) || {};
+  const opis = L(w.opis, w.opis_en || w.opis);
+  const komunikat = blad || (d && d.blad && L(d.blad.komunikat, d.blad.komunikat_en || d.blad.komunikat));
   return html`<p class="j-sz-sub">${T("agent.nowy")}</p>
     <form class="j-karta j-agent-f" onSubmit=${utworz}>
       <p class="j-sz-uwaga">${T("agent.opis")}</p>
@@ -204,12 +206,12 @@ function NowyAgent() {
       <label><span>${T("agent.instrukcja")}</span><textarea rows="6" value=${f.instrukcja} onInput=${pole("instrukcja")}
         placeholder=${T("agent.instrukcja_opis")}></textarea></label>
       <label class="j-agent-plik"><span>${T("agent.z_pliku")}</span><input type="file" accept=".md,.txt,text/plain,text/markdown" onChange=${plik}/></label>
-      ${(blad || (d && d.blad)) && html`<p class="j-agent-blad" role="alert">${blad || L(d.blad.komunikat, d.blad.komunikat_en)}</p>`}
+      ${komunikat && html`<p class="j-agent-blad" role="alert">${komunikat}</p>`}
       <div><${Przycisk} type="submit" disabled=${wysyla}>${T(wysyla ? "agent.tworze" : "agent.utworz")}</${Przycisk}></div>
     </form>
     ${d && d.agenci && d.agenci.length > 0 && html`<ul class="j-karta j-agent-l">${d.agenci.map((a) => html`<li key=${a.name}>
       <b>${a.title} <small>@${a.handle}</small></b><small>${a.rola}</small></li>`)}</ul>`}
-    ${w.stan && html`<p class="j-sz-uwaga" role="status">${T(`agent.stan_${w.stan}`)}${w.opis ? ` (${L(w.opis, w.opis_en)})` : ""}</p>`}`;
+    ${w.stan && html`<p class="j-sz-uwaga" role="status">${T(`agent.stan_${w.stan}`)}${opis ? ` (${opis})` : ""}</p>`}`;
 }
 // „Kopiuj” do schowka (polecenia pomocnika, adres panelu w Dostępie)
 function KopiujKod({ kod }) {

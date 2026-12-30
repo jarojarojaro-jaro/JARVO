@@ -89,6 +89,12 @@ def test_nowy_agent_i_plik_z_bledem(swiat, strona, jezyk, szerokosc):  # noqa: F
             agenci._zapisz_stan(u, stan="blad", opis=agenci.PRZERWANE)
             page.reload()
             page.get_by_role("status").filter(has_text="przerwane" if pl else "interrupted").wait_for()
+            # Starszy zapis wdrożenia ma tylko opis źródłowy, nie może zniknąć w angielskim panelu.
+            agenci._zapisz_stan(u, stan="blad", opis="Katalog profilu jest zajęty", opis_en="")
+            page.reload()
+            page.get_by_role("status").filter(has_text="Katalog profilu jest zajęty").wait_for()
+            if folder := os.environ.get("JARVO_ZRZUT"):
+                page.screenshot(path=str(Path(folder) / f"starszy-opis-{jezyk}.png"))
             # właściciel zepsuł plik: komunikat od razu i po próbie dodania, plik bez zmian
             zepsuty = plik.read_text(encoding="utf-8").replace("]", "", 1)
             plik.write_text(zepsuty, encoding="utf-8")
