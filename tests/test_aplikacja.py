@@ -427,7 +427,8 @@ def swiat(tmp_path):
 
 def test_get_app_start_jednym_zapytaniem(swiat):
     assert set(swiat.sciezki) == {"GET /app", "GET /podpowiedzi", "POST /podpowiedzi/{pid}/reakcja", "POST /app/poznanie",
-                                  "POST /app/glos", "POST /app/glos/przygotuj", "GET /app/klucz", "POST /app/klucz",
+                                  "POST /app/poznanie/jezyk", "POST /app/glos", "POST /app/glos/przygotuj",
+                                  "GET /app/klucz", "POST /app/klucz",
                                   "GET /app/mozg/narzedzia", "POST /app/mozg/cli",
                                   "POST /app/mozg/chatgpt", "POST /app/pierwsza-sesja", "GET /app/agenci",
                                   "POST /app/agenci", "GET /app/lokalne", "POST /app/lokalne",

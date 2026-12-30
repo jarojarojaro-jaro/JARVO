@@ -32,8 +32,10 @@ async function ustawJezyk(j) {
   if (j !== "pl") await Zasoby.wczytaj("en");
   HQ_LANG = HQ_WYBRANY = j;
   if (HQ_I18N && HQ_I18N.setLocale) { HQ_I18N.setLocale(j); return; }
-  try { localStorage.setItem("hermes-locale", j); } catch (_) { /* zablokowane */ }
-  location.reload();
+  try {
+    localStorage.setItem("hermes-locale", j);
+    if (localStorage.getItem("hermes-locale") === j) location.reload();
+  } catch (_) { /* bez trwałego zapisu język zostaje w karcie, odświeżenie zgubiłoby wybór */ }
 }
 
 // Pakiety na żądanie (docs/HQ.md §2f): build (scripts/hqbuild.py) wstawia mapę {nazwa: {js, css, zalezy}} w miejsce

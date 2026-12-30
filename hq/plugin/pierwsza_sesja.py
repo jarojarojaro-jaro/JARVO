@@ -90,12 +90,12 @@ def odmowiona(przebiegi: Iterable[Mapping], wpis_id: str) -> bool:
 _PROBA = " To kolejna próba, numer "
 
 
-def kolejna_prosba(prosba: str) -> str:
+def kolejna_prosba(prosba: str, aktualna: str | None = None) -> str:
     """Prośba sesji z numerem próby. Oś łączy wiersz sesji Hermesa z przebiegiem po skrócie treści, więc ta sama treść
     drugi raz pokazałaby odpowiedź podwójnie."""
     tresc, jest, numer = prosba.rpartition(_PROBA)
     n = int(numer.rstrip(".")) if jest and numer.rstrip(".").isdigit() else 1
-    return f"{tresc if jest else prosba}{_PROBA}{n + 1}."
+    return f"{aktualna or (tresc if jest else prosba)}{_PROBA}{n + 1}."
 
 
 class Pilnuj:

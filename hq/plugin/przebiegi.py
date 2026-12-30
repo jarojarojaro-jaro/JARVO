@@ -3783,7 +3783,7 @@ class Rejestr:
                 self._decyzje.pop(rid, None)
 
     # =========================================================================================== ponów
-    async def ponow(self, pid: str) -> dict:
+    async def ponow(self, pid: str, *, pierwsza_prosba: str | None = None) -> dict:
         """Nowy przebieg po `blad`/`przerwane`/`zgubione`/`zatrzymane`: krótka kontynuacja, gdy nasz wiersz jest
         w state.db (treść właściciela nie powtarza się), inaczej cała prośba z nowym blokiem kontekstu."""
         p = self._wez(pid)
@@ -3822,8 +3822,10 @@ class Rejestr:
                           lancuch_id=p["lancuch_id"], tekst=tekst, ponowienie_z=pid, hop=int(p.get("hop") or 0),
                           czat=bool(payload.get("czat")))
         else:
-            q = self.zlec(watek_id=p["watek_id"], wpis_id=p.get("wpis_id"), agent=p["agent"],
-                          prosba=_pierwsza().kolejna_prosba(payload.get("prosba") or "") if od_nowa else payload.get("prosba") or "",
+            prosba = payload.get("prosba") or ""
+            if od_nowa:
+                prosba = _pierwsza().kolejna_prosba(prosba, pierwsza_prosba)
+            q = self.zlec(watek_id=p["watek_id"], wpis_id=p.get("wpis_id"), agent=p["agent"], prosba=prosba,
                           obrazy=payload.get("obrazy") or [],
                           rola=p.get("rola") or "rozmowa", zrodlo=p.get("zrodlo") or "wlasciciel", autor=p.get("autor"),
                           lancuch_id=p["lancuch_id"], ponowienie_z=pid, hop=int(p.get("hop") or 0),

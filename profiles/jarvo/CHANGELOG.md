@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Pierwsze spotkanie po zapisie pokazuje oczyszczoną opowieść, chroni cele z drugiej karty i przy ponowieniu uwzględnia aktualny język oraz profil.
+
 - Instalator i kompilacja pamięci używają tej samej blokady systemowej, więc nie rozpoczną równocześnie zapisu do skarbca.
 
 - Instalacja floty przywraca działającą wtyczkę po przerwaniu wymiany i zatrzymuje się przed zmianami, gdy konfiguracja lub źródło wtyczki jest niedostępne.

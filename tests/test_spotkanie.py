@@ -264,6 +264,45 @@ def swiat(tmp_path, monkeypatch):
     s.zamknij()
 
 
+@pytest.mark.parametrize("z,na", [("pl", "en"), ("en", "pl")])
+def test_po_odmowie_w_tym_samym_watku_obowiazuje_aktualny_profil(swiat, z, na):
+    start = f"{P}/app/pierwsza-sesja"
+    wid = swiat.ka.post(start, json={"jezyk": z}).json()["watek_id"]
+    zla = swiat.koniec(error="Error code: 401 - Invalid API key")
+    swiat.ka.post(f"{P}/app/poznanie", json={"imie": "Anna", "historia": "Prowadzę piekarnię."}).raise_for_status()
+    r = swiat.ka.post(start, json={"jezyk": na})
+    assert r.json() == {"watek_id": wid, "nowa": False}
+    druga = swiat.sesja()[-1]
+    assert druga["ponowienie_z"] == zla["id"]
+    prosba = druga["payload"]["prosba"]
+    assert ("po angielsku" in prosba) == (na == "en")
+    assert prosba.startswith(A.pierwsza_prosba(swiat.got.user_md, na))
+    assert swiat.koniec("completed", output="OK")["stan"] == "gotowe"
+
+
+def test_jezyk_po_spotkaniu_nie_cofa_rownoleglej_zmiany_profilu(swiat):
+    url = f"{P}/app/poznanie"
+    swiat.ka.post(url, json={"imie": "Anna", "cele": ["Sklep."], "historia": "Piekarnia.", "jezyk": "pl"}).raise_for_status()
+    przed = swiat.ka.get(url).json()
+    assert swiat.ka.post(url + "/jezyk", json={}).status_code == 422
+    assert swiat.ka.post(url + "/jezyk", json={"jezyk": "en"}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert swiat.ka.get(url).json() == przed
+    swiat.ka.post(url + "/jezyk", json={"jezyk": "en"}).raise_for_status()
+    assert swiat.ka.get(url).json() == {**przed, "jezyk": "en"}
+
+
+def test_zapis_oddaje_oczyszczona_tresc_i_znormalizowane_cele(swiat):
+    url = f"{P}/app/poznanie"
+    znacznik = "Fikcyjny_1234"
+    r = swiat.ka.post(url, json={"imie": "Anna", "cele": ["*Sklep*.", "Parking"],
+                                 "historia": "Jestem piekarzem. Hasło do poczty to " + znacznik})
+    r.raise_for_status()
+    assert znacznik not in r.text
+    po = r.json()["profil"]
+    assert po["cele"] == ["Sklep", "Parking"] and po["historia"].startswith("Jestem piekarzem.")
+    assert po == swiat.ka.get(url).json()
+
+
 def test_odmowa_nie_zuzywa_pierwszej_sesji(swiat):
     """Przy 429 sesja rusza sama tyle razy, ile jest w ODSTEPY_S, po złym kluczu na jeden ruch; ten sam wątek."""
     zacznij = lambda: swiat.ka.post(f"{P}/app/pierwsza-sesja", json={"jezyk": "pl"}).json()  # noqa: E731

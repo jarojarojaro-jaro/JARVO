@@ -11,7 +11,7 @@
 - `POST /podpowiedzi/{id}/reakcja` `{rodzaj, klucz}`: pokazana / kliknieta / odrzucona / nigdy; 204, idempotentne po
   `klucz`; nieznana podpowiedź = 409 `nieznana`. Ochrona zapisu (CSRF) z routera wtyczki (`ochrona.Trasa`).
 - `POST /app/poznanie` `{imie, firma, zajecie, linki: [{rodzaj, wartosc}], cele, historia, jezyk, poprawka}`: pierwsze
-  spotkanie bez modelu → USER.md i opowieść w skarbcu (aplikacja.zapisz_poznanie); odpowiedź `{wlasciciel, gotowosc}`.
+  spotkanie bez modelu → USER.md i opowieść w skarbcu; odpowiedź `{wlasciciel, gotowosc, profil, historia_wersja}`.
   Brak pola = zapisane zostaje; puste czyści je tylko przy `poprawka`. Treści nie logujemy. Odczyt: spotkanie.py.
 - `POST /app/glos` `{tekst, glos, tempo, jezyk}` → `audio/wav` z lokalnego lektora (glos.py); 503 `brak_glosu`, gdy
   w instalacji nie ma `jarvo-tts`, 502 `glos_blad`, gdy lektor nie zrobił pliku.
@@ -147,6 +147,9 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
 
     class CliBody(trasy._Model):
         dostawca: str = Field(..., min_length=1, max_length=64)
+
+    class JezykBody(trasy._Model):
+        jezyk: Literal["pl", "en"]
 
     class PierwszaBody(trasy._Model):
         jezyk: Literal["pl", "en"] = "pl"
@@ -291,7 +294,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         if not m.aplikacja.wiersz_poznania(body.imie, m.aplikacja.IMIE_MAKS):
             raise trasy.BladTrasy(422, "zle_dane", "Podaj imię.", "Enter your name.")
         try:
-            wlasciciel, wersja = await asyncio.to_thread(gotowosc.zapisz_poznanie, body.model_dump(exclude_unset=True))
+            wlasciciel, profil = await asyncio.to_thread(gotowosc.zapisz_poznanie, body.model_dump(exclude_unset=True))
         except m.aplikacja.ZmienionaHistoria:
             raise trasy.BladTrasy(409, "zmieniona_historia", "Opowieść zmieniła się w innym oknie. Nie zapisano zmian.",
                                   "Your story changed in another window. Changes were not saved.") from None
@@ -302,7 +305,17 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
             log(f"jarvo-hq: poznanie: zapis USER.md ({type(exc).__name__})")
             raise trasy.BladTrasy(500, "zapis", "Nie udało się zapisać profilu.", "Could not save the profile.") from None
         _w, got = await asyncio.to_thread(gotowosc.calosc)
-        return {"wlasciciel": wlasciciel, "gotowosc": got, "historia_wersja": wersja}
+        return {"wlasciciel": wlasciciel, "gotowosc": got, "profil": profil, "historia_wersja": profil["historia_wersja"]}
+
+    @trasa("POST", "/app/poznanie/jezyk")
+    @obsluga
+    async def jezyk_spotkania(request: Request):
+        body = await trasy.czytaj_cialo(request, JezykBody, maks=256)
+        try:
+            await asyncio.to_thread(gotowosc.zapisz_jezyk, body.jezyk)
+        except OSError:
+            raise trasy.BladTrasy(500, "zapis", "Nie zapisano języka.", "Could not save your language.") from None
+        return {"jezyk": body.jezyk}
 
     def _lektor():
         if glos is None:
@@ -704,7 +717,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
                 if wid:                                              # model odmówił: jeszcze raz w tym samym wątku
                     p = m.aplikacja._modul("pierwsza_sesja").ostatni(db.przebiegi_watku(wid), jest["wpis_id"])
                     try:
-                        q = await rej.ponow(p["id"])
+                        q = await rej.ponow(p["id"], pierwsza_prosba=prosba)
                         log(f"jarvo-hq: pierwsza sesja: jeszcze raz, przebieg {q['id']}")
                         return {"watek_id": wid, "nowa": False}
                     except m.przebiegi.Blad as e:                    # nie ma już czego ponowić: sesja od nowa

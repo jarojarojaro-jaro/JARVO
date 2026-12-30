@@ -516,6 +516,7 @@ infolist
 init_db
 init_forms
 input_value
+insert_text
 integers
 interp
 intersection

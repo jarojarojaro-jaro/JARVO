@@ -246,6 +246,158 @@ def test_opowiesc_w_drugiej_karcie_zostaje_a_szkic_czeka(chromium, panel, jezyk,
     assert not sp.bledy
 
 
+def _do_celu(chromium, panel, nazwa, jezyk):
+    sp = Spotkanie(chromium, panel, nazwa + jezyk, w=390, h=840, jezyk=jezyk, telefon=True, ruch="reduce")
+    sp.krok("witaj", zrzut=False)
+    sp.stuknij("[data-swiatlo]")
+    sp.krok("imie", zrzut=False)
+    sp.s.fill("[data-imie]", "Anna")
+    sp.dalej()
+    sp.krok("zajecie", zrzut=False)
+    sp.stuknij('[data-wybor="nauka"]')
+    sp.krok("firma", zrzut=False)
+    sp.stuknij('[data-firma="nie"]')
+    sp.krok("cel", zrzut=False)
+    return sp
+
+
+@pytest.mark.parametrize("jezyk,drugi", [("pl", "en"), ("en", "pl")])
+def test_po_zapisie_tylko_oczyszczona_opowiesc_i_nowy_jezyk(chromium, panel, jezyk, drugi):
+    sp = _do_celu(chromium, panel, "zapis-", jezyk)
+    s = sp.s
+    s.fill("[data-cel-inny]", "*Sklep*.")
+    sp.dalej()
+    sp.krok("historia", zrzut=False)
+    znacznik = "Fikcyjny_4532"
+    s.fill("[data-historia]", "Anna. My password is " + znacznik)
+    sp.dalej()
+    sp.krok("pokaz", zrzut=False)
+    user = panel.swiat.got.user_md
+    po = A.poznanie_zapisane(user)
+    assert znacznik not in po["historia"] and po["cele"] == ["Sklep"]
+    assert not s.evaluate("v => Object.values(localStorage).some(x => x.includes(v))", znacznik)
+    sp.stuknij("[data-wroc]")
+    sp.krok("historia", zrzut=False)
+    assert s.input_value("[data-historia]") == po["historia"]
+    sp.stuknij("[data-wroc]")
+    sp.krok("cel", zrzut=False)
+    s.fill("[data-cel-inny]", "Drugi lokal.")
+    sp.dalej()
+    sp.krok("historia", zrzut=False)
+    sp.dalej()
+    sp.krok("pokaz", zrzut=False)
+    assert A.poznanie_zapisane(user)["cele"] == ["Drugi lokal"]
+    s.reload()
+    sp.krok("pokaz", zrzut=False)
+    sp.dalej()
+    sp.krok("mozg", zrzut=False)
+    sp.stuknij("[data-jezyk]")
+    s.wait_for_selector(f'[data-jezyk="{drugi}"]')
+    sp.zrzut("jezyk")
+    sp.stuknij("[data-pozniej]")
+    s.wait_for_selector(".j-poz", state="detached")
+    assert A.poznanie_zapisane(user) == {**po, "jezyk": drugi, "cele": ["Drugi lokal"]}
+    assert not sp.bledy
+    sp.ctx.close()
+
+
+@pytest.mark.parametrize("jezyk", ["pl", "en"])
+def test_klawiatura_i_rozne_zmiany_z_drugiej_karty(chromium, panel, jezyk):
+    sp = _do_celu(chromium, panel, "dwie-", jezyk)
+    s, user = sp.s, panel.swiat.got.user_md
+    pole = s.locator("[data-cel-inny]")
+    pole.fill("Sklep")
+    # Wirtualna klawiatura wstawia nową linię bez keydown. Zwykła wielowierszowa wklejka nie wysyła.
+    pole.press("End")
+    s.keyboard.insert_text("\nNauka")
+    assert pole.input_value() == "Sklep Nauka"
+    pole.evaluate("el => document.execCommand('insertLineBreak')")
+    sp.krok("historia", zrzut=False)
+    s.fill("[data-historia]", "Roboczy opis")
+    A.zapisz_poznanie(user, {"imie": "Anna", "cele": ["A", "B"], "historia": "Z drugiej karty"}, "2026-12-30")
+    sp.dalej()
+    przycisk = "Wczytaj zapisane cele zamiast mojego celu" if jezyk == "pl" else "Replace my goal with saved goals"
+    s.get_by_role("button", name=przycisk).tap(timeout=4000)
+    s.wait_for_selector(".j-poz-blad", state="detached")
+    assert s.input_value("[data-historia]") == "Roboczy opis"
+    sp.dalej()
+    przycisk = "Wczytaj zapisany tekst zamiast szkicu" if jezyk == "pl" else "Replace draft with saved text"
+    s.get_by_role("button", name=przycisk).tap(timeout=4000)
+    s.wait_for_function("document.querySelector('[data-historia]').value === 'Z drugiej karty'")
+    sp.dalej()
+    sp.krok("pokaz", zrzut=False)
+    po = A.poznanie_zapisane(user)
+    assert (po["cele"], po["historia"]) == (["A", "B"], "Z drugiej karty")
+    assert not sp.bledy
+    sp.ctx.close()
+
+
+def test_panel_bez_i18n_i_zapisu_w_przegladarce_nie_wpada_w_petle(chromium, panel, monkeypatch):
+    # Wariant gospodarza bez przełącznika języka i z odmową trwałego zapisu.
+    strona = STRONA.replace("useI18n: () => React.useContext(Jezyk),", "")
+    strona = strona.replace("const Jezyk =", "Storage.prototype.setItem = () => { throw new DOMException('Denied'); }; const Jezyk =")
+    monkeypatch.setitem(globals(), "STRONA", strona)
+    with chromium.new_context(locale="en-US", reduced_motion="reduce") as ctx:
+        s = ctx.new_page()
+        wejscia = []
+
+        def otworz(route):
+            wejscia.append(1)
+            if len(wejscia) > 1:
+                route.fulfill(status=409, body="Powtórne ładowanie")
+            else:
+                route.continue_()
+
+        s.route(panel.adres, otworz)
+        s.goto(panel.adres)
+        s.wait_for_selector('[data-jezyk="en"]', timeout=5000)
+        s.locator("[data-swiatlo]").click()
+        s.wait_for_selector("[data-imie]", timeout=5000)
+        assert len(wejscia) == 1
+
+
+def test_utrata_odczytu_profilu_pozwala_wyjsc_z_zachowanym_szkicem(chromium, panel):
+    sp = _do_celu(chromium, panel, "odczyt-", "pl")
+    s = sp.s
+    s.fill("[data-cel-inny]", "Własny projekt")
+    s.route("**/app/poznanie", lambda r: r.fulfill(status=503, json={"blad": {"kod": "odczyt_profilu"}}))
+    with s.expect_response(lambda r: r.url.endswith("/app/poznanie") and r.status == 503):
+        s.reload()
+    sp.krok("cel", zrzut=False)
+    sp.stuknij(".j-poz-pomin")
+    s.wait_for_selector(".j-poz", state="detached", timeout=4000)
+    assert not panel.swiat.got.user_md.exists()
+    assert s.evaluate("Object.values(localStorage).some(x => x.includes('Własny projekt'))")
+    assert not sp.bledy
+    sp.ctx.close()
+
+
+def test_utrata_odczytu_planu_nie_konczy_instalacji(chromium, panel):
+    sp = _do_celu(chromium, panel, "plan-", "en")
+    s = sp.s
+    sp.stuknij('[data-wybor="projekt"]')
+    sp.krok("historia", zrzut=False)
+    sp.dalej()
+    sp.krok("pokaz", zrzut=False)
+    proby = []
+
+    def plan(route):
+        proby.append(1)
+        if len(proby) == 2:
+            route.fulfill(status=503, json={"blad": {"kod": "siec"}})
+        else:
+            route.fulfill(json={"mozliwy": True, "serwery": [], "instalacja": {
+                "trwa": True, "procent": 17 if len(proby) == 1 else 65, "etap": "pobieranie"}})
+
+    s.route("**/app/lokalne/plan", plan)
+    sp.dalej()
+    s.wait_for_selector('[data-instalacja-trwa] [aria-valuenow="17"]', timeout=5000)
+    s.wait_for_selector('[data-instalacja-trwa] [aria-valuenow="65"]', timeout=5000)
+    sp.zrzut("po-przerwie")
+    assert not sp.bledy
+    sp.ctx.close()
+
+
 def test_cala_droga_po_polsku_z_nagraniami(chromium, panel, nagrania):
     shutil.copytree(nagrania, panel.swiat.nagrania)
     sp = Spotkanie(chromium, panel, "pl-1366", w=1366, h=640)

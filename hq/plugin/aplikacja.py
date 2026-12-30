@@ -313,7 +313,10 @@ def _czytaj_profil(sciezka: Path) -> str:
 
 
 def _poznanie(sciezka: Path, opowiesc: str | None) -> dict:
-    tekst = _czytaj_profil(sciezka)
+    return _pola_poznania(_czytaj_profil(sciezka), _modul("opowiesc").tekst(opowiesc))
+
+
+def _pola_poznania(tekst: str, historia: str) -> dict:
     linie = tekst.splitlines()
 
     def pozycje(naglowek: str) -> list[str]:
@@ -324,7 +327,7 @@ def _poznanie(sciezka: Path, opowiesc: str | None) -> dict:
             "zajecie": wiersz_poznania(_pole(tekst, "Czym się zajmuję")),
             "linki": [{"rodzaj": r, "wartosc": w} for r, w in linki],
             "cele": [c for c in map(wiersz_poznania, pozycje("Cele")) if c][:POZNANIE_LISTA_MAKS],
-            "historia": _modul("opowiesc").tekst(opowiesc)}
+            "historia": historia}
 
 
 # USER.md zmieniają dwie trasy (spotkanie i start pierwszej sesji): odczyt, zmiana i zapis jednej nie nachodzą na drugą
@@ -370,8 +373,8 @@ class ZmienioneCele(ValueError):
     """Ktoś zmienił cele po otwarciu formularza."""
 
 
-def zapisz_poznanie(sciezka: Path | str, dane: dict, dzis: str) -> tuple[dict, str]:
-    """Wynik pierwszego spotkania → USER.md i opowieść; zwraca właściciela i wersję opowieści po zapisie.
+def zapisz_poznanie(sciezka: Path | str, dane: dict, dzis: str) -> tuple[dict, dict]:
+    """Zwraca właściciela i pola po zapisie, już po normalizacji celów i usunięciu sekretów.
     `dane`: {imie, firma, zajecie, linki: [{rodzaj, wartosc}], cele: [str], historia, jezyk, poprawka}; puste pole nie
     nadpisuje pliku, chyba że to `poprawka` zapisanego profilu. Brak `historia` zawsze zachowuje opowieść."""
     p = Path(sciezka)
@@ -388,12 +391,11 @@ def zapisz_poznanie(sciezka: Path | str, dane: dict, dzis: str) -> tuple[dict, s
         historia = dane.get("historia")
         tresc_o = opowiesc.tresc(przed, historia, dzis) if historia is not None else None
         zmienia_o = historia is not None and (tresc_o is not None or poprawka)
-        wersja = _wersja_historii(bylo["historia"])
-        if zmienia_o and tresc_o != przed:
-            if dane.get("historia_wersja") not in (None, wersja):
-                raise ZmienionaHistoria
-            wersja = _wersja_historii(opowiesc.tekst(tresc_o))
+        if zmienia_o and tresc_o != przed and dane.get("historia_wersja") not in (None, _wersja_historii(bylo["historia"])):
+            raise ZmienionaHistoria
         tekst = _linie_poznania(p, dane, dzis, bylo, poprawka, tresc_o is not None if zmienia_o else None)
+        po = _pola_poznania(tekst, opowiesc.tekst(tresc_o) if zmienia_o else bylo["historia"])
+        po["historia_wersja"] = _wersja_historii(po["historia"])
         try:
             if zmienia_o and tresc_o != przed:
                 _zapisz_opowiesc(plik_o, tresc_o)
@@ -402,7 +404,7 @@ def zapisz_poznanie(sciezka: Path | str, dane: dict, dzis: str) -> tuple[dict, s
             if zmienia_o and tresc_o != przed:
                 _zapisz_opowiesc(plik_o, przed)
             raise
-        return _wlasciciel_z_tekstu(tekst), wersja
+        return _wlasciciel_z_tekstu(tekst), po
 
 
 def _zapisz_opowiesc(p: Path, tresc: str | None) -> None:
@@ -875,7 +877,7 @@ class Gotowosc:
     def wlasciciel(self) -> dict:
         return wlasciciel(self.user_md)
 
-    def zapisz_poznanie(self, dane: dict) -> tuple[dict, str]:
+    def zapisz_poznanie(self, dane: dict) -> tuple[dict, dict]:
         return zapisz_poznanie(self.user_md, dane, time.strftime("%Y-%m-%d", time.localtime(self.zegar())))
 
     def poznanie_zapisane(self) -> dict:
