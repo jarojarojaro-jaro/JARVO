@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Pierwsze spotkanie rozróżnia brak opowieści od błędu odczytu i zachowuje nowszy tekst z innego urządzenia.
+
 - Pamięć dostaje cały szkic, nie zapisuje nieaktualnej odpowiedzi po ponowieniu i zachowuje oryginał, gdy potwierdziła tylko część informacji.
 
 - Zmiana lub wyczyszczenie pierwszego celu nie usuwa pozostałych, a starsza karta nie nadpisze nowszych celów.

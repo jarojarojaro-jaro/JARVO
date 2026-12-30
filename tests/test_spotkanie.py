@@ -109,7 +109,7 @@ def test_sekrety_z_opowiesci_nie_trafiaja_do_pliku(tmp_path):
     for zostaje in ("Nasze hasło reklamowe to smak z pieca.", "jakby było potrzebne.", "W 2024 roku otworzyliśmy.",
                     "Token wdzięczności to uśmiech.", "+48 600 700 800, www.kometa.pl/menu"):
         assert zostaje in plik, plik
-    A.zapisz_poznanie(p, {"imie": "Ania", "historia": O.czytaj(p)}, "2027-01-02")      # zapis odczytanego nic nie zmienia
+    A.zapisz_poznanie(p, {"imie": "Ania", "historia": O.tekst(O.wczytaj(p))}, "2027-01-02")      # zapis odczytanego nic nie zmienia
     assert O.plik(p).read_text(encoding="utf-8") == plik
 
 
@@ -359,6 +359,54 @@ def test_nowsze_cele_nie_gina_przy_poprawce_z_innej_karty(swiat):
     assert (po["cele"], po["imie"]) == (teraz, "Anna")
     swiat.ka.post(url, json={**dobra, "cele_przed": teraz, "cele": ["", *teraz[1:]]}).raise_for_status()
     assert swiat.ka.get(url).json()["cele"] == teraz[1:]
+
+
+@pytest.mark.parametrize("awaria", ["odmowa", "format", "kodowanie", "profil"])
+def test_blad_odczytu_profilu_to_nie_pusta_opowiesc(swiat, monkeypatch, awaria):
+    url = f"{P}/app/poznanie"
+    historia = "Prowadzę pracownię ceramiczną."
+    swiat.ka.post(url, json={"imie": "Ola", "historia": historia}).raise_for_status()
+    user = swiat.got.user_md
+    opowiesc = O.plik(user)
+    if awaria == "format":
+        opowiesc.write_text(historia, encoding="utf-8")
+    if awaria == "kodowanie":
+        opowiesc.write_bytes(b"\xff" + opowiesc.read_bytes())
+    oryginal = user.read_bytes(), opowiesc.read_bytes()
+    czytaj = Path.read_text
+
+    def odmowa(p, *a, **kw):
+        if awaria in ("odmowa", "profil") and p == (opowiesc if awaria == "odmowa" else user):
+            raise PermissionError("test")
+        return czytaj(p, *a, **kw)
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, "read_text", odmowa)
+        r = swiat.ka.get(url)
+        assert r.status_code == 503 and r.json()["blad"]["kod"] == "odczyt_profilu"
+        assert "Odśwież" in r.json()["blad"]["komunikat"] and "Reload" in r.json()["blad"]["komunikat_en"]
+        assert swiat.ka.post(url, json={"imie": "Anna", "historia": "", "poprawka": True}).status_code == 500
+    assert (user.read_bytes(), opowiesc.read_bytes()) == oryginal
+    if awaria in ("odmowa", "profil"):
+        assert swiat.ka.get(url).json()["historia"] == historia
+
+
+def test_nowsza_opowiesc_nie_ginie_przy_opoznionym_wyczyszczeniu(swiat):
+    url = f"{P}/app/poznanie"
+    dane = {"imie": "Anna", "historia": "Mam piekarnię.", "poprawka": True}
+    swiat.ka.post(url, json=dane).raise_for_status()
+    rewizja = swiat.ka.get(url).json().get("historia_wersja")
+    druga = {**dane, "historia": "Prowadzę dwie piekarnie.", "historia_wersja": rewizja}
+    wynik = swiat.ka.post(url, json=druga)
+    wynik.raise_for_status()
+    swiat.ka.post(url, json=druga).raise_for_status()  # zaginęło potwierdzenie
+    stare = {**dane, "imie": "Ala", "historia": "", "historia_wersja": rewizja}
+    r = swiat.ka.post(url, json=stare)
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "zmieniona_historia"
+    nowa = swiat.ka.get(url).json()
+    assert (nowa["historia"], nowa["imie"]) == (druga["historia"], "Anna")
+    swiat.ka.post(url, json={**stare, "historia_wersja": wynik.json()["historia_wersja"]}).raise_for_status()
+    assert swiat.ka.get(url).json()["historia"] == ""
 
 
 def test_trasa_zapisuje_i_oddaje_spotkanie(swiat):

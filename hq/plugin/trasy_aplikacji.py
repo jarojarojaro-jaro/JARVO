@@ -131,6 +131,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         cele: list[str] = Field(default_factory=list, max_length=6)
         cele_przed: list[str] | None = Field(None, max_length=6)
         historia: str | None = Field(None, max_length=m.aplikacja.HISTORIA_MAKS)
+        historia_wersja: str | None = Field(None, pattern=r"^[0-9a-f]{64}$")
         jezyk: Literal["pl", "en"] | None = None
         poprawka: bool = False
 
@@ -290,7 +291,10 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         if not m.aplikacja.wiersz_poznania(body.imie, m.aplikacja.IMIE_MAKS):
             raise trasy.BladTrasy(422, "zle_dane", "Podaj imię.", "Enter your name.")
         try:
-            wlasciciel = await asyncio.to_thread(gotowosc.zapisz_poznanie, body.model_dump(exclude_unset=True))
+            wlasciciel, wersja = await asyncio.to_thread(gotowosc.zapisz_poznanie, body.model_dump(exclude_unset=True))
+        except m.aplikacja.ZmienionaHistoria:
+            raise trasy.BladTrasy(409, "zmieniona_historia", "Opowieść zmieniła się w innym oknie. Nie zapisano zmian.",
+                                  "Your story changed in another window. Changes were not saved.") from None
         except m.aplikacja.ZmienioneCele:
             raise trasy.BladTrasy(409, "zmienione_cele", "Cele zmieniły się w innym oknie. Nie zapisano zmian.",
                                   "Goals changed in another window. Changes were not saved.") from None
@@ -298,7 +302,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
             log(f"jarvo-hq: poznanie: zapis USER.md ({type(exc).__name__})")
             raise trasy.BladTrasy(500, "zapis", "Nie udało się zapisać profilu.", "Could not save the profile.") from None
         _w, got = await asyncio.to_thread(gotowosc.calosc)
-        return {"wlasciciel": wlasciciel, "gotowosc": got}
+        return {"wlasciciel": wlasciciel, "gotowosc": got, "historia_wersja": wersja}
 
     def _lektor():
         if glos is None:

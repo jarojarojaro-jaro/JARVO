@@ -45,6 +45,9 @@ Object.assign(SLOWNIK.pl, {
   "poz.hf_za_duzy": "Ten wariant może nie zmieścić się w pamięci tego komputera.", "poz.hf_blad": "Nie udało się sprawdzić linku Hugging Face.",
   "poz.pozniej": "Zrobię to później", "poz.do_pracy": "Do pracy", "poz.dalej": "Dalej", "poz.pomin": "Dokończę później",
   "poz.zmienione_cele": "Cele zmieniły się w innym oknie. Nie zapisano zmian. Odśwież stronę i sprawdź cele.",
+  "poz.zmieniona_historia": "Opowieść zmieniła się w innym oknie. Nie zapisano zmian. Skopiuj swój tekst przed odświeżeniem.",
+  "poz.wczytaj_historie": "Wczytaj zapisany tekst zamiast szkicu",
+  "poz.odczyt_profilu": "Nie udało się wczytać profilu. Nie zapisano zmian. Odśwież stronę.",
   "poz.blad_zapisu": "Nie udało się zapisać. Spróbuj jeszcze raz.", "poz.blad_wyjscia": "Nie udało się zapisać. Odpowiedzi czekają w tej przeglądarce.", "poz.postep": "Krok {n} z {z}", "poz.notka.strona": "strona",
   "poz.notka.instagram": "Instagram", "poz.notka.facebook": "Facebook", "poz.notka.tiktok": "TikTok", "poz.notka.youtube": "YouTube",
   "poz.notka.linkedin": "LinkedIn", "poz.notka.mapy": "Mapy Google", "poz.notka.inne": "link",
@@ -136,6 +139,9 @@ Object.assign(SLOWNIK.en, {
   "poz.hf_za_duzy": "This quantization may not fit in this computer's memory.", "poz.hf_blad": "Could not check the Hugging Face link.",
   "poz.pozniej": "I'll do it later", "poz.do_pracy": "Get to work", "poz.dalej": "Next", "poz.pomin": "Finish later",
   "poz.zmienione_cele": "Goals changed in another window. Changes were not saved. Reload the page and check your goals.",
+  "poz.zmieniona_historia": "Your story changed in another window. Changes were not saved. Copy your text before reloading.",
+  "poz.wczytaj_historie": "Replace draft with saved text",
+  "poz.odczyt_profilu": "Could not load your profile. Changes were not saved. Reload the page.",
   "poz.blad_zapisu": "Could not save. Try again.", "poz.blad_wyjscia": "Could not save. Your answers are waiting in this browser.", "poz.postep": "Step {n} of {z}", "poz.notka.strona": "website", "poz.notka.instagram": "Instagram",
   "poz.notka.facebook": "Facebook", "poz.notka.tiktok": "TikTok", "poz.notka.youtube": "YouTube", "poz.notka.linkedin": "LinkedIn",
   "poz.notka.mapy": "Google Maps", "poz.notka.inne": "link",
@@ -905,7 +911,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const [uciete, setUciete] = useState(0);                // ile znaków opowieści się nie zmieściło
   const [zapalony, setZapalony] = useState(false);        // finał: nagłówek zmienia się, gdy zapali się szyld na dachu
   const [dymek, setDymek] = useState("");                 // „poz.dymek_<…>”
-  const korzen = useRef(null), wejscie = useRef(null), ruszone = useRef(!!(szkic && szkic.historia)), pisane = useRef(false), czas = useRef(0), czasPisania = useRef(0), znane = useRef(null), zmiana = useRef(null), mowiony = useRef(jezyk), poprawka = useRef(false);
+  const korzen = useRef(null), wejscie = useRef(null), ruszone = useRef(!!(szkic && (szkic.historia || szkic.historiaWersja))), pisane = useRef(false), czas = useRef(0), czasPisania = useRef(0), znane = useRef(null), zmiana = useRef(null), mowiony = useRef(jezyk), poprawka = useRef(false);
   const podlaczony0 = !!(got && got.model && got.model.polaczony);
   // model z tego komputera jest podłączony chwilę przed końcem instalacji: spotkanie czeka na koniec, bo dopiero on
   // włącza poranny brief, o którym Jarvo mówi w finale
@@ -945,9 +951,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
       // wpisane tutaj wygrywa z zapisanym wcześniej
       setD((x) => ({ ...x, imie: x.imie || r.imie || "", ...(x.zajecie || x.status ? {} : zajecieZTekstu(r.zajecie || "")), firma: x.firma || r.firma || "", maFirme: x.maFirme === null && r.firma ? true : x.maFirme,
         linki: x.linki || (r.linki || []).map((l) => l.wartosc).join(" "), cel: x.cel || (r.cele || [])[0] || "", historia: ruszone.current ? x.historia : r.historia || "" }));
-    }, () => { /* starszy panel albo brak sieci: spotkanie idzie od pustej kartki */ });
-    // odpowiedzi, których nie udało się zapisać przy wyjściu, idą teraz, zanim zacznie się pierwsza sesja
-    if (odMozgu && szkic && szkic.imie) zapiszDane().catch(() => {});
+    }, () => Komunikaty.pokaz(T("poz.odczyt_profilu"), { rodzaj: "blad" }));
     return () => { Glos.ucisz(); clearTimeout(czas.current); clearTimeout(czasPisania.current); };
   }, []);
   useEffect(() => {
@@ -1130,8 +1134,10 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const wczesnyDzwiek = () => { if (navigator.userActivation && navigator.userActivation.isActive) Glos.odblokuj(); };
   const idz = (nastepny) => { Glos.odblokuj(); setZapis({ trwa: false, blad: null }); setDymek(""); setProsto(false); setKlikPokaz(0); setKrok(nastepny); };
   const pisanie = () => { ruszone.current = pisane.current = true; setPisze(true); clearTimeout(czasPisania.current); czasPisania.current = setTimeout(() => setPisze(false), 1500); };
+  const bladProfilu = (e) => ["zmienione_cele", "zmieniona_historia", "odczyt_profilu"].includes(e.kod) ? `poz.${e.kod}` : null;
   const zapiszDane = async () => {
-    const s = serwer || {}, jedna = (t, n) => t.replace(/\s+/g, " ").trim().slice(0, n);
+    if (!serwer) throw Object.assign(new Error(), { kod: "odczyt_profilu" });
+    const s = serwer, jedna = (t, n) => t.replace(/\s+/g, " ").trim().slice(0, n);
     // linki zapisane wcześniej przez kogoś bez firmy nie mają tu pola, więc zostają
     const zostaja = d.maFirme || s.firma ? [] : (s.linki || []).filter((l) => !zdjete.includes(`l:${l.wartosc.toLowerCase()}`)).map((l) => ({ ...l, link: true }));
     const linki = Poznanie.linki(linkiFirmy, zOpowiesci, zostaja).map((l) => (s.linki || []).find((x) => x.wartosc.toLowerCase() === l.wartosc.toLowerCase()) || l);
@@ -1141,14 +1147,23 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     const wpisane = { firma: d.maFirme ? jedna(d.firma, 80) : "", zajecie: jedna(zajecie, 120), linki, cele,
       historia: [historia.trim(), historia.includes(wpisyTekst) ? "" : wpisyTekst].filter(Boolean).join("\n\n") };
     // puste pole czyści to, co zapisane, więc puste idą tylko wtedy, gdy zapisane dane były tu wczytane i widoczne
-    const cialo = { imie: czyste, jezyk, poprawka: !!serwer, ...Object.fromEntries(Object.entries(wpisane).filter(([, v]) => serwer || v.length)) };
-    if (serwer) cialo.cele_przed = poprzednie.filter(Boolean);
+    const cialo = { imie: czyste, jezyk, poprawka: true, ...wpisane };
+    cialo.cele_przed = poprzednie.filter(Boolean);
+    cialo.historia_wersja = d.historiaWersja || s.historia_wersja;
     const w = await api.poznanie(cialo);
     sklep.ustaw({ wlasciciel: w.wlasciciel || null, gotowosc: w.gotowosc || got });
     Pamiec.daj(POZNANIE_SZKIC, null);
-    setSerwer((x) => ({ ...(x || {}), ...cialo }));
+    setSerwer({ ...cialo, historia_wersja: w.historia_wersja });
+    zmien({ historiaWersja: w.historia_wersja });
     setZapisane(true);
   };
+  // Odzyskany szkic można wysłać dopiero po odczytaniu profilu, nigdy w ciemno.
+  const wznawiam = useRef(!!(odMozgu && szkic && szkic.imie));
+  useEffect(() => {
+    if (!serwer || !wznawiam.current) return;
+    wznawiam.current = false;
+    zapiszDane().catch((e) => Komunikaty.pokaz(T(bladProfilu(e) || "poz.blad_wyjscia"), { rodzaj: "blad" }));
+  }, [serwer]);
   const zapisz = async () => {
     if (zapis.trwa) return;
     Glos.odblokuj();
@@ -1166,7 +1181,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
       if (!bezRuchu && znaki.length) { setObrys(true); await new Promise((r) => { czas.current = setTimeout(r, 1500); }); setObrys(false); }
       setKrok(cel);
     } catch (e) {
-      setZapis({ trwa: false, blad: e.kod === "zmienione_cele" ? "poz.zmienione_cele" : e.status ? "poz.blad_zapisu" : "blad.siec" });
+      setZapis({ trwa: false, blad: bladProfilu(e) || (e.status ? "poz.blad_zapisu" : "blad.siec") });
     }
   };
   // wyjście w połowie: samo imię wystarczy, żeby zapisać to, co już jest; bez zapisu szkic czeka w przeglądarce
@@ -1176,9 +1191,9 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     if (czyste && krok !== "witaj") {
       setZapis({ trwa: true, blad: null });
       try { await zapiszDane(); } catch (e) {
-        if (e.kod === "zmienione_cele") {
-          setZapis({ trwa: false, blad: "poz.zmienione_cele" });
-          Komunikaty.pokaz(T("poz.zmienione_cele"), { rodzaj: "blad" });
+        if (bladProfilu(e)) {
+          setZapis({ trwa: false, blad: bladProfilu(e) });
+          Komunikaty.pokaz(T(bladProfilu(e)), { rodzaj: "blad" });
           return;
         }
         Komunikaty.pokaz(T("poz.blad_wyjscia"));
@@ -1201,11 +1216,28 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   // odpowiedź, nigdy „tak” wybrane samemu albo wpisaną nazwę. Gotowa odpowiedź staje obok własnego opisu, nie zamiast.
   const prowadzi = (status, opis) => status === "firma" || wObuJezykach("poz.zaj.firma").some((t) => t.toLowerCase() === opis.trim().toLowerCase());
   const wybierzZajecie = (status) => zmien({ status, ...(status === "firma" ? { maFirme: true } : prowadzi(d.status, d.zajecie) && !d.firma ? { maFirme: null } : {}) });
+  const wczytajHistorie = async () => {
+    if (zapis.trwa) return;
+    setZapis({ trwa: true, blad: zapis.blad });
+    try {
+      const r = await zadanie("GET", "/app/poznanie");
+      if (wejscie.current && wejscie.current.value !== historia) {
+        setZapis({ trwa: false, blad: zapis.blad });
+        return;
+      }
+      zmien({ historia: r.historia, historiaWersja: r.historia_wersja });
+      setUciete(0);
+      setZapis({ trwa: false, blad: null });
+    } catch (_) {
+      setZapis({ trwa: false, blad: zapis.blad });
+      Komunikaty.pokaz(T("poz.odczyt_profilu"), { rodzaj: "blad" });
+    }
+  };
   const ustawHistorie = (t) => {
     const ponad = t.length - historiaMaks;
     ruszone.current = true;
     setUciete((n) => (ponad > 0 ? Math.max(n, ponad) : ponad < 0 ? 0 : n));
-    zmien({ historia: t.slice(0, historiaMaks) });
+    zmien({ historia: t.slice(0, historiaMaks), historiaWersja: d.historiaWersja || serwer?.historia_wersja });
   };
   // odpowiedź jednym ruchem: wybrane na chwilę się podświetla, kartka ląduje na ścianie i idziemy dalej
   const wybierz = (zrob) => { zrob(); clearTimeout(czas.current); czas.current = setTimeout(dalej, bezRuchu ? 0 : 160); };
@@ -1291,6 +1323,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
         <${Opowiesc} tekst=${historia} ustaw=${ustawHistorie} pole=${wejscie} pisze=${pisanie} maks=${historiaMaks}/>
         <div class="j-poz-akcje">
           ${(zapis.blad || uciete > 0) && html`<p class="j-poz-blad" role="alert">${zapis.blad ? T(zapis.blad) : T("poz.uciete", { maks: historiaMaks.toLocaleString(isPL() ? "pl-PL" : "en-US"), n: uciete.toLocaleString(isPL() ? "pl-PL" : "en-US") })}</p>`}
+          ${zapis.blad === "poz.zmieniona_historia" && html`<button type="button" class="j-link" disabled=${zapis.trwa} onClick=${wczytajHistorie}>${T("poz.wczytaj_historie")}</button>`}
           ${glowny(T(historia.trim() ? "poz.dalej" : "poz.pomin_historie"), { disabled: zapis.trwa })}${wroc}
         </div>
         <p class="j-poz-drobne">${zostalo < 2000 ? T("poz.limit", { n: zostalo }) : T("poz.szkic")}</p>`}

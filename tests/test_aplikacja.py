@@ -157,7 +157,7 @@ def test_zapis_poznania_i_pierwszej_sesji_ponawia_podmiane(tmp_path, monkeypatch
         prawdziwy(z, do)
     monkeypatch.setattr(os, "replace", zajety)
     user = tmp_path / "USER.md"
-    assert A.zapisz_poznanie(user, {"imie": "Ola", "firma": "Piekarnia"}, "2026-10-25")["imie"] == "Ola"
+    assert A.zapisz_poznanie(user, {"imie": "Ola", "firma": "Piekarnia"}, "2026-10-25")[0]["imie"] == "Ola"
     A.zapisz_pierwsza_sesja(tmp_path / "pierwsza-sesja.json", "w_" + "a" * 21, 1.0)
     assert proby == ["USER.md", "USER.md", "pierwsza-sesja.json", "pierwsza-sesja.json"]
     assert A.pierwsza_sesja(tmp_path / "pierwsza-sesja.json")["watek_id"] == "w_" + "a" * 21
@@ -595,7 +595,7 @@ def test_szablon_user_md_to_szablon_skillu():
 
 def test_zapisz_poznanie_szablon_pola_i_listy_bez_powtorek(tmp_path):
     p = tmp_path / "user" / "USER.md"
-    assert A.zapisz_poznanie(p, KUBA, "2026-10-22") == {"imie": "Kuba", "firma": "Pizzeria Kometa"}
+    assert A.zapisz_poznanie(p, KUBA, "2026-10-22")[0] == {"imie": "Kuba", "firma": "Pizzeria Kometa"}
     t = p.read_text(encoding="utf-8")
     assert "- Imię / jak się zwracać: Kuba\n" in t and "- Czym się zajmuję: pizzeria w Krakowie\n" in t
     assert "- Firma / marki (nazwa → strona → brand kit): Pizzeria Kometa → kometapizza.pl\n" in t

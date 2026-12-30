@@ -57,28 +57,33 @@ def plik(user_md: Path | str) -> Path:
     return Path(user_md).with_name(PLIK)
 
 
-def czytaj(user_md: Path | str) -> str:
-    """Tekst właściciela z pliku albo "", gdy nic o sobie nie napisał."""
+def wczytaj(user_md: Path | str) -> str | None:
+    """Pełny oryginał do porównania i cofnięcia zapisu. Tylko brak pliku oznacza brak historii."""
     try:
-        tekst = plik(user_md).read_text(encoding="utf-8", errors="replace")
-    except OSError:
+        return plik(user_md).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    except UnicodeDecodeError as exc:
+        raise OSError("Nieczytelna opowieść") from exc
+
+
+def tekst(oryginal: str | None) -> str:
+    if oryginal is None:
         return ""
-    _, jest, slowa = tekst.partition(NAGLOWEK_SLOW)
-    return slowa.removesuffix("\n") if jest else ""
+    _, jest, slowa = oryginal.partition(NAGLOWEK_SLOW)
+    if not jest:
+        raise OSError("Nieznany format opowieści")
+    return slowa.removesuffix("\n")
 
 
-def tresc(user_md: Path | str, historia: str, dzis: str) -> str | None:
+def tresc(dawny: str | None, historia: str, dzis: str) -> str | None:
     """Cała treść pliku dla tej opowieści; None = pusta opowieść, czyli pliku ma nie być."""
     slowa = bez_sekretow(_oczysc(historia))
     if not slowa:
         return None
-    try:
-        dawny = plik(user_md).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        dawny = ""
-    if dawny and slowa == czytaj(user_md):
+    if dawny and slowa == tekst(dawny):
         return dawny
-    m = _DATA.search(dawny.partition("\n---\n")[0])
+    m = _DATA.search((dawny or "").partition("\n---\n")[0])
     fm = {"typ": "zrodlo", "utworzono": m[1] if m else dzis, "zmieniono": dzis, "status": "aktualna",
           "zrodlo": "pierwsze spotkanie w aplikacji Jarvo"}
     return "---\n" + "".join(f"{k}: {v}\n" for k, v in fm.items()) + f"---\n{WSTEP}{NAGLOWEK_SLOW}{slowa}\n"

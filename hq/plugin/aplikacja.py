@@ -41,6 +41,7 @@ Testy: tests/test_aplikacja.py, tests/test_spotkanie.py.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import itertools
 import json
@@ -125,6 +126,10 @@ def wlasciciel(sciezka: Path | str) -> dict:
         tekst = Path(sciezka).read_text(encoding="utf-8", errors="replace")[:20_000]
     except OSError:
         return {"imie": "", "firma": ""}
+    return _wlasciciel_z_tekstu(tekst)
+
+
+def _wlasciciel_z_tekstu(tekst: str) -> dict:
     imie = _czysty((_pole(tekst, "Imię / jak się zwracać") or "").split(",")[0].split("(")[0], IMIE_MAKS)
     firma = _pole(tekst, "Firma / marki (nazwa → strona → brand kit)")
     if firma is None:
@@ -290,21 +295,36 @@ def _link_z_pozycji(pozycja: str) -> tuple[str, str] | None:
 
 def poznanie_zapisane(sciezka: Path | str) -> dict:
     """Pola pierwszego spotkania z tego, co zapisane (`GET /app/poznanie`), w postaci, którą przyjmuje zapis."""
+    with _ZAMEK_PROFILU:
+        return _poznanie(Path(sciezka), _modul("opowiesc").wczytaj(sciezka))
+
+
+def _wersja_historii(historia: str) -> str:
+    return hashlib.sha256(historia.encode("utf-8")).hexdigest()
+
+
+def _czytaj_profil(sciezka: Path) -> str:
     try:
-        tekst = Path(sciezka).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        tekst = ""
+        return sciezka.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ""
+    except UnicodeDecodeError as exc:
+        raise OSError("Nieczytelny profil") from exc
+
+
+def _poznanie(sciezka: Path, opowiesc: str | None) -> dict:
+    tekst = _czytaj_profil(sciezka)
     linie = tekst.splitlines()
 
     def pozycje(naglowek: str) -> list[str]:
         start, koniec = _sekcja(linie, naglowek) or (0, 0)
         return [p for p in map(_pozycja, linie[start:koniec]) if p]
     linki = [l for l in map(_link_z_pozycji, pozycje("Narzędzia i konta")) if l][:POZNANIE_LISTA_MAKS]
-    return {**wlasciciel(sciezka), "jezyk": "en" if po_angielsku(tekst) else "pl",
+    return {**_wlasciciel_z_tekstu(tekst), "jezyk": "en" if po_angielsku(tekst) else "pl",
             "zajecie": wiersz_poznania(_pole(tekst, "Czym się zajmuję")),
             "linki": [{"rodzaj": r, "wartosc": w} for r, w in linki],
             "cele": [c for c in map(wiersz_poznania, pozycje("Cele")) if c][:POZNANIE_LISTA_MAKS],
-            "historia": _modul("opowiesc").czytaj(sciezka)}
+            "historia": _modul("opowiesc").tekst(opowiesc)}
 
 
 # USER.md zmieniają dwie trasy (spotkanie i start pierwszej sesji): odczyt, zmiana i zapis jednej nie nachodzą na drugą
@@ -324,10 +344,7 @@ def _zapisz_atomowo(p: Path, tekst: str) -> None:
 
 
 def _tekst_profilu(p: Path) -> str:
-    try:
-        tekst = p.read_text(encoding="utf-8", errors="replace")
-    except FileNotFoundError:
-        tekst = ""
+    tekst = _czytaj_profil(p)
     if "Imię / jak się zwracać" in tekst:
         return tekst
     # brak pliku albo cudzy układ: szablon skillu, stara treść niżej
@@ -345,18 +362,23 @@ def zapisz_jezyk(sciezka: Path | str, jezyk: str) -> None:
             _zapisz_atomowo(p, "\n".join(linie).rstrip("\n") + "\n")
 
 
+class ZmienionaHistoria(ValueError):
+    """Inna karta zmieniła opowieść, zanim udało się zapisać ten formularz."""
+
+
 class ZmienioneCele(ValueError):
     """Ktoś zmienił cele po otwarciu formularza."""
 
 
-def zapisz_poznanie(sciezka: Path | str, dane: dict, dzis: str) -> dict:
-    """Wynik pierwszego spotkania → USER.md (pola skillu onboarding-interview) i opowieść; zwraca to co `wlasciciel`.
+def zapisz_poznanie(sciezka: Path | str, dane: dict, dzis: str) -> tuple[dict, str]:
+    """Wynik pierwszego spotkania → USER.md i opowieść; zwraca właściciela i wersję opowieści po zapisie.
     `dane`: {imie, firma, zajecie, linki: [{rodzaj, wartosc}], cele: [str], historia, jezyk, poprawka}; puste pole nie
     nadpisuje pliku, chyba że to `poprawka` zapisanego profilu. Brak `historia` zawsze zachowuje opowieść."""
     p = Path(sciezka)
     with _ZAMEK_PROFILU:
         opowiesc = _modul("opowiesc")
-        bylo = poznanie_zapisane(p)
+        przed = opowiesc.wczytaj(p)
+        bylo = _poznanie(p, przed)
         if dane.get("cele_przed") is not None and dane["cele_przed"] != bylo["cele"]:
             # Po utracie odpowiedzi ponowienie zapisu tych samych celów jest bezpieczne.
             if [c for c in map(wiersz_poznania, dane.get("cele", [])) if c] != bylo["cele"]:
@@ -364,19 +386,23 @@ def zapisz_poznanie(sciezka: Path | str, dane: dict, dzis: str) -> dict:
         poprawka = bool(dane.get("poprawka") and bylo["imie"])
         plik_o = opowiesc.plik(p)
         historia = dane.get("historia")
-        tresc_o = opowiesc.tresc(p, historia, dzis) if historia is not None else None
+        tresc_o = opowiesc.tresc(przed, historia, dzis) if historia is not None else None
         zmienia_o = historia is not None and (tresc_o is not None or poprawka)
+        wersja = _wersja_historii(bylo["historia"])
+        if zmienia_o and tresc_o != przed:
+            if dane.get("historia_wersja") not in (None, wersja):
+                raise ZmienionaHistoria
+            wersja = _wersja_historii(opowiesc.tekst(tresc_o))
         tekst = _linie_poznania(p, dane, dzis, bylo, poprawka, tresc_o is not None if zmienia_o else None)
-        przed = plik_o.read_text(encoding="utf-8", errors="replace") if zmienia_o and plik_o.exists() else None
         try:
             if zmienia_o and tresc_o != przed:
                 _zapisz_opowiesc(plik_o, tresc_o)
             _zapisz_atomowo(p, tekst)
         except OSError:
-            if zmienia_o:
+            if zmienia_o and tresc_o != przed:
                 _zapisz_opowiesc(plik_o, przed)
             raise
-        return wlasciciel(p)
+        return _wlasciciel_z_tekstu(tekst), wersja
 
 
 def _zapisz_opowiesc(p: Path, tresc: str | None) -> None:
@@ -849,11 +875,13 @@ class Gotowosc:
     def wlasciciel(self) -> dict:
         return wlasciciel(self.user_md)
 
-    def zapisz_poznanie(self, dane: dict) -> dict:
+    def zapisz_poznanie(self, dane: dict) -> tuple[dict, str]:
         return zapisz_poznanie(self.user_md, dane, time.strftime("%Y-%m-%d", time.localtime(self.zegar())))
 
     def poznanie_zapisane(self) -> dict:
-        return poznanie_zapisane(self.user_md)
+        profil = poznanie_zapisane(self.user_md)
+        profil["historia_wersja"] = _wersja_historii(profil["historia"])
+        return profil
 
     def zapisz_jezyk(self, jezyk: str) -> None:
         zapisz_jezyk(self.user_md, jezyk)

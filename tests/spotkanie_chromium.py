@@ -214,6 +214,38 @@ def test_zmiana_jedynego_widocznego_celu_chroni_pozostale(chromium, panel, jezyk
     sp.ctx.close()
 
 
+@pytest.mark.parametrize("jezyk,komunikat", [("pl", "Opowieść zmieniła się"), ("en", "Your story changed")])
+def test_opowiesc_w_drugiej_karcie_zostaje_a_szkic_czeka(chromium, panel, jezyk, komunikat):
+    sp = Spotkanie(chromium, panel, "historia-" + jezyk, w=390, h=800, jezyk=jezyk, telefon=True, ruch="reduce")
+    s = sp.s
+    sp.krok("witaj", zrzut=False)
+    sp.stuknij("[data-swiatlo]")
+    sp.krok("imie", zrzut=False)
+    s.fill("[data-imie]", "Anna")
+    sp.dalej()
+    sp.krok("zajecie", zrzut=False)
+    sp.stuknij('[data-wybor="nauka"]')
+    sp.krok("firma", zrzut=False)
+    sp.stuknij('[data-firma="nie"]')
+    sp.krok("cel", zrzut=False)
+    sp.stuknij('[data-wybor="projekt"]')
+    sp.krok("historia", zrzut=False)
+    s.fill("[data-historia]", "Szkic Anny")
+    user = panel.swiat.got.user_md
+    A.zapisz_poznanie(user, {"imie": "Anna", "historia": "Nowy opis z komputera"}, "2026-12-30")
+    with s.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/app/poznanie")) as zapis:
+        sp.dalej()
+    assert zapis.value.status == 409
+    s.get_by_text(komunikat, exact=False).first.wait_for()
+    assert s.locator("[data-historia]").input_value() == "Szkic Anny"
+    assert A.poznanie_zapisane(user)["historia"] == "Nowy opis z komputera"
+    sp.zrzut("konflikt")
+    napis = "Wczytaj zapisany tekst zamiast szkicu" if jezyk == "pl" else "Replace draft with saved text"
+    s.get_by_role("button", name=napis).tap()
+    s.wait_for_function("document.querySelector('[data-historia]').value === 'Nowy opis z komputera'")
+    assert not sp.bledy
+
+
 def test_cala_droga_po_polsku_z_nagraniami(chromium, panel, nagrania):
     shutil.copytree(nagrania, panel.swiat.nagrania)
     sp = Spotkanie(chromium, panel, "pl-1366", w=1366, h=640)

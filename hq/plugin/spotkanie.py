@@ -83,8 +83,15 @@ def dolacz(router, *, trasy, ochrona, gotowosc, nagrania: Nagrania, log: Callabl
 
     @router.get("/app/poznanie")
     async def poznanie_zapisane(request: Request):
-        return odmowa(request) or JSONResponse(await asyncio.to_thread(gotowosc.poznanie_zapisane),
-                                               headers={"Cache-Control": "no-store"})
+        if (nie := odmowa(request)) is not None:
+            return nie
+        try:
+            profil = await asyncio.to_thread(gotowosc.poznanie_zapisane)
+        except OSError as exc:
+            log(f"jarvo-hq: poznanie: odczyt profilu ({type(exc).__name__})")
+            return trasy.blad(503, "odczyt_profilu", "Nie udało się wczytać profilu. Odśwież stronę.",
+                              "Could not load your profile. Reload the page.")
+        return JSONResponse(profil, headers={"Cache-Control": "no-store"})
 
     @router.get("/app/glos/nagrania")
     async def spis(request: Request):
