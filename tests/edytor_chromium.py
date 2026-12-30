@@ -150,6 +150,67 @@ def test_pobierz_daje_lzejsza_wersje_a_oryginal_jest_w_menu(panel, filmy, karta)
 
 
 @pytest.mark.parametrize("karta", EKRANY, indirect=True)
+def test_menu_audio_w_edytorze(panel, karta):  # noqa: F811
+    """Pięć trybów Audio, odsłuch i zapis efektu oraz podkładu od wskaźnika."""
+    s = karta
+    pl = s.jezyk == "pl"
+    film = panel.home / "jarvo" / "workspaces" / f"audio-{s.jezyk}" / "film.mp4"
+    film.parent.mkdir(parents=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x240:d=4",
+                    "-f", "lavfi", "-i", "sine=d=4", "-c:a", "aac", str(film)], check=True)
+    s.goto(f"{panel.adres}/jarvo#/nowa?n=edytor&p={quote(str(film), safe='')}")
+    s.wait_for_function("document.querySelector('.thq-ed video')?.readyState >= 2", timeout=20000)
+    s.keyboard.press("Shift+ArrowRight")
+    audio = s.get_by_role("button", name="Audio", exact=True).and_(s.locator(".thq-ed-lane" if s.telefon else ".thq-ed-tabs button"))
+    audio.click()
+    menu = s.locator(".thq-ed-audio")
+
+    def przycisk(nazwa):
+        return menu.get_by_role("button", name=nazwa, exact=True)
+
+    przycisk("Wyodrębnij" if pl else "Extract").click()
+    expect(menu.get_by_role("button", name=re.compile("film[.]mp4"))).to_be_enabled()
+    przycisk("Nagraj" if pl else "Record").click()
+    expect(przycisk("Nagraj lektora" if pl else "Record a voice-over")).to_be_enabled()
+    przycisk("Lektor" if pl else "Voice").click()
+    dodaj = przycisk("Utwórz i dodaj od wskaźnika" if pl else "Create and add at the playhead")
+    expect(dodaj).to_be_disabled()
+    menu.get_by_role("textbox").fill("Test")
+    expect(dodaj).to_be_enabled()
+    przycisk("Efekty" if pl else "Sounds").click()
+    nazwa = "Kasa fiskalna" if pl else "Cash register"
+    menu.get_by_role("searchbox").fill(nazwa)
+    preview = menu.get_by_title("Odsłuchaj" if pl else "Preview").filter(has_text=nazwa)
+    with s.expect_response("**/edit/dzwiek-plik?id=kasa") as odsluch:
+        preview.click()
+    assert odsluch.value.ok and not (film.parent / "dzwieki" / "kasa.mp3").exists()
+    _, wzor = panel.api.ed.dzwiek_plik(panel.api.DZWIEKI, "kasa")
+    assert odsluch.value.request.sizes()["responseBodySize"] == wzor.stat().st_size
+    expect(preview).to_have_class(re.compile(r"\bis-on\b"))
+    zrzut(s, "audio-efekt")
+
+    def dodaj_na_os(nazwa, ile):
+        with s.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/edit/save")) as zapis:
+            przycisk(("Dodaj: " if pl else "Add: ") + nazwa).click()
+        assert zapis.value.ok
+        expect(s.locator(".thq-ed-item.is-audio")).to_have_count(ile)
+
+    dodaj_na_os(nazwa, 1)
+    audio.click()
+    with s.expect_response("**/edit/muzyka") as skarbiec:
+        przycisk("Muzyka" if pl else "Music").click()
+    assert skarbiec.value.ok
+    expect(menu.get_by_role("checkbox", name="Ściszaj muzykę pod mową" if pl else "Duck music under speech")).to_be_checked()
+    dodaj_na_os("Lo-fi gitara" if pl else "Lo-fi guitar", 2)
+    sciezki = json.loads(panel.api.ed.project_path(film).read_text(encoding="utf-8"))["audio"]
+    assert [(Path(m["src"]).name, m["start"], m["volume"]) for m in sciezki] == [
+        ("kasa.mp3", 1, 1), ("muzyka-lofi.mp3", 1, 0.3)]
+    assert Path(sciezki[0]["src"]).read_bytes() == wzor.read_bytes()
+    zrzut(s, "audio-os")
+    assert not s.bledy
+
+
+@pytest.mark.parametrize("karta", EKRANY, indirect=True)
 def test_brak_dzwieku_nie_kasuje_sciezki_i_wracamy_do_pelnego_projektu(panel, filmy, karta):  # noqa: F811
     s, film = karta, filmy.maly
     pp = panel.api.ed.project_path(film)

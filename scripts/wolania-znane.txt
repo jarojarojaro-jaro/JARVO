@@ -206,6 +206,7 @@ all_inner_texts
 all_tasks
 allclose
 alpha_composite
+and_
 answer_challenge
 api_route
 append_message
@@ -416,6 +417,7 @@ get_auth_status
 get_bitmap
 get_by_role
 get_by_text
+get_by_title
 get_character_count
 get_class_group_name
 get_class_instance_name
@@ -794,6 +796,7 @@ sign
 simplefilter
 sin
 sizeof
+sizes
 skip
 skipif
 socketpair
@@ -828,6 +831,7 @@ textbbox
 textlength
 time_ns
 timegm
+to_be_checked
 to_be_disabled
 to_be_enabled
 to_be_in_viewport
@@ -835,6 +839,7 @@ to_be_visible
 to_bytes
 to_contain_text
 to_have_attribute
+to_have_class
 to_have_count
 to_have_text
 to_have_value

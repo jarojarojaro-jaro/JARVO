@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -273,12 +275,45 @@ def test_nagranie_z_przegladarki_na_aac(tmp_path):
     assert info["acodec"] == "aac" and info["duration"] == pytest.approx(1.0, abs=0.1) and ed.media_kind(dest) == "audio"
 
 
-def test_menu_audio_w_edytorze():
-    # edytor woła te same endpointy, a Wideograf dostaje w prośbie z edytora polecenia biblioteki
-    js = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "hq" / "web" / "src").glob("*.js")))
-    for ep in ("/edit/dzwieki", "/edit/dzwiek-plik", "/edit/dzwiek`", "/edit/muzyka", "/edit/wyodrebnij", "/edit/lektor", "/edit/nagranie"):
-        assert ep in js, ep
-    api = (ROOT / "hq" / "plugin" / "plugin_api.py").read_text(encoding="utf-8")
-    for ep in ("/edit/dzwieki", "/edit/dzwiek-plik", '"/edit/dzwiek"', "/edit/muzyka", "/edit/wyodrebnij", "/edit/lektor", "/edit/nagranie"):
-        assert ep in api, ep
-    assert "projekt.py dodaj-dzwiek" in js and "wyodrebnij" in js
+@pytest.mark.skipif(not HAS_FF, reason="brak ffmpeg")
+def test_menu_audio_w_edytorze(film, tmp_path, monkeypatch):
+    """Odsłuch nie zmienia katalogu filmu. Dodanie na oś daje dokładnie odsłuchany plik."""
+    from test_edytor_trasy import _klient_edytora
+
+    _, klient = _klient_edytora(tmp_path, monkeypatch)
+    (tmp_path / "workspaces").mkdir()
+    film = film.rename(tmp_path / "workspaces" / "próba audio.mp4")
+    edit = "/api/plugins/jarvo-hq/edit"
+    katalog = klient.get(f"{edit}/dzwieki").json()["dzwieki"]
+    for ident in ("kasa", "muzyka-lofi"):
+        d = next(d for d in katalog if d["id"] == ident)
+        cel = film.parent / "dzwieki" / f"{ident}.mp3"
+        odsluch = klient.get(f"{edit}/dzwiek-plik", params={"id": ident})
+        assert odsluch.status_code == 200 and odsluch.content == (LIB / d["plik"]).read_bytes()
+        assert not cel.exists()
+        dodany = klient.post(f"{edit}/dzwiek", json={"path": str(film), "id": ident})
+        assert dodany.status_code == 200, dodany.text
+        m = dodany.json()
+        assert m["kind"] == "audio" and Path(m["path"]) == cel and cel.read_bytes() == odsluch.content
+        assert m["duration"] == pytest.approx(d["dl"], abs=0.1)
+
+    wyodrebniony = klient.post(f"{edit}/wyodrebnij", json={"path": str(film), "src": str(film)})
+    assert wyodrebniony.status_code == 200, wyodrebniony.text
+    assert ed.probe(Path(wyodrebniony.json()["path"]))["duration"] == pytest.approx(4, abs=0.1)
+    assert klient.post(f"{edit}/lektor", json={"path": str(film), "text": "  "}).status_code == 400
+    webm = subprocess.check_output(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", "-c:a", "libopus", "-f", "webm", "-"])
+    nagranie = klient.post(f"{edit}/nagranie", headers={"X-Film-Path": quote(str(film), safe=""),
+                                                       "Content-Type": "application/octet-stream"}, content=webm)
+    assert nagranie.status_code == 200, nagranie.text
+    assert Path(nagranie.json()["path"]).parent == film.parent / "lektor"
+    assert nagranie.json()["duration"] == pytest.approx(1, abs=0.1)
+
+
+def test_prosba_do_wideografa_zawiera_polecenia_audio():
+    from test_edytor import _uwagi_js
+
+    prosba = _uwagi_js("""
+      const p = askMessage({path: "/film.mp4", cursor: 1, text: "Dodaj efekt kasy", notes: []});
+      console.log(JSON.stringify(p.message));
+    """)
+    assert {"dzwieki", "dodaj-dzwiek", "wyodrebnij"} <= set(re.findall(r"[\w-]+", prosba))
