@@ -935,12 +935,11 @@ def wdroz_flote(u: Uklad, ot, log: Callable = print) -> dict:
     stan, _ = instalator.stan_serwisu(u, ot)
     wynik["zrestartowane"] = []
     wynik["serwis_dziala"] = stan is not None
-    if stan is not None:
-        klient = ot.modul("nadzorca").polacz(u)
-        for nazwa in flota.uslugi_do_restartu(wynik):
-            klient.restart(nazwa)
-            wynik["zrestartowane"].append(nazwa)
-        if "panel" in wynik["zrestartowane"]:
+    if stan is not None and (uslugi := flota.uslugi_do_restartu(wynik)):
+        instalator.restart_uslug_floty(u, ot, uslugi, log)
+        wynik["zrestartowane"] = uslugi
+        if "panel" in uslugi:
+            instalator.czekaj_na_panel(u, ot, log)
             flota.potwierdz_restart_panelu(u, wynik.get("odcisk_panelu") or "")
     return wynik
 

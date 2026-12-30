@@ -1112,6 +1112,47 @@ def test_status_z_nadzorcy_albo_z_pliku(tmp_path, capsys):
     assert "brama: postój, kod 78, powód brak klucza modelu" in out
 
 
+@pytest.mark.parametrize("wynik", ["gotowe", "stary_panel", "nowa_brama_niegotowa", "brak_http", "praca_po_budowie"])
+def test_wdrozenie_agenta_czeka_na_nowe_uslugi(tmp_path, monkeypatch, wynik):
+    from jarvo import agenci, aktualizacja
+
+    u = _zainstalowane(tmp_path)
+    flota = AtrapaFloty()
+    nadzorca = AtrapaNadzorcy(dziala=True)
+    ot = _ot(tmp_path, moduly={"flota": flota, "nadzorca": nadzorca},
+             zapytaj_http=http_panelu(u, lambda: wynik != "brak_http" and ot.zegar() >= 3))
+    stan = nadzorca.status
+
+    def podczas_restartu():
+        s = stan()
+        if nadzorca.restarty:
+            if wynik == "stary_panel" or ot.zegar() < 1:
+                s["uslugi"]["panel"]["pid"] = 102
+            if wynik == "nowa_brama_niegotowa" or ot.zegar() < 2:
+                s["uslugi"]["brama"]["gotowa"] = False
+        return s
+
+    def zadania(_u):
+        return ["t_abcd jarvo: nowa praca"] if wynik == "praca_po_budowie" and flota.wywolania else []
+
+    monkeypatch.setattr(nadzorca, "status", podczas_restartu)
+    monkeypatch.setattr(aktualizacja, "karty_w_toku", zadania)
+    log = []
+    kod = agenci.wdroz(u, ot, log=log.append)
+    zapis = agenci.stan(u)
+    if wynik == "gotowe":
+        assert kod == 0 and zapis["stan"] == "gotowe", log
+        assert ot.zegar() >= 3 and flota.potwierdzenia == ["0123456789abcdef"]
+    else:
+        assert kod == 1 and zapis["stan"] == "blad" and not flota.potwierdzenia, log
+        if wynik == "praca_po_budowie":
+            assert not nadzorca.restarty and "nowa praca" in zapis["opis"]
+        elif wynik == "brak_http":
+            assert "panel" in zapis["opis"].lower()
+        else:
+            assert "nie zgłosiły gotowości" in zapis["opis"] and "did not report ready" in zapis["opis_en"]
+
+
 def test_serwis_up_down(tmp_path, capsys):
     u = _zainstalowane(tmp_path)
     nadzorca = AtrapaNadzorcy()

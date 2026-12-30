@@ -278,7 +278,7 @@ def _wez_zamek(zamek: przenosne.Zamek, czekaj: Callable[[float], None]) -> bool:
 
 def _wdroz(u: Uklad, ot, *, log: Callable[[str], None], czekaj: Callable[[float], None],
            zegar: Callable[[], float]) -> int:
-    from . import aktualizacja, wiedza_cli
+    from . import aktualizacja, instalator, wiedza_cli
     koniec, zglosil = zegar() + CZEKAJ_MAKS_S, False
     try:
         lista(u)
@@ -322,10 +322,14 @@ def _wdroz(u: Uklad, ot, *, log: Callable[[str], None], czekaj: Callable[[float]
             log(opis)
             return 1
         _zapisz_stan(u, stan="gotowe", agenci=gotowi, opis="")
-    except Exception as e:                    # noqa: BLE001 - błąd idzie do panelu i terminala, flota działa dalej
+    except (instalator.BladInstalacji, aktualizacja.BladAktualizacji) as e:
+        _zapisz_stan(u, stan="blad", opis=str(e))
+        log(f"ERROR: {angielski.opis(str(e), 'agenci-wdrozenie')}" if angielski.jezyk() == "en" else f"BŁĄD: {e}")
+        return 1
+    except Exception as e:                    # noqa: BLE001 - błąd idzie do panelu i terminala
         opis = f"{type(e).__name__}: {str(e)[-400:]}"
         _zapisz_stan(u, stan="blad", opis=opis)
-        log(f"BŁĄD: wdrożenie agentów nie przeszło ({opis}). Poprzednia flota działa dalej.")
+        log(f"BŁĄD: wdrożenie agentów nie przeszło ({opis}).")
         return 1
     finally:
         zamek.__exit__(None, None, None)

@@ -1026,6 +1026,43 @@ def czekaj_na_tury(u: Uklad, log: Callable[[str], None] = print, limit: float = 
     return 0
 
 
+def przed_restartem(u: Uklad, ot: Otoczenie, log: Callable[[str], None], przerwij: str | None = None) -> None:
+    """Ostatni odczyt po budowie, również przed pełnym zatrzymaniem i restartem autostartu."""
+    from . import aktualizacja
+    if czekaj_na_tury(u, log, CZAS_TUR, ot.czekaj, ot.zegar):
+        raise BladInstalacji("Odpowiedź nadal trwa. Ponów po jej zakończeniu.")
+    dozwolone = set(json.loads(przerwij)) if przerwij else set()
+    if any(aktualizacja._klucz_pracy(k) not in dozwolone for k in aktualizacja.karty_w_toku(u)):
+        raise BladInstalacji("Po sprawdzeniu ruszyła nowa praca. Ponów aktualizację po jej zakończeniu.")
+
+
+def restart_uslug_floty(u: Uklad, ot: Otoczenie, uslugi: list[str], log: Callable[[str], None],
+                        przerwij: str | None = None) -> None:
+    """Polecenie restartu trafia do kolejki nadzorcy. Potwierdzeniem jest gotowość nowych procesów."""
+    przed_restartem(u, ot, log, przerwij)
+    nadzorca = ot.modul("nadzorca")
+    stan = nadzorca.polacz(u).status()
+    przed = {n: usluga_nadzorcy(stan, n).get("pid") for n in uslugi}
+    log(f"flota się zmieniła: restart {' i '.join(uslugi)} przez nadzorcę")
+    for nazwa in uslugi:
+        nadzorca.polacz(u).restart(nazwa)
+    koniec = ot.zegar() + CZAS_PANELU
+    while True:
+        teraz, _ = stan_serwisu(u, ot)
+        brak = []
+        for n in uslugi:
+            s = usluga_nadzorcy(teraz, n)
+            if s.get("gotowa") is not True or not s.get("pid") or s["pid"] == przed[n]:
+                brak.append(n)
+        if not brak:
+            log(f"po restarcie gotowe: {', '.join(uslugi)}")
+            return
+        if ot.zegar() >= koniec:
+            raise BladInstalacji(f"po restarcie {' i '.join(brak)} nie zgłosiły gotowości w {int(CZAS_PANELU)} s: "
+                                 "sprawdź `jarvo status` i `jarvo logs`")
+        ot.czekaj(1.0)
+
+
 def czekaj_na_panel(u: Uklad, ot: Otoczenie, log: Callable[[str], None], limit: float = CZAS_PANELU) -> str:
     """Czeka, aż na porcie panelu odpowie panel TEJ instalacji (stan_panelu); zwraca adres. BladInstalacji od razu,
     gdy port trzyma inny program albo nadzorca postawił panel w postój (kod 78), po CZAS_NADZORCY s bez działającego
@@ -2077,7 +2114,7 @@ class _Instalacja:
     def _zatrzymaj(self, powod: str) -> None:
         """Działający serwis zatrzymany na czas tego przebiegu: znacznik (zapasowe wyzwalacze autostartu nie podniosą
         starej wersji w trakcie) i stop kanałem. Znacznik zdejmuje krok „Serwis”, koniec przebiegu albo błąd."""
-        self._przed_restartem()
+        przed_restartem(self.u, self.ot, self.podlog, self.przerwij)
         self.oznaczone = True
         oznacz_zatrzymanie(self.u, self.ot, powod)
         zatrzymaj_serwis(self.u, self.ot, powod)
@@ -2733,7 +2770,8 @@ class _Instalacja:
             zdejmij_zatrzymanie(self.u, self.ot)
             uslugi = self.uslugi_floty()
             if uslugi:
-                self._restart_uslug(stan, uslugi)
+                restart_uslug_floty(self.u, self.ot, uslugi, self.podlog, self.przerwij)
+                self.panel_po_flocie = "panel" in uslugi
             else:
                 self.podlog("serwis działa")
             return
@@ -2741,41 +2779,6 @@ class _Instalacja:
         self.oznaczone = False
         self.panel_po_flocie = self.wynik_floty is not None
         self.podlog(f"serwis uruchomiony {sposob}")
-
-    def _restart_uslug(self, stan: dict, uslugi: list[str]) -> None:
-        """Działający serwis, zmieniona tylko flota: nadzorca restartuje bramę albo panel (łagodnie: brama kończy
-        tury), a my czekamy, aż usługa wstanie z nowym PID-em i będzie gotowa (najdłużej CZAS_PANELU s)."""
-        nadzorca = self.ot.modul("nadzorca")
-        przed = {n: usluga_nadzorcy(stan, n).get("pid") for n in uslugi}
-        if "brama" in uslugi:
-            self._przed_restartem()
-        self.podlog(f"flota się zmieniła: restart {' i '.join(uslugi)} przez nadzorcę")
-        for nazwa in uslugi:
-            wywolaj(nadzorca.polacz(self.u).restart, nazwa)
-        koniec = self.ot.zegar() + CZAS_PANELU
-        while True:
-            teraz, _ = stan_serwisu(self.u, self.ot)
-            gotowe = [n for n in uslugi if teraz is not None and usluga_nadzorcy(teraz, n).get("gotowa") is True
-                      and usluga_nadzorcy(teraz, n).get("pid") not in (None, przed[n])]
-            if len(gotowe) == len(uslugi):
-                break
-            if self.ot.zegar() >= koniec:
-                self.uwagi.append(f"po restarcie {' i '.join(sorted(set(uslugi) - set(gotowe)))} nie zgłosiły "
-                                  f"gotowości w {int(CZAS_PANELU)} s: sprawdź `jarvo status` i `jarvo logs`")
-                return
-            self.ot.czekaj(1.0)
-        self.panel_po_flocie = "panel" in uslugi
-        self.podlog(f"po restarcie gotowe: {', '.join(uslugi)}")
-
-    def _przed_restartem(self) -> None:
-        """Ostatni odczyt po budowie, również przed pełnym zatrzymaniem i restartem autostartu."""
-        from . import aktualizacja
-        if czekaj_na_tury(self.u, self.podlog, CZAS_TUR, self.ot.czekaj, self.ot.zegar):
-            raise BladInstalacji("Odpowiedź nadal trwa. Ponów po jej zakończeniu.")
-        dozwolone = set(json.loads(self.przerwij)) if self.przerwij else set()
-        prace = aktualizacja.karty_w_toku(self.u)
-        if any(aktualizacja._klucz_pracy(k) not in dozwolone for k in prace):
-            raise BladInstalacji("Po sprawdzeniu ruszyła nowa praca. Ponów aktualizację po jej zakończeniu.")
 
     def panel(self) -> None:
         self.podlog(f"panel Jarva odpowiada: {czekaj_na_panel(self.u, self.ot, self.log)}")
