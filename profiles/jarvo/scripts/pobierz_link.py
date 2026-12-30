@@ -72,6 +72,18 @@ def _host(netloc: str) -> str:
     return h
 
 
+def _adres_http(url: str, *, przekierowanie: bool = False) -> urllib.parse.SplitResult:
+    try:
+        u = urllib.parse.urlsplit(url)
+        if u.scheme in ("http", "https") and u.hostname and u.username is None and u.port != 0:
+            return u
+    except ValueError:  # błędne nawiasy adresu IPv6 lub port
+        pass
+    if przekierowanie:
+        raise Blad("nieobsługiwany adres przekierowania / unsupported redirect address")
+    raise Blad("nieobsługiwany adres strony / unsupported address")
+
+
 def rozpoznaj(url: str) -> dict:
     """Adres → {"rodzaj": "x"|"youtube"|"strona", "url": adres kanoniczny, …}; zły adres → Blad."""
     url = url.strip().strip("<>")
@@ -79,9 +91,7 @@ def rozpoznaj(url: str) -> dict:
         if not re.match(r"[\w.-]+\.[a-z]{2,}(/|$)", url, re.I):
             raise Blad(f"to nie jest link: {url[:80]}")
         url = "https://" + url
-    u = urllib.parse.urlsplit(url)
-    if u.scheme.lower() not in ("http", "https") or not u.hostname:
-        raise Blad(f"obsługuję tylko linki http(s): {url[:80]}")
+    u = _adres_http(url)
     host = _host(u.netloc)
     sciezka = [s for s in u.path.split("/") if s]
     if host in X_HOSTY:
@@ -157,18 +167,13 @@ class _Publiczne(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
 
 class _Przekierowania(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        u = urllib.parse.urlsplit(newurl)
-        if u.scheme not in ("http", "https") or not u.hostname or u.username is not None:
-            raise Blad("nieobsługiwany adres przekierowania / unsupported redirect address")
+        _adres_http(newurl, przekierowanie=True)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def pobierz(url: str, *, akceptuj: str = "*/*") -> tuple[bytes, str, str]:
     """GET z limitem czasu i rozmiaru → (treść, Content-Type, końcowy adres). Błędy jako Blad po polsku."""
-    u = urllib.parse.urlsplit(url)
-    host = u.hostname or ""
-    if u.scheme not in ("http", "https") or not host or u.username is not None:
-        raise Blad("nieobsługiwany adres strony / unsupported address")
+    host = _adres_http(url).hostname
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": akceptuj, "Accept-Language": "pl,en;q=0.8"})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _Publiczne, _Przekierowania)
     try:

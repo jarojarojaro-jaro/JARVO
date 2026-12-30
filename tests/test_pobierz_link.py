@@ -62,6 +62,15 @@ def test_zly_link_to_blad_po_polsku(url):
         P.rozpoznaj(url)
 
 
+@pytest.mark.parametrize("url", ["https://[", "https://example.com:abc/", "https://example.com:65536/", "https://example.com:0/"])
+def test_bledny_adres_ma_czytelny_powod_przed_polaczeniem(monkeypatch, tmp_path, url):
+    monkeypatch.setattr(P.urllib.request, "build_opener", lambda *a: pytest.fail("Nie wolno zaczynać pobierania"))
+    with pytest.raises(P.Blad, match="adres strony / unsupported address"):
+        P.pobierz(url)
+    wynik = P.przetworz(url, opcje(), tmp_path)
+    assert not wynik["ok"] and "adres strony / unsupported address" in wynik["blad"]
+
+
 # ------------------------------------------------------------------------------------------------ fxtwitter
 
 def test_fxtwitter_z_fixtury():

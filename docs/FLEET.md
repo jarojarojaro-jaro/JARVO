@@ -234,7 +234,8 @@ pracę, odbiera wyniki zamkniętych zadań i oddaje Ci gotowy rezultat.
   trzeba), krótka ocena, szkic w skarbcu z tagami tematów, z nauki 1–2 poprawki z miarą przed i po (odwracalne
   u siebie startuje od razu, zmianę kodu floty mówi właścicielowi jednym zdaniem albo zleca inżynierowi floty, gdy
   instalacja go ma; zasada 14 SOUL) i 2–5 zdań odpowiedzi:
-  co ruszyło i kiedy wynik; wysłanie linku to polecenie zapisu,
+  co ruszyło i kiedy wynik; wysłanie linku to polecenie zapisu. Pobieranie stron i wpisów z API wymaga bezpośredniego
+  dostępu do internetu, bez pośrednika z ustawień systemu, żeby również po przekierowaniu łączyć się tylko ze sprawdzonym adresem,
 - praca na ekranie i telefonie sam (niżej „Ekran i telefon”): klik w panelu albo programie w przeglądarce, formularz,
   ścieżka klienta, dane z ekranu, konta i logowania, telefon właściciela przez PHONEUSE.
 
