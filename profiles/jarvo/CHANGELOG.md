@@ -2,6 +2,9 @@
 
 ## Niewydane
 
+- Po awarii podczas zapisywania gotowej odpowiedzi Operator i Kernel zachowują ją razem z dopiskami bez ponownego wykonywania zlecenia.
+- Po przerwaniu próby na Androidzie kolejne przerwanie nie zatrzymuje przywracania ustawień telefonu.
+- Podgląd montażu szybciej odczytuje stan katalogu z wieloma plikami.
 - Na telefonie przesunięcie do poprzedniego zdjęcia w galerii nie cofa całej rozmowy.
 - Informacja o dołączeniu agenta do rozmowy wyświetla się w języku panelu także w starszych wiadomościach.
 - Aktywne zadania i podagenci Jarva są w rozwijanym pasku nad polem wiadomości, a wyniki zostają przy zleceniu w rozmowie.

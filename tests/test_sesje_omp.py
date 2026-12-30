@@ -1120,6 +1120,42 @@ def test_restart_skrzynki_w_trakcie_tury(w, at, tmp_path, po_zapisie_tury, stop)
         assert "długie" not in str(tury(at)[-1])
 
 
+@pytest.mark.parametrize("przed", ["k1", "k2"])
+def test_awaria_archiwum_nie_powtarza_odpowiedzi_ani_dopisku(w, at, monkeypatch, przed):
+    from concurrent.futures import ThreadPoolExecutor
+
+    przenies = so.przenies
+
+    def przenies_do_awarii(p, m, cel, **dodatki):
+        if cel == w.zrobione and m.get("klucz") == przed:
+            raise OSError("przerwanie zapisu")
+        przenies(p, m, cel, **dodatki)
+
+    (at / "tryb").write_text("czekaj")
+    om.wyslij(w, "podaj wynik", "k1")
+    with monkeypatch.context() as zmiany, ThreadPoolExecutor(1) as pula:
+        zmiany.setattr(so, "przenies", przenies_do_awarii)
+        praca = pula.submit(so.skrzynka, w)
+        czekaj(lambda: (at / "czeka").exists() and om.przebieg(w, "k1")["tura"], opis="model czeka na dopisek")
+        tura = om.przebieg(w, "k1")["tura"]
+        om.wyslij(w, "osobna sprawa", "k3")
+        om.dopisz(w, "z porównaniem", "k2")
+        with pytest.raises(OSError, match="przerwanie zapisu"):
+            praca.result(timeout=20)
+
+    (at / "tryb").write_text("ok")
+    so.skrzynka(w)
+    zlecenie, dopisek, osobna = (om.przebieg(w, klucz) for klucz in ("k1", "k2", "k3"))
+    assert zlecenie["stan"] == "gotowe" and dopisek["stan"] == "wlaczony"
+    assert zlecenie["tura"] == dopisek["tura"] == tura
+    assert zlecenie["odpowiedz"] == dopisek["odpowiedz"] == "Gotowe, zrobione. Dopiski: 1."
+    assert osobna["stan"] == "gotowe" and osobna["tura"] != tura
+    _, druga = tury(at)
+    assert "osobna sprawa" in druga["message"]
+    assert "podaj wynik" not in druga["message"] and "z porównaniem" not in druga["message"]
+    assert len(komendy(at, "steer")) == 1 and not om.czekajace(w)
+
+
 def test_sierota_po_padnietej_skrzynce(w, at):
     sierota = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "omp", "--session-dir", str(w.sesje)])
     threading.Thread(target=sierota.wait, daemon=True).start()     # jak init: zombie znika od razu

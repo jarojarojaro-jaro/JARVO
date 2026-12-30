@@ -1785,6 +1785,8 @@ class Sesja:
                 t.f = None
         finally:
             self.tura = None
+        # Po sukcesie identyfikator na dysku wiąże kolejkę z odpowiedzią aż do przeniesienia ostatniego pliku.
+        if not ok:
             rdzen.zapisz_stan(self.w, tura=None)
         self.ruch, self.statystyki_odmowa = time.time(), False
         self.po_turze(t, ok, round(time.time() - start))
@@ -1924,6 +1926,8 @@ class Sesja:
             self.na_limicie(t, wszystkie, sekundy)
             return
         if not wszystkie:
+            if ok:
+                rdzen.zapisz_stan(w, tura=None)
             log(w, f"tura {t.id} (omp ruszył sam): {'ok' if ok else 'błąd'} po {sekundy} s")
             return
         if not ok and t.zatrzymana:
@@ -1961,7 +1965,7 @@ class Sesja:
             return
         for p, m in wszystkie:
             przenies(p, m, w.zrobione, odpowiedz=t.pelna, sekundy=sekundy, tura=t.id)
-        rdzen.zapisz_stan(w, ostatnia_tura=time.time(), ostatnia_tura_s=sekundy)
+        rdzen.zapisz_stan(w, tura=None, ostatnia_tura=time.time(), ostatnia_tura_s=sekundy)
         log(w, f"tura {t.id}: ok po {sekundy} s, odpowiedź {len(t.odpowiedz)} znaków"
                + (f", oddane {len(t.oddane)}" if t.oddane else "") + (f", dopiski {len(wlaczone)}" if wlaczone else ""))
         po_turze_mozg(w, [m for _, m in wszystkie], t.pelna)
@@ -2055,6 +2059,28 @@ def _tys(n) -> str:
     return f"{int(n):,}".replace(",", " ")
 
 
+def _koniec_po_awarii(plik: Path) -> dict:
+    """Tylko pełna końcowa linia jest potwierdzeniem. Nie wczytuj całego strumienia do pamięci."""
+    try:
+        with plik.open("rb") as f:
+            ostatnia = next(iter(collections.deque(f, maxlen=1)), b"")
+    except FileNotFoundError:
+        ostatnia = b""
+    if ostatnia.endswith(b"\n"):
+        try:
+            zapis = json.loads(ostatnia)
+        except ValueError:
+            zapis = None
+        if isinstance(zapis, dict) and zapis.get("typ") == "koniec":
+            return zapis
+    koniec = {"typ": "koniec", "ok": False, "kod": 1, "odpowiedz": ""}
+    with plik.open("a", encoding="utf-8") as f:
+        if ostatnia and not ostatnia.endswith(b"\n"):
+            f.write("\n")
+        f.write(json.dumps(koniec) + "\n")
+    return koniec
+
+
 def _sprzatnij_po_poprzedniej(w) -> None:
     """Skrzynka padła (SIGKILL, restart): jej proces omp jeszcze trzyma sesję. Blokada jest już nasza, więc to sierota:
     SIGTERM (tylko omp z `--session-dir` wpisu), a jej plik tury dostaje `koniec` (wiadomości są dalej w nowe/)."""
@@ -2075,20 +2101,19 @@ def _sprzatnij_po_poprzedniej(w) -> None:
     t = s.get("tura") if isinstance(s.get("tura"), dict) else {}
     if rdzen.TURA_RE.fullmatch(str(t.get("id") or "")):
         plik = w.tura / f"{t['id']}.jsonl"
-        try:
-            ostatnia = (plik.read_text(encoding="utf-8").strip().splitlines() or [""])[-1]
-        except OSError:
-            ostatnia = '"koniec"'
-        if '"koniec"' not in ostatnia:
-            with plik.open("a", encoding="utf-8") as f:
-                f.write(json.dumps({"typ": "koniec", "ok": False, "kod": 1, "odpowiedz": ""}) + "\n")
-    for p in rdzen.czekajace(w) if t else []:              # model ma dokończyć przerwaną turę, a nie zaczynać ją od nowa
-        try:
-            m = json.loads(p.read_text(encoding="utf-8")) if p.name in (t.get("pliki") or []) else None
-        except (OSError, ValueError):
-            continue
-        if isinstance(m, dict):
-            rdzen.zapisz_atomowo(p, {**m, "wznowiona": True})
+        koniec = _koniec_po_awarii(plik)
+        partia = set(t.get("pliki") or [])
+        if koniec.get("ok") is True and koniec.get("odpowiedz"):
+            # Zapis wyniku poprzedza archiwizację. Dopiski przyjęte później mają numer tury w swojej wiadomości.
+            koniec_at = plik.stat().st_mtime
+            sekundy = max(0, round(koniec_at - (t.get("start") or koniec_at)))
+            for p, m in wczytaj(w):
+                if p.name in partia or m.get("wlaczony") == t["id"]:
+                    przenies(p, m, w.zrobione, odpowiedz=koniec["odpowiedz"], sekundy=sekundy, tura=t["id"])
+        else:
+            for p, m in wczytaj(w):
+                if p.name in partia:
+                    rdzen.zapisz_atomowo(p, {**m, "wznowiona": True})
     if r or t:
         rdzen.zapisz_stan(w, rpc=None, tura=None)
 

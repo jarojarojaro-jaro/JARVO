@@ -897,7 +897,9 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     po Stopie), bez czekania na przeniesienie wiadomości; nieudana bez `blad` (stara skrzynka, sprzątanie po
     padniętej) albo z `ponowi` (restart skrzynki, wiadomości ruszą znowu) i brak wiadomości przez 10 s rozstrzyga
     stan skrzynki. Skrzynka (`jarvo/sesje_omp.py`, `po_turze`) przenosi wiadomości tury do `zrobione/` albo `bledy/`
-    po zakończeniu tury. Tura rozpoczęta poza panelem (wynik zadania w tle, budzik) też ma przebieg:
+    po zakończeniu tury. Po awarii między zapisem odpowiedzi a przeniesieniem wszystkich wiadomości skrzynka
+    przywraca ten sam wynik dla zlecenia i przyjętych dopisków, bez ponownego zlecania pracy.
+    Tura rozpoczęta poza panelem (wynik zadania w tle, budzik) też ma przebieg:
     po rundzie stanów `Rejestr.tura_omp` zakłada go w stanie `pracuje` bez wpisu
     właściciela (`zrodlo: system`, `lancuch_id: tura:<id>`, czas od startu tury, w widoku `tlo: {tura, sama}`),
     a `_omp_petla_tury` czyta ogon jej pliku do linii `koniec` (bez niej i bez tury w stan.json przez 10 s =
