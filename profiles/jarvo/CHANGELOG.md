@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Ustawienia od razu pokazują treść sekcji bez stopniowego rozjaśniania.
+- Po podmianie pliku modelu na inny tej samej długości instalator ponownie sprawdza jego zawartość.
 - Przy zwężeniu terminala pasek pobierania w instalatorze nie zasłania już nazwy bieżącego kroku.
 - Użycie pokazuje ostatni odczyt z paska podczas sprawdzania limitów u dostawcy i usuwa go po zmianie konta.
 - W Aktualizacjach krótkie pytania zachowują strefę czasową terminu z raportu, a rezygnacja ze sprawy po nazwie nie zamyka sąsiednich pytań.

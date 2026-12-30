@@ -690,7 +690,16 @@ async function przebieg(browser, szerokosc, jezyk) {
     for (const nazwa of ['Użycie', 'Powrót do Użycia']) {
       await mierz(nazwa, 300, async () => {
         await klik('[data-sekcja="uzycie"]');
-        await widac('.j-uz-k');
+        // Sama karta może już istnieć za prawie przezroczystą warstwą lub zawierać tylko nazwę dostawcy.
+        await czekaj(() => {
+          const liczby = document.querySelectorAll('.j-uz-o > b');
+          const cele = liczby.length ? liczby : document.querySelectorAll('.j-uz-k .j-uz-bez:not(.is-blad)');
+          return [...cele].some(el => {
+            if (!probaDnia.widac(el) || !el.textContent.trim()) return false;
+            for (let p = el; p; p = p.parentElement) if (+getComputedStyle(p).opacity < .95) return false;
+            return true;
+          });
+        });
         krok.widok = `${etykieta('Konta', 'Accounts')}: ${await page.locator('.j-uz-k').count()}, ${etykieta('limity', 'meters')}: ${await page.locator('.j-uz [role=meter]').count()}`;
       });
       if (nazwa === 'Użycie') {
