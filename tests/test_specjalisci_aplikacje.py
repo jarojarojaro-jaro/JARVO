@@ -4,6 +4,7 @@ dostaje prawdziwy proces skryptu, a adb, npm, npx i node to atrapy w PATH."""
 
 from __future__ import annotations
 
+import contextlib
 import http.server
 import json
 import os
@@ -62,7 +63,16 @@ def skrypt(nazwa: str, *argv, env: dict) -> subprocess.Popen:
 ATRAPA = zywo.ATRAPA_TELEFONU.replace(
     'with open(PLIK, "w", encoding="utf-8") as f:\n        json.dump(s, f, ensure_ascii=False, indent=1)',
     'with open(PLIK + ".nowy", "w", encoding="utf-8") as f:\n        json.dump(s, f, ensure_ascii=False, indent=1)\n'
-    '    os.replace(PLIK + ".nowy", PLIK)').replace(
+    '    os.replace(PLIK + ".nowy", PLIK)\n'
+    '    if os.environ.get("ATRAPA_POTOMEK") and args[1:2] and args[1].startswith("monkey "):\n'
+    '        import fcntl\n'
+    '        with open(PLIK + ".blokada", "w") as f:\n'
+    '            fcntl.flock(f, fcntl.LOCK_EX)\n'
+    '            if os.fork() == 0:\n'
+    '                open(PLIK + ".potomek", "w").close()\n'
+    '            while not os.path.exists(PLIK + ".koniec"):\n'
+    '                time.sleep(0.02)\n'
+    '            os._exit(0)').replace(
     's.setdefault("polecenia", []).append(p)',
     's.setdefault("polecenia", []).append(p)\nif p in s.get("wolne", []):\n    open(PLIK + ".przywraca", "w").close()\n'
     '    time.sleep(1)')
@@ -80,32 +90,63 @@ def telefon(tmp_path):
     return env, lambda: json.loads(plik.read_text(encoding="utf-8")), tmp_path / "dane/state/android-przywroc.json"
 
 
+@contextlib.contextmanager
+def _ciemny(env, tmp_path):
+    p = skrypt("urzadzenie.py", "wrogie", "pl.jarvo.proba", tmp_path / "w", "--tylko", "ciemny", env=env)
+    try:
+        yield p
+    finally:
+        if env.get("ATRAPA_POTOMEK"):
+            Path(env["ATRAPA_TELEFON"] + ".koniec").touch()
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+
+
 @pytest.mark.parametrize("sygnal", SYGNALY)
 def test_przerwany_test_od_razu_przywraca_telefon(telefon, tmp_path, sygnal):
     env, stan, dziennik = telefon
-    p = skrypt("urzadzenie.py", "wrogie", "pl.jarvo.proba", tmp_path / "w", "--tylko", "ciemny", env=env)
-    czekaj_na(lambda: stan()["noc"] == "yes" and any(x.startswith("monkey") for x in stan()["polecenia"]), p)
-    assert dziennik.exists()                                                # wartość sprzed zmiany jest już na dysku
-    start = time.monotonic()
-    p.send_signal(getattr(signal, sygnal))
-    czekaj_na(lambda: Path(env["ATRAPA_TELEFON"] + ".przywraca").exists(), p)
-    p.send_signal(signal.SIGINT)                                            # zniecierpliwione drugie Ctrl+C
-    _, err = p.communicate(timeout=20)
+    with _ciemny(env, tmp_path) as p:
+        czekaj_na(lambda: stan()["noc"] == "yes" and any(x.startswith("monkey") for x in stan()["polecenia"]), p)
+        assert dziennik.exists()                                            # wartość sprzed zmiany jest już na dysku
+        start = time.monotonic()
+        p.send_signal(getattr(signal, sygnal))
+        czekaj_na(lambda: Path(env["ATRAPA_TELEFON"] + ".przywraca").exists(), p)
+        p.send_signal(signal.SIGINT)                                        # zniecierpliwione drugie Ctrl+C
+        _, err = p.communicate(timeout=20)
     assert p.returncode == 130 and time.monotonic() - start < 15            # nie czeka na koniec 60 s testu
     assert zywo.roznice_telefonu(zywo.TELEFON, stan()) == [] and not dziennik.exists()
     assert "ustawienia sprzed testu" in err and "Traceback" not in err
 
 
 @posix
+def test_przerwanie_w_trakcie_monkey_zatrzymuje_tez_potomka_adb(telefon, tmp_path):
+    import fcntl
+
+    env, stan, dziennik = telefon
+    plik = env["ATRAPA_TELEFON"]
+    with _ciemny({**env, "ATRAPA_POTOMEK": "1"}, tmp_path) as p:
+        czekaj_na(lambda: Path(plik + ".potomek").exists(), p)
+        p.send_signal(signal.SIGTERM)
+        p.send_signal(signal.SIGHUP)
+        czekaj_na(lambda: Path(plik + ".przywraca").exists(), p)
+        _, err = p.communicate(timeout=20)
+        assert p.returncode == 130 and "Traceback" not in err
+        assert stan()["noc"] == "auto" and not dziennik.exists()
+        # Obydwa procesy dziedziczą blokadę. Sprawdzamy ich koniec bez wysyłania sygnałów pod zapamiętany PID.
+        with open(plik + ".blokada") as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+@posix
 def test_przerwany_test_z_odlaczonym_telefonem_mowi_co_zostalo(telefon, tmp_path):
     env, stan, dziennik = telefon
-    p = skrypt("urzadzenie.py", "wrogie", "pl.jarvo.proba", tmp_path / "w", "--tylko", "ciemny", env=env)
-    czekaj_na(lambda: any(x.startswith("monkey") for x in stan().get("polecenia", [])), p)
-    time.sleep(0.3)                                                         # ostatnie polecenie adb już zapisało stan
-    plik = Path(env["ATRAPA_TELEFON"])
-    plik.write_text(json.dumps({**stan(), "podlaczony": False}), encoding="utf-8")
-    p.send_signal(signal.SIGTERM)
-    _, err = p.communicate(timeout=20)
+    with _ciemny(env, tmp_path) as p:
+        czekaj_na(lambda: any(x.startswith("monkey") for x in stan().get("polecenia", [])), p)
+        plik = Path(env["ATRAPA_TELEFON"])
+        plik.write_text(json.dumps({**stan(), "podlaczony": False}), encoding="utf-8")
+        p.send_signal(signal.SIGTERM)
+        _, err = p.communicate(timeout=20)
     assert p.returncode == 130 and "UWAGA" in err and "tryb ciemny (było: auto)" in err and dziennik.exists()
     plik.write_text(json.dumps({**stan(), "podlaczony": True}), encoding="utf-8")
     q = skrypt("urzadzenie.py", "przywroc", env=env)

@@ -750,14 +750,14 @@ def test_emulator_i_telefon_testowy_wlasciciela_pozwalaja_wyczyscic_dane(telefon
 def test_brak_odpowiedzi_adb_to_blad_a_ustawienie_wraca(telefon, tmp_path, monkeypatch):
     """subprocess.TimeoutExpired z adb nie przechodzi jako ślad stosu: test ma status blad, a zmienione wcześniej
     ustawienie wraca do wartości sprzed testu."""
-    prawdziwy = ur.subprocess.run
+    klient = ur._klient_adb
 
-    def run(argv, **kw):
+    def bez_odpowiedzi(argv, env, timeout):
         if argv[-1:] == ["am force-stop pl.jarvo.proba"]:
-            raise subprocess.TimeoutExpired(argv, kw.get("timeout"))
-        return prawdziwy(argv, **kw)
+            timeout = 0
+        return klient(argv, env, timeout)
 
-    monkeypatch.setattr(ur.subprocess, "run", run)
+    monkeypatch.setattr(ur, "_klient_adb", bez_odpowiedzi)
     r = ur.wrogie(ur.Adb(), "pl.jarvo.proba", tmp_path / "w", ["duza-czcionka"])
     w = r["wyniki"][0]
     assert w["status"] == "blad" and "brak odpowiedzi" in w["dlaczego"] and "nieprzywrocone" not in w

@@ -94,19 +94,34 @@ def _sygnaly(*nazwy: str) -> list[int]:
     return [getattr(signal, n) for n in nazwy if hasattr(signal, n)]
 
 
+_przerwano: bool | None = None  # poza przerwania() każdy blok bez_przerwan działa niezależnie
+
+
+def _przerwij(_nr=None, _ramka=None):
+    global _przerwano
+    if _przerwano:
+        return
+    if _przerwano is not None:
+        _przerwano = True
+    raise KeyboardInterrupt
+
+
 @contextlib.contextmanager
 def przerwania():
-    """SIGTERM i SIGHUP przerywają pracę tak samo jak Ctrl+C (KeyboardInterrupt), więc sprzątanie z `finally` dobiega
-    końca. Sygnał, którego proces nie słucha (`nohup`), zostaje ignorowany."""
-    def przerwij(_nr, _ramka):
-        raise KeyboardInterrupt
-
-    stare = {n: signal.signal(n, przerwij) for n in _sygnaly("SIGTERM", "SIGHUP") if signal.getsignal(n) == signal.SIG_DFL}
+    """Pierwszy sygnał przerywa pracę. Następny nie może przerwać przejścia z adb do sprzątania w `finally`.
+    Zachowujemy ignorowanie sygnałów (`nohup`) i własne procedury wywołującego."""
+    global _przerwano
+    poprzednio, _przerwano = _przerwano, False
+    stare = {}
     try:
+        for n in _sygnaly("SIGINT", "SIGTERM", "SIGHUP"):
+            if signal.getsignal(n) in (signal.SIG_DFL, signal.default_int_handler):
+                stare[n] = signal.signal(n, _przerwij)
         yield
     finally:
         for n, poprzedni in stare.items():
             signal.signal(n, poprzedni)
+        _przerwano = poprzednio
 
 
 _odraczamy = False
@@ -114,7 +129,7 @@ _odraczamy = False
 
 @contextlib.contextmanager
 def bez_przerwan():
-    """Tylko najbardziej zewnętrzny blok zgłasza przerwanie, po zapisaniu wyniku przywracania."""
+    """Tylko zewnętrzny blok może sprawdzić przerwanie i zgłasza je po zakończeniu chronionej pracy."""
     global _odraczamy
     if _odraczamy or threading.current_thread() is not threading.main_thread():
         yield
@@ -126,19 +141,22 @@ def bez_przerwan():
         nonlocal przerwano
         przerwano = True
 
+    def sprawdz():
+        if przerwano:
+            _przerwij()
+
     stare = {}
     try:
         _odraczamy = True
         for n in _sygnaly("SIGINT", "SIGTERM", "SIGHUP"):
             if signal.getsignal(n) != signal.SIG_IGN:
                 stare[n] = signal.signal(n, odloz)
-        yield
+        yield sprawdz
     finally:
         _odraczamy = False
         for n, poprzedni in stare.items():
             signal.signal(n, poprzedni)
-    if przerwano:
-        raise KeyboardInterrupt
+    sprawdz()
 
 
 # ------------------------------------------------------------------ instalacja natywna (jarvo android, docs/NATYWNIE.md U04)
@@ -232,6 +250,40 @@ def plik_przywrocen(korzen: Path | None) -> Path | None:
     return stan / PLIK_PRZYWROCEN if stan.is_dir() and os.access(stan, os.W_OK) else None
 
 
+def _klient_adb(argv: list[str], env: dict | None, timeout: int) -> subprocess.CompletedProcess:
+    """Osobna grupa klienta, nie serwera adb. Ctrl+C z terminalu nie przerywa przywracania ustawień."""
+    if WINDOWS:
+        return subprocess.run(argv, capture_output=True, timeout=timeout, env=env,
+                              creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+
+    # Sygnał może nadejść, gdy Python jeszcze zamyka potoki albo zbiera proces po ostatnim zapisie adb.
+    # Nie rzucamy wtedy wyjątku z procedury sygnału: odbieramy go na granicy communicate, przed dalszą pracą.
+    with bez_przerwan() as sprawdz:
+        return _klient_posix(argv, env, timeout, sprawdz)
+
+
+def _klient_posix(argv, env, timeout, sprawdz):
+    with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, start_new_session=True) as p:
+        try:
+            koniec = time.monotonic() + timeout
+            while True:
+                pozostalo = koniec - time.monotonic()
+                try:
+                    out, err = p.communicate(timeout=min(pozostalo, 0.25) if sprawdz else pozostalo)
+                    return subprocess.CompletedProcess(argv, p.returncode, out, err)
+                except subprocess.TimeoutExpired:
+                    if sprawdz:
+                        sprawdz()
+                    if time.monotonic() >= koniec:
+                        raise
+        finally:
+            # Dopóki nie zebraliśmy lidera sesji, jego PID nie może oznaczać innej grupy.
+            if p.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(p.pid, signal.SIGKILL)
+                p.wait()
+
+
 class Adb:
     """Cienka warstwa nad adb (podmieniana w testach). Bez argumentów: urządzenie i adb z otoczenia albo instalacji
     (`jarvo android`). `korzen` i `env` podaje jawnie `jarvo/android.py` (przywracanie przy `jarvo android off`)."""
@@ -249,11 +301,8 @@ class Adb:
         self.zalegle: list[str] = []                    # zaległe przywrócenia, których nie udało się wykonać
 
     def run(self, *args: str, timeout: int = 60, binarnie: bool = False):
-        # własna grupa: Ctrl+C w terminalu dostaje ten program, a nie polecenie adb, które właśnie przywraca ustawienie
-        grupa = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
         try:
-            r = subprocess.run([self.adb, "-s", self.serial, *args], capture_output=True, timeout=timeout, env=self.env,
-                               **grupa)
+            r = _klient_adb([self.adb, "-s", self.serial, *args], self.env, timeout)
         except subprocess.TimeoutExpired:
             raise RuntimeError(f"adb {' '.join(args)[:120]}: brak odpowiedzi po {timeout} s (telefon odłączony?)") from None
         except OSError as e:
