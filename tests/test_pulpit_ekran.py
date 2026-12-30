@@ -11,6 +11,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -43,7 +44,7 @@ PROGRAM = textwrap.dedent('''
     import json, os, sys
     import gi
     gi.require_version("Gtk", "3.0")
-    from gi.repository import Gtk
+    from gi.repository import Gdk, Gtk
     plik, stan = sys.argv[1], {"kupione": 0, "zapisane": 0}
 
     def zapisz(*_):
@@ -57,16 +58,41 @@ PROGRAM = textwrap.dedent('''
         stan[co] += 1
         zapisz()
 
-    def terminal(*_):
-        o = Gtk.Window(title="Terminal - xfce4-terminal")
-        o.set_wmclass("xfce4-terminal", "Xfce4-terminal")
-        o.connect("key-press-event", licz_klawisz)
+    def drugie(nazwa):
+        o = Gtk.Window(title=nazwa)
+        if nazwa == "Terminal":
+            o.set_wmclass("xfce4-terminal", "Xfce4-terminal")
+        o.connect("key-press-event", licz_klawisz, nazwa)
         o.show_all()
         o.present()
-
-    def licz_klawisz(*_):
-        stan["terminal"] = stan.get("terminal", 0) + 1
+        stan.setdefault(nazwa, 0)
         zapisz()
+
+    def licz_klawisz(_o, _zdarzenie, nazwa):
+        stan[nazwa] += 1
+        zapisz()
+
+    def dalej(pole):
+        if pole.get_text() == "otwórz":
+            drugie("Terminal")
+        elif pole.get_text() == "Next":
+            drugie("Preview")
+        elif pole.get_text() == "Pay":
+            b.grab_focus()
+
+    def zmiana(pole):
+        if pole.get_text() == "switch":
+            drugie("Preview")
+        elif pole.get_text() == "kod":
+            pola["Numer karty"].grab_focus()
+        elif pole.get_text() in ("space", "Ready "):
+            b.grab_focus()
+
+    def zaznaczenie(pole, klawisz):
+        if pole.get_text() == "Select" and klawisz.keyval == Gdk.KEY_a and klawisz.state & Gdk.ModifierType.CONTROL_MASK:
+            pola["Numer karty"].grab_focus()
+            return True
+        return False
 
     okno = Gtk.Window(title="Próba pulpitu")
     okno.set_default_size(700, 500)
@@ -88,7 +114,9 @@ PROGRAM = textwrap.dedent('''
         b = Gtk.Button(label=napis)
         b.connect("clicked", licz, co)
         siatka.pack_start(b, False, False, 0)
-    pola["Imię"].connect("activate", lambda *_: pola["Imię"].get_text() == "otwórz" and terminal())
+    pola["Imię"].connect("activate", dalej)
+    pola["Imię"].connect("changed", zmiana)
+    pola["Imię"].connect("key-press-event", zaznaczenie)
     bufor.connect("changed", zapisz)
     okno.connect("destroy", Gtk.main_quit)
     okno.show_all()
@@ -243,8 +271,9 @@ def test_wielowierszowy_tekst_z_polskimi_literami(pulpit):
                "s.loader.exec_module(m)\n"
                "x = m.X(sys.argv[1])\n"
                "with x.pisanie(sys.argv[2], time.monotonic() + 60) as plan:\n"
-               "    m.pisz_czesciami(sys.argv[2], lambda: None, lambda t: x.pisz(t, plan),\n"
-               "                     lambda k, ile: (plan.krok(ile), x.klawisz([], [k])))\n"
+               "    cel = x.fokus_x()\n"
+               "    m.pisz_czesciami(sys.argv[2], lambda: None, lambda t: x.pisz(t, plan, cel, lambda: None),\n"
+               "                     lambda k, ile: (x.klawisz([], [k], cel, plan.koniec), plan.wyslano(ile)))\n"
                "print(plan.wyszlo, plan.razem)\n")
         r = subprocess.run([sys.executable, "-c", kod, os.environ["DISPLAY"], tekst], capture_output=True, text=True,
                            timeout=60)
@@ -306,7 +335,7 @@ def test_klik_w_tlo_nie_przepuszcza_tekstu_do_zlego_pola(pulpit):
 
 
 def test_tekst_i_klawisze_nie_wchodza_do_terminala_otwartego_enterem(pulpit):
-    odp = pulpit.zrob("pisz", numer=pulpit.numer("Imię"), tekst="otwórz\nrm plik\n")
+    odp = pulpit.zrob("pisz", numer=pulpit.numer("Imię"), tekst="otwórz\nnotatka\n")
     assert odp.startswith("ODMOWA") and "wpisane 7 z 15 znaków" in odp, odp
     pulpit.zrob("zamknij", okno="Terminal")
     pulpit.zrob("aktywuj", okno="Próba pulpitu")
@@ -314,7 +343,57 @@ def test_tekst_i_klawisze_nie_wchodza_do_terminala_otwartego_enterem(pulpit):
     odp = pulpit.zrob("klawisz", klawisz="Return", razy=5)
     assert odp.startswith("ODMOWA") and "Klawisz poszedł 1 z 5 razy" in odp, odp
     time.sleep(0.3)
-    assert "terminal" not in pulpit.stan()
+    assert pulpit.stan()["Terminal"] == 0
+
+
+@pytest.mark.parametrize("tekst,prefiks", [("Next\r\nnotes", "Next\r\n"), ("switch123456789", "switch")])
+def test_zmiana_okna_przerywa_tekst_takze_w_srodku_wiersza(pulpit, tekst, prefiks):
+    odp = pulpit.zrob("pisz", numer=pulpit.numer("Imię"), tekst=tekst)
+    assert _czekaj(lambda: "Preview" in pulpit.stan())
+    assert pulpit.stan()["Preview"] == 0 and pulpit.stan()["pola"]["Imię"] == prefiks.rstrip(), odp
+    assert odp.startswith("ODMOWA") and f"wpisane {len(prefiks)} z {len(tekst)} znaków" in odp, odp
+
+
+@pytest.mark.parametrize("nazwa", ["Next", "Pay"])
+@pytest.mark.parametrize("klawisz", ["Return", "KP_Enter"])
+def test_kolejny_enter_nie_trafia_do_innego_okna_ani_do_zaplaty(pulpit, nazwa, klawisz):
+    assert "wpisane" in pulpit.zrob("pisz", numer=pulpit.numer("Imię"), tekst=nazwa)
+    odp = pulpit.zrob("klawisz", klawisz=klawisz, razy=2)
+    assert odp.startswith("ODMOWA") and "Klawisz poszedł 1 z 2 razy" in odp, odp
+    if nazwa == "Next":
+        assert pulpit.stan()["Preview"] == 0
+        # Po odmowie wewnątrz X11 także drugie połączenie (GDK) nadal dostaje obraz.
+        assert "aktywne: „Preview”" in pulpit.zrob("zobacz")
+    else:
+        assert "płatność" in odp and pulpit.stan()["kupione"] == 0
+
+
+@pytest.mark.parametrize("prefiks,reszta", [("kod", "123"), ("space", " ")])
+def test_zmiana_pola_w_srodku_tekstu(pulpit, prefiks, reszta):
+    odp = pulpit.zrob("pisz", numer=pulpit.numer("Imię"), tekst=prefiks + reszta)
+    assert odp.startswith("ODMOWA") and f"wpisane {len(prefiks)} z {len(prefiks + reszta)} znaków" in odp, odp
+    assert pulpit.stan()["pola"] == {"Imię": prefiks, "Numer karty": ""} and pulpit.stan()["kupione"] == 0
+
+
+def test_druga_spacja_nie_naciska_kup_teraz(pulpit):
+    assert "wpisane" in pulpit.zrob("pisz", numer=pulpit.numer("Imię"), tekst="Ready")
+    odp = pulpit.zrob("klawisz", klawisz="space", razy=2)
+    assert odp.startswith("ODMOWA: płatność") and "Klawisz poszedł 1 z 2 razy" in odp, odp
+    assert pulpit.stan()["pola"]["Imię"] == "Ready " and pulpit.stan()["kupione"] == 0
+
+
+def test_zamien_nie_wpisuje_do_pola_ktore_przejelo_fokus_po_ctrl_a(pulpit):
+    assert "wpisane" in pulpit.zrob("pisz", numer=pulpit.numer("Imię"), tekst="Select")
+    odp = pulpit.zrob("pisz", tekst="123", zamien=True)
+    assert odp.startswith("ODMOWA: dane karty") and pulpit.stan()["pola"] == {"Imię": "Select", "Numer karty": ""}, odp
+
+
+def test_xy_w_tlo_nie_pisze_do_pola_karty(pulpit):
+    assert "wpisane" in pulpit.zrob("pisz", numer=pulpit.numer("Imię"), tekst="Name\t")
+    opis = next(x for x in pulpit.zrob("zobacz").splitlines() if "„Opis bez pola”" in x)
+    xy = list(map(int, re.search(r"@(\d+),(\d+)", opis).groups()))
+    odp = pulpit.zrob("pisz", xy=xy, tekst="123", zamien=True)
+    assert odp.startswith("ODMOWA: dane karty") and pulpit.stan()["pola"]["Numer karty"] == ""
 
 
 def test_koniec_czasu_mowi_ile_weszlo_a_reszta_dopisuje_sie_bez_powtorzen(pulpit, monkeypatch, tmp_path):
@@ -328,18 +407,19 @@ def test_koniec_czasu_mowi_ile_weszlo_a_reszta_dopisuje_sie_bez_powtorzen(pulpit
     pulpit.w._koniec()
     monkeypatch.setitem(pulpit.w._STAN, "silnik", None)
     monkeypatch.setattr(pulpit.w, "SILNIK", kopia / "silnik.py")
-    tekst = "ząb " * 400
+    tekst = "ząb\r\nline\r\n" + "ząb " * 400
     pulpit.numer("Notatka")
     odp = pulpit.zrob("pisz", numer=pulpit.numer("Notatka"), tekst=tekst)
     assert odp.startswith("BŁĄD pulpit: pisz: zabrakło czasu, wpisane ") and f" z {len(tekst)} znaków" in odp
     ile = int(odp.split("wpisane ")[1].split()[0])
-    _czekaj(lambda: len(pulpit.stan()["notatka"]) >= ile)
-    assert 0 < ile < len(tekst) and pulpit.stan()["notatka"] == tekst[:ile]
+    poczatek = tekst[:ile].replace("\r\n", "\n")
+    _czekaj(lambda: len(pulpit.stan()["notatka"]) >= len(poczatek))
+    assert len("ząb\r\nline\r\n") <= ile < len(tekst) and pulpit.stan()["notatka"] == poczatek
     monkeypatch.setattr(pulpit.w, "SILNIK", REPO / "pulpit" / "plugin" / "silnik.py")
     pulpit.w._koniec()
     pulpit.w._STAN["silnik"] = None
     assert "wpisane 40 znaków" in pulpit.zrob("pisz", tekst=tekst[ile:ile + 40])
-    assert pulpit.stan()["notatka"] == tekst[:ile + 40]
+    assert pulpit.stan()["notatka"] == tekst[:ile + 40].replace("\r\n", "\n")
 
 
 def test_bez_ekranu_i_bez_biblioteki_narzedzie_mowi_czego_brak(pulpit, monkeypatch, tmp_path):

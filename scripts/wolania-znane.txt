@@ -147,13 +147,17 @@ XChangeKeyboardMapping
 XCloseDisplay
 XDefaultRootWindow
 XDisplayKeycodes
+XGetInputFocus
 XGetKeyboardMapping
+XGrabServer
 XKeysymToKeycode
 XOpenDisplay
+XQueryTree
 XSetErrorHandler
 XStringToKeysym
 XSync
 XTestQueryExtension
+XUngrabServer
 ZipFile
 ZipInfo
 _RunLaunch

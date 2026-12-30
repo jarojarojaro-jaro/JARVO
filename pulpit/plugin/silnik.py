@@ -227,18 +227,16 @@ class Pisanie:
             self._zostalo, przypisz, self._kody = next(self._dalsze)
             if przypisz:
                 zmien(przypisz, self.wyszlo > 0)
-        self.krok()
         self._zostalo -= 1
         kod = self._kody.get(_keysym(z))
         return (kod, False) if kod else self.uklad[z]
 
     def _czas(self) -> None:
         if time.monotonic() >= self.koniec:
-            raise Przerwane(f"zabrakło czasu, {self.ile()}: zrób zobacz i dopisz samą resztę")
+            raise Przerwane("zabrakło czasu")
 
-    def krok(self, znakow: int = 1) -> None:
-        """Następny znak albo klawisz wychodzi, o ile jest na niego czas; `znakow` = ile znaków tekstu to zajmuje."""
-        self._czas()
+    def wyslano(self, znakow: int = 1) -> None:
+        """Dopiero po emisji do X11; Enter z CRLF zużywa dwa znaki tekstu wejściowego."""
         self.wyszlo += znakow
 
     def ile(self) -> str:
@@ -317,6 +315,12 @@ class X:
                                                     ctypes.c_int]
         self.x11.XDisplayKeycodes.argtypes = [v, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
         self.x11.XSync.argtypes = [v, ctypes.c_int]
+        self.x11.XGrabServer.argtypes = [v]
+        self.x11.XUngrabServer.argtypes = [v]
+        okno = ctypes.c_ulong
+        self.x11.XGetInputFocus.argtypes = [v, ctypes.POINTER(okno), ctypes.POINTER(ctypes.c_int)]
+        self.x11.XQueryTree.argtypes = [v, okno, ctypes.POINTER(okno), ctypes.POINTER(okno),
+                                        ctypes.POINTER(ctypes.POINTER(okno)), ctypes.POINTER(ctypes.c_uint)]
         self.x11.XFree.argtypes = [v]
         for f in ("XTestFakeMotionEvent", "XTestFakeButtonEvent", "XTestFakeKeyEvent"):
             getattr(self.xt, f).argtypes = ([v, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
@@ -400,7 +404,47 @@ class X:
         low = _keysym(nazwa.lower())
         return (kod, nazwa != nazwa.lower()) if mapa and mapa[0] == low else (0, False)
 
-    def klawisz(self, mody: List[str], klawisz: List[str]) -> None:
+    def fokus_x(self) -> int:
+        okno, powrot = ctypes.c_ulong(), ctypes.c_int()
+        self.x11.XGetInputFocus(self.d, ctypes.byref(okno), ctypes.byref(powrot))
+        return okno.value
+
+    def _ma_fokus(self, cel: int) -> bool:
+        """X11 może dać fokus potomkowi okna zarządzanego przez menedżer okien."""
+        okno = self.fokus_x()
+        while okno > 1:                       # ani None, ani PointerRoot nie wskazuje pewnego odbiorcy
+            if okno == cel:
+                return True
+            korzen, rodzic = ctypes.c_ulong(), ctypes.c_ulong()
+            dzieci, ile = ctypes.POINTER(ctypes.c_ulong)(), ctypes.c_uint()
+            if not self.x11.XQueryTree(self.d, okno, ctypes.byref(korzen), ctypes.byref(rodzic),
+                                       ctypes.byref(dzieci), ctypes.byref(ile)):
+                break
+            if dzieci:
+                self.x11.XFree(dzieci)
+            if rodzic.value == korzen.value:
+                break
+            okno = rodzic.value
+        return False
+
+    def _wyslij(self, kody: Sequence[int], cel: int, koniec: float) -> None:
+        # Inny klient nie może zmienić fokusu między odczytem a XTEST. W sekcji wyłącznie to połączenie X11:
+        # żadnego AT-SPI, Wnck, czekania na aplikację ani przerwy między znakami.
+        try:
+            self.x11.XGrabServer(self.d)
+            if not self._ma_fokus(cel):
+                raise Odmowa("okno docelowe nie ma fokusu klawiatury: zrób zobacz")
+            if time.monotonic() >= koniec:
+                raise Przerwane("zabrakło czasu")
+            for k in kody:
+                self.xt.XTestFakeKeyEvent(self.d, k, 1, 0)
+            for k in reversed(kody):
+                self.xt.XTestFakeKeyEvent(self.d, k, 0, 0)
+        finally:
+            self.x11.XUngrabServer(self.d)
+            self.sync()
+
+    def klawisz(self, mody: List[str], klawisz: List[str], cel: int, koniec: float) -> None:
         kody = []
         for m in mody:
             kody.append(self._kod(m)[0])
@@ -413,11 +457,7 @@ class X:
             kody.append(k)
         if not all(kody):
             raise Odmowa("nieznany modyfikator")
-        for k in kody:
-            self.xt.XTestFakeKeyEvent(self.d, k, 1, 0)
-        for k in reversed(kody):
-            self.xt.XTestFakeKeyEvent(self.d, k, 0, 0)
-        self.sync()
+        self._wyslij(kody, cel, koniec)
         time.sleep(0.03)
 
     @contextlib.contextmanager
@@ -442,18 +482,14 @@ class X:
         self.sync()
         time.sleep(0.3)
 
-    def pisz(self, kawalek: str, plan: Pisanie) -> None:
+    def pisz(self, kawalek: str, plan: Pisanie, cel: int, pilnuj_pola: Callable[[], None]) -> None:
         """Pisze kawałek tekstu, dla którego powstał `plan`."""
         shift = self._kod("Shift_L")[0]
         for z in kawalek:
             kod, sh = plan.znak(z, self._zmien_znaczenia)
-            if sh:
-                self.xt.XTestFakeKeyEvent(self.d, shift, 1, 0)
-            self.xt.XTestFakeKeyEvent(self.d, kod, 1, 0)
-            self.xt.XTestFakeKeyEvent(self.d, kod, 0, 0)
-            if sh:
-                self.xt.XTestFakeKeyEvent(self.d, shift, 0, 0)
-            self.sync()
+            pilnuj_pola()
+            self._wyslij((shift, kod) if sh else (kod,), cel, plan.koniec)
+            plan.wyslano()
             time.sleep(0.012)
 
 
@@ -886,15 +922,17 @@ class Silnik:
             return sx, sy, None, self.p.element_w_punkcie(sx, sy)
         raise Odmowa(f"podaj cel: `{klucz_numeru}` (numer z zobacz) albo `{klucz_xy}` [x, y] z obrazu")
 
-    def _pilnuj_okna(self, sx: Optional[int] = None, sy: Optional[int] = None) -> None:
+    def _pilnuj_okna(self, sx: Optional[int] = None, sy: Optional[int] = None) -> Optional[int]:
         w = self.p.okno_w_punkcie(sx, sy) if sx is not None else self.p.aktywne()
         powod = self.p.zakazane(w)
         if powod:
             raise Odmowa(powod)
+        return w.get_xid() if w is not None else None
 
     def _przed(self) -> dict:
+        aktywne = self.p.aktywne()
         return {"mini": self.p.miniatura(), "okna": {w.get_xid(): w.get_name() for w in self.p._okna()},
-                "aktywne": (self.p.aktywne().get_xid() if self.p.aktywne() else None)}
+                "aktywne": aktywne.get_xid() if aktywne else None}
 
     def _paragon(self, przed: dict, co: str, czekaj: float = 1.5) -> str:
         time.sleep(0.3)                       # program dostał zdarzenia; rysuje zwykle w tym czasie
@@ -976,34 +1014,66 @@ class Silnik:
         if len(tekst) > 5000:
             raise Odmowa("pisz: najwyżej 5000 znaków naraz; dłuższy tekst wklej z pliku programem albo w częściach")
         przed = self._przed()
-        if a.get("numer") is not None or a.get("xy") is not None:
-            sx, sy, e, acc = self._cel(a)
-            self._pilnuj_okna(sx, sy)
+        klik = a.get("numer") is not None or a.get("xy") is not None
+        cel = przed["aktywne"]
+        if klik:
+            sx, sy, _, acc = self._cel(a)
+            cel = self._pilnuj_okna(sx, sy)
             sprawdz_pisanie(tekst, self.p.opis_dla_zasad(acc) if acc is not None else None)
+            if cel is None:
+                raise Odmowa("brak okna w miejscu pisania: zrób zobacz")
             self.p.x.klik(sx, sy)
             time.sleep(0.15)
-            self._sprawdz_po_kliku(tekst)
-        else:
-            self._pilnuj_okna()
-            acc = self.p.fokus()
-            sprawdz_pisanie(tekst, self.p.opis_dla_zasad(acc) if acc is not None else None)
-        if a.get("zamien") is True:
-            self.p.x.klawisz(["Control_L"], ["a"])
-            time.sleep(0.05)
+
+        pole = None
 
         def fokus() -> Optional[dict]:
-            self._pilnuj_okna()                        # Enter mógł zamknąć okno i odsłonić terminal
-            return self._fokus()
+            nonlocal pole
+            if self._pilnuj_okna() != cel or cel is None:
+                raise Odmowa("okno docelowe nie jest aktywne: zrób zobacz")
+            pole = self.p.fokus()
+            return self.p.opis_dla_zasad(pole) if pole is not None else None
+
+        def pilnuj_pola() -> None:
+            # Między znakami bez pełnego przejścia drzewa. Tab/Enter pobiera nowy element przez fokus().
+            if pole is not None:
+                self.p.wnck.odswiez()                  # obsłuż również zdarzenia zmiany stanu AT-SPI
+                try:
+                    stany = pole.stany()
+                except BIBLIOTEKI.BladBiblioteki:
+                    raise Odmowa("utracono kontakt z polem w trakcie pisania: zrób zobacz") from None
+                if "focused" not in stany:
+                    raise Odmowa("pole straciło fokus w trakcie pisania: zrób zobacz")
+
+        opis = fokus()
+        try:
+            sprawdz_pisanie(tekst, opis)
+        except Odmowa:
+            if not klik:
+                raise
+            time.sleep(0.4)                            # AT-SPI bywa spóźnione: fokus sprzed kliknięcia
+            opis = fokus()
+            try:
+                sprawdz_pisanie(tekst, opis)
+            except Odmowa as e:
+                raise Odmowa(f"{str(e).rstrip('.')}. To pole ma fokus po kliknięciu, tekst nie wyszedł") from None
 
         with self.p.x.pisanie(tekst, self.koniec) as plan:
             def klawisz(k: str, znakow: int) -> None:
                 self._pilnuj_okna()
-                plan.krok(znakow)
-                self.p.x.klawisz([], [k])
+                self.p.x.klawisz([], [k], cel, self.koniec)
+                plan.wyslano(znakow)
                 time.sleep(0.15)                       # fokus po Enterze i Tabie ustala się chwilę
 
             try:
-                pisz_czesciami(tekst, fokus, lambda kawalek: self.p.x.pisz(kawalek, plan), klawisz)
+                if a.get("zamien") is True:
+                    pilnuj_pola()
+                    self.p.x.klawisz(["Control_L"], ["a"], cel, self.koniec)
+                    time.sleep(0.05)
+                    sprawdz_pisanie(tekst, fokus())
+                pisz_czesciami(tekst, fokus, lambda t: self.p.x.pisz(t, plan, cel, pilnuj_pola), klawisz)
+            except Przerwane as e:
+                raise Przerwane(f"{e}, {plan.ile()}: zrób zobacz i dopisz samą resztę") from None
             except Odmowa as e:
                 if plan.wyszlo:
                     raise Odmowa(f"{str(e).rstrip('.')}. Przed odmową {plan.ile()}, reszta nie") from None
@@ -1014,17 +1084,6 @@ class Silnik:
         """Opis elementu z fokusem klawiatury dla zasad; None, gdy nieznany."""
         el = self.p.fokus()
         return self.p.opis_dla_zasad(el) if el is not None else None
-
-    def _sprawdz_po_kliku(self, tekst: str) -> None:
-        """Klik w tło albo napis zostawia fokus tam, gdzie był, a tekst idzie do pola z fokusem, nie do klikniętego."""
-        for ostatni in (False, True):
-            self._pilnuj_okna()
-            try:
-                return sprawdz_pisanie(tekst, self._fokus())
-            except Odmowa as e:
-                if ostatni:
-                    raise Odmowa(f"{str(e).rstrip('.')}. To pole ma fokus po kliknięciu, tekst nie wyszedł") from None
-                time.sleep(0.4)                        # AT-SPI bywa spóźnione: fokus sprzed kliknięcia
 
     def klawisz(self, a: dict) -> dict:
         mody, k = skrot(str(a.get("klawisz") or ""))
@@ -1039,7 +1098,7 @@ class Silnik:
                 self._pilnuj_okna()
                 if naciska:
                     sprawdz_klik(self._fokus())
-                self.p.x.klawisz(mody, k)
+                self.p.x.klawisz(mody, k, przed["aktywne"], self.koniec)
                 wyszlo += 1
                 if wyszlo < razy and (naciska or mody or k == ["Escape"]):
                     time.sleep(0.15)

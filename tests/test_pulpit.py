@@ -224,11 +224,16 @@ def _wpisz_do_spoznionego(tekst, mapa, kmin=8):
     plan = silnik.Pisanie(tekst, mapa, kmin, time.monotonic() + 60, lambda z: (1, False))     # 1 = klawisz układu
 
     def klawisz(k, znakow):
-        plan.krok(znakow)
         czekaja.append(("\t" if k == "Tab" else "\n", 0))
+        plan.wyslano(znakow)
 
-    silnik.pisz_czesciami(tekst, lambda: None, lambda t: czekaja.extend(
-        (z, 0 if (kod := plan.znak(z, zmien)[0]) == 1 else kod) for z in t), klawisz)
+    def znaki(t):
+        for z in t:
+            kod = plan.znak(z, zmien)[0]
+            czekaja.append((z, 0 if kod == 1 else kod))
+            plan.wyslano()
+
+    silnik.pisz_czesciami(tekst, lambda: None, znaki, klawisz)
     odczytaj()
     assert plan.wyszlo == plan.razem
     return "".join(ekran), mapa
@@ -272,13 +277,16 @@ def test_klawisz_ukladu_z_jednym_znakiem_nie_jest_do_wziecia():
 def test_pisanie_po_czasie_mowi_ile_weszlo():
     plan = silnik.Pisanie("ab\r\ncd", _klawiatura(2), 8, time.monotonic() + 60, lambda z: (1, False))
     assert plan.znak("a", lambda *_: pytest.fail("litera układu nie zmienia mapy")) == (1, False)
+    assert plan.ile() == "wpisane 0 z 6 znaków"
+    plan.wyslano()
     plan.koniec = time.monotonic()
-    for proba in (lambda: plan.znak("b", None), plan.krok):
-        with pytest.raises(silnik.Przerwane, match="wpisane 1 z 6 znaków"):
-            proba()
+    with pytest.raises(silnik.Przerwane, match="zabrakło czasu"):
+        plan.znak("b", None)
+    assert plan.ile() == "wpisane 1 z 6 znaków"
     plan = silnik.Pisanie("ż", _klawiatura(2), 8, time.monotonic(), lambda z: (1, False))
-    with pytest.raises(silnik.Przerwane, match="wpisane 0 z 1 znaków"):          # po czasie nie rusza też mapy klawiszy
+    with pytest.raises(silnik.Przerwane, match="zabrakło czasu"):
         plan.znak("ż", lambda *_: pytest.fail("zmiana mapy po czasie"))
+    assert plan.ile() == "wpisane 0 z 1 znaków"
 
 
 @pytest.mark.parametrize("po", range(1, 9))
@@ -289,22 +297,23 @@ def test_liczba_wpisanych_wskazuje_reszte_tekstu(po):
 
     def dopisz(kawalek):
         if len(wyszlo) == po:
-            plan.koniec = 0
+            raise silnik.Przerwane("zabrakło czasu")
         wyszlo.append(kawalek)
 
     def klawisz(k, znakow):
-        plan.krok(znakow)
         dopisz("\t" if k == "Tab" else "\r\n")
+        plan.wyslano(znakow)
 
     def znaki(t):
         for znak in t:
             plan.znak(znak, None)
             dopisz(znak)
+            plan.wyslano()
     try:
         silnik.pisz_czesciami(tekst, lambda: None, znaki, klawisz)
     except silnik.Przerwane:
         pass
-    assert "".join(wyszlo) == tekst[:plan.wyszlo] and 0 < plan.wyszlo
+    assert len(wyszlo) == po and "".join(wyszlo) == tekst[:plan.wyszlo]
     assert f"wpisane {plan.wyszlo} z {len(tekst)} znaków" == plan.ile()
 
 
