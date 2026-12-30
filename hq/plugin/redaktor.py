@@ -1152,7 +1152,7 @@ def znane_fakty(k: dict, dopiski: list[dict]) -> list[dict]:
         if (n := _fakt(d["tekst"])) not in pola:
             continue
         # juz_zlecone pomija liczby (w tym daty). Stała nazwa cytatu odróżnia też korekty tego samego dnia.
-        cytat = hashlib.blake2s(f"{d['ts']}:{d['tekst']}".encode(), digest_size=8).hexdigest()
+        cytat = hashlib.sha256(f"{d['ts']}:{d['tekst']}".encode()).hexdigest()[:16]
         out.append({"profil": k["profil"], "pytanie": f"Fakty o właścicielu: {n} · J{cytat}",
                     "zrodla": [], "zasada": 0, "slowa": i})
     return out
