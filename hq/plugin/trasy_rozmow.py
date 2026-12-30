@@ -402,7 +402,8 @@ def watki_eksportu(db, *, rozmowcy: set[str], agenci: set[str], pozostale: bool)
 
 
 def eksport_md(tytul: str, pozycje: list[dict], nazwy: dict[str, str], *, teraz: float,
-               utajnij: Callable[[str], str] = lambda t: t, czat: bool = False) -> str:
+               utajnij: Callable[[str], str] = lambda t: t, czat: bool = False, en: bool = False,
+               luka: bool = False, ucieto: bool = False) -> str:
     """Oś czasu wątku jako Markdown: teksty właściciela i agentów, pliki (ścieżki), kroki w jednej linii, notatki
     systemowe kursywą. Całość przez `utajnij` (sekrety z treści i podglądów nie wychodzą w pliku). `czat`: zwykła
     rozmowa (dopisek w nagłówku)."""
@@ -411,6 +412,12 @@ def eksport_md(tytul: str, pozycje: list[dict], nazwy: dict[str, str], *, teraz:
 
     rodzaj_ = " · zwykła rozmowa" if czat else ""
     linie = [f"# {' '.join((tytul or 'Rozmowa').split())}", "", f"Eksport rozmowy z Jarva{rodzaj_} · {kiedy(teraz)}", ""]
+    if luka:
+        linie += ["**Incomplete export: part of the conversation history is unavailable.**" if en else
+                  "**Niepełny eksport: część historii rozmowy jest niedostępna.**", ""]
+    if ucieto:
+        linie += [f"**Export limit reached. Only the last {len(pozycje)} entries are included.**" if en else
+                  f"**Osiągnięto limit pozycji: {len(pozycje)}. Pominięto starszą część rozmowy.**", ""]
     for p in pozycje:
         rodzaj, tekst = p.get("rodzaj"), (p.get("tekst") or "").strip()
         if rodzaj in ("wlasciciel", "agent", "rutyna"):
@@ -1575,11 +1582,13 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
 
     def md_watku(sil, w: dict) -> str:
         """Cała rozmowa jako Markdown (najwyżej EKSPORT_STRON stron osi, z jednego odczytu historii)."""
+        stan = {}
         pozycje = m.scalanie.pozycje_eksportu(
             sil.db, sil.czytnik, w["id"], limit=EKSPORT_STRON * m.scalanie.LIMIT_MAKS, budzenia=m.budzenia,
-            etykieta=core.tool_label, utajnij=ochrona.utajnij, plik=plik, omp_os=lambda r: omp_os(sil, r))
+            etykieta=core.tool_label, utajnij=ochrona.utajnij, plik=plik, stan=stan,
+            omp_os=lambda r: omp_os(sil, r, eksport=True))
         return eksport_md(w.get("tytul") or "", pozycje, nazwy(), teraz=zegar(), utajnij=ochrona.utajnij,
-                          czat=bool(w.get("czat")))
+                          czat=bool(w.get("czat")), en=any(stan.values()) and sil.angielski(), **stan)
 
     def plik_md(w: dict, tresc: str) -> Response:
         return Response(tresc.encode("utf-8"), media_type="text/markdown; charset=utf-8", headers={
@@ -1649,28 +1658,28 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         return {"agenci": await asyncio.to_thread(agenci.lista)}
 
     # ------------------------------------------------------------------------------------------- rozmówcy
-    def plik_omp(sil, r: dict) -> tuple[Path | None, str | None]:
-        """(plik *.jsonl sesji omp rozmówcy, None) albo (None, powód)."""
+    def plik_omp(sil, r: dict) -> tuple[Path | None, Any, str | None]:
+        """Plik sesji i jego wpis z tej samej wersji konfiguracji (także dla tur innych silników)."""
         omp = getattr(m, "omp_sesje", None)
         if omp is None:
-            return None, "brak czytnika"
+            return None, None, "brak czytnika"
         w = omp.wpisy(sil.home).get(r["cel"])
         if w is None or w.blad:
-            return None, (w.blad if w is not None else "brak wpisu")
+            return None, None, (w.blad if w is not None else "brak wpisu")
         plik_ = omp.plik_sesji(w)
-        return (plik_, None) if plik_ else (None, "brak pliku sesji")
+        return (plik_, w, None) if plik_ else (None, None, "brak pliku sesji")
 
-    def omp_os(sil, r: dict) -> dict:
+    def omp_os(sil, r: dict, *, eksport: bool = False) -> dict:
         """Oś sesji omp rozmówcy (czytnik_omp.os_sesji, tylko odczyt, bez wyników narzędzi)."""
         czyt = getattr(m, "czytnik_omp", None)
         if czyt is None:
             return {"blad": "brak czytnika"}
-        plik_, blad_ = plik_omp(sil, r)
+        plik_, w, blad_ = plik_omp(sil, r)
         if not plik_:
             return {"blad": blad_}
-        omp = getattr(m, "omp_sesje", None)       # tury innego silnika (obce.jsonl) wplecione w oś sesji omp
-        w = omp.wpisy(sil.home).get(r["cel"]) if omp is not None and hasattr(omp, "obce_tury") else None
-        obce = omp.obce_tury(w) if w is not None else []
+        obce = m.omp_sesje.obce_tury(w) if hasattr(m.omp_sesje, "obce_tury") else []
+        if eksport:
+            return czyt.os_sesji(plik_, ostatnie=None, obce=obce)
         return czyt.os_sesji(plik_, obce=obce) if obce else czyt.os_sesji(plik_)
 
     def adresat_rozmowcy(sil, w: dict) -> str | None:

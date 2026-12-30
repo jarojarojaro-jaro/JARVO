@@ -575,7 +575,8 @@ def bez_powtorki(tekst: str, oddane: list[str]) -> str:
 
 
 @_jedna_sesja
-def os_sesji(plik: Path | str | None, ostatnie: int = 200, obce=()) -> dict:
+def os_sesji(plik: Path | str | None, ostatnie: int | None = 200, obce=()) -> dict:
+    """`ostatnie=None` tylko dla eksportu: limit dotyczy pozycji po scaleniu, nie ramek aktywnej gałęzi."""
     # `obce`: lista wpisów z obce.jsonl (omp_sesje.obce_tury); wtedy n = 1000 × nr, wpis obcy 1000 × kotwica + 2 + k
     wynik = {"wpisy": [], "pelny": False, "sesja": None, "blad": None}
     if not plik:
@@ -587,9 +588,12 @@ def os_sesji(plik: Path | str | None, ostatnie: int = 200, obce=()) -> dict:
     if p["blad"]:
         return {**wynik, "blad": p["blad"]}
     galaz, i, widziane = [], p["lisc"], set()
-    while i and i not in widziane and len(galaz) < ostatnie * 4:
+    while i and i not in widziane and (ostatnie is None or len(galaz) < ostatnie * 4):
+        wpis = p["wpisy"].get(i)
+        if wpis is None:
+            break
         widziane.add(i)
-        rodzic, skrot = p["wpisy"].get(i, (None, None))
+        rodzic, skrot = wpis
         if skrot:
             galaz.append({"id": i, **skrot, "n": (1000 if obce else 2) * p["nr"].get(i, 0)})
         i = rodzic
@@ -639,7 +643,12 @@ def os_sesji(plik: Path | str | None, ostatnie: int = 200, obce=()) -> dict:
             wpisy.append({**o, "n": 1000 * k + 1 + ile[k]})
         wpisy.sort(key=lambda x: x["n"])
     n = p["naglowek"] or {}
-    return {**wynik, "wpisy": wpisy[-ostatnie:], "pelny": bool(n.get("parentSession")), "sesja": n.get("id")}
+    if ostatnie is None:
+        # Brak rodzica, cykl albo początek w innym pliku. Nie podążamy za ścieżką z nagłówka sesji.
+        wynik["luka"] = bool(i or not n or n.get("parentSession"))
+    else:
+        wpisy = wpisy[-ostatnie:]
+    return {**wynik, "wpisy": wpisy, "pelny": bool(n.get("parentSession")), "sesja": n.get("id")}
 
 
 @_jedna_sesja

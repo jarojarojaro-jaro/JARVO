@@ -811,11 +811,12 @@ def _wydanie(agent: str, rola: str, linia: list[dict], przebiegi: list[dict], wp
 
 def zrodla(db, czytnik, wid: str, *, budzenia=None, etykieta: Callable | None = None,
            utajnij: Callable[[str], str] | None = None,
-           omp_os: Callable[[Mapping], Mapping] | None = None) -> dict:
+           omp_os: Callable[[Mapping], Mapping] | None = None, limit_eksportu: int = 0) -> dict:
     """{"zrodla": {klucz: [pozycje]}, "info": {klucz: {...}}, "g": pokolenie}. Klucze: `w` i `<agent>:<rola>`.
     Pozycje członków są wspólne z pamięcią procesu (tylko do odczytu), `pliki` odłożone (patrz `_gotowa_strona`)."""
     watek = db.watek(wid) or {}
-    wpisy = db.wpisy(wid, limit=10_000)
+    # Jeden dodatkowy wpis pozwala odróżnić pełny plik od obciętego, także w wątku bez odpowiedzi.
+    wpisy = db.wpisy(wid, limit=max(10_000, limit_eksportu + 1))
     # wąski odczyt (rozmowy.przebiegi_osi): payload tylko w dopiskach, bo _czlonek czyta z niego samo `prosba` dopisku
     przebiegi = (getattr(db, "przebiegi_osi", None) or db.przebiegi_watku)(wid)
     aktywne = {"kolejka", "wysylanie", "przyjety", "pracuje", "czeka_na_ture", "czeka_na_zgode", "zatrzymywanie",
@@ -833,6 +834,8 @@ def zrodla(db, czytnik, wid: str, *, budzenia=None, etykieta: Callable | None = 
         if os_.get("blad"):
             bledy.append({"agent": (r or {}).get("klucz") or "omp", "blad": str(os_["blad"])})
         else:
+            if os_.get("luka"):
+                bledy.append({"agent": r["klucz"], "blad": "niepełna sesja"})
             # przebiegi tur bez wiadomości z panelu (przebiegi.tura_tla): `lancuch_id` = `tura:<id>`, źródło `system`
             tury = [(float(p.get("przyjety_at") or p["utworzony_at"]), None if p["aktywny"] else p.get("zakonczony_at"),
                      p["id"]) for p in przebiegi if str(p.get("lancuch_id") or "").startswith("tura:")
@@ -864,10 +867,10 @@ def zrodla(db, czytnik, wid: str, *, budzenia=None, etykieta: Callable | None = 
             continue
         try:
             linia = czytnik.linia(c["agent"], sesje)
-        except ValueError:            # agent spoza listy (usunięty agent testowy): jego wierszy nie czytamy
-            continue
-        except (RuntimeError, sqlite3.Error) as exc:   # schemat Hermesa zmieniony, baza nieczytelna: reszta osi zostaje
-            bledy.append({"agent": c["agent"], "blad": type(exc).__name__})
+        except (ValueError, RuntimeError, sqlite3.Error, OSError) as exc:
+            # Na żywej osi agent spoza listy pozostaje ukryty, ale w pliku trzeba zaznaczyć brak historii.
+            if limit_eksportu or not isinstance(exc, ValueError):
+                bledy.append({"agent": c["agent"], "blad": type(exc).__name__})
             continue
         klucz = f"{c['agent']}:{c['rola']}"
         pozycje, inf = _wydanie(c["agent"], c["rola"], linia, przebiegi, wpisy_id,
@@ -881,10 +884,9 @@ def zrodla(db, czytnik, wid: str, *, budzenia=None, etykieta: Callable | None = 
     if sesje_l:
         try:
             linia_l = czytnik.linia("jarvo-lekki", sesje_l)
-        except ValueError:
-            linia_l = None
-        except (RuntimeError, sqlite3.Error) as exc:
-            bledy.append({"agent": "jarvo-lekki", "blad": type(exc).__name__})
+        except (ValueError, RuntimeError, sqlite3.Error, OSError) as exc:
+            if limit_eksportu or not isinstance(exc, ValueError):
+                bledy.append({"agent": "jarvo-lekki", "blad": type(exc).__name__})
             linia_l = None
         if linia_l is not None:
             zbior_l = set(sesje_l)
@@ -1004,11 +1006,17 @@ def ponowienia_strony(db, wid: str, strona: dict, widok: Callable[[Mapping], dic
     return strona
 
 
-def pozycje_eksportu(db, czytnik, wid: str, *, limit: int, **kw) -> list[dict]:
-    """Ostatnie `limit` pozycji osi od najstarszej (eksport rozmowy): to samo co kolejne strony `os_watku` od
-    najnowszej wstecz sklejone w jedną listę, ale z jednego odczytu historii zamiast odczytu na stronę."""
+def pozycje_eksportu(db, czytnik, wid: str, *, limit: int, stan: dict | None = None, **kw) -> list[dict]:
+    """Ostatnie `limit` pozycji od najstarszej z jednego odczytu historii. `stan`: ostrzeżenia do nagłówka pliku."""
     plik = kw.pop("plik", None)
-    strona = _scal(zrodla(db, czytnik, wid, **kw)["zrodla"])[-max(1, int(limit)):]
+    limit = max(1, int(limit))
+    dane = zrodla(db, czytnik, wid, limit_eksportu=limit, **kw)
+    strona = _scal(dane["zrodla"])
+    if stan is not None:
+        stan.update(ucieto=len(strona) > limit,
+                    luka=bool(dane["bledy"]) or any(p["rodzaj"] == "luka" for _, p in strona))
+    if len(strona) > limit:
+        del strona[:-limit]
     return _gotowa_strona(strona, plik, kw.get("utajnij"))
 
 

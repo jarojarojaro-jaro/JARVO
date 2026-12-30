@@ -248,6 +248,96 @@ def test_omp_panel_rozmowa(c):
     assert tg["zrodlo"] == "telegram"
 
 
+def test_eksport_omp_cala_aktywna_galaz_i_zip(c):
+    import io
+    import zipfile
+
+    wid = c.wid("s:op")
+    plik = c.home.parent / "op" / "sesje" / f"2026_{SESJA_OP}.jsonl"
+    ramki = [{"type": "session", "version": 3, "id": SESJA_OP}]
+
+    def dodaj(rola, tekst, rodzic):
+        nr = len(ramki)
+        ramki.append({"type": "message", "id": str(nr), "parentId": rodzic, "timestamp": 1_800_000_000 + nr,
+                      "message": {"role": rola, "content": [{"type": "text", "text": tekst}]}})
+        return str(nr)
+
+    c.sil.db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="pierwsze pytanie", at=1_800_000_000)
+    u = dodaj("user", "[Panel · op · #p_a · wiadomość 1/1]\npierwsze pytanie", None)
+    dodaj("assistant", "odrzucona gałąź", u)
+    rodzic = dodaj("assistant", "pierwsza odpowiedź", u)
+    for i in range(105):
+        rodzic = dodaj("assistant", f"wynik {i}", dodaj("user", f"zadanie {i}", rodzic))
+    dodaj("assistant", "ostatnia odpowiedź", dodaj("user", "ostatnie pytanie", rodzic))
+    plik.write_text("".join(json.dumps(r) + "\n" for r in ramki), encoding="utf-8")
+    gpu = c.home.parent / "gpu" / "sesje" / f"2026_{SESJA_GPU}.jsonl"
+    gpu.write_text(json.dumps({"type": "session", "version": 3, "id": SESJA_GPU}) + "\n" +
+                   json.dumps({**ramki[2], "parentId": None}) + "\n", encoding="utf-8")
+
+    skrzynka = c.home.parent / "op" / "skrzynka"
+    skrzynka.mkdir(exist_ok=True)
+    (skrzynka / "obce.jsonl").write_text(json.dumps({
+        "kotwica": 2, "typ": "asystent", "silnik": "inny", "id": "obcy1",
+        "tekst": "uzupełnienie z innego silnika", "czas": 1_800_000_003.5,
+    }) + "\n", encoding="utf-8")
+    okno = M.czytnik_omp.os_sesji(plik)["wpisy"]
+    assert len(okno) == 200 and not any(w.get("tekst") == "pierwsza odpowiedź" for w in okno)
+    r = c.k.get(f"{P}/rozmowy/{wid}/eksport")
+    assert r.status_code == 200
+    z = c.k.get(f"{P}/eksport/rozmowy", params={"rozmowcy": "s:op,s:gpu"})
+    assert z.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(z.content)) as pliki:
+        op = pliki.read("rozmowa-operator.md").decode()
+        kernel = pliki.read("rozmowa-kernel.md").decode()
+    for tekst in (r.text, op):
+        pary = ("pierwsze pytanie", "pierwsza odpowiedź", "uzupełnienie z innego silnika",
+                "ostatnie pytanie", "ostatnia odpowiedź")
+        assert all(tekst.count(s) == 1 for s in pary)
+        assert [tekst.index(s) for s in pary] == sorted(tekst.index(s) for s in pary)
+        assert "odrzucona gałąź" not in tekst and "Niepełny eksport" not in tekst
+    assert "odrzucona gałąź" in kernel and "pierwsza odpowiedź" not in kernel and "uzupełnienie" not in kernel
+
+
+@pytest.mark.parametrize("en", [False, True])
+def test_eksport_limit_i_urwana_galaz(c, monkeypatch, en):
+    monkeypatch.setattr(c.sil, "angielski", lambda: en)
+    monkeypatch.setattr(trasy, "EKSPORT_STRON", 1)
+    monkeypatch.setattr(M.scalanie, "LIMIT_MAKS", 2)
+    wid = c.wid("s:op")
+    url = f"{P}/rozmowy/{wid}/eksport"
+    plik = c.home.parent / "op" / "sesje" / f"2026_{SESJA_OP}.jsonl"
+    ramki = [{"type": "session", "version": 3, "id": SESJA_OP}]
+    for i in range(3):
+        ramki.append({"type": "message", "id": str(i), "parentId": str(i - 1) if i else None,
+                      "timestamp": 1_800_000_000 + i, "message": {"role": "assistant", "content": f"odpowiedź {i}"}})
+    plik.write_text("".join(json.dumps(r) + "\n" for r in ramki), encoding="utf-8")
+    tekst = c.k.get(url).text
+    assert "odpowiedź 0" not in tekst and "odpowiedź 1" in tekst and "odpowiedź 2" in tekst
+    assert ("last 2 entries" if en else "limit pozycji: 2") in tekst
+    monkeypatch.setattr(M.scalanie, "LIMIT_MAKS", 3)
+    caly = c.k.get(url).text
+    assert "odpowiedź 0" in caly and "limit" not in caly
+    with plik.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({**ramki[-1], "id": "nowy", "parentId": "brak"}) + "\n")
+    tekst = c.k.get(url).text
+    assert ("Incomplete export" if en else "Niepełny eksport") in tekst
+    assert "odpowiedź 2" in tekst and "odpowiedź 1" not in tekst
+
+
+@pytest.mark.parametrize("agent", ["jarvo-usuniety", "jarvo-jarodev"])
+def test_eksport_niedostepny_czlonek(c, monkeypatch, agent):
+    wid = c.wid("f:jarvo")
+    c.sil.db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="zachowana wiadomość")
+    c.sil.db.ustaw_sesje(wid, agent, "niedostepna")
+    if agent == "jarvo-jarodev":
+        def blad(profil, sesje):
+            raise sqlite3.OperationalError("prywatna ścieżka")
+        monkeypatch.setattr(c.sil.czytnik, "linia", blad)
+    r = c.k.get(f"{P}/eksport/rozmowy", params={"rozmowcy": "f:jarvo"})
+    assert r.status_code == 200 and "zachowana wiadomość" in r.text
+    assert "Niepełny eksport" in r.text and "prywatna ścieżka" not in r.text
+
+
 def test_omp_szczegoly_kroku(c):
     """Rozwinięty krok sesji omp (GET /rozmowy/{id}/krok): argumenty i wynik z pliku sesji na żądanie (oś ich nie
     niesie), sekrety ukryte, odczyt tylko z panelu, krok z obcego wątku i zły adres = 404."""
