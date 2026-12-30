@@ -169,6 +169,13 @@ def test_wklejka_po_zmianie_tresci_wymaga_osobnego_dopasowania(tekst, tresc):
     assert wk.poczatek_tresci(tekst, tresc) is None
 
 
+@pytest.mark.parametrize("poczatek", ["Dzisiaj zamykamy ostatnie", "Po sprawdzeniu wszystkich wyników zamykamy ostatnie"])
+def test_cytat_konczy_sie_calym_zamienionym_slowem(poczatek):
+    z = wk.Zbior([wk.Zrodlo("Web", 5.0, poczatek + " karty.")])
+    cytat = poczatek + " zadania."
+    assert podzial(cytat + " Poczekaj!", z) == ([("Web", cytat)], "Poczekaj!")
+
+
 def test_miejsca_cytatow_liczone_jak_w_przegladarce():
     tekst = "zażółć 🎂 Tort bezowy z malinami czeka na zdjęcia do sklepu. ok"
     z = wk.Zbior([wk.Zrodlo("Web", 5.0, "Tort bezowy z malinami czeka na zdjęcia do sklepu.")])

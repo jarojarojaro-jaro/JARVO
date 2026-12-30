@@ -60,7 +60,20 @@ _KROKI = re.compile(r"[0-9]+ (?:krok|kroki|kroków|step|steps)(?: · [0-9:]*)?")
 _POZA_BMP = re.compile("[\U00010000-\U0010ffff]")
 
 
-def _znaki(tekst: str, gdzie: list | None = None) -> tuple[str, bytearray, list[int]]:
+class _Miejsca:
+    """Pozycje w oryginale bez krotki na każdą literę: ich masowe tworzenie uruchamia GC także dla innych rozmów.
+    Tylko słowo zastąpione jednym znakiem ma koniec inny niż początek + 1."""
+
+    def __init__(self):
+        self.poczatki: list[int] = []
+        self.konce_slow: dict[int, int] = {}
+
+    def koniec(self, do: int) -> int:
+        od = self.poczatki[do - 1]
+        return self.konce_slow.get(od, od + 1)
+
+
+def _znaki(tekst: str, gdzie: _Miejsca | None = None) -> tuple[str, bytearray, list[int]]:
     """Litery i cyfry tekstu bez wielkości, dla każdej to, co stoi przed nią, i początki linii. Do `gdzie` trafia miejsce
     każdej litery w tekście (początek, koniec)."""
     out: list[str] = []
@@ -103,7 +116,11 @@ def _znaki(tekst: str, gdzie: list | None = None) -> tuple[str, bytearray, list[
         przed_litera.append(przed)
         przed_litera.extend(bytes(len(male) - 1))
         if gdzie is not None:
-            gdzie.extend([(od, do)] if jedna else [(k, k + 1) for k in range(od, do)])
+            if jedna:
+                gdzie.poczatki.append(od)
+                gdzie.konce_slow[od] = do
+            else:
+                gdzie.poczatki.extend(range(od, do))
         przed, koniec_zdania = 0, False
     return "".join(out), przed_litera, linie
 
@@ -339,14 +356,14 @@ def moze_miec_cytat(wiadomosc: str) -> bool:
 
 def rozpoznaj_w(wiadomosc: str, zbior: Zbior, nazwy: Sequence[str]) -> list[Cytat]:
     """Cytaty w wiadomości, od początku, bez nakładania. `nazwy` to nazwy agentów, które panel pisze nad dymkami."""
-    gdzie: list[tuple[int, int]] = []
+    gdzie = _Miejsca()
     w, w_przed, _ = _znaki(wiadomosc, gdzie)
     skopiowane_dymki = any(":" in li and "," in li and _naglowek_dymka(li, nazwy) for li in wiadomosc.splitlines())
     trafy = []
     for t in _trafienia(w, zbior.zrodla, skopiowane_dymki):
         _przytnij(t, w_przed)
         # sam adres albo ścieżka pada u obu stron bez wklejania
-        if t.b > t.a and len(wiadomosc[gdzie[t.a][0]:gdzie[t.b - 1][1]].split(None, MIN_SLOW)) >= MIN_SLOW:
+        if t.b > t.a and len(wiadomosc[gdzie.poczatki[t.a]:gdzie.koniec(t.b)].split(None, MIN_SLOW)) >= MIN_SLOW:
             trafy.append(t)
     urwane = [t for t in trafy if not t.caly or t.b < t.a + MIN_CYTAT]
     trafy = sorted((t for t in trafy if t.caly and t.b >= t.a + MIN_CYTAT), key=lambda t: t.a - t.b)
@@ -371,9 +388,9 @@ def rozpoznaj_w(wiadomosc: str, zbior: Zbior, nazwy: Sequence[str]) -> list[Cyta
                 t.b = max(p.a, t.a)
         if t.b >= t.a + MIN_CYTAT and not any(t.a < p.b and p.a < t.b for p in wziete):
             wziete.append(t)
-    cytaty = [Cytat(gdzie[t.a][0], gdzie[t.b - 1][1], t.zrodlo.kto, t.zrodlo.kiedy)
+    cytaty = [Cytat(gdzie.poczatki[t.a], gdzie.koniec(t.b), t.zrodlo.kto, t.zrodlo.kiedy)
               for t in _dalsze_ciagi(w_przed, wziete, urwane)]
-    dawne = [Cytat(gdzie[t.a][0], gdzie[t.b - 1][1], None, t.zrodlo.kiedy) for t in wlasne]
+    dawne = [Cytat(gdzie.poczatki[t.a], gdzie.koniec(t.b), None, t.zrodlo.kiedy) for t in wlasne]
     _Linie(wiadomosc, w, w_przed, gdzie, zbior, nazwy, skopiowane_dymki).dolacz(cytaty, dawne)
     return _scal(wiadomosc, cytaty)
 
@@ -390,11 +407,10 @@ class _Linie:
     """Krótkie linie przy cytacie: nagłówki, punkty i wiersze tabel agenta, a przy skopiowanych dymkach także ich
     nagłówki i wcześniejsze słowa właściciela."""
 
-    def __init__(self, tekst: str, w: str, w_przed: bytearray, gdzie: list[tuple[int, int]], zbior: Zbior,
+    def __init__(self, tekst: str, w: str, w_przed: bytearray, gdzie: _Miejsca, zbior: Zbior,
                  nazwy: Sequence[str], skopiowane_dymki: bool):
         self.tekst, self.w, self.w_przed, self.gdzie, self.zbior = tekst, w, w_przed, gdzie, zbior
         self.skopiowane_dymki = skopiowane_dymki
-        self.poczatki = [g[0] for g in gdzie]
         self.linie: list[tuple[int, int]] = []           # niepuste linie bez znaku końca
         od = 0
         for li in tekst.split("\n"):
@@ -406,7 +422,8 @@ class _Linie:
 
     def _litery(self, od: int, do: int) -> tuple[int, int]:
         """Numery liter leżących w znakach `[od, do)`."""
-        return bisect.bisect_left(self.poczatki, od), bisect.bisect_left(self.poczatki, do)
+        poczatki = self.gdzie.poczatki
+        return bisect.bisect_left(poczatki, od), bisect.bisect_left(poczatki, do)
 
     def _przy_liniach(self, cytaty: Iterable[Cytat]) -> list[list[Cytat]]:
         """Dla każdej linii cytaty, które na nią zachodzą."""
@@ -480,7 +497,7 @@ class _Linie:
         if z.kto is not None and sasiad is None and any(
                 o.kto is None and o.kiedy < z.kiedy and m >= ile for m, o in calosci[i]):
             return None
-        poczatek, koniec = self.linie[i][0], self.gdzie[od + ile - 1][1]
+        poczatek, koniec = self.linie[i][0], self.gdzie.koniec(od + ile)
         # sam adres pada u obu stron bez wklejania
         if sasiad is None and len(self.tekst[poczatek:koniec].split(None, MIN_SLOW_LINII)) < MIN_SLOW_LINII:
             return None
