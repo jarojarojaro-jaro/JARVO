@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Przy rozpoznawaniu cytatów w długim tekście panel potrzebuje mniej pamięci na położenie znaków.
+- Odczyt historii po numerze sesji i podsumowanie ostatnich prac agenta nie przenoszą treści rozmowy próbnej do zwykłego zadania.
 - Oś floty pokazuje telefon i przewidywany koniec pracy także przy dopisku z innej sesji, a wykrycie maszyny zdalnej nie usuwa wcześniejszych zasobów zadania.
 - Oś uwzględnia obciążenie spoza floty, nie liczy wspólnego pomiaru jako kolejnej pracy i przywraca kolejność po zamknięciu szczegółów.
 - Przydział pracy uwzględnia zajętość usług i trwającą rozmowę także bez panelu, a przerwa w pytaniu o zdalny komputer nie oznacza jego awarii.

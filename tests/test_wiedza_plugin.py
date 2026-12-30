@@ -1391,6 +1391,82 @@ def test_zwykla_rozmowa_czyta_ale_nic_nie_zapisuje(srodowisko, monkeypatch):
     db.zamknij()
 
 
+@pytest.mark.parametrize("tryb", ["read", "scroll", "discover"])
+def test_wynik_calej_sesji_proby_nie_przechodzi_do_innej_rozmowy(srodowisko, tryb):
+    root, _, _, _ = srodowisko
+    db, _ = _rozmowy_z_czatem(root / "jarvo/state", "tylko-czat", "jarvo-web")
+    sid = "jarvo_wp_001a1ea6a581b8ccb70c1_jarvo"
+    wt = db.utworz_watek(probna=True)
+    db.ustaw_sesje(wt["id"], "jarvo-web", "po-skroceniu-proby")
+    db.zamknij()
+    for cel in (sid, "tylko-czat", "po-skroceniu-proby"):
+        args = {"session_id": f" {cel} "}
+        if tryb == "scroll":
+            args["around_message_id"] = 6
+        if tryb == "discover":
+            args["query"] = "courier"
+        odmowa = pl.straznik("session_search", args, session_id="praca")
+        assert odmowa["action"] == "block" and "Session" in odmowa["message"] and "sesji" in odmowa["message"]
+        wynik = json.dumps({"success": True, "mode": tryb, "session_id": cel, "session_meta": {"title": "tajny tytuł"},
+                            "results" if tryb == "discover" else "messages": [{"id": 6, "content": "kurier próby"}]})
+        po = pl.przypomnienie_bledu("session_search", wynik, session_id="praca")
+        assert json.loads(po)["success"] is False and "kurier" not in po and "tajny" not in po
+    assert pl.straznik("session_search", {"session_id": "dostawa"}, session_id="praca") is None
+    zwykla = json.dumps({"success": True, "mode": tryb, "session_id": "dostawa", "messages": [{"content": "jawne"}]})
+    assert pl.przypomnienie_bledu("session_search", zwykla, session_id="praca") is None
+
+
+def test_szukanie_zwraca_tylko_widoczne_sesje_i_ich_liczbe(srodowisko):
+    sid = "jarvo_wp_001a1ea6a581b8ccb70c1_jarvo"
+    jawna = {"session_id": "jawna", "snippet": "Kurier do 16"}
+    for mode in ("browse", "discover"):
+        wynik = json.dumps({"mode": mode, "count": 3, "sessions_searched": 3, "message": "Showing 3 most recent sessions",
+                            "results": [jawna, {"session_id": sid}, {"session_id": "dziecko", "parent_session_id": sid}],
+                            "hidden_same_lineage": {"count": 1, "sessions": [{"session_id": sid}]}})
+        nowy = json.loads(pl.przypomnienie_bledu("session_search", wynik, session_id="praca"))
+        assert nowy["results"] == [jawna] and nowy["count"] == 1
+        assert not {"sessions_searched", "message", "hidden_same_lineage"} & nowy.keys()
+
+
+def test_awaria_mapy_sesji_nie_oddaje_surowej_historii(srodowisko):
+    root, _, _, _ = srodowisko
+    (root / "jarvo/state/rozmowy.db").write_bytes(b"nie jest baza")
+    assert pl.straznik("session_search", {"session_id": "x"}, session_id="praca")["action"] == "block"
+    surowy = json.dumps({"session_id": "x", "messages": [{"content": "nie do cytowania"}]})
+    po = pl.przypomnienie_bledu("session_search", surowy, session_id="praca")
+    assert json.loads(po)["success"] is False and "nie do cytowania" not in po
+
+
+@pytest.mark.skipif(not os.environ.get("JARVO_TEST_HERMES"), reason="potrzebny kanban Hermesa")
+def test_historia_w_poleceniu_pracownika_nie_cytuje_proby(srodowisko, monkeypatch):
+    root, _, _, _ = srodowisko
+    monkeypatch.syspath_prepend(os.environ["JARVO_TEST_HERMES"])
+    monkeypatch.setenv("HERMES_HOME", str(root))
+    from hermes_cli import kanban_db as kb, kanban_db_context
+    from hermes_cli.kanban_db_connect import connect_closing
+    monkeypatch.setattr(kanban_db_context, "_ctx_role_history", kanban_db_context._ctx_role_history)
+    ctx = types.SimpleNamespace(register_hook=lambda *a, **k: None, register_memory_provider=lambda p: None,
+                                register_auxiliary_task=lambda *a, **k: None)
+    pl.register(ctx)
+    kb.init_db(board="default")
+    with connect_closing(board="default") as c:
+        def zakoncz(tytul, wynik, sesja):
+            k = kb.create_task(c, title=tytul, assignee="jarvo-web", session_id=sesja)
+            assert kb.claim_task(c, k) and kb.complete_task(c, k, summary=wynik)
+            return k
+
+        jawna = zakoncz("Zwykła dostawa", "do 17:00", None)
+        probne = [zakoncz(f"Próba kuriera {i}", "wyłącznie w próbie", f"jarvo_wp_{i:021x}_jarvo") for i in range(6)]
+        nowa = kb.create_task(c, title="Real order", assignee="jarvo-web")
+        for archiwum in (False, True):
+            if archiwum:
+                for k in probne:
+                    kb.archive_task(c, k)
+            tekst = kb.build_worker_context(c, nowa)
+            assert "Real order" in tekst and jawna in tekst and "do 17:00" in tekst
+            assert "kuriera" not in tekst and "wyłącznie w próbie" not in tekst and all(k not in tekst for k in probne)
+
+
 def test_hak_kanbana(srodowisko, monkeypatch):
     root, home, sk, p = srodowisko
     monkeypatch.setenv("HERMES_HOME", str(home))

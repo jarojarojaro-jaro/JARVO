@@ -304,12 +304,12 @@ def przypomnienie_bledu(tool_name: str = "", result: Any = None, status: str = "
     if not isinstance(result, str) or not tool_name:
         return None
     _przywolanie().odnotuj(session_id, _kw.get("turn_id"), tool_name, result)
-    if tool_name == "session_search":          # cudze zwykłe rozmowy nie wracają przez szukanie w historii
+    if tool_name == "session_search":
         try:
             return _bez_zwyklych_rozmow(result, session_id)
-        except Exception as e:
-            logger.debug("jarvo-wiedza: session_search bez zwykłych rozmów: %s", e)
-            return None
+        except (sqlite3.Error, OSError, ImportError, ValueError, TypeError) as e:
+            logger.warning("jarvo-wiedza: nie potwierdzono widoczności sesji: %s", type(e).__name__)
+            return _BRAK_SESJI
     try:
         skarbiec, stan = _sciezki(_hermes_home())
         if _proba(session_id, stan):
@@ -644,26 +644,70 @@ def _sesje_czatu(stan: Optional[Path] = None) -> set:
             "WHERE (w.czat=1 OR w.rodzaj='test' OR substr(w.id,1,3)='wp_') AND p.sesja_id IS NOT NULL")}
 
 
+_SESJA_NIEDOSTEPNA = "Nie można potwierdzić widoczności sesji / Session visibility unavailable"
+_BRAK_SESJI = json.dumps({"success": False, "error": _SESJA_NIEDOSTEPNA}, ensure_ascii=False)
+
+
+def _ukryta_sesja(sid, prywatne: set) -> bool:
+    return bool(sid and (sid in prywatne or str(sid).startswith("jarvo_wp_") or _probny().watek_proby(sid)))
+
+
 def _bez_zwyklych_rozmow(result: str, session_id: str) -> Optional[str]:
-    """Wynik session_search bez trafień z cudzych zwykłych rozmów (listy obiektów z `session_id`); None = bez zmian."""
-    try:
-        dane = json.loads(result)
-    except ValueError:
-        return None
+    """Hermes podaje sesję przy całej odpowiedzi (odczyt i przewijanie) albo w każdym trafieniu."""
+    dane = json.loads(result)
     if not isinstance(dane, dict):
-        return None
-    try:
-        czat = _sesje_czatu() - {session_id}
-    except sqlite3.Error:
-        return json.dumps({"error": "Nie można potwierdzić widoczności sesji / Session visibility unavailable"})
+        return _BRAK_SESJI
+    prywatne = _sesje_czatu()
+    prywatne.discard(session_id)
+
+    def ukryty(wpis):
+        return isinstance(wpis, dict) and (_ukryta_sesja(wpis.get("session_id"), prywatne)
+                                          or _ukryta_sesja(wpis.get("parent_session_id"), prywatne))
+
+    if ukryty(dane):
+        return _BRAK_SESJI
     zmiana = False
-    for k, v in list(dane.items()):
-        if isinstance(v, list):
-            zostaje = [x for x in v if not (isinstance(x, dict) and (x.get("session_id") in czat
-                       or str(x.get("session_id") or "").startswith("jarvo_wp_") or _probny().watek_proby(x.get("session_id"))))]
-            if len(zostaje) != len(v):
-                dane[k], zmiana = zostaje, True
+    ukryte = dane.get("hidden_same_lineage")
+    if isinstance(ukryte, dict) and any(ukryty(x) for x in ukryte.get("sessions", [])):
+        del dane["hidden_same_lineage"]
+        zmiana = True
+    for k in ("results", "sessions", "messages"):
+        v = dane.get(k)
+        if not isinstance(v, list):
+            continue
+        zostaje = [x for x in v if not ukryty(x)]
+        if len(zostaje) != len(v):
+            dane[k], zmiana = zostaje, True
+            dane["message_count" if k == "messages" else "count"] = len(zostaje)
+            dane.pop("message", None)
+            dane.pop("sessions_searched", None)
     return json.dumps(dane, ensure_ascii=False) if zmiana else None
+
+
+def _historia_kart(lines, conn, task, now):
+    """Pięć ostatnich wyników wykonawcy. Nie wstawiaj do polecenia cudzej karty treści pochodzącej z próby."""
+    if not task.assignee:
+        return
+    from hermes_cli import kanban_db as kb, kanban_db_context as kontekst
+    try:
+        prywatne = _sesje_czatu()
+    except (sqlite3.Error, OSError):
+        logger.warning("jarvo-wiedza: bez historii zadań, brak pewnej mapy rozmów")
+        return
+    ostatnie = conn.execute(
+        "SELECT t.id, t.title, t.session_id, r.summary, r.ended_at FROM task_runs r JOIN tasks t ON t.id=r.task_id "
+        "WHERE r.profile=? AND r.task_id!=? AND r.outcome='completed' "
+        "AND (t.session_id IS NULL OR t.session_id NOT GLOB 'jarvo_wp_*') ORDER BY r.ended_at DESC LIMIT 5",
+        (task.assignee, task.id))
+    widoczne = [r for r in ostatnie if not _ukryta_sesja(r["session_id"], prywatne)]
+    if not widoczne:
+        return
+    lines.append(f"## Recent work by @{task.assignee}")
+    for r in widoczne:
+        kiedy = kontekst._ctx_stamp(kb._to_epoch(r["ended_at"]) or 0, now)
+        tekst = kb._first_line(r["summary"], 200) or "(no summary)"
+        lines.append(f"- {r['id']} — {r['title']} ({kiedy}): {tekst}")
+    lines.append("")
 
 
 def _czas_tury(m: dict, *, dokladnie=False) -> str:
@@ -2896,6 +2940,13 @@ def straznik(tool_name: str = "", args: Optional[Dict[str, Any]] = None, task_id
         proba = _probny()
     except (ImportError, OSError):
         return {"action": "block", "message": "Brak ochrony rozmowy / Conversation guard unavailable"}
+    if tool_name == "session_search" and isinstance(args.get("session_id"), str):
+        sid = args["session_id"].strip()
+        try:
+            if sid and _ukryta_sesja(sid, _sesje_czatu() - {session_id}):
+                return {"action": "block", "message": _SESJA_NIEDOSTEPNA}
+        except (sqlite3.Error, OSError):
+            return {"action": "block", "message": _SESJA_NIEDOSTEPNA}
     if tool_name in proba.ZAPISY_PROBY or tool_name in proba.KARTY:
         try:
             watek = _watek_proby(session_id, rodzic=_kw.get("parent_session_id"), karta=task_id)
@@ -2942,6 +2993,15 @@ def straznik(tool_name: str = "", args: Optional[Dict[str, Any]] = None, task_id
 def register(ctx) -> None:
     """Wołane przez plugins/memory (aktywacja `memory.provider`) i przez ogólnego menedżera wtyczek (`plugins.enabled`)."""
     ctx.register_memory_provider(SkarbiecProvider())
+    # Hermes 1.0.8 tworzy polecenie przed uruchomieniem pracownika, bez haka na historię roli.
+    # Podmieniamy wyłącznie tę sekcję w procesie z wtyczką, nie pliki instalacji ani resztę polecenia.
+    try:
+        from hermes_cli import kanban_db_context
+    except ModuleNotFoundError as e:
+        if e.name != "hermes_cli":
+            raise
+    else:
+        kanban_db_context._ctx_role_history = _historia_kart
     try:
         ctx.register_hook("kanban_task_completed", karta_zamknieta)
     except Exception as e:

@@ -170,11 +170,14 @@ __new__
 __setattr__
 __setitem__
 _check_auth
+_ctx_stamp
 _current_frames
+_first_line
 _read_all
 _replace
 _reset_stream_delivery_tracking
 _running_agent_items
+_to_epoch
 abort
 accumulate
 aclose
@@ -241,6 +244,7 @@ bisect_right
 boot_time
 bounding_box
 browser_vault_fill
+build_worker_context
 bus_get_sync
 byref
 byteswap
@@ -264,6 +268,7 @@ ceil
 chdir
 check_all_command_guards
 chord_at
+claim_task
 clear_cookies
 clear_messages
 clock_gettime
@@ -276,6 +281,7 @@ communicate
 compare_digest
 compile
 complete_password_login
+complete_task
 concatenate
 conj
 continue_
