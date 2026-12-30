@@ -304,6 +304,48 @@ def test_edytor_zapisuje_przy_wyjsciu_bez_internetu(panel, filmy, karta):  # noq
     assert s.bledy == []
 
 
+@pytest.mark.parametrize("karta", [("pl", 1280, 800), ("en", 1280, 800)], indirect=True)
+def test_szkic_duzego_projektu_po_zamknieciu_karty(panel, filmy, karta):  # noqa: F811
+    s, film = karta, filmy.maly
+    pl = s.jezyk == "pl"
+    pp = panel.api.ed.project_path(film)
+    projekt = {"version": 1, "format": "orig", "canvas": {"w": 640, "h": 360, "fps": 25},
+               "clips": [{"id": "c1", "kind": "video", "src": str(film), "in": 0, "out": 6, "speed": 1, "volume": 1, "fit": "contain"}],
+               "audio": [], "texts": [], "notes": [{"id": f"n{i}", "t": 1, "text": "opis sceny " * 64} for i in range(100)]}
+    pp.write_text(json.dumps(projekt), encoding="utf-8")
+    adres = f"{panel.adres}/jarvo#/nowa?n=edytor&p={quote(str(film), safe='')}"
+    k = s.context
+    s.goto(adres)
+    s.wait_for_function("document.querySelector('.thq-ed video')?.readyState >= 2", timeout=20000)
+    s.keyboard.press("t")
+    pole = s.get_by_placeholder("Wpisz tekst" if pl else "Type text", exact=True)
+    # Pierwsza wersja w drodze; kolejna zmiana nie może czekać na odpowiedź zamkniętej karty.
+    wstrzymane = []
+    s.route("**/edit/save", lambda route: wstrzymane.append(route))
+    with s.expect_request(lambda r: r.url.endswith("/edit/save")) as zapis:
+        pole.fill("Pierwsza wersja")
+    assert len(zapis.value.post_data_buffer) > 65536
+    k.set_offline(True)
+    pole.fill("Finał 313")
+    assert wstrzymane
+    s.on("dialog", lambda d: d.accept())
+    with s.expect_event("close"):
+        s.close(run_before_unload=True)
+    k.set_offline(False)
+    assert json.loads(pp.read_text(encoding="utf-8")) == projekt
+    nowa = k.new_page()
+    nowa.goto(adres)
+    odzyskaj = nowa.get_by_role("button", name="Odzyskaj szkic" if pl else "Recover draft", exact=True)
+    with nowa.expect_response(lambda r: r.url.endswith("/edit/save")) as odpowiedz:
+        odzyskaj.click(timeout=10000)
+    assert odpowiedz.value.ok and not odpowiedz.value.request.post_data_json["force"]
+    expect(nowa.locator(".thq-ed-item.is-text span")).to_have_text("Finał 313")
+    assert json.loads(pp.read_text(encoding="utf-8"))["texts"][-1]["text"] == "Finał 313"
+    nowa.reload()
+    expect(nowa.locator(".thq-ed-item.is-text span")).to_have_text("Finał 313")
+    expect(odzyskaj).to_have_count(0)
+
+
 @pytest.fixture
 def podglad(panel):  # noqa: F811
     # Port instalacji może należeć do innego panelu z zupełnie innym katalogiem plików.

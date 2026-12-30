@@ -34,25 +34,56 @@ const strefyKolizja = (box, W, H, pf) => strefyUI(W, H, pf)
 // Zapisy projektu idą jeden po drugim, bo podstawą następnego jest mtime poprzedniego. `zalegly()` wysyła zmianę,
 // na którą autozapis (1,2 s) jeszcze czeka: zamknięcie edytora gubiło ją, choć przycisk obiecuje zapis (audyt 24.12).
 // `naDysku` to projekt ostatnio wczytany albo zapisany: tylko inny obiekt jest zmianą (`zmiana`).
-function edZapis(wyslij, projRef, baseRef, dirtyRef) {
-  let ostatni = Promise.resolve(), naDysku = null;
+function edZapis(wyslij, projRef, baseRef, dirtyRef, path) {
+  let ostatni = Promise.resolve(), naDysku = null, wDrodze = null;
+  const klucz = `jarvo.edytor.szkic.v1:${path}`;
+  let moj = null;
+  // Spóźniona odpowiedź nie może skasować nowszego szkicu z drugiej karty.
+  function usun(id = moj) {
+    if (id && Pamiec.wez(klucz)?.id === id) Pamiec.daj(klucz, null);
+    if (id === moj) moj = null;
+  }
+  function szkic(d, proj) {
+    const s = Pamiec.wez(klucz);
+    if (!s?.project) return null;
+    const dysk = JSON.stringify(d.project);
+    if (dysk === JSON.stringify(s.project)) { usun(s.id); return null; }
+    // Po zamknięciu karty serwer mógł przyjąć poprzedni zapis, lecz już nie jego następcę.
+    const zgodny = s.base === baseRef.current || (s.wDrodze && dysk === JSON.stringify(s.wDrodze));
+    return { id: s.id, project: s.project, podstawa: zgodny ? proj : null };
+  }
+  function zabezpiecz() {
+    if (!dirtyRef.current) return;
+    const project = projRef.current;
+    moj = edId("s");
+    Pamiec.daj(klucz, { id: moj, base: baseRef.current, project, wDrodze: wDrodze !== project ? wDrodze : null });
+  }
   const zapisz = (force, tylkoZmiana) => {
     ostatni = ostatni.catch(() => {}).then(async () => {
       if (tylkoZmiana && !dirtyRef.current) return;        // zrobił to zapis, na który ten czekał
       const tresc = projRef.current;
       naDysku = null;                                      // do odpowiedzi nie wiadomo, która wersja leży na dysku
-      const r = await wyslij(tresc, baseRef.current, force);
-      if (r && r.mtime) baseRef.current = r.mtime;
-      naDysku = tresc;
-      dirtyRef.current = projRef.current !== tresc;
+      wDrodze = tresc;
+      try {
+        const r = await wyslij(tresc, baseRef.current, force);
+        if (r && r.mtime) baseRef.current = r.mtime;
+        naDysku = tresc;
+        dirtyRef.current = projRef.current !== tresc;
+        if (!dirtyRef.current) usun();
+      } finally { wDrodze = null; }
     });
     return ostatni;
   };
   return {
     teraz: (force) => zapisz(force),
     zalegly: () => (dirtyRef.current ? zapisz(false, true) : null),
-    wczytany: (proj, mtime) => { naDysku = proj; baseRef.current = mtime; dirtyRef.current = false; },
-    zmiana: (proj) => { dirtyRef.current = proj !== naDysku; return dirtyRef.current; },
+    wczytany: (proj, mtime) => { usun(); naDysku = proj; baseRef.current = mtime; dirtyRef.current = false; },
+    zmiana: (proj) => {
+      dirtyRef.current = proj !== naDysku;
+      if (!dirtyRef.current) usun();
+      return dirtyRef.current;
+    },
+    szkic, zabezpiecz, usun, odzyskiwany: (id) => { moj = id; },
   };
 }
 
@@ -977,6 +1008,7 @@ function VideoEditor({ path, onClose }) {
       const proj = await prepare(d);
       if (!alive) return;
       zapis.wczytany(proj, d.project_mtime || 0);
+      setSzkic(zapis.szkic(d, proj));
       H.reset(proj);
       setInfo(d);
     }).catch((e) => alive && setErr(edBlad(e.message || String(e))));
@@ -1433,7 +1465,17 @@ function VideoEditor({ path, onClose }) {
     api.editStamp(path).then((st) => setConflict({ kto: st.kto, mtime: st.mtime })).catch(() => setConflict({}));
   }
   // zapis „teraz” (np. przed prośbą do agenta) tą samą drogą co autozapis: edytor zna wersję, którą sam zapisał
-  const zapis = useMemo(() => edZapis((tresc, baza, force) => api.editSave(path, tresc, baza, force), projRef, baseRef, dirtyRef), [path]);
+  const zapis = useMemo(() => edZapis((tresc, baza, force) => api.editSave(path, tresc, baza, force), projRef, baseRef, dirtyRef, path), [path]);
+  const [szkic, setSzkic] = useState(null);
+  async function odzyskaj() {
+    try {
+      const projekt = await prepare({ ...info, project: szkic.project });
+      if (!zywyRef.current || projRef.current !== szkic.podstawa) return;
+      zapis.odzyskiwany(szkic.id);
+      setSzkic(null);
+      H.apply(() => projekt);   // zwykła zmiana: można cofnąć, zapis nadal sprawdza wersję na serwerze
+    } catch (e) { bladZapisu(e); }
+  }
   async function saveNow(force) {
     await zapis.teraz(force);
     if (dirtyRef.current) throw new Error(L("Projekt zmienił się w czasie zapisu. Spróbuj ponownie.",
@@ -1445,7 +1487,12 @@ function VideoEditor({ path, onClose }) {
   }
   // schowana karta i odmontowany edytor nie czekają na autozapis; zamykana karta z niezapisaną zmianą najpierw pyta
   useEffect(() => {
-    const wyslij = () => { const z = zapis.zalegly(); if (z) z.catch(() => {}); };
+    const wyslij = () => {
+      // Synchronicznie, zanim zniknie karta: duży POST nie ma keepalive, a kolejka może czekać na sieć.
+      zapis.zabezpiecz();
+      const z = zapis.zalegly();
+      if (z) z.catch(() => {});
+    };
     const schowana = () => { if (document.hidden) wyslij(); };
     const zamykana = (e) => { if (dirtyRef.current) { wyslij(); e.preventDefault(); } };
     document.addEventListener("visibilitychange", schowana);
@@ -2924,6 +2971,12 @@ function VideoEditor({ path, onClose }) {
         : L("Projekt zmienił się poza edytorem.", "The project changed outside the editor.")}</span>
       <button type="button" class="thq-ed-btn is-main" onClick=${() => reloadProject(conflict.kto).catch(bladZapisu)}>${L("Wczytaj jego wersję", "Load theirs")}</button>
       <button type="button" class="thq-ed-btn" onClick=${keepMine}>${L("Zostaw moją", "Keep mine")}</button></div>`
+    : szkic ? html`<div class="thq-ed-banner" role="alert">
+      ${szkic.podstawa === p ? html`<span>${L("W tej przeglądarce został niezapisany szkic.", "This browser has an unsaved draft.")}</span>
+        <button type="button" class="thq-ed-btn is-main" onClick=${odzyskaj}>${L("Odzyskaj szkic", "Recover draft")}</button>`
+        : html`<span>${L("Projekt się zmienił. Szkic możesz pobrać osobno.", "The project has changed. You can download the draft separately.")}</span>
+        <button type="button" class="thq-ed-btn" onClick=${() => pobierzBlob(new Blob([JSON.stringify(szkic.project)], { type: "application/json" }), `${path.split("/").pop()}.edycja.json`)}>${L("Pobierz szkic", "Download draft")}</button>`}
+      <button type="button" class="thq-ed-btn" onClick=${() => { zapis.usun(szkic.id); setSzkic(null); }}>${L("Usuń szkic", "Discard draft")}</button></div>`
     : cutHint ? html`<div class="thq-ed-banner" role="status"><span>${L("Przesuń wskaźnik do środka elementu, który chcesz przeciąć.", "Move the playhead inside the item you want to split.")}</span></div>`
     : toast ? html`<div class="thq-ed-banner is-ok" role="status">${ED_ICON.check}<span>${toast}</span></div>` : null;
   // menu „Do programu montażowego” leży w tym samym miejscu: prośba czeka pod nim (bez utraty treści), Agent je zamyka

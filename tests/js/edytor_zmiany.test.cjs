@@ -144,6 +144,7 @@ const edytorZapisu = () => {
   const useEffect = (fn, deps) => { const h = haki[i] = haki[i] || {}; i++; if (inne(h.deps, deps)) { h.deps = deps; efekty.push(() => { if (h.koniec) h.koniec(); h.koniec = fn(); }); } };
   const ctx = vm.createContext({ Promise, Set, Error, w, useState, useMemo, useEffect, useRef: (v) => useMemo(() => ({ current: v }), []), useCallback: (fn) => fn,
     document: nasluch, window: nasluch, L: (pl) => pl, path: "/f.mp4", player: { stop() {} }, onClose: () => { w.zamkniety++; },
+    edId: (typ) => typ + (++nr), Pamiec: { wez: (k) => w[k], daj: (k, v) => { w[k] = v; } },
     setTimeout: (fn, ms) => { w.timery.set(++nr, { fn, ms }); return nr; }, clearTimeout: (id) => w.timery.delete(id),
     api: { editInfo: async () => w.dysk, editStamp: async () => ({ kto: "jarvo-wideo", mtime: 9 }),
       editSave: (_p, tresc, baza, force) => { w.zapisy.push([tresc.v, baza, !!force]); return w.odpowiedz(); } } });
