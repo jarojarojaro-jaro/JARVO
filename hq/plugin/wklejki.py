@@ -201,13 +201,22 @@ def _wspolny_koniec(x: str, i: int, y: str, j: int) -> int:
 
 
 def _trafienia(w: str, zrodla: Sequence[Zrodlo], skopiowane_dymki: bool) -> list[_Traf]:
+    if len(w) < ZIARNO:
+        return []
     ziarna: dict[str, list[int]] = defaultdict(list)
-    for i in range(len(w) - ZIARNO + 1):
-        ziarna[w[i:i + ZIARNO]].append(i)
     out: list[_Traf] = []
 
     def jedno(zr: Zrodlo) -> None:
         t = zr.litery
+        if len(t) < ZIARNO:
+            return
+        if t == w:
+            # Pierwsze okno pokrywa całość. Nadal porównujemy pozostałe źródła, bo liczy się autor i czas.
+            out.append(_Traf(0, len(w), zr, 0))
+            return
+        if not ziarna:
+            for i in range(len(w) - ZIARNO + 1):
+                ziarna[w[i:i + ZIARNO]].append(i)
         if not any(t[z:z + ZIARNO] in ziarna for z in range(0, len(t) - ZIARNO + 1, KROK)):
             return
         # od którego miejsca wiadomości okno jest już pokryte dopasowaniem z tego źródła (rozłączne przedziały po końcach)

@@ -61,6 +61,15 @@ def test_slowa_wlasciciela_zostaja_jego(tekst):
     assert podzial(tekst) == ([], tekst)
 
 
+@pytest.mark.parametrize("tekst", [TORT, "Photos load twice as fast as before"])
+def test_caly_powtorzony_tekst_liczy_sie_pierwszy_autor(tekst):
+    agent = wk.Zrodlo("Operator", 2, tekst)
+    moje = wk.Zrodlo(None, 1, tekst.upper())
+    assert podzial(tekst, wk.Zbior([agent, moje])) == ([], tekst)
+    pozniej = wk.Zrodlo(None, 3, tekst.upper())
+    assert podzial(tekst, wk.Zbior([pozniej, agent])) == ([("Operator", tekst)], "")
+
+
 def test_dopisek_zaczety_slowem_agenta_nie_wchodzi_do_cytatu():
     assert wlasne("Photos load twice as fast as before. Kate knows about it already") == "Kate knows about it already"
 

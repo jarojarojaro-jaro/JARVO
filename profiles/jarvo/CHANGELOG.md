@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Poufna ścieżka albo nazwa raportu nie trafia do pamięci i nie odbiera zadaniu jawnego podsumowania.
+- Przy ponownym wklejeniu długiego tekstu Jarvo szybciej rozpoznaje cytat, a przy długim poleceniu szuka narzędzia do ukrywania danych raz na analizę.
 - Po dodaniu agenta Jarvo czeka na gotowość nowych procesów i odpowiedź panelu, a rozpoczęta w trakcie budowy praca wstrzymuje restart.
 - Podczas wpisywania nazwy firmy na telefonie widać całe wyjaśnienie, że adres jest opcjonalny.
 - Lista rozmówców pokazuje imiona pracujących podagentów także w trakcie odpowiedzi i wyświetla wynik pracy w języku panelu.
