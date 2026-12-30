@@ -237,12 +237,14 @@ def test_nowe_konto_z_prawdziwym_sejfem_hermesa(monkeypatch, tmp_path, caplog):
 
         def sekretny(tid, wyrazenie):
             m = re.search(r"const fills = (\[.*?\]);", wyrazenie)
-            if m:
-                wpisy = json.loads(m.group(1))
-                assert json.dumps(ORIGIN) in wyrazenie                 # origin sprawdzany w samym skrypcie wpisu
-                wpisane.append({w["index"]: w["value"] for w in wpisy if pola[w["index"]]["type"] == "password"})
-                return {"success": True, "result": json.dumps({"filled": len(wpisane[-1])})}
-            return {"success": True, "result": json.dumps({"landed": len(wpisane[-1]), "reverted": 0})}
+            assert m and json.dumps(ORIGIN) in wyrazenie
+            wpisy = json.loads(m.group(1))
+            # Hermes przekazuje pola zarówno do zapisu, jak i do późniejszego sprawdzenia ich wartości.
+            if "landed" in wyrazenie:
+                zgodne = sum(wpisane[-1].get(w["index"]) == w["value"] for w in wpisy)
+                return {"success": True, "result": json.dumps({"landed": zgodne, "reverted": len(wpisy) - zgodne})}
+            wpisane.append({w["index"]: w["value"] for w in wpisy})
+            return {"success": True, "result": json.dumps({"filled": len(wpisane[-1])})}
         strona = getattr(bv, "_CheckedPage")(origin=ORIGIN, session="s1", page=None)
         monkeypatch.setattr(bv, "_focus_bound_origin", lambda tid, origin, kind: strona)
         monkeypatch.setattr(bv, "_current_page_check", lambda tid: strona)
@@ -254,6 +256,7 @@ def test_nowe_konto_z_prawdziwym_sejfem_hermesa(monkeypatch, tmp_path, caplog):
         monkeypatch.setattr(bv, "_fenced_page_op", lambda tid, fn: fn())
         with caplog.at_level("DEBUG"):
             wynik = json.loads(W.obsluz_nowe_konto({"identifier": "agentjarvo@gmail.com"}, task_id="t1"))
+        assert wynik.get("success"), wynik.get("error_type")
         meta = sejf.get_meta(wynik["handle"])
         haslo = sejf.resolve_secret(wynik["handle"])["password"]
         assert wynik["success"] and wynik["wypelnione_pola"] == 2 and wpisane == [{1: haslo, 2: haslo}]
@@ -263,7 +266,8 @@ def test_nowe_konto_z_prawdziwym_sejfem_hermesa(monkeypatch, tmp_path, caplog):
         assert haslo.encode() not in (tmp_path / "vault" / "vault.json.enc").read_bytes()
         assert haslo not in redact.redact_registered_vault_values(f"echo {haslo}")
         logowanie = json.loads(bv.browser_vault_fill(wynik["handle"], task_id="t1"))
-        assert logowanie["success"] and logowanie["filled_fields"] == 1 and wpisane[-1] == {1: haslo}
+        assert logowanie["success"] and logowanie["identifier_filled"] and logowanie["filled_fields"] == 2
+        assert wpisane[-1] == {0: meta.identifier, 1: haslo}
     finally:
         for nazwa in set(sys.modules) - przed:
             sys.modules.pop(nazwa, None)
