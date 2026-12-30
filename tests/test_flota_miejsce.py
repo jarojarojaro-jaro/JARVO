@@ -145,6 +145,77 @@ def test_zepsuty_obraz_i_konfiguracja_nie_wywracaja_pytania():
     assert _r({**obraz, "at": T}, M.Prosba(), konf=konf).wynik == "czekaj"
 
 
+@pytest.mark.linux_only
+def test_bez_panelu_rozmowa_hermesa_ma_pierwszenstwo_a_omp_ma_nazwe(tmp_path, monkeypatch):
+    from test_flota_zuzycie import System
+
+    s = System(tmp_path, monkeypatch)
+    stan = tmp_path / "state"
+    stan.mkdir()
+    sesje = {"op": {"nazwa": "Operator", "panel": {"zaplecze": "omp", "sesje": str(tmp_path / "sesje")}}}
+    (tmp_path / "konfig").mkdir()
+    M.zapisz(tmp_path / "konfig" / "sesje.json", sesje)
+    M.zapisz(stan / M.PLIK_OBRAZU, {**_serwer(zajete=4), "at": T - M.SWIEZY_S})
+    omp, hermes = (s.uzytkownik / x for x in ("jarvo-sesja@op.service", "jarvo.service"))
+    env = {"PI_SESSION_FILE": str(tmp_path / "sesje" / "a.jsonl")}
+    assert M.pytajacy(env, sesje, {}) == ("s:op", "Operator")
+    assert M.pytajacy({"PI_SESSION_FILE": str(tmp_path / "sesje" / "a" / "Testy.jsonl")}, sesje, {}) == ("s:op/Testy", "Testy")
+
+    def liczniki(czas):
+        s.grupa(omp, czas, (10,))
+        s.grupa(hermes, czas, (20,))
+        s.proces(10, 1, czas, env=env)
+        s.proces(20, 1, czas, env={"HERMES_SESSION_ID": "a"})
+        s.grupa(s.uzytkownik, 2 * czas)
+        s.grupa(s.cg, 2 * czas)
+
+    def krok(sekundy):
+        s.czas += sekundy
+        s.zegar(zajete=2, wolne=2)
+        liczniki(1)
+
+    liczniki(0)
+    z = M._obok("flota_zuzycie")
+    pomiar = z.Pomiar.nowy(cgroup=s.cg, proc=s.proc)
+    monkeypatch.setattr(z.Pomiar, "nowy", lambda: pomiar)
+    monkeypatch.setattr(M.time, "sleep", krok)
+    obraz = M.swiezy_obraz(stan, KONF, T)
+    tlo = _r(obraz, M.Prosba(kto="s:op", rdzenie=0.5))
+    assert tlo.wynik == "czekaj" and tlo.zajete["rdzenie"] == 1
+    assert _r(obraz, M.Prosba(kto="sesja:a", rdzenie=2)).wynik == "wolne"
+    assert _r(obraz, M.Prosba(wlasciciel=True, rdzenie=2.5)).wynik == "czekaj"
+    odp = _r(obraz, M.Prosba(kto="sesja:a", rdzenie=3))
+    assert odp.zajete["kto"] == "Operator"
+
+
+def test_awaryjny_pomiar_szanuje_swieza_liste_z_dopiskami_i_nie_awansuje_tla(tmp_path, monkeypatch):
+    z = M._obok("flota_zuzycie")
+    panel = {"at": T, "maszyny": [], "prace": [
+        {"id": "sesja:x", "klucze": ["sesja:y"], "nazwa": "Jarvo", "rodzaj": "rozmowa", "wlasciciel": False},
+        {"id": "karta:t_1", "rodzaj": "karta", "wlasciciel": True}]}
+    M.zapisz(tmp_path / M.PLIK_OBRAZU, panel)
+    prace = {k: z.Zuzycie(cpu=0.5, procesy=[{"pid": i, "cpu": 0.5}]) for i, k in enumerate(
+        ("sesja:x", "sesja:y", "s:op/A", "profil:jarvo", "karta:t_2", "karta:t_1"), 10)}
+    prace["sesja:koniec"] = z.Zuzycie(cpu=0.1)
+    probki = iter([None, z.Obraz(rdzenie=4, zajete=3.1, prace=prace)])
+    monkeypatch.setattr(z.Pomiar, "nowy", lambda: types.SimpleNamespace(zmierz=lambda reguly: next(probki)))
+    monkeypatch.setattr(M.time, "sleep", lambda s: None)
+    obraz = M.swiezy_obraz(tmp_path, KONF, T)
+    odp = _r(obraz, M.Prosba(kto="sesja:y", rdzenie=1))
+    assert odp.wynik == "czekaj"
+    assert _r(obraz, M.Prosba(kto="karta:t_1", rdzenie=2.5)).wynik == "wolne"
+    assert _r(obraz, M.Prosba(rdzenie=2)).zajete["rdzenie"] == 1.0
+
+
+def test_usluga_nie_oddaje_procesora_wlascicielowi_ale_podagent_tak():
+    usluga = {"id": "j:kopia.service", "nazwa": "Kopia", "rodzaj": "usluga", "cpu": 2.8}
+    p = M.Prosba(wlasciciel=True, rdzenie=2)
+    odp = _r(_serwer(zajete=3, prace=[usluga]), p)
+    assert odp.wynik == "czekaj" and odp.zajete["kto"] == "Kopia"
+    podagent = {"id": "s:op/Build", "rodzaj": "podagent", "cpu": 2.0}
+    assert _r(_serwer(zajete=3, prace=[{**usluga, "cpu": 0.8}, podagent]), p).wynik == "wolne"
+
+
 def test_serwer_bez_okna_pomiaru_nie_udaje_pustego(tmp_path, monkeypatch):
     z = M._obok("flota_zuzycie")
     monkeypatch.setattr(z.Pomiar, "nowy", lambda: types.SimpleNamespace(zmierz=lambda reguly: None))
@@ -327,7 +398,38 @@ def test_milczaca_i_usunieta_maszyna_nie_zatrzymuje_pozostalych(tmp_path):
     assert set(mierz({"b": pelna}, M.Konfiguracja.z({"maszyny": [{"id": "b"}], "pomiar": list(konf.pomiar)}))) == {"b"}
 
 
-@pytest.mark.parametrize("odczyt", [{}, {"cpu": -1}, {"cpu": 0, "at": T - M.SWIEZE_ZDALNE_S}, {"cpu": 0, "at": T + 10}])
+def test_przerwa_bez_pytan_nie_wlicza_sie_do_milczenia(tmp_path, monkeypatch):
+    konf = M.Konfiguracja.z({"maszyny": [{"id": "a", "rdzenie": 4, "ciezka": True}], "pomiar": ["pomiar"]})
+    odpowiedz = json.dumps({"a": {"stan": "running", "cpu": 10, "rdzenie": None, "at": None}})
+    wyniki = iter([odpowiedz, "", "{}", "{}", odpowiedz, "{}"])
+    monkeypatch.setattr(M, "_wyjscie", lambda argv, limit: next(wyniki))
+    obraz = _serwer(zajete=4)
+
+    def mierz(t):
+        assert M.odswiez_zdalne(tmp_path, konf, 0, zegar=lambda: t)
+        M.doloz_zdalne(tmp_path, konf, obraz, t)
+        return obraz["maszyny"][1]
+
+    a = mierz(T)
+    assert (a["stan"], a["zajete"], a["pomiar_at"]) == ("wolna", 0.4, T)
+    assert _r(obraz, M.Prosba(), konf=konf).wynik == "idz"
+    start = T + 900
+    assert mierz(start)["stan"] == "nieznana"
+    assert a["pomiar_at"] is None and a["zajete"] is None
+    assert _r(obraz, M.Prosba(), konf=konf, t=start).wynik == "czekaj"
+    assert mierz(start + M.MILCZY_S - 1)["stan"] == "nieznana"
+    koniec = start + M.MILCZY_S
+    assert mierz(koniec)["stan"] == "niedostepna"
+    assert mierz(koniec + 1)["stan"] == "wolna"
+    assert mierz(koniec + 2)["pomiar_at"] == koniec + 1
+    M.doloz_zdalne(tmp_path, konf, obraz, koniec + 1 + M.SWIEZE_ZDALNE_S)
+    assert a["stan"] == "nieznana"
+
+
+@pytest.mark.parametrize("odczyt", [{}, {"cpu": -1}, {"cpu": 0, "at": T - M.SWIEZE_ZDALNE_S}, {"cpu": 0, "at": T + 10},
+                                    {"cpu": 0, "at": False}, {"cpu": 0, "rdzenie": "4"}, {"cpu": 0, "rdzenie": 0},
+                                    {"cpu": 0, "at": None, "widziana": T - M.SWIEZE_ZDALNE_S},
+                                    {"cpu": 0, "at": None, "widziana": None}, {"cpu": None, "rdzenie": None}])
 def test_widoczna_maszyna_bez_wiarygodnego_cpu_nie_dostaje_pracy(tmp_path, odczyt):
     konf = M.Konfiguracja.z({"maszyny": [{"id": "a", "rdzenie": 4, "ciezka": True}], "pomiar": ["pomiar"]})
     maszyna = {"stan": "running", "widziana": T, **odczyt}

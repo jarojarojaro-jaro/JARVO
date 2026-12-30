@@ -187,6 +187,11 @@ def _nazwana(p: Mapping) -> bool:
     return p.get("rodzaj") not in ("tlo", "system")
 
 
+def _praca_floty(p: Mapping) -> bool:
+    # Usługę można wskazać jako zajmującą serwer, ale nie obiecać, że odda procesor.
+    return _nazwana(p) and p.get("rodzaj") != "usluga"
+
+
 def _czyja(p: Mapping, kto: str) -> bool:
     return bool(kto) and (p.get("id") == kto or kto in (p.get("klucze") or ()))
 
@@ -236,20 +241,18 @@ def rozstrzygnij(obraz: Mapping, rezerwacje_: list[dict], p: Prosba, konf: Konfi
 
     if pierwszy:
         # praca w tle ustępuje: licznikiem jest to, co zostanie, gdy odda procesor
-        ustapi = sum(cpu(x) for x in prace if _nazwana(x) and not x.get("wlasciciel") and not _czyja(x, p.kto))
+        ustapi = sum(cpu(x) for x in prace if _praca_floty(x) and not x.get("wlasciciel") and not _czyja(x, p.kto))
         zajete = max(0.0, wszystko - ustapi) + zabrane + rezerwa
     else:
-        czeka = any(x.get("wlasciciel") and _nazwana(x) and not _czyja(x, p.kto) for x in prace)
+        czeka = any(x.get("wlasciciel") and _praca_floty(x) and not _czyja(x, p.kto) for x in prace)
         zajete = wszystko + zabrane + rezerwa + (ZAPAS_WLASCICIELA if czeka else 0.0)
     wolne = pojemnosc - zajete
     # Całego limitu nikt nie dostanie, bo trochę bierze zawsze tło (panel, usługi, system). Na komputerze, na którym nikt
     # z floty nie pracuje, wystarcza więc reszta poza tłem, ile by praca nie prosiła. Obok cudzej pracy musi się zmieścić
     # cała prośba. Rezerwacja i tak zapisuje tyle, o ile prosi.
-    inne = [x for x in prace if _nazwana(x) and x.get("rodzaj") != "usluga" and not _czyja(x, p.kto)
-            and (x.get("wlasciciel") is True or not pierwszy)]
-    pusty = not lokalne and not any(cpu(x) >= OBCIAZA for x in inne)
-    potrzeba = _potrzeba(p, pojemnosc, wszystko - sum(cpu(x) for x in prace if _nazwana(x) and x.get("rodzaj") != "usluga"),
-                         pusty)
+    pusty = not lokalne and not any(_praca_floty(x) and not _czyja(x, p.kto) and (not pierwszy or x.get("wlasciciel") is True)
+                                    and cpu(x) >= OBCIAZA for x in prace)
+    potrzeba = _potrzeba(p, pojemnosc, wszystko - sum(cpu(x) for x in prace if _praca_floty(x)), pusty)
     miesci_sie = wiarygodny and wolne >= potrzeba
     if miesci_sie and p.rdzenie <= pojemnosc:
         return Odpowiedz("wolne", wolne=wolne, bez_pomiaru=not serwer)
@@ -404,24 +407,59 @@ def _bez_wlasnej(lista_: list[dict], p: Prosba) -> list[dict]:
     return [r for r in lista_ if r is not swoja]
 
 
+def _nazwa(kto: str, sesje: Mapping) -> str:
+    if kto.startswith("j:"):
+        kto = re.sub(r"\.(service|scope)$", "", kto)
+    if kto.startswith(("s:", "j:jarvo-sesja@")) and "/" not in kto:
+        klucz = kto[2:] if kto.startswith("s:") else kto.removeprefix("j:jarvo-sesja@")
+        for k, s in sesje.items():
+            if str(k).strip().lower() == klucz and isinstance(s, dict) and s.get("nazwa"):
+                return str(s["nazwa"])
+    return re.split(r"[/:]", kto)[-1]
+
+
+def _z_pomiaru(kto: str, z, sesje: Mapping) -> dict:
+    if kto == "system":
+        rodzaj = "system"
+    elif kto == "silnik" or not z.procesy:
+        rodzaj = "tlo"
+    elif kto.startswith("j:"):
+        rodzaj = "usluga"
+    elif kto.startswith("karta:"):
+        rodzaj = "karta"
+    elif kto.startswith("s:") and "/" in kto:
+        rodzaj = "podagent"
+    else:
+        rodzaj = "rozmowa"
+    # Bez osi chronimy żywą rozmowę Hermesa. Sam profil, karta ani całodzienna sesja omp
+    # nie świadczą o tym, że czeka człowiek. Po zakończeniu procesu zostaje tylko średnia CPU.
+    return {"id": kto, "nazwa": _nazwa(kto, sesje), "cpu": round(z.cpu, 2), "rodzaj": rodzaj,
+            "wlasciciel": rodzaj == "rozmowa" and kto.startswith("sesja:")}
+
+
 def swiezy_obraz(stan: Path, konf: Konfiguracja, teraz: float) -> dict:
     """Obraz z panelu, a gdy panel nie działa, własny pomiar jednej sekundy (prace bez opisów)."""
     d = czytaj(Path(stan) / PLIK_OBRAZU)
-    swiezy = 0 <= teraz - liczba(d.get("at")) < SWIEZY_S
+    at = liczba(d.get("at"), None)
+    swiezy = at is not None and 0 <= teraz - at < SWIEZY_S
     byl_pomiar = any(m.get("id") == SERWER for m in lista(d, "maszyny"))
     if swiezy and byl_pomiar:
         return d
     zuzycie = _obok("flota_zuzycie")
     maszyny, prace, pomiar = [], lista(d, "prace") if swiezy else [], zuzycie.Pomiar.nowy()
     if pomiar is not None:
-        reguly = zuzycie.Reguly(zdalne=konf.zdalne())
+        sesje = czytaj(Path(stan).parent / "konfig" / "sesje.json")
+        reguly = zuzycie.Reguly(sesje=sesje_omp(sesje, str(Path.home())), zdalne=konf.zdalne())
         pomiar.zmierz(reguly)
         time.sleep(1)
         if (o := pomiar.zmierz(reguly)) is not None:
             maszyny.append(serwer_json(o, konf.limit))
-            prace = [{"id": k, "nazwa": re.sub(r"^.*[:/]|\.(service|scope)$", "", k), "cpu": round(z.cpu, 2),
-                      "rodzaj": "system" if k == "system" else "tlo" if k == "silnik" or not z.procesy else "usluga" if k.startswith("j:")
-                      else "rozmowa"} for k, z in o.prace.items()]
+            # Świeża lista bez liczników zna zleceniodawcę i dopiski. CPU wyłącznie z nowego pomiaru.
+            for p in prace:
+                klucze = p["klucze"] if isinstance(p.get("klucze"), list) else ()
+                p["cpu"] = round(sum(z.cpu for k in (p.get("id"), *klucze)
+                                     if isinstance(k, str) and (z := o.prace.pop(k, None)) is not None), 2)
+            prace.extend(_z_pomiaru(k, z, sesje) for k, z in o.prace.items())
     if not maszyny and (pomiar is not None or byl_pomiar):
         # Brak liczników na tym systemie to co innego niż awaria dotychczasowego pomiaru.
         maszyny.append({"id": SERWER, "stan": "nieznana"})
@@ -482,9 +520,14 @@ def _odswiez(plik: Path, konf: Konfiguracja, co_s: float, limit: float, zegar: C
     maszyny = {}
     for m in konf.maszyny:
         if isinstance(nowe.get(m.id), dict):
-            maszyny[m.id] = {**nowe[m.id], "widziana": teraz}
-        else:                               # nigdy nie odpowiedziała: wiadomo tylko, od kiedy milczy
-            maszyny[m.id] = byly[m.id] if isinstance(byly.get(m.id), dict) else {"milczy_od": teraz}
+            z = nowe[m.id]
+            z["widziana"] = teraz
+            z.pop("milczy_od", None)
+        else:
+            # Przerwa bez pytań nie jest milczeniem. Nie przesuwaj daty ostatniej odpowiedzi.
+            z = byly[m.id] if isinstance(byly.get(m.id), dict) else {}
+            z.setdefault("milczy_od", teraz)
+        maszyny[m.id] = z
     zapisz(plik, {"at": zegar(), "maszyny": maszyny})
     return True
 
@@ -507,14 +550,15 @@ def doloz_zdalne(stan: Path, konf: Konfiguracja, obraz: dict, teraz: float) -> N
         if not isinstance(z, dict):
             continue
         widziana = liczba(z.get("widziana"), None)
-        at = liczba(z.get("at", widziana), None)
-        if liczba(d.get("at")) - liczba(z.get("widziana"), liczba(z.get("milczy_od"))) >= MILCZY_S:
+        at = widziana if z.get("at") is None else liczba(z["at"], None)
+        milczy_od = liczba(z.get("milczy_od"), None)
+        if milczy_od is not None and liczba(d.get("at")) - milczy_od >= MILCZY_S:
             w["stan"] = "niedostepna"
             continue
         if widziana is None or at is None or not 0 <= teraz - widziana < SWIEZE_ZDALNE_S \
                 or not 0 <= teraz - at < SWIEZE_ZDALNE_S:
             continue
-        rdzenie = liczba(z.get("rdzenie", m.rdzenie))
+        rdzenie = m.rdzenie if z.get("rdzenie") is None else liczba(z["rdzenie"])
         if z.get("stan") in ("suspended", "paused"):
             w["stan"] = "spi"
         elif z.get("stan") == "running":
@@ -555,8 +599,8 @@ def pytajacy(env: Mapping[str, str], sesje: Mapping, obraz: Mapping) -> tuple[st
         kto = f"sesja:{env['HERMES_SESSION_ID']}"
     praca = next((x for x in lista(obraz, "prace") if _czyja(x, kto)), None)
     if praca:
-        return str(praca.get("id") or kto), str(praca.get("nazwa") or "")
-    return kto, re.split(r"[/:]", kto)[-1]
+        return str(praca.get("id") or kto), str(praca.get("nazwa") or _nazwa(kto, sesje))
+    return kto, _nazwa(kto, sesje)
 
 
 def po_angielsku(user_md: Path) -> bool:
