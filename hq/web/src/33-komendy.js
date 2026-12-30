@@ -50,7 +50,8 @@ const Komendy = (() => {
   }
   // POST /komendy; wpis wyniku od razu na osi (strumień przyniesie ten sam wpis, Os.osWpis podmienia po id); `cicho`
   // (stopka: model, wysiłek, tryb szybki) = bez wpisu w rozmowie
-  async function wykonaj({ watek = null, agent = null, tekst, cicho = false }) {
+  async function wykonajTeraz({ watek = null, agent = null, tekst, cicho = false, przygotuj }) {
+    if (przygotuj && !(await przygotuj())) return null;
     const klucz = Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16)));
     const odp = await wyslij({ tekst, klucz, watek, agent, ...(cicho ? { cicho } : {}) });
     if (watek && odp && odp.wpis) {
@@ -58,10 +59,45 @@ const Komendy = (() => {
     }
     return odp;
   }
+  // Jedna kolejka na rozmowę: stopka (także podłączanie serwera), wpisane /model i karta wyniku.
+  // Wysyłka zależy tylko od ostatniego wyboru modelu, nie od późniejszego /effort czy /fast.
+  const zapisy = new Map(), modele = new Map();
+  const zapisStopki = (watek) => zapisy.get(watek);
+  const zmianaModelu = (watek) => modele.get(watek);
+  function wykonaj(dane) {
+    const { watek, tekst, stopka } = dane;
+    const k = parsuj(tekst);
+    // Samo filtrowanie katalogu (/model --provider X, --refresh) nie jest wyborem.
+    const model = k?.nazwa === "model" && /(?:^|\s)[^-\s]/.test(k.args.replace(/(?:^|\s)(?:--provider|-p)\s+\S+/g, ""));
+    if (!watek || (!stopka && !model)) return wykonajTeraz(dane);
+    const poprzedni = zapisy.get(watek);
+    const odp = poprzedni ? poprzedni.then(() => wykonajTeraz(dane)) : wykonajTeraz(dane);
+    const zapis = odp.then((r) => r?.wynik?.ok === true && !r.wynik.trwa, () => false);
+    zapisy.set(watek, zapis);
+    if (model) modele.set(watek, zapis);
+    zapis.then((ok) => {
+      if (zapisy.get(watek) === zapis) zapisy.delete(watek);
+      // Odmowa pozostaje do świadomego ponownego wyboru, także po odmontowaniu stopki.
+      if (ok && modele.get(watek) === zapis) modele.delete(watek);
+    });
+    return odp;
+  }
+  async function poWyborze(watek, wyslij) {
+    let zapis;
+    while ((zapis = modele.get(watek))) {
+      const ok = await zapis;
+      if (!ok && modele.get(watek) === zapis) {
+        Komunikaty.pokaz(L("Nie wysłano wiadomości. Nie udało się zmienić modelu. Wybierz model ponownie.",
+          "Message not sent. The model change failed. Choose a model again."), { rodzaj: "blad" });
+        return null;
+      }
+    }
+    return wyslij();
+  }
   const zWpisu = (x) => !!(x && x.wpis && x.wpis.dane && x.wpis.dane.typ === "komenda");
   // przycisk modelu z wyniku `/model`: Hermes „/model <id> --provider <slug>”, omp „/model <dostawca/id>”
   const komendaModelu = (w) => `/model ${w.model}${w.provider ? ` --provider ${w.provider}` : ""}`;
-  return { parsuj, pisana, katalog, podpowiedzi, wykonaj, zWpisu, komendaModelu };
+  return { parsuj, pisana, katalog, podpowiedzi, wykonaj, zWpisu, komendaModelu, zapisStopki, zmianaModelu, poWyborze };
 })();
 
 // menu komend nad polem kompozytora (listbox jak podpowiedzi @wzmianek; fokus zostaje w polu)

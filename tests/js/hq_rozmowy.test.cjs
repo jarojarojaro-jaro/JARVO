@@ -15,12 +15,101 @@ ReactDOM.createRoot(document.querySelector('#root')).render(React.createElement(
 const css = czytaj("style.css");
 const A = "w_" + "a".repeat(21), B = "w_" + "b".repeat(21);
 const modele = ["alpha", "beta"], poziomy = { alpha: ["off", "low", "high"], beta: ["off", "medium"] };
+// --wybor: zatrzymujemy komendę PRZED zmianą dostawcy. Wiadomość trafia do skrzynki
+// tego dostawcy, który obowiązywał w chwili odebrania POST, nie w chwili odpowiedzi.
+async function zmianaModelu(page, lang, zapisy, skrzynki) {
+  const pole = page.locator(".j-komp-pole:visible"), przycisk = page.locator(".j-wyslij:visible");
+  const wybierz = async (model) => {
+    await page.locator(".j-pig-w button:visible").first().click();
+    await page.locator(`.j-wm-m[title="${model}"]`).click();
+  };
+  const komenda = () => {
+    const blokada = new Promise((ok) => zapisy.push(ok));
+    return Promise.all([blokada, page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/komendy"))]).then(([zwolnij]) => zwolnij);
+  };
+  const wiadomosc = () => page.waitForResponse((r) => r.url().endsWith("/wiadomosci"));
+  const zatrzymaj = async (akcja) => {
+    const otrzymano = komenda();
+    await akcja();
+    return otrzymano;
+  };
+  const wybierzBeta = () => wybierz("beta");
+  const wyslij = () => lang === "pl" ? pole.press("Enter") : przycisk.click();
+  const plik = { name: "test.txt", mimeType: "text/plain", buffer: Buffer.from("abc") };
+  const obraz = { name: "test.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64") };
+  await pole.fill("marker-1");
+  const odblokuj = await zatrzymaj(wybierzBeta);
+  await wyslij();
+  // Stary kod czyścił pole i uruchamiał POST w tym samym zdarzeniu.
+  if (!await pole.inputValue()) await page.waitForFunction(() => performance.getEntriesByType("resource").some((x) => x.name.endsWith("/wiadomosci")));
+  console.log(JSON.stringify({ lang, etap: "przed zapisem", skrzynki, pole: await pole.inputValue() }));
+  assert.deepEqual(skrzynki, { test: [], drugi: [] });
+  assert.equal(await pole.inputValue(), "marker-1");
+  await wyslij();
+  const przyjeto = wiadomosc();
+  odblokuj(200);
+  await przyjeto;
+  assert.equal(await pole.inputValue(), "");
+  assert.deepEqual(skrzynki.drugi.map((x) => x.tekst), ["marker-1"]);
+
+  await pole.fill("marker-2");
+  await page.locator(".j-komp input[type=file]").setInputFiles([plik, obraz]);
+  await page.locator(".j-zal-n").nth(1).waitFor();
+  const pierwszy = await zatrzymaj(() => wybierz("alpha"));
+  await wyslij();
+  await wybierzBeta();
+  const drugi = komenda();
+  pierwszy(200);
+  const odmowa = await drugi;
+  // Odpowiedź na plan omija kompozytor i trafia wprost do akcji wysłania.
+  await page.locator('[data-tak="tak"]').click();
+  assert.deepEqual(skrzynki.test, []);
+  odmowa(lang === "pl" ? "odmowa" : 422);
+  const blad = page.getByText(lang === "pl" ? /Nie wysłano wiadomości/ : /Message not sent/).first();
+  await blad.waitFor();
+  assert.equal(await pole.inputValue(), "marker-2");
+  assert.deepEqual((await page.locator(".j-zal-n").allTextContents()).sort(), ["test.png", "test.txt"]);
+  console.log(JSON.stringify({ lang, etap: "odmowa", komunikat: await blad.innerText(), pole: await pole.inputValue(), pliki: await page.locator(".j-zal-n").allTextContents() }));
+  await wyslij();
+  assert.equal(await pole.inputValue(), "marker-2");
+  await page.locator('.j-pig-w button[title^="alpha:"]').waitFor();
+  const ponow = await zatrzymaj(wybierzBeta);
+  await wyslij();
+  const wynik = wiadomosc();
+  ponow(200);
+  await wynik;
+  assert.deepEqual(skrzynki.test, []);
+  assert.deepEqual(skrzynki.drugi.map((x) => x.tekst), ["marker-1", "marker-2"]);
+  assert.deepEqual(skrzynki.drugi[1].zalaczniki, ["/test.txt"]);
+  assert.equal(skrzynki.drugi[1].obrazy[0].nazwa, "test.png");
+
+  // Komenda spoza stopki też chroni wątek A, ale nie blokuje B.
+  await pole.fill("/model alpha --provider test");
+  const czeka = await zatrzymaj(() => pole.press("Enter"));
+  await pole.fill("marker-3");
+  await wyslij();
+  assert.equal(await pole.inputValue(), "marker-3");
+  await page.locator(`a[href="#/r/${B}"]`).first().click();
+  await page.locator('.j-pig-w button[title^="alpha:"]').waitFor();
+  await pole.fill("marker-B");
+  await Promise.all([wiadomosc(), wyslij()]);
+  assert.deepEqual(skrzynki.test.map((x) => x.tekst), ["marker-B"]);
+  const koniec = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/komendy"));
+  czeka(200);
+  await koniec;
+  assert.deepEqual(skrzynki.drugi.map((x) => x.tekst), ["marker-1", "marker-2"]);
+  console.log(JSON.stringify({ lang, etap: "koniec", test: skrzynki.test.map((x) => x.tekst), drugi: skrzynki.drugi.map((x) => x.tekst) }));
+}
 async function proba(browser, lang, pierwsza, telefon) {
   const pl = lang === "pl", wynik = pl ? "Raport jest gotowy" : "The report is ready";
   const wpis = (i, tekst) => ({ id: `m${i}`, tekst, ts: i, rodzaj: "agent", agent: "jarvo", kroki: [], pliki: [], przebieg_id: `p${i}` });
   const osie = { [A]: Array.from({ length: 1020 }, (_, i) => wpis(i, `${pl ? "Historia" : "History"} ${i}`)), [B]: [wpis(0, "B")] };
   const watki = [A, B].map((id, i) => ({ id, tytul: i ? "B" : "A", koordynator: "jarvo", aktywnosc_at: i ? 1 : 1020 }));
   const wybor = { [A]: "alpha", [B]: "alpha" }, pobrania = [], bledy = [];
+  const wyscig = pierwsza === "wybor", skrzynki = { test: [], drugi: [] };
+  const dostawca = (m) => wyscig && m === "beta" ? "drugi" : "test";
+  const zapisy = [];
+  if (wyscig) osie[A].at(-1).czeka_na_tak = true;
   let sse, oddajHistorie;
   const server = http.createServer(async (req, res) => {
     const { pathname, searchParams } = new URL(req.url, "http://localhost");
@@ -39,21 +128,33 @@ async function proba(browser, lang, pierwsza, telefon) {
       profil_wlasciciela: pl, pierwsza_sesja: "" }, agenci: [{ name: "jarvo", nazwa: "Jarvo" }],
       rozmowcy: telefon ? [{ klucz: "f:jarvo", watek_id: A, nazwa: "Jarvo", zaplecze: "hermes", cel: "jarvo" }] : [] });
     if (co === "rozmowy") return json({ watki });
+    if (co === "upload") return json({ path: "/test.txt", name: "test.txt", size: 3, kind: "text" });
     if (co === "komendy" && req.method === "POST") {
       let body = "";
       for await (const chunk of req) body += chunk;
       const { tekst, watek } = JSON.parse(body);
+      if (wyscig) {
+        const status = await new Promise((ok) => zapisy.shift()(ok));
+        if (status === "odmowa") return json({ wynik: { ok: false, wynik: "Odmowa", wynik_en: "Denied" } });
+        if (status !== 200) { res.statusCode = status; return json({ blad: { komunikat: "Odmowa", komunikat_en: "Denied" } }); }
+      }
       wybor[watek] = tekst.split(" ")[1];
       return json({ wynik: { ok: true } }, 60);
     }
     const w = watki.find((x) => pathname.includes(x.id));
     if (!w) return json({});
     const id = w.id, model = wybor[id];
-    const licznik = { model, dostawca: "test", wysilek: poziomy[model][1], poziomy: poziomy[model], zaplecze: "hermes" };
+    if (co === "wiadomosci" && req.method === "POST") {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      skrzynki[dostawca(model)].push(JSON.parse(body));
+      return json({ przebiegi: [] });
+    }
+    const licznik = { model, dostawca: dostawca(model), wysilek: poziomy[model][1], poziomy: poziomy[model], zaplecze: "hermes" };
     if (co === id) return json({ watek: w }, id === A && osie[A].length > 1020 ? 650 : 0);
     if (co === "licznik") return json({ licznik }, 100);
-    if (co === "opcje") return json({ opcje: { ...licznik, grupy: [{ slug: "test", nazwa: "Test" }],
-      modele: modele.map((m) => ({ model: m, provider: "test", grupa: "test", nazwa: m.toUpperCase(), biezacy: m === model })) } }, 340);
+    if (co === "opcje") return json({ opcje: { ...licznik, grupy: wyscig ? ["test", "drugi"].map((slug) => ({ slug, nazwa: slug, rodzaj: "lokalny" })) : [{ slug: "test", nazwa: "Test" }],
+      modele: modele.map((m) => ({ model: m, provider: dostawca(m), grupa: dostawca(m), nazwa: m.toUpperCase(), biezacy: m === model })) } }, 340);
     if (co === "os") {
       const o = osie[id], od = Number(searchParams.get("po")), doIdx = Number(searchParams.get("przed")) || o.length;
       const a = od || Math.max(0, doIdx - 80), b = Math.min(doIdx, a + 80);
@@ -67,8 +168,14 @@ async function proba(browser, lang, pierwsza, telefon) {
   const page = await browser.newPage({ viewport: { width: telefon ? 390 : 1280, height: 800 }, hasTouch: true, isMobile: telefon });
   page.on("pageerror", (e) => bledy.push(e.message));
   page.setDefaultTimeout(3500);
+  if (wyscig && process.env.SLAD) await page.context().tracing.start({ screenshots: true, snapshots: true });
   try {
     await page.goto(`http://127.0.0.1:${server.address().port}/#/${telefon ? "o/f:jarvo" : `r/${A}`}`);
+    if (wyscig) {
+      await zmianaModelu(page, lang, zapisy, skrzynki);
+      assert.deepEqual(bledy, []);
+      return;
+    }
     const teraz = () => page.evaluate(() => performance.now());
     const otworz = async (co) => {
       const m = co === "model";
@@ -225,11 +332,20 @@ async function proba(browser, lang, pierwsza, telefon) {
   } catch (e) {
     console.error(lang, pierwsza, pobrania, bledy, (await page.locator("body").innerText()).slice(-300));
     throw e;
-  } finally { await page.close(); server.closeAllConnections(); server.close(); }
+  } finally {
+    if (wyscig && process.env.SLAD) await page.context().tracing.stop({ path: `${process.env.SLAD}-${lang}.zip` });
+    await page.close(); server.closeAllConnections(); server.close();
+  }
 }
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/usr/bin/chromium" });
   try {
+    if (process.argv.includes("--wybor")) {
+      for (const lang of ["pl", "en"]) {
+        try { await proba(browser, lang, "wybor", false); } catch (e) { console.error(e); process.exitCode = 1; }
+      }
+      return;
+    }
     for (const lang of ["pl", "en"]) for (const co of ["model", "wysilek"]) for (const telefon of process.argv.includes("--desktop") ? [false] : [false, true]) {
       try { await proba(browser, lang, co, telefon); } catch (e) { console.error(e); process.exitCode = 1; }
     }

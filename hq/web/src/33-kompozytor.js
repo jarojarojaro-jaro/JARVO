@@ -222,7 +222,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
   const [nad, setNad] = useState(false);
   const pole = useRef(null), wybierak = useRef(null), esc = useRef(0), czasUwagi = useRef(0);
   const stan = useRef({});
-  stan.current = { tekst, pliki, obrazy };
+  stan.current = { tekst, pliki, obrazy, wybrany, wgrywa };
   const id = useIdJarvo();
 
   const a = useMemo(() => (staly ? Pisanie.adresat("", null, aliasy, koordynator, nazwy)
@@ -372,12 +372,18 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     if (Komendy.parsuj(tekst)) { wykonajKomende(tekst.trim()); return; }
     // powyżej progu WIELU (wzmianki.py i 12-wzmianki.js) pytamy, zanim praca pójdzie do kilku agentów naraz
     if (a.wielu && !(await akcje.zapytaj({ rodzaj: "wielu", dane: { n: a.agenci.length } }))) return;
-    wyslanoSzkic();
-    akcje.wyslij({ watek, tekst: tekst.trim(), pliki, obrazy, adresaci: a.zrodlo === "wybor" ? a.adresaci : null, koordynator, czat: !watek && czat, proba: !watek && proba });
-    setTekst(""); setPliki([]); setObrazy([]); setWzm(null);
-    stan.current = { tekst: "", pliki: [], obrazy: [] };
-    zapiszSzkic(k, "", []);
-    if (wybrany && watek) ustawWybor(null);       // nowa rozmowa: wybór „Do:” zostaje (DO_PAMIEC)
+    akcje.wyslij({ watek, tekst: tekst.trim(), pliki, obrazy, adresaci: a.zrodlo === "wybor" ? a.adresaci : null, koordynator, czat: !watek && czat, proba: !watek && proba }, () => {
+      // Szkic zostaje do potwierdzenia modelu. Edycja, zmiana adresata, wyjście albo
+      // wcześniejszy Enter w trakcie oczekiwania unieważniają tę próbę.
+      const s = stan.current;
+      if (!pole.current || s.tekst !== tekst || s.pliki !== pliki || s.obrazy !== obrazy || s.wybrany !== wybrany || s.wgrywa) return false;
+      wyslanoSzkic();
+      setTekst(""); setPliki([]); setObrazy([]); setWzm(null);
+      stan.current = { tekst: "", pliki: [], obrazy: [] };
+      zapiszSzkic(k, "", []);
+      if (wybrany && watek) ustawWybor(null);       // nowa rozmowa: wybór „Do:” zostaje (DO_PAMIEC)
+      return true;
+    });
   };
   // ↑ w pustym polu: ostatnia własna wiadomość jako szkic (historia Hermesa jest tylko do dopisywania)
   const przywolaj = () => {

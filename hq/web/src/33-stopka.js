@@ -478,7 +478,6 @@ function nadalDostepny(klucz, m) {
   return false;
 }
 const odnowOpcje = (watek) => OPCJE.set(watek, { o: opcjeZPamieci(watek), t: 0 });
-const zapisyStopki = new Map();
 // serwer modeli na tym komputerze do profili (lokalne.py); po nim opcje wszystkich rozmów pytane na nowo
 const podlaczLokalny = (adres) => zadanie("POST", "/app/lokalne", { adres }).then((r) => {
   for (const w of OPCJE.keys()) odnowOpcje(w);
@@ -545,7 +544,7 @@ function Stopka({ watek }) {
   const odczyt = useRef(0);
   const [menu, setMenu] = useState(null);           // {co: model|wysilek|kontekst|limit, kotwica}
   const { lista, blad: bladListy, wczytaj: przygotuj } = useListaOpcji(watek, () => opcjeWatku(watek),
-    !!(menu && (menu.co === "model" || menu.co === "wysilek")), () => !zapisyStopki.has(watek));
+    !!(menu && (menu.co === "model" || menu.co === "wysilek")), () => !Komendy.zapisStopki(watek));
   const odswiez = () => { odnowOpcje(watek); przygotuj(); };
   const poKoncie = () => { limityInnegoKonta(null); limityWczytaj(true); odswiez(); };
   const numerWyboru = useRef(0);
@@ -554,7 +553,7 @@ function Stopka({ watek }) {
   // Model zmieniony po cichu na innym urządzeniu: lista mówi o nim wcześniej niż zegar licznika
   useEffect(() => {
     const x = OPCJE.get(watek);
-    if (!d || !lista || !x || x.o !== lista || x.sprawdzona || zapisyStopki.has(watek)) return;
+    if (!d || !lista || !x || x.o !== lista || x.sprawdzona || Komendy.zapisStopki(watek)) return;
     x.sprawdzona = true;
     if (lista.model !== d.model || (lista.dostawca != null && lista.dostawca !== d.dostawca)) setNr((n) => n + 1);
   }, [lista]);
@@ -567,10 +566,11 @@ function Stopka({ watek }) {
       if (!document.hidden) {
         const n = ++odczyt.current;
         // Powrót do rozmowy, zanim skończył się zapis w poprzedniej stopce.
-        const zapis = zapisyStopki.get(watek);
-        if (zapis) {
-          await zapis;
-          if (!zywy || n !== odczyt.current) return;
+        if (Komendy.zapisStopki(watek)) {
+          do {
+            await Komendy.zapisStopki(watek);
+            if (!zywy || n !== odczyt.current) return;
+          } while (Komendy.zapisStopki(watek));
           przygotuj();
         }
         ostatnio = Date.now();
@@ -608,7 +608,7 @@ function Stopka({ watek }) {
   if (!jest) return html`<span class="j-rozpych"></span>`;
   // model, wysiłek i tryb szybki cicho (stan widać w stopce, bez wpisu w rozmowie); odmowa jako komunikat. Pigułka
   // pokazuje wybór od razu (licznik po komendzie potwierdza albo cofa), opcje po zmianie modelu trzeba pobrać na nowo
-  const kom = async (t) => {
+  const kom = async (t, przedKomenda) => {
     setMenu(null);
     ++odczyt.current;
     const [, nazwa, arg] = /^\/(\w+)\s*(\S*)/.exec(t) || [];
@@ -622,27 +622,20 @@ function Stopka({ watek }) {
     });
     if (nazwa === "effort" && arg) setD((s) => s && { ...s, wysilek: arg });
     if (nazwa === "fast" && arg) setD((s) => s && { ...s, fast: arg === "on" });
-    const poprzedni = zapisyStopki.get(watek);
-    const zapis = (async () => {
-      if (poprzedni) await poprzedni;
-      try {
-        const odp = await Komendy.wykonaj({ watek, tekst: t, cicho });
-        const w = odp && odp.wynik;
-        if (cicho && w && w.ok === false) {
-          Komunikaty.pokaz(String((isPL() ? w.wynik : w.wynik_en || w.wynik) || "").replace(/[`*]/g, ""), { rodzaj: "blad" });
-          return false;
-        }
-        if (nazwa === "model") odnowOpcje(watek);
-        return true;
-      } catch (e) { akcje._blad(e); return false; }
-    })();
-    zapisyStopki.set(watek, zapis);
-    const udane = await zapis;
-    if (zapisyStopki.get(watek) === zapis) {
-      zapisyStopki.delete(watek);
-      setNr((n) => n + 1);
+    const odp = Komendy.wykonaj({ watek, tekst: t, cicho, stopka: true, przygotuj: przedKomenda });
+    const zapis = Komendy.zapisStopki(watek);
+    try {
+      const w = (await odp)?.wynik;
+      if (cicho && w && w.ok === false) {
+        Komunikaty.pokaz(String((isPL() ? w.wynik : w.wynik_en || w.wynik) || "").replace(/[`*]/g, ""), { rodzaj: "blad" });
+        return false;
+      }
+      if (nazwa === "model") odnowOpcje(watek);
+      return zapis;
+    } catch (e) { akcje._blad(e); return false; }
+    finally {
+      if (Komendy.zapisStopki(watek) === zapis) setNr((n) => n + 1);
     }
-    return udane;
   };
   const otworz = (co, e) => {
     const kotwica = e.currentTarget;
@@ -664,19 +657,17 @@ function Stopka({ watek }) {
   const zamknij = () => setMenu(null);
   // model z serwera na tym komputerze, którego profile jeszcze nie znają (`podlacz`): najpierw podpięcie
   // (POST /app/lokalne, jarvo/local_ai.py), potem zwykłe /model
-  const wybierz = async (m) => {
-    const ten = ++numerWyboru.current;
-    if (m.biezacy) { zamknij(); return; }
+  const wybierz = (m) => {
+    if (m.biezacy && !Komendy.zmianaModelu(watek)) { zamknij(); return; }
     if (!nadalDostepny(watek, m)) return;
-    if (m.podlacz) {
-      zamknij();
-      try {
-        const r = await podlaczLokalny(m.podlacz);
-        if (ten !== numerWyboru.current) return;     // w trakcie podłączania właściciel wybrał co innego albo wyszedł
-        Komunikaty.pokaz(isPL() ? r.uwaga : r.uwaga_en || r.uwaga);
-      } catch (e) { if (ten === numerWyboru.current) akcje._blad(e); return; }
-    }
-    kom(Komendy.komendaModelu(m));
+    const ten = ++numerWyboru.current;
+    kom(Komendy.komendaModelu(m), m.podlacz ? async () => {
+      if (ten !== numerWyboru.current) return false;
+      const r = await podlaczLokalny(m.podlacz);
+      if (ten !== numerWyboru.current) return false;
+      Komunikaty.pokaz(isPL() ? r.uwaga : r.uwaga_en || r.uwaga);
+      return true;
+    } : null);
   };
   const o = menu && menu.co !== "wysilek" && zLicznikiem(lista, d);
   // Przy pierwszym odczycie licznik może wyprzedzić katalog. Nie używaj poziomów poprzedniego modelu.

@@ -295,9 +295,12 @@ const akcje = {
   // Dymek właściciela od razu (wysylane w sklepie), potem POST. Bez wątku (`watek` null): POST /rozmowy z pierwszą
   // wiadomością i przejście do nowego wątku. Ten sam `klucz` przy ponowieniu = ta sama wiadomość na serwerze.
   // Zawsze `tryb_kolejki: "dopisz"`: Enter w trakcie pracy agenta dopisuje wiadomość do trwającej tury (jak terminal).
-  async wyslij({ watek = null, tekst = "", pliki = [], obrazy = [], adresaci = null, koordynator = "jarvo", klucz = null, czat = false, proba = false }) {
+  async wyslij(dane, przyjmij) {
+    const { watek = null, tekst = "", pliki = [], obrazy = [], adresaci = null, koordynator = "jarvo", czat = false, proba = false } = dane;
+    if (watek && Komendy.zmianaModelu(watek)) return Komendy.poWyborze(watek, () => akcje.wyslij(dane, przyjmij));
+    if (przyjmij && !przyjmij()) return null;
     const k = Pisanie.kluczPola(watek, proba);
-    klucz = klucz || Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16)));
+    const klucz = dane.klucz || Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16)));
     const o = { watek, klucz, tekst, pliki, obrazy, adresaci, koordynator, czat, proba, ts: Date.now() / 1000, stan: "wysylanie", blad: null };
     const zmienO = (s, f) => ({ ...s.wysylane, [k]: (s.wysylane[k] || []).flatMap((x) => (x.klucz === klucz ? f(x) : [x])) });
     sklep.ustaw((s) => ({ ...s, wysylane: { ...s.wysylane, [k]: (s.wysylane[k] || []).filter((x) => x.klucz !== klucz).concat([o]) } }));
@@ -335,7 +338,7 @@ const akcje = {
   },
   ponowWysylke(k, klucz) {
     const o = (sklep.stan().wysylane[k] || []).find((x) => x.klucz === klucz);
-    if (o) akcje.wyslij(o);
+    if (o) akcje.wyslij(o, () => sklep.stan().wysylane[k]?.includes(o));
   },
   // „Usuń” na nieudanej wiadomości: dymek znika, treść wraca do kompozytora (gdy jest pusty)
   porzucWysylke(k, klucz) {
@@ -389,17 +392,23 @@ const akcje = {
     }
   },
   async ponow(pid) {
+    const watek = sklep.stan().przebiegi[pid]?.watek_id;
+    if (watek && Komendy.zmianaModelu(watek)) return Komendy.poWyborze(watek, () => akcje.ponow(pid));
     try {
       const r = await api.przebiegi.ponow(pid);
       if (r && r.przebieg) sklep.ustaw((s) => ({ ...s, przebiegi: Os.dodajPrzebiegi(s.przebiegi, [r.przebieg]) }));
     } catch (e) { akcje._blad(e); }
   },
   async wyslijTeraz(pid) {
+    const watek = sklep.stan().przebiegi[pid]?.watek_id;
+    if (watek && Komendy.zmianaModelu(watek)) return Komendy.poWyborze(watek, () => akcje.wyslijTeraz(pid));
     try { const r = await api.przebiegi.wyslijTeraz(pid); akcje._przebieg(r && r.przebieg); } catch (e) { akcje._blad(e); }
   },
   // „Wyślij teraz do trwającej pracy”: wiadomość z kolejki jako dopisek do trwającej tury; gdy się nie da, serwer
   // mówi czemu (komunikat błędu w dymku)
   async doPracy(pid) {
+    const watek = sklep.stan().przebiegi[pid]?.watek_id;
+    if (watek && Komendy.zmianaModelu(watek)) return Komendy.poWyborze(watek, () => akcje.doPracy(pid));
     try { const r = await api.przebiegi.dopisz(pid, "", Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16)))); akcje._przebieg(r && r.przebieg); } catch (e) { akcje._blad(e); }
   },
   async anuluj(pid) {
