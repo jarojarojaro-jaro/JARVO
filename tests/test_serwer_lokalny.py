@@ -409,6 +409,64 @@ def test_duzy_model_na_lichym_laczu_pobiera_sie_do_konca(tmp_path, monkeypatch, 
     assert postepy[0] == (50_000, True) and not any(start for _b, start in postepy[1:])
 
 
+def test_urwany_model_bez_dlugosci_czeka_na_wznowienie_zamiast_zastapic_dobry(tmp_path, monkeypatch):
+    dane = b"pierwsza-druga"
+    cel = tmp_path / "model.gguf"
+    cel.write_bytes(b"poprzedni")
+    czesc = tmp_path / "model.gguf.czesc"
+    zakresy = []
+
+    def pobranie(h):
+        zakresy.append(h.headers.get("Range"))
+        h.send_response(206 if zakresy[-1] else 200)
+        h.end_headers()
+        if len(zakresy) == 1:
+            h.wfile.write(dane[:8])
+        elif len(zakresy) == 3:
+            h.wfile.write(dane[8:])
+
+    monkeypatch.setattr(pobieracz.time, "sleep", lambda _s: None)
+    with serwer(pobranie) as baza:
+        args = (baza + "/model", cel, hashlib.sha256(dane).hexdigest(), len(dane))
+        with pytest.raises(pobieracz.BladPobierania):
+            pobieracz.pobierz(*args, proby=1, pasek=False)
+        assert cel.read_bytes() == b"poprzedni" and czesc.read_bytes() == dane[:8]
+        pobieracz.pobierz(*args, proby=1, pasek=False)
+    assert zakresy == [None, "bytes=8-", "bytes=8-"]
+    assert cel.read_bytes() == dane and not czesc.exists()
+
+
+def test_mlx_bez_oid_i_dlugosci_nie_zapisuje_fragmentu_ani_znacznika(tmp_path):
+    dane = b'{"model":"nowy"}'
+    kat = tmp_path / "mlx"
+    kat.mkdir()
+    plik = kat / "config.json"
+    plik.write_bytes(b'{"model":"poprzedni"}')
+    zakresy = []
+
+    def pobranie(h):
+        zakresy.append(h.headers.get("Range"))
+        h.send_response(206 if zakresy[-1] else 200)
+        if zakresy[-1]:
+            h.send_header("Content-Range", f"bytes 5-{len(dane) - 1}/{len(dane)}")
+        h.end_headers()
+        if not zakresy[-1]:
+            h.wfile.write(dane[:5])
+        elif len(zakresy) == 4:
+            h.wfile.write(dane[5:])
+
+    with serwer(pobranie) as baza:
+        wpis = {"katalog": "mlx", "pliki": [{"cel": plik.name, "url": baza + "/config", "rozmiar": len(dane)}]}
+        with pytest.raises(LI.BladInstalacjiLokalnej) as e:
+            LI.pobierz_model_mlx("mlx", wpis, tmp_path, pasek=False)
+        assert e.value.kod == "blad_pobierania"
+        assert "rozmiar" in e.value.komunikat and "size" in e.value.komunikat_en
+        assert plik.read_bytes() == b'{"model":"poprzedni"}' and not (kat / LI.modele.ZNACZNIK).exists()
+        LI.pobierz_model_mlx("mlx", wpis, tmp_path, pasek=False)
+    assert zakresy == [None, "bytes=5-"] * 2
+    assert plik.read_bytes() == dane and LI._model_mlx_gotowy(kat, wpis)
+
+
 def test_pobieranie_bez_postepu_konczy_sie_bledem(tmp_path, monkeypatch):
     monkeypatch.setattr(pobieracz.time, "sleep", lambda _s: None)
     pytania = []
@@ -451,7 +509,7 @@ def program(sciezka: Path, *, zamyka_s: float = 0.0):
     with socket.socket() as g:
         g.bind(("127.0.0.1", 0))
         port = g.getsockname()[1]
-    argv = [str(sciezka), "-c", SLUCHACZ, str(port), str(zamyka_s)]
+    argv = [str(sciezka), "-c", SLUCHACZ, str(port), str(zamyka_s), "--log-file", str(sciezka.parent / "test.log")]
     p = subprocess.Popen(argv, stdout=subprocess.PIPE, text=True, env={**os.environ, "PYTHONHOME": sys.base_prefix})
     try:
         assert p.stdout.readline().strip() == "gotowy"
@@ -462,8 +520,7 @@ def program(sciezka: Path, *, zamyka_s: float = 0.0):
         p.stdout.close()
 
 
-linux = pytest.mark.skipif(not sys.platform.startswith("linux") or not (shutil.which("lsof") or shutil.which("ss")),
-                           reason="właściciela portu pokazuje lsof albo ss")
+linux = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="procesy i gniazda w /proc")
 
 
 @pytest.fixture
@@ -527,22 +584,57 @@ def test_program_innego_konta_na_porcie_jest_cudzy_choc_systemu_nie_widac(u, mon
 def test_czyj_jest_program_na_porcie(monkeypatch):
     P = odinstalowanie.Proces
     argv = ["/jarvo/llama-server", "-m", "/m odel.gguf", "--port", "8080"]
-    lista = [P(1, 1, "/jarvo/llama-server", "/jarvo/llama-server -m x"), P(2, 1, "/usr/bin/ollama", "/usr/bin/ollama serve"),
+    pelne = subprocess.list2cmdline(argv) if os.name == "nt" else " ".join(argv)
+    lista = [P(1, 1, "/jarvo/llama-server", pelne), P(2, 1, "/usr/bin/ollama", "/usr/bin/ollama serve"),
              P(3, 1, "", ""), P(4, 1, "(llama-server)", "(llama-server)"),
              P(5, 1, "/usr/bin/python3", "/usr/bin/python3 /jarvo/llama-server -m /m odel.gguf --port 8080"),
              P(6, 1, "/moje/llama-server", "/moje/llama-server -m x"),
-             P(7, 1, "/jarvo/llama-server-moj", "/jarvo/llama-server-moj -m x")]
+             P(7, 1, "/jarvo/llama-server-moj", "/jarvo/llama-server-moj -m x"),
+             P(10, 1, argv[0], pelne.replace("m odel", "cudzy")),
+             P(11, 1, "/moje/llama-server", pelne.replace("/jarvo/", "/moje/"))]
     monkeypatch.setattr(odinstalowanie, "procesy", lambda: lista)
     monkeypatch.setattr(odinstalowanie, "zyje", lambda pid: pid == 8)
     konczy = ([], "") if os.name != "nt" else ([], "cos")
     for pid, polecenie, zatrzymywane, wynik in (
-            (1, argv, set(), ([1], "")), (5, argv, set(), ([5], "")), (2, argv, set(), ([], "ollama")),
+            (1, argv, set(), ([1], "")), (5, argv, set(), ([5], "") if os.name != "nt" else ([], "python3")),
+            (2, argv, set(), ([], "ollama")), (2, argv, {2}, ([], "ollama")),
+            (10, argv, set(), ([], "llama-server")), (11, argv, set(), ([], "llama-server")),
             (6, argv, set(), ([], "llama-server")), (7, argv, set(), ([], "llama-server-moj")),
             (3, argv, set(), konczy), (4, argv, set(), konczy if os.name != "nt" else ([], "(llama-server)")),
-            (3, argv, {3}, ([3], "")), (9, argv, set(), ([], "")),
-            (8, argv, set(), ([], "cos")), (8, argv, {8}, ([8], "")), (1, [], set(), ([], "llama-server"))):
+            (3, argv, {3}, ([], "")), (9, argv, set(), ([], "")),
+            (8, argv, set(), ([], "cos")), (8, argv, {8}, ([], "")), (1, [], set(), ([], "llama-server"))):
         monkeypatch.setattr(LI, "_procesy_na_porcie", lambda _p, pid=pid: [(pid, "cos")])
         assert LI._kto_trzyma_port(8080, polecenie, zatrzymywane) == wynik, (pid, zatrzymywane)
+
+
+def test_nieznany_wlasciciel_portu_nie_daje_sukcesu_ani_nie_zaczyna_pobierania(u, monkeypatch):
+    stan = {"argv": [sys.executable, "-u", "mlx_serwer.py"], "wlaczony": True, "port": LI.PORT}
+    LI.zapisz_stan_uslugi(u, stan)
+    monkeypatch.setattr(LI, "_port_wolny", lambda *_a: False)
+    monkeypatch.setattr(LI, "_procesy_na_porcie", lambda _p: [])
+    monkeypatch.setattr(LI, "_cudze_konto_na_porcie", lambda _p: "")
+    monkeypatch.setattr(local_ai, "modele", lambda *_a, **_k: pytest.fail("zapytanie do obcego serwera"))
+    monkeypatch.setattr(pobieracz, "zainstaluj", lambda *_a, **_k: pytest.fail("pobieranie mimo zajętego portu"))
+    for proba in (lambda: LI.uruchom_zainstalowany(u),
+                  lambda: LI.zainstaluj(u, REPO, sprzet=LI.Sprzet("linux", "x64", "linux-x64", 16.0, "brak"))):
+        with pytest.raises(LI.BladInstalacjiLokalnej) as e:
+            proba()
+        assert e.value.kod == "port_zajety"
+        assert "potwierdzić" in e.value.komunikat and "verify" in e.value.komunikat_en
+        assert LI.wczytaj_stan_uslugi(u) == stan
+
+
+def test_obcy_serwer_zajal_port_podczas_startu(u, monkeypatch, bez_systemd):
+    with serwer(lambda h: odpowiedz(h, 200, '{"data":[{"id":"model"}]}')) as baza:
+        port = int(baza.rsplit(":", 1)[1])
+        LI.zapisz_stan_uslugi(u, {"argv": [sys.executable, "-c", "import time; time.sleep(60)"],
+                                  "port": port, "adres": baza + "/v1"})
+        monkeypatch.setattr(LI, "_port_wolny", lambda *_a: True)   # w chwili pierwszego sprawdzenia jeszcze wolny
+        monkeypatch.setattr(LI, "_procesy_na_porcie", lambda _p: [(os.getpid(), "obcy")])
+        with pytest.raises(LI.BladInstalacjiLokalnej) as e:
+            LI.uruchom_zainstalowany(u, limit_s=3)
+        assert e.value.kod == "port_zajety"
+        assert not LI.wczytaj_stan_uslugi(u).get("wlaczony")
 
 
 def test_zajety_port_zatrzymuje_instalacje_przed_pobieraniem(u, monkeypatch):
@@ -552,6 +644,22 @@ def test_zajety_port_zatrzymuje_instalacje_przed_pobieraniem(u, monkeypatch):
     with pytest.raises(LI.BladInstalacjiLokalnej) as e:
         LI.zainstaluj(u, REPO, sprzet=LI.Sprzet("linux", "x64", "linux-x64", 16.0, "brak"), pasek=False)
     assert e.value.kod == "port_zajety" and "ollama" in e.value.komunikat
+
+
+@pytest.mark.parametrize("stary", [{}, {"wlaczony": False, "nazwa": "Stary"}])
+def test_nieudana_proba_nie_wlacza_autostartu(u, monkeypatch, bez_systemd, stary):
+    if stary:
+        LI.zapisz_stan_uslugi(u, stary)
+
+    def proba(_u, _app):
+        LI.zapisz_stan_uslugi(_u, {"wlaczony": True, "nazwa": "Nowy"})
+        raise LI.BladInstalacjiLokalnej("serwer_blad", "Niepoprawna odpowiedź.", "Invalid reply.")
+
+    monkeypatch.setattr(LI, "_port_wolny", lambda *_a: True)
+    monkeypatch.setattr(LI, "_zainstaluj", proba)
+    with pytest.raises(LI.BladInstalacjiLokalnej) as e:
+        LI.zainstaluj(u, REPO)
+    assert e.value.kod == "serwer_blad" and LI.wczytaj_stan_uslugi(u) == stary
 
 
 def test_nieudana_instalacja_oddaje_poprzedni_model(u, monkeypatch):
@@ -577,14 +685,15 @@ def test_nieudana_instalacja_oddaje_poprzedni_model(u, monkeypatch):
 
 
 @linux
-@pytest.mark.parametrize("nowy_zapisany", [False, True])
-def test_przerwana_instalacja_zatrzymuje_nowy_serwer_i_uruchamia_poprzedni(u, monkeypatch, bez_systemd, nowy_zapisany):
+@pytest.mark.parametrize("etap", ["przed_startem", "w_trakcie_zapisu", "po_zapisie", "uszkodzona_proba"])
+def test_przerwana_instalacja_zatrzymuje_nowy_serwer_i_uruchamia_poprzedni(u, monkeypatch, bez_systemd, etap):
     """313/113: Ctrl+C przed zapisem nowej usługi i między jej zapisem a podpięciem do agentów."""
     monkeypatch.setenv("PYTHONHOME", sys.base_prefix)
     nowe = []
 
     with program(u.program / "llama-server") as (_proces, port, argv):
-        stary = {"argv": argv, "binarka": argv[0], "port": port, "wlaczony": True, "nazwa": "Stary"}
+        stary = {"argv": argv, "binarka": argv[0], "port": port, "wlaczony": True, "nazwa": "Stary",
+                 "log_plik": argv[-1]}
         LI.zapisz_stan_uslugi(u, stary)
         nowy = [str(u.program / "nowy" / "llama-server"), *argv[1:]]
         Path(nowy[0]).parent.mkdir()
@@ -592,15 +701,32 @@ def test_przerwana_instalacja_zatrzymuje_nowy_serwer_i_uruchamia_poprzedni(u, mo
 
         def przerwana(_u, _app):
             LI.zatrzymaj_poprzedni_serwer(_u)
-            if nowy_zapisany:
+            if etap != "przed_startem":
                 nowe.append(LI._uruchom_proces_w_tle(_u, nowy, Path(nowy[0]).parent))
                 czekaj_na(lambda: LI._procesy_na_porcie(port))
-                LI.zapisz_stan_uslugi(_u, {**stary, "argv": nowy, "binarka": nowy[0], "nazwa": "Nowy"})
+                stan = {**stary, "argv": nowy, "binarka": nowy[0], "nazwa": "Nowy"}
+                if etap == "w_trakcie_zapisu":
+                    zapisz = LI.zapisz_stan_uslugi
+
+                    def zapis(uklad, dane):
+                        if dane == stan:
+                            raise SystemExit
+                        return zapisz(uklad, dane)
+
+                    monkeypatch.setattr(LI, "zapisz_stan_uslugi", zapis)
+                LI._zapisz_probe(_u, stan, nowe[-1])
+                if etap == "uszkodzona_proba":
+                    raise LI.BladInstalacjiLokalnej("serwer_blad", "Niepoprawna odpowiedź.", "Invalid reply.")
             raise KeyboardInterrupt
 
         monkeypatch.setattr(LI, "_zainstaluj", przerwana)
         try:
-            with pytest.raises(KeyboardInterrupt):
+            blad = {"w_trakcie_zapisu": SystemExit, "uszkodzona_proba": LI.BladInstalacjiLokalnej}.get(etap, KeyboardInterrupt)
+            if etap == "uszkodzona_proba":
+                # SLUCHACZ trzyma port, ale nie obsługuje HTTP. Start procesu zostaje prawdziwy.
+                monkeypatch.setattr(LI, "_czekaj_na_serwer", lambda *_a, **_k: {"Stary": {}})
+                monkeypatch.setattr(LI, "sprawdz_odpowiedz_serwera", lambda *_a, **_k: {})
+            with pytest.raises(blad):
                 LI.zainstaluj(u, REPO)
             assert LI.wczytaj_stan_uslugi(u) == stary
             czekaj_na(lambda: LI._kto_trzyma_port(port, argv, set())[0])

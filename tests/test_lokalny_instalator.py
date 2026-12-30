@@ -6,7 +6,6 @@ import http.server
 import json
 import os
 import pathlib
-import shlex
 import socketserver
 import struct
 import sys
@@ -1089,6 +1088,8 @@ def test_a2_uruchom_zainstalowany_naprawia_serwer_z_compute_error_i_hf_spada_na_
             return 0
 
     etapy_proby = []
+    monkeypatch.setattr(LI, "_port_wolny", lambda *_a: bool(etapy_proby))
+    monkeypatch.setattr(LI, "_kto_trzyma_port", lambda *_a: ([123], ""))
     monkeypatch.setattr(LI.local_ai, "modele", lambda _a, czas=1.5: {"MiniCPM5": {}})
     monkeypatch.setattr(LI, "_uruchom_proces_w_tle", lambda *_a, **_k: _FakeProc())
     monkeypatch.setattr(LI, "_czekaj_na_serwer", lambda *_a, **_k: {"MiniCPM5": {}})
@@ -1291,6 +1292,9 @@ def test_mlx_sprawdz_odpowiedz_reasoning_i_samonaprawa(tmp_path, monkeypatch):
     odpowiedzi = [
         {"choices": [{"message": {"role": "assistant", "content": None, "reasoning": "Hm, ok."}}]},
         {"choices": [{"message": {"role": "assistant", "content": None, "reasoning": None}}]},
+        {"choices": [None]}, {"choices": [{}]}, {"choices": [{"message": []}]},
+        {"choices": [{"message": {"content": 1}}]}, {"choices": [{"message": {"tool_calls": [{}]}}]},
+        {"choices": [{"text": "OK"}]},
     ]
     zadania = []
 
@@ -1318,9 +1322,12 @@ def test_mlx_sprawdz_odpowiedz_reasoning_i_samonaprawa(tmp_path, monkeypatch):
         res = LI.sprawdz_odpowiedz_serwera(adres, "mlx-model", timeout=5.0, max_tokens=16)
         assert res["choices"][0]["message"]["reasoning"] == "Hm, ok."
         assert zadania[0]["max_tokens"] == 16
-        with pytest.raises(LI.BladInstalacjiLokalnej) as exc_pusta:
-            LI.sprawdz_odpowiedz_serwera(adres, "mlx-model", timeout=5.0, max_tokens=16)
-        assert exc_pusta.value.kod == "serwer_blad"
+        while len(odpowiedzi) > 1:
+            with pytest.raises(LI.BladInstalacjiLokalnej) as exc_pusta:
+                LI.sprawdz_odpowiedz_serwera(adres, "mlx-model", timeout=5.0, max_tokens=16)
+            assert exc_pusta.value.kod == "serwer_blad"
+            assert "nieprawidłową" in exc_pusta.value.komunikat and "invalid" in exc_pusta.value.komunikat_en
+        assert LI.sprawdz_odpowiedz_serwera(adres, "mlx-model")["choices"][0]["text"] == "OK"
     finally:
         srv.shutdown()
         srv.server_close()
@@ -1392,8 +1399,8 @@ def test_mlx_pelna_instalacja_pobranie_usluga_i_podpiecie(tmp_path, monkeypatch)
     # prawdziwy lekki proces Pythona udający `python -u -m mlx_lm server --model ... --host ... --port ...`
     fake_py = tmp_path / "mlx_venv" / "bin" / "python"
     fake_py.parent.mkdir(parents=True)
-    skrypt_srv = tmp_path / "fake_mlx_server.py"
-    skrypt_srv.write_text(
+    fake_py.write_text(
+        f"#!{sys.executable}\n"
         "import http.server, json, pathlib, sys\n"
         "args = sys.argv[1:]\n"
         "model = pathlib.Path(args[args.index('--model') + 1]).resolve()\n"
@@ -1418,7 +1425,6 @@ def test_mlx_pelna_instalacja_pobranie_usluga_i_podpiecie(tmp_path, monkeypatch)
         "http.server.ThreadingHTTPServer((host, port), H).serve_forever()\n",
         encoding="utf-8",
     )
-    fake_py.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(skrypt_srv))} \"$@\"\n", encoding="utf-8")
     fake_py.chmod(0o755)
 
     u = _uklad(tmp_path / "jarvo_mlx")

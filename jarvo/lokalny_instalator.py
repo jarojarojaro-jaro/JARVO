@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
+import http.client
 import json
 import math
 import os
@@ -2190,10 +2191,30 @@ def _pobierz_git_blob_hf(url: str, cel: Path, git_oid: str, rozmiar: int, *, naz
                  else _BEZ_PROXY_OPENER)
     try:
         with otwieracz.open(prosba, timeout=60) as odp:
-            dane = odp.read(max(rozmiar + 1024 * 1024, 64 * 1024 * 1024))
-    except (urllib.error.URLError, OSError, TimeoutError) as e:
+            dane = odp.read(rozmiar + 1)
+        # Małe pliki konfiguracyjne nie zawsze mają git-oid ani Content-Length.
+        # Nie publikuj fragmentu ani znacznika instalacji, nawet gdy serwer milcząco kończy odpowiedź.
+        if 0 < len(dane) < rozmiar:
+            dane = bytearray(dane)
+            while len(dane) < rozmiar:
+                prosba.add_header("Range", f"bytes={len(dane)}-")
+                with otwieracz.open(prosba, timeout=60) as odp:
+                    if odp.status == 200:                      # serwer nie obsługuje Range
+                        dane = odp.read(rozmiar + 1)
+                        break
+                    if odp.status != 206 or not odp.headers.get("Content-Range", "").startswith(f"bytes {len(dane)}-"):
+                        break
+                    reszta = odp.read(rozmiar - len(dane) + 1)
+                    if not reszta:
+                        break
+                    dane.extend(reszta)
+    except (OSError, http.client.HTTPException) as e:
         raise BladInstalacjiLokalnej("blad_pobierania", f"{nazwa}: nie udało się pobrać ({e}).",
                                      f"{nazwa}: download failed ({e}).") from None
+    if len(dane) != rozmiar:
+        raise BladInstalacjiLokalnej(
+            "blad_pobierania", f"{nazwa}: nieprawidłowy rozmiar pliku ({len(dane)}/{rozmiar} B).",
+            f"{nazwa}: unexpected file size ({len(dane)}/{rozmiar} B).")
     if git_oid:
         h = hashlib.sha1()
         h.update(f"blob {len(dane)}\0".encode("ascii"))
@@ -2395,9 +2416,9 @@ def _uruchom_proces_w_tle(u: Uklad, argv: list[str], katalog: Path, *,
 
 
 def _czekaj_na_serwer(adres: str, proc: subprocess.Popen | None = None, *, limit_s: float = 90.0,
-                      sprawdz_fn: Callable[[str], dict] | None = None) -> dict[str, dict]:
+                      argv: list[str] | None = None) -> dict[str, dict]:
     """Czeka, aż `GET <adres>/models` zwróci listę modeli; szybki błąd, gdy proces padnie (np. 0xc0e90002)."""
-    sprawdz_fn = sprawdz_fn or (lambda a: local_ai.modele(a, czas=2.0))
+    port = urllib.parse.urlsplit(adres).port or PORT
     koniec = time.monotonic() + limit_s
     while time.monotonic() < koniec:
         if proc is not None:
@@ -2411,8 +2432,10 @@ def _czekaj_na_serwer(adres: str, proc: subprocess.Popen | None = None, *, limit
                     f"llama-server zamknął się podczas startu (kod {kod}). Sprawdź dziennik llama-server.log.",
                     f"llama-server exited during startup (code {kod}). Check llama-server.log.",
                 )
-        lista = sprawdz_fn(adres)
+        lista = local_ai.modele(adres, czas=2.0)
         if lista:
+            # Między sprawdzeniem portu a startem mógł go zająć inny serwer.
+            _potwierdz_serwer(port, argv or [], proc)
             return lista
         time.sleep(1.0)
     raise BladInstalacjiLokalnej(
@@ -2510,13 +2533,14 @@ def _procesy_na_porcie(port: int = PORT) -> list[tuple[int, str]]:
 
 
 def _nasze_polecenie(polecenie: str, argv: list[str]) -> bool:
-    """Czy wiersz polecenia procesu to serwer uruchomiony poleceniem `argv` usługi: ten sam program (Windows bierze
-    ścieżkę w cudzysłów) albo te same argumenty, gdy program jest skryptem i system pokazuje jego interpreter."""
-    if not argv:
+    """Sama binarka (np. Python MLX) lub same argumenty nie identyfikują naszej usługi.
+    Na POSIX przed pełnym poleceniem skryptu system może dopisać jego interpreter."""
+    if not isinstance(argv, list) or not argv or not argv[0] or not all(isinstance(a, str) for a in argv):
         return False
-    p = polecenie.lstrip('"')
-    return (p.startswith(argv[0]) and p[len(argv[0]):][:1] in ("", " ", '"')) \
-        or (len(argv) > 3 and polecenie.endswith(" " + " ".join(argv[1:])))
+    if os.name == "nt":
+        return polecenie == subprocess.list2cmdline(argv)
+    pelne = " ".join(argv)
+    return polecenie == pelne or polecenie.endswith(" " + pelne)
 
 
 def _kto_trzyma_port(port: int, argv: list[str], zatrzymywane: set[int]) -> tuple[list[int], str]:
@@ -2532,10 +2556,12 @@ def _kto_trzyma_port(port: int, argv: list[str], zatrzymywane: set[int]) -> tupl
     nasze, obcy = [], ""
     for pid, nazwa in trzyma:
         p = uzytkownika.get(pid)
-        if pid in zatrzymywane or (p is not None and _nasze_polecenie(p.polecenie, argv)):
+        if p is not None and _nasze_polecenie(p.polecenie, argv):
             nasze.append(pid)
         elif p is None and not zyje(pid):
             continue
+        elif pid in zatrzymywane and (p is None or not p.polecenie):
+            continue                         # PID bez polecenia nie wystarcza do ponownego wysłania sygnału
         # `ps` na macOS pisze o kończącym się procesie „(nazwa)”; na Windows brak wiersza znaczy tylko brak uprawnień
         elif p is not None and argv and os.name != "nt" and (not p.polecenie or p.polecenie.startswith("(")):
             continue
@@ -2554,22 +2580,38 @@ def _blad_obcy_na_porcie(port: int, program: str) -> BladInstalacjiLokalnej:
         f"Port {port} on this computer is used by {en}. Close it and try again.")
 
 
-def odmow_zajetego_portu(u: Uklad, port: int = PORT) -> None:
-    """BladInstalacjiLokalnej `port_zajety` z nazwą programu, gdy port usługi trzyma cudzy program. Sprawdzamy, zanim
-    cokolwiek pobierzemy albo zatrzymamy."""
+def _potwierdz_serwer(port: int, argv: list[str], proc: subprocess.Popen | None = None) -> None:
+    """Własne dziecko rozpoznajemy po PID, usługę nadzorcy po zapisanym poleceniu."""
+    if proc is not None:
+        sluchaja = _procesy_na_porcie(port)
+        if sluchaja and all(pid == proc.pid for pid, _ in sluchaja) and proc.poll() is None:
+            return
+    else:
+        nasze, obcy = _kto_trzyma_port(port, argv, set())
+        if obcy:
+            raise _blad_obcy_na_porcie(port, obcy)
+        if nasze:
+            return
+    raise BladInstalacjiLokalnej(
+        "port_zajety", f"Nie mogę potwierdzić, że port {port} zajmuje serwer Jarva. Sprawdź port i spróbuj ponownie.",
+        f"I can't verify that Jarvo's server owns port {port}. Check the port and try again.")
+
+
+def odmow_zajetego_portu(u: Uklad, port: int = PORT) -> bool:
+    """False dla wolnego portu, True dla naszej usługi. Bez potwierdzenia nie pobieramy ani nie uznajemy sukcesu."""
     if _port_wolny(HOST, port):
-        return
-    _nasze, obcy = _kto_trzyma_port(port, [str(x) for x in wczytaj_stan_uslugi(u).get("argv") or []], set())
-    if obcy:
-        raise _blad_obcy_na_porcie(port, obcy)
+        return False
+    _potwierdz_serwer(port, wczytaj_stan_uslugi(u).get("argv") or [])
+    return True
 
 
-def zatrzymaj_poprzedni_serwer(u: Uklad, *, limit_s: float = 30.0, port: int | None = None) -> None:
+def zatrzymaj_poprzedni_serwer(u: Uklad, *, limit_s: float = 30.0, port: int | None = None,
+                                poprzednie_argv: list[str] | None = None) -> None:
     """Zwalnia port usługi przed startem nowego serwera: wyłącza zapisaną usługę (nadzorca zatrzymuje swoją w sekundę,
     systemd na polecenie), a jej serwer, który potem jeszcze trzyma port, kończy. Cudzego programu, także cudzego
     `llama-server` albo ollamy, nie rusza: błąd mówi, co zajmuje port."""
     stan = wczytaj_stan_uslugi(u)
-    argv = [str(x) for x in stan.get("argv") or []]
+    argv = poprzednie_argv if poprzednie_argv is not None else stan.get("argv") or []
     zatrzymywane: set[int] = set()
     if stan.get("wlaczony"):
         zapisz_stan_uslugi(u, {**stan, "wlaczony": False})
@@ -2755,7 +2797,7 @@ def sprawdz_odpowiedz_serwera(
                 f"llama-server zwrócił błąd HTTP {e.code} na próbnej wiadomości ({tresc_bl[:140]}).",
                 f"llama-server returned HTTP {e.code} on the test message ({tresc_bl[:140]}).",
             ) from None
-        except (urllib.error.URLError, OSError, TimeoutError) as e:
+        except (OSError, http.client.HTTPException) as e:
             blad_log = blad_pamieci_w_logach(logi_od)
             if blad_log:
                 raise _blad_za_malo_pamieci(blad_log) from None
@@ -2806,20 +2848,20 @@ def sprawdz_odpowiedz_serwera(
                 "The model server returned no choices on the test message.",
             )
         wybor0 = dane["choices"][0]
-        if isinstance(wybor0, dict) and isinstance(wybor0.get("message"), dict):
-            wiad = wybor0["message"]
-            ma_tresc = bool(
-                wiad.get("content")
-                or wiad.get("reasoning")
-                or wiad.get("reasoning_content")
-                or wiad.get("tool_calls")
+        if not isinstance(wybor0, dict):
+            wybor0 = {}
+        wiad = wybor0.get("message")
+        if not isinstance(wiad, dict):
+            wiad = {}
+        teksty = (wiad.get("content"), wiad.get("reasoning"), wiad.get("reasoning_content"), wybor0.get("text"))
+        narzedzia = wiad.get("tool_calls")
+        if not (any(isinstance(t, str) and t for t in teksty)
+                or (isinstance(narzedzia, list) and narzedzia and all(isinstance(n, dict) and n for n in narzedzia))):
+            raise BladInstalacjiLokalnej(
+                "serwer_blad",
+                "Serwer modelu zwrócił pustą lub nieprawidłową odpowiedź na próbnej wiadomości.",
+                "The model server returned an empty or invalid reply on the test message.",
             )
-            if not ma_tresc and not wybor0.get("text"):
-                raise BladInstalacjiLokalnej(
-                    "serwer_blad",
-                    "Serwer modelu zwrócił pustą odpowiedź na próbnej wiadomości.",
-                    "The model server returned an empty reply on the test message.",
-                )
         return dane
 
 
@@ -3024,13 +3066,13 @@ def _zainstaluj_mlx(
             _zakoncz_proces(proc)
             logi_od_przej = migawka_logow_serwera(u, log_plik)
             zapisz_stan_uslugi(u, stan_u)
-            lista = _czekaj_na_serwer(adres, None, limit_s=min(limit, 45.0))
+            lista = _czekaj_na_serwer(adres, None, limit_s=min(limit, 45.0), argv=argv)
             sprawdz_odpowiedz_serwera(
                 adres, next(iter(lista), model_api),
                 timeout=max(LIMIT_PROBY_ODPOWIEDZI_S, limit), logi_od=logi_od_przej, max_tokens=16,
             )
         else:
-            zapisz_stan_uslugi(u, stan_u)
+            _zapisz_probe(u, stan_u, proc)
 
     zglos("podpinanie", "Podpinam model MLX do Jarva…", "Connecting the MLX model to Jarvo…", razem_b, razem_b)
     domyslny_id = stan_u["model_api_id"]
@@ -3079,10 +3121,33 @@ def _pliki_z_postepem(zglos: Callable[..., None], etap: str, opis: Callable[[str
     return postep
 
 
+def _zapisz_probe(u: Uklad, stan: dict[str, Any], proc: subprocess.Popen) -> None:
+    """Do zakończenia zapisu tylko instalator zna proces próby, a poprzedni stan może wskazywać inny port."""
+    try:
+        zapisz_stan_uslugi(u, stan)
+    except BaseException:
+        _zakoncz_proces(proc)
+        raise
+
+
 def _przywroc_poprzedni(u: Uklad, stary: dict[str, Any], *, uruchom: bool) -> None:
     """Nieudana instalacja nie zostawia właściciela bez modelu, który działał: nowy serwer się zatrzymuje, wraca
     zapisana usługa i jej serwer. `uruchom=False` (przerwanie): start zlecony bez czekania na wczytanie modelu."""
-    if not stary.get("wlaczony") or wczytaj_stan_uslugi(u) == stary:
+    obecny = wczytaj_stan_uslugi(u)
+    if obecny == stary:
+        return
+    if not stary.get("wlaczony"):
+        # Także przy pierwszej instalacji nie zostawiaj nieweryfikowanej próby w autostarcie.
+        try:
+            if obecny.get("wlaczony"):
+                zatrzymaj_poprzedni_serwer(u)
+        except (BladInstalacjiLokalnej, OSError):
+            pass
+        finally:
+            if stary:
+                zapisz_stan_uslugi(u, stary)
+            else:
+                sciezka_stanu_uslugi(u).unlink(missing_ok=True)
         return
     wrocil = False
     try:
@@ -3107,7 +3172,8 @@ def zainstaluj(u: Uklad, app: Path, **opcje: Any) -> dict[str, Any]:
     try:
         return _zainstaluj(u, app, **opcje)
     except BaseException as e:
-        if local_ai.ustawienie(u) == podpiety:
+        teraz = local_ai.ustawienie(u)
+        if not teraz or teraz == podpiety:
             _przywroc_poprzedni(u, stary, uruchom=isinstance(e, Exception))
         raise
 
@@ -3296,7 +3362,7 @@ def _zainstaluj(
                 if ok_sd:
                     stan_u["nadzor"], usluga_opis = "systemd", opis_sd
                     zapisz_stan_uslugi(u, stan_u)
-                    lista = _czekaj_na_serwer(ADRES, None, limit_s=limit)
+                    lista = _czekaj_na_serwer(ADRES, None, limit_s=limit, argv=argv)
                     sprawdz_odpowiedz_serwera(ADRES, next(iter(lista), mid), logi_od=logi_od_przej)
                 else:                                        # bez szyny użytkownika: serwer w tle, nadzorca po restarcie
                     zapisz_stan_uslugi(u, stan_u)
@@ -3305,10 +3371,10 @@ def _zainstaluj(
                     sprawdz_odpowiedz_serwera(ADRES, next(iter(lista), mid), proc=proc, logi_od=logi_od_przej)
             else:
                 zapisz_stan_uslugi(u, stan_u)               # bramka usługi `llama`: nadzorca startuje ją w sekundę
-                lista = _czekaj_na_serwer(ADRES, None, limit_s=limit)
+                lista = _czekaj_na_serwer(ADRES, None, limit_s=limit, argv=argv)
                 sprawdz_odpowiedz_serwera(ADRES, next(iter(lista), mid), logi_od=logi_od_przej)
         else:
-            zapisz_stan_uslugi(u, stan_u)
+            _zapisz_probe(u, stan_u, proc)
     argv = stan_u["argv"]
 
     zglos("podpinanie", "Podpinam model do Jarva…", "Connecting the model to Jarvo…", razem_b, razem_b)
@@ -3562,7 +3628,7 @@ def obniz_kandydata_w_stanie(
     return {"argv": nowe_argv, "kontekst": int(k["kontekst"]), "kv": k["kv"], "kandydat": k, "stan": nowy_stan}
 
 
-def _zlec_start(u: Uklad, stan: dict[str, Any]) -> str:
+def _zlec_start(u: Uklad, stan: dict[str, Any], *, poprzednie_argv: list[str] | None = None) -> str:
     """Start serwera z zapisanego `stan` usługi od nowa, bez czekania na wczytanie modelu: systemd, nadzorca albo proces
     w tle. Zwraca, kto go prowadzi."""
     argv = [str(x) for x in stan.get("argv") or []]
@@ -3581,13 +3647,13 @@ def _zlec_start(u: Uklad, stan: dict[str, Any]) -> str:
             return "nadzorca"
         except Exception:
             pass
-    try:
-        zatrzymaj_poprzedni_serwer(u)
-        zapisz_stan_uslugi(u, {**stan, "wlaczony": True})
-        log_p = Path(str(stan.get("log_plik"))) if stan.get("log_plik") else None
-        _uruchom_proces_w_tle(u, argv, katalog, silnik=silnik, log_plik=log_p)
-    except Exception:
-        pass
+    if poprzednie_argv is not None:               # przywracanie już zatrzymało próbę; samonaprawa jeszcze nie
+        try:
+            zatrzymaj_poprzedni_serwer(u, poprzednie_argv=poprzednie_argv)
+        finally:
+            zapisz_stan_uslugi(u, {**stan, "wlaczony": True})
+    log_p = Path(str(stan.get("log_plik"))) if stan.get("log_plik") else None
+    _uruchom_proces_w_tle(u, argv, katalog, silnik=silnik, log_plik=log_p)
     return "proces"
 
 
@@ -3601,10 +3667,11 @@ def samonapraw_serwer(
 ) -> dict[str, Any] | None:
     """Samonaprawa działającego serwera po `Compute error` / `backend is in error state`: obniża kandydata w
     `<stan>/llama-server.json` (najwyżej raz na 10 min) i zleca jeden restart przez systemd, nadzorcę albo proces."""
+    poprzednie_argv = wczytaj_stan_uslugi(u).get("argv")
     zmiana = obniz_kandydata_w_stanie(u, powod=powod, sprzet=sprzet, teraz=teraz, cooldown_s=cooldown_s)
     if zmiana is None:
         return None
-    return {**zmiana, "usluga": _zlec_start(u, {**zmiana["stan"], "argv": zmiana["argv"]})}
+    return {**zmiana, "usluga": _zlec_start(u, zmiana["stan"], poprzednie_argv=poprzednie_argv)}
 
 
 def mlx_czyta(log_plik: Path, *, ogon_b: int = 65536) -> bool:
@@ -3813,7 +3880,6 @@ def przygotuj_usluge(u: Uklad) -> dict[str, Any]:
             argv += ["--log-file", str(log_plik)]
         d = {**d, "argv": argv, "kontekst": k["kontekst"], "kv": k["kv"],
              "log_plik": str(log_plik), "nadzor": "nadzorca"}
-        zapisz_stan_uslugi(u, {**d, "wlaczony": False})
         try:
             zatrzymaj_poprzedni_serwer(u)
         finally:
@@ -3843,18 +3909,22 @@ def uruchom_zainstalowany(u: Uklad, *, limit_s: float = 90.0,
             "Na tym komputerze nie ma jeszcze zainstalowanego modelu lokalnego.",
             "No local model is installed on this computer yet.",
         )
-    adres = str(d.get("adres") or ADRES)
+    port = int(d.get("port") or PORT)
+    adres = f"http://{HOST}:{port}/v1"
+    if d.get("adres") and str(d["adres"]).rstrip("/") != adres:
+        raise BladInstalacjiLokalnej(
+            "brak_instalacji", "Zapisany adres serwera nie zgadza się z portem usługi.",
+            "The saved server address does not match the service port.")
     nazwa = str(d.get("nazwa") or d.get("model_id") or "model lokalny")
     log_plik = Path(str(d.get("log_plik") or sciezka_logu_serwera(u, silnik=silnik)))
     log_plik.parent.mkdir(parents=True, exist_ok=True)
     max_tok = 16 if silnik == "mlx" else 1
-    odmow_zajetego_portu(u, int(d.get("port") or PORT))     # cudzy serwer na tym porcie to nie „już działa”
-
-    # jeśli serwer już odpowiada na /v1/models, sprawdź prawdziwą odpowiedzią, czy backend liczy
-    juz = local_ai.modele(adres, czas=1.5)
+    # Nie pytamy nieznanego serwera nawet o listę modeli.
+    juz = local_ai.modele(adres, czas=1.5) if odmow_zajetego_portu(u, port) else {}
     if juz:
         try:
             sprawdz_odpowiedz_serwera(adres, next(iter(juz)), timeout=limit_proby_s, max_tokens=max_tok)
+            _potwierdz_serwer(port, argv)
             return {"ok": True, "juz_dzialal": True, "adres": adres, "silnik": silnik,
                     "model": d.get("nazwa") or d.get("model_id") or next(iter(juz))}
         except BladInstalacjiLokalnej as e:
@@ -3865,6 +3935,7 @@ def uruchom_zainstalowany(u: Uklad, *, limit_s: float = 90.0,
             d = wczytaj_stan_uslugi(u)
             argv = [str(x) for x in d.get("argv") or []]
 
+    byl_wlaczony = bool(d.get("wlaczony"))
     for _proba in range(10):
         if silnik != "mlx" and "--log-file" not in argv:
             argv = [*argv, "--log-file", str(log_plik)]
@@ -3879,7 +3950,7 @@ def uruchom_zainstalowany(u: Uklad, *, limit_s: float = 90.0,
                 if ok_sd:
                     usluga_opis = opis
                     zapisz_stan_uslugi(u, stan_u)
-                    lista = _czekaj_na_serwer(adres, None, limit_s=limit_s)
+                    lista = _czekaj_na_serwer(adres, None, limit_s=limit_s, argv=argv)
                     sprawdz_odpowiedz_serwera(adres, next(iter(lista), nazwa), timeout=limit_proby_s,
                                               logi_od=logi_od, max_tokens=max_tok)
                     return {"ok": True, "juz_dzialal": False, "adres": adres, "silnik": silnik,
@@ -3888,7 +3959,7 @@ def uruchom_zainstalowany(u: Uklad, *, limit_s: float = 90.0,
                 usluga_opis = "nadzorca"
                 stan_u["nadzor"] = "nadzorca"
                 zapisz_stan_uslugi(u, stan_u)
-                lista = _czekaj_na_serwer(adres, None, limit_s=limit_s)
+                lista = _czekaj_na_serwer(adres, None, limit_s=limit_s, argv=argv)
                 sprawdz_odpowiedz_serwera(adres, next(iter(lista), nazwa), timeout=limit_proby_s,
                                           logi_od=logi_od, max_tokens=max_tok)
                 return {"ok": True, "juz_dzialal": False, "adres": adres, "silnik": silnik,
@@ -3901,14 +3972,16 @@ def uruchom_zainstalowany(u: Uklad, *, limit_s: float = 90.0,
                                       logi_od=logi_od, max_tokens=max_tok)
             return {"ok": True, "juz_dzialal": False, "adres": adres, "silnik": silnik,
                     "model": nazwa, "usluga": usluga_opis}
-        except BladInstalacjiLokalnej as e:
+        except BaseException as e:
             _zakoncz_proces(proc)
             if usluga_opis != "proces":
                 try:
                     zatrzymaj_poprzedni_serwer(u)
                 except BladInstalacjiLokalnej:
                     pass
-            if e.kod not in ("za_malo_pamieci", "serwer_padl"):
+            elif not byl_wlaczony:
+                zapisz_stan_uslugi(u, {**stan_u, "wlaczony": False})
+            if not isinstance(e, BladInstalacjiLokalnej) or e.kod not in ("za_malo_pamieci", "serwer_padl"):
                 raise
             lzejszy = obniz_kandydata_w_stanie(u, powod=e.komunikat, wymus=True)
             if lzejszy is None:
