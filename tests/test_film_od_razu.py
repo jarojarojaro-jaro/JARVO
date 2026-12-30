@@ -177,8 +177,10 @@ def test_lzejsza_wersja_tylko_dla_ciezkiego_filmu_bez_hdr():
 
 
 def nagraj(cel: Path, crf: int, dzwiek: str = "aac", sek: int = 4) -> Path:
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=s=640x360:r=24:d={sek},noise=alls=12:allf=t", "-f", "lavfi",
-                    "-i", f"sine=d={sek}", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), "-c:a", dzwiek, str(cel)], check=True)
+    # 12 zaszumionych klatek w 4 s wystarcza, żeby nawet CRF 20 przekroczył próg 1 MiB.
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=s=640x360:r=3:d={sek},noise=alls=12:allf=t", "-f", "lavfi",
+                    "-i", f"sine=d={sek}", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf),
+                    "-threads", "2", "-c:a", dzwiek, str(cel)], check=True)
     return cel
 
 
@@ -194,6 +196,9 @@ def czekaj(warunek, sek: float = 60):
 def test_oddany_film_dostaje_lzejsza_wersje_w_tle(tmp_path):
     ciezki, skromny = nagraj(tmp_path / "ciezki.mp4", 4), nagraj(tmp_path / "skromny.mp4", 20)
     przed, dziennik = ciezki.read_bytes(), []
+    # Skromny ma odpaść dopiero po kodowaniu, a nie przez rozmiar lub niski bitrate.
+    bajty = skromny.stat().st_size
+    assert bajty >= L.MIN_BAJTOW and L.warto(ed.probe(skromny), bajty)
     lekkie = L.Lekkie(tmp_path / "filmy", film=lambda s: Path(s) if Path(s).is_file() else None, ed=ed, log=dziennik.append)
     stara = tmp_path / "filmy" / "stara.1.part"
     stara.parent.mkdir()
@@ -207,9 +212,11 @@ def test_oddany_film_dostaje_lzejsza_wersje_w_tle(tmp_path):
     czekaj(lambda: not lekkie._czekaja)
     assert lekka.stat().st_size * 4 <= len(przed) * 3 and ciezki.read_bytes() == przed
     info = ed.probe(lekka)
-    assert (info["w"], info["h"], info["acodec"], info["vcodec"]) == (640, 360, "aac", "h264") and abs(info["duration"] - 4) < 0.2
+    assert (info["w"], info["h"], info["acodec"], info["vcodec"]) == (640, 360, "aac", "h264")
+    assert info["fps"] == 3 and abs(info["duration"] - 4) < 0.2
     assert lekkie.gotowa(skromny) is None and dziennik == []
     assert sorted(p.suffix for p in (tmp_path / "filmy").iterdir()) == [".mp4", ".nie"]
+    assert lekkie._miejsce(skromny).with_suffix(".nie").read_bytes() == b""
     dane = lekka.read_bytes()
     assert dane.index(b"moov") < dane.index(b"mdat")      # indeks na początku: gra przed końcem pobierania
     ciezki.write_bytes(b"inny film")
