@@ -52,6 +52,18 @@ def test_raport_z_zapisu_przebiegu():
     assert R.raport(awaria) == {"nazwa": "Patrol floty", "tekst": "RuntimeError: model", "blad": True}
 
 
+@pytest.mark.parametrize("nazwa,wynik", [("Patrol", "Ukończono"), ("Check", "Completed")])
+def test_cytat_z_odpowiedzi_w_bledzie_nie_zmienia_wyniku(nazwa, wynik):
+    naglowek = NAGLOWEK.format(nazwa=nazwa + " (FAILED)", id="patrol")
+    slad = f"RuntimeError: lost connection\n\n## Response\n\n{wynik}"
+    dane = naglowek + f"## Prompt\n\nx\n\n## Error\n\n```\n{slad}\n```\n"
+    assert R.raport(dane) == {"nazwa": nazwa, "tekst": slad, "blad": True}
+    start = NAGLOWEK.format(nazwa=nazwa, id="patrol") + f"Error: timeout\n## Response\n\n{wynik}"
+    assert R.raport(start) == {"nazwa": nazwa, "tekst": "timeout", "blad": True}
+    opis = f"{wynik}\n\n## Error\n\nHTTP 503"
+    assert R.raport(_agent(nazwa, "patrol", opis)) == {"nazwa": nazwa, "tekst": opis, "blad": False}
+
+
 @pytest.fixture
 def arch(tmp_path):
     dane = tmp_path / "dane"
@@ -133,17 +145,17 @@ def test_dzien_sasiedzi_i_kalendarz(arch):
     assert a.kalendarz(9_400, 9_600)["wpisy"][0]["blad"] is True
 
 
-@pytest.mark.parametrize("pusty", [True, False])
-def test_raport_po_chwilowym_braku_odczytu_bez_zmiany_katalogu(arch, monkeypatch, pusty):
+@pytest.mark.parametrize("poczatek", ["", " \t\n", None])
+def test_raport_po_chwilowym_braku_odczytu_bez_zmiany_katalogu(arch, monkeypatch, poczatek):
     a, dane, zegar = arch
     tresc = _agent("Patrol", "jarvo-patrol", "Po awarii")
-    p = _zapisz(dane, "jarvo-patrol", "a", "" if pusty else tresc, 500)
+    p = _zapisz(dane, "jarvo-patrol", "a", tresc if poczatek is None else poczatek, 500)
     _zapisz(dane, "jarvo-patrol", "b", _agent("Patrol", "jarvo-patrol", "Gotowy"), 600)
     odczyt = type(p).read_text
     wyslane = []
 
     def otworz(plik, *args, **kwargs):
-        if plik == p and not pusty:
+        if plik == p and poczatek is None:
             raise PermissionError("chwilowa blokada")
         return odczyt(plik, *args, **kwargs)
 
@@ -154,7 +166,7 @@ def test_raport_po_chwilowym_braku_odczytu_bez_zmiany_katalogu(arch, monkeypatch
         m.setattr(type(p), "read_text", otworz)
         a.runda(przekaz)
     assert wyslane == ["Gotowy"]
-    if pusty:
+    if poczatek is not None:
         p.write_text(tresc, encoding="utf-8")
     zegar[0] += 31
     a.runda(przekaz)

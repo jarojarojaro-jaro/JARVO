@@ -160,6 +160,12 @@ def bez_polecenia(tresc: str) -> str:
     return glowa + sekcja + odpowiedz if sekcja else glowa
 
 
+def blad_startu(glowa: str, koniec_nazwy: int) -> str | None:
+    """Błąd przed uruchomieniem agenta, tylko w nagłówku po metadanych Hermesa."""
+    blad = _BLAD.match(glowa, koniec_nazwy)
+    return blad[1].strip() if blad else None
+
+
 def nic_nowego(tresc: str, nazwa: str, jezyk: str = "pl") -> dict | None:
     """Wynik jednorazowego przypomnienia z zapisu, który nie jest zwykłym raportem: cisza to „nic nowego”, przebieg
     zatrzymany przed pracą powód jako błąd. None tylko dla pustego zapisu (plik w trakcie zapisywania)."""
@@ -181,9 +187,8 @@ def nic_nowego(tresc: str, nazwa: str, jezyk: str = "pl") -> dict | None:
     if m and m[0].endswith("(FAILED)"):
         reszta = re.sub(rf"\A{_METADANE}", "", tresc[m.end():] + "\n").strip()
         return {"nazwa": nazwa, "tekst": reszta or BEZ_ODPOWIEDZI, "blad": True}
-    blad = _BLAD.match(glowa, m.end()) if m else None
-    if blad:
-        return {"nazwa": nazwa, "tekst": blad[1].strip(), "blad": True}
+    if m and (blad := blad_startu(glowa, m.end())) is not None:
+        return {"nazwa": nazwa, "tekst": blad or BEZ_ODPOWIEDZI, "blad": True}
     if "\n## Response\n" in tresc or tresc.startswith("## Response\n"):
         odpowiedz = (tresc.removeprefix("## Response\n") if tresc.startswith("## Response\n")
                      else tresc.partition("\n## Response\n")[2]).strip()

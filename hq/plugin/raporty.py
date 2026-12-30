@@ -140,26 +140,31 @@ def cisza(tekst: str) -> bool:
 def raport(tresc: str) -> dict | None:
     """Raport z zapisu przebiegu crona: {nazwa, tekst, blad} albo None (cisza, przebieg bez wysyłki)."""
     tresc = przypomnienia.bez_polecenia(str(tresc or ""))
-    glowa = tresc.partition("\n## ")[0]                # nagłówek Hermesa; wyjście skryptu też potrafi cytować znaczniki
+    glowa, _, sekcja = tresc.partition("\n## ")
     m = NAGLOWEK.search(glowa)
     nazwa = m.group(1).strip()[:200] if m else ""
     st = STATUS.search(glowa.partition("\n---\n")[0])
-    if not st and "**Mode:** no_agent" in glowa and "\n---\n" in tresc:
+    if st:
+        if st.group(1).startswith("script failed"):
+            return {"nazwa": nazwa, "tekst": tresc[st.end():].strip() or st.group(1), "blad": True}
+        return None                                    # silent, no_change, BLOCKED: nic nie poszło do właściciela
+    if m and (blad := przypomnienia.blad_startu(glowa, m.end())) is not None:
+        return {"nazwa": nazwa, "tekst": blad or BEZ_ODPOWIEDZI, "blad": True}
+    if "**Mode:** no_agent" in glowa and "\n---\n" in tresc:
         tekst = tresc.split("\n---\n", 1)[1].strip()
         return None if cisza(tekst) else {"nazwa": nazwa, "tekst": tekst, "blad": False}
-    if not st and ("\n## Response\n" in tresc or tresc.startswith("## Response\n")):
+    # Ślad awarii potrafi cytować „## Response”, a poprawna odpowiedź „## Error”.
+    if sekcja.startswith("Error\n"):
+        tekst = sekcja.removeprefix("Error\n").strip().strip("`").strip()
+        return {"nazwa": nazwa, "tekst": tekst, "blad": True}
+    if m and m[0].endswith(" (FAILED)"):
+        return None
+    if "\n## Response\n" in tresc or tresc.startswith("## Response\n"):
         tekst = (tresc.removeprefix("## Response\n") if tresc.startswith("## Response\n")
                  else tresc.partition("\n## Response\n")[2]).strip()
         if tekst == BEZ_ODPOWIEDZI:
             return {"nazwa": nazwa, "tekst": tekst, "blad": True}
         return None if cisza(tekst) else {"nazwa": nazwa, "tekst": tekst, "blad": False}
-    if st:
-        if st.group(1).startswith("script failed"):
-            return {"nazwa": nazwa, "tekst": tresc[st.end():].strip() or st.group(1), "blad": True}
-        return None                                    # silent, no_change, BLOCKED: nic nie poszło do właściciela
-    if "\n## Error\n" in tresc:
-        tekst = tresc.rpartition("\n## Error\n")[2].strip().strip("`").strip()
-        return {"nazwa": nazwa, "tekst": tekst, "blad": True}
     return None
 
 
@@ -784,7 +789,7 @@ class Archiwum:
             except OSError:
                 komplet = False
                 continue
-            if not tresc:
+            if not tresc or tresc.isspace():
                 # Utworzenie pliku zmienia mtime katalogu, późniejsze dopisanie treści już nie.
                 komplet = False
                 continue
