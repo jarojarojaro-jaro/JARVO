@@ -251,6 +251,7 @@ def test_watki_jednego_procesu_nie_biora_tego_samego_telefonu(straz):
 @pytest.mark.parametrize("stan,profil,telefon", [
     ({}, "jarvo", "first"), ({"telefon": "second"}, "jarvo", "second"),
     ({"telefon": "second", "profile": {"jarvo-sklep": "third"}}, "jarvo", "second"),
+    ({"telefon": "second", "profile": {"jarvo": "third"}}, "jarvo", "second"),
     ({"telefon": "second", "profile": {"jarvo-sklep": "third"}}, "jarvo-sklep", "third")])
 def test_bez_nazwy_zajmuje_telefon_ktory_wezmie_serwer(straz, monkeypatch, stan, profil, telefon):
     """PHONEUSE bez `phone` bierze PHONEUSE_ONLY albo PHONEUSE_PHONE ze swojego wpisu; Hermes tych zmiennych nie ma."""
@@ -264,9 +265,53 @@ def test_bez_nazwy_zajmuje_telefon_ktory_wezmie_serwer(straz, monkeypatch, stan,
         assert zablokowane(hak("mcp__phone__act", sesja="s2", phone=inny, cmd="tap")) is (inny == telefon), inny
 
 
+def test_nowy_przydzial_nie_omija_rezerwacji_innej_sesji(straz, monkeypatch):
+    plik = rezerwacje(straz).with_name("telefon.json")
+    monkeypatch.setattr(z, "_hermes_home", lambda: straz.parent / "jarvo-sklep")
+    stan = {"wlaczony": True, "adresy": IP, "telefon": "first", "profile": {"jarvo-sklep": "second"}}
+    plik.write_text(json.dumps(stan), encoding="utf-8")
+    assert hak("mcp__phone__task", sesja="sklep") is None
+    monkeypatch.setattr(z, "_hermes_home", lambda: straz)
+    assert hak("mcp__phone__act", sesja="inna", phone="third", cmd="tap") is None
+    stan["profile"]["jarvo-sklep"] = "third"
+    nowy = plik.with_suffix(".tmp")
+    nowy.write_text(json.dumps(stan), encoding="utf-8")
+    nowy.replace(plik)
+    monkeypatch.setattr(z, "_hermes_home", lambda: straz.parent / "jarvo-sklep")
+    w = hak("mcp__phone__task", sesja="sklep")
+    assert zablokowane(w) and "third" in w["message"] and "sesja:inna" in w["message"]
+    monkeypatch.setattr(z, "_hermes_home", lambda: straz)
+    assert hak("mcp__phone__act", sesja="inna", phone="first", cmd="tap") is None
+
+
+@pytest.mark.parametrize("drugie", ["adb shell input tap 1 2", "adb -s $S shell settings put system x 1"])
+def test_adb_drugi_nieznany_cel_nie_gubi_rezerwacji(straz, drugie):
+    assert hak("mcp__phone__act", sesja="inna", phone="third", cmd="tap") is None
+    w = hak("terminal", command=f"adb -s {IP['first']}:5555 shell input tap 1 2; {drugie}")
+    assert zablokowane(w) and "third" in w["message"]
+    assert hak("mcp__phone__act", sesja="s2", phone="first", cmd="tap") is None
+
+
+def test_adb_odczyt_z_innego_telefonu_nie_zajmuje_go(straz):
+    assert hak("mcp__phone__act", sesja="inna", phone="third", cmd="tap") is None
+    cmd = f"adb -s {IP['third']}:5555 exec-out screencap -p; adb -s {IP['first']}:5555 shell input tap 1 2"
+    assert hak("terminal", command=cmd) is None
+    assert zablokowane(hak("mcp__phone__act", sesja="inna", phone="first", cmd="tap"))
+
+
+def test_adb_w_liscie_argumentow_nie_wchodzi_na_zajety_telefon_usb(straz, monkeypatch):
+    monkeypatch.setattr(z, "_mapa_ip", lambda: {"USB_1234": "second"})
+    assert hak("mcp__phone__act", sesja="inna", phone="second", cmd="tap") is None
+    kod = 'subprocess.run(["adb", "-s", "USB_1234", "shell", "input", "tap", "1", "2"])'
+    w = hak("execute_code", code=kod)
+    assert zablokowane(w) and "second" in w["message"]
+
+
 @pytest.mark.parametrize("polecenie,blokada", [
     ("adb shell input tap 1 2", True), ("adb -s $S shell input tap 1 2", True),          # nie wiadomo który: każdy
     ("adb -s pixel-dom:5555 shell input tap 1 2", True), ("adb -s emulator-5554 shell input tap 1 2", False),
+    ("adb shell input text 100.99.0.1", True), ("adb -s 100.99.0.1:5555 shell input text pixel-dom", False),
+    ("ANDROID_SERIAL=pixel-dom:5555 adb shell input tap 1 2", True),
     ("adb -s 100.99.0.1:5555 shell input tap 1 2", False), ("adb -s moj-pixel-dom:5555 shell input tap 1 2", False),
 ])
 def test_adb_bez_adresu_ip_tez_rezerwuje(straz, monkeypatch, polecenie, blokada):

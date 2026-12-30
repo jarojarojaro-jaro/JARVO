@@ -221,9 +221,10 @@ def _dostawca_dobry(d) -> bool:
 
     if not isinstance(d, dict) or not all(map(napis, ("url", "model", "key_env"))):
         return False
-    first_s, extra = d.get("first_s", 1), d.get("extra")
+    first_s = d.get("first_s", 1)
     return bool(_host_dostawcy(d["url"]) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", d["key_env"])
-                and all(k not in d or napis(k) for k in ("name", "key_file")) and (extra is None or isinstance(extra, dict))
+                and all(k not in d or napis(k) for k in ("name", "key_file"))
+                and ("extra" not in d or isinstance(d["extra"], dict))
                 and type(first_s) in (int, float) and 0 < first_s < 3600)
 
 
@@ -450,15 +451,21 @@ def _tury_w_toku(u: Uklad) -> list[str]:
     try:
         praca = json.loads(przenosne.czytaj_tekst(u.dane / "jarvo" / "state" / "praca.json"))
         opis, at = praca["opis"], praca["at"]
-        if not (isinstance(opis, list) and all(isinstance(x, str) for x in opis) and type(at) in (int, float)
-                and math.isfinite(at)):
+        if not (isinstance(opis, list) and all(isinstance(x, str) and x.strip() for x in opis)
+                and type(at) in (int, float) and math.isfinite(at)):
+            raise ValueError
+        aktywne = praca.get("aktywne", len(opis))
+        if type(aktywne) is not int or aktywne < len(opis):
             raise ValueError
     except FileNotFoundError:
         return []
-    except (KeyError, TypeError, ValueError) as e:
+    except (KeyError, TypeError, ValueError, OverflowError, RecursionError) as e:
         raise ValueError(f"praca.json ({type(e).__name__})") from None
     # sesje omp (Operator, Kernel: „s:<klucz>”) nie chodzą przez bramę, więc restart ich nie dotyczy
     trwa = [x for x in opis if not x.startswith("s:")]
+    # Panel skraca opis do OPIS_MAKS pozycji. Za samymi sesjami omp może być jeszcze praca bramy.
+    if not trwa and aktywne > len(opis):
+        raise ValueError(_w_jezyku("niepełna lista pracy w praca.json", "incomplete list of work in praca.json"))
     if trwa and time.time() - at >= PRACA_SWIEZA_S:              # panel stoi, a brama mogła dalej pracować
         raise ValueError(_w_jezyku("panel od ponad 2 minut nie odświeża listy pracy: praca.json",
                                    "the panel has not refreshed the list of work for over 2 minutes: praca.json"))

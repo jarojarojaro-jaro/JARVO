@@ -3736,40 +3736,49 @@ def _nagrywanie_ekranu(narzedzie: str, tekst: str) -> Optional[Dict[str, str]]:
 TELEFON_DOMYSLNY = "first"
 TELEFON_AKCJE = frozenset(f"mcp__{TELEFON}__{n}" for n in ("act", "batch", "find", "read_list", "run_recipe", "task"))
 _ADB = re.compile(r"\badb\b|ANDROID_SERIAL", re.I)
-_ADB_AKCJA = re.compile(r"\binput\s|\bam\s+(?:start|broadcast|force-stop|kill|startservice)\b|\bmonkey\b|\bsendevent\b"
-                        r"|\bsettings\s+put\b|\bcontent\s+(?:insert|update|delete|call)\b|\bpm\s+(?:install|grant|enable)\b"
-                        r"|\s(?:push|install|install-multiple)\s|\bsvc\s|\bcmd\s+(?:connectivity|wifi|statusbar|notification)\b", re.I)
+_ODST = r"['\"]?(?:\s*,\s*|\s+)['\"]?"                  # odstęp w powłoce albo w liście argumentów (subprocess)
+_ADB_AKCJA = re.compile(
+    rf"\binput{_ODST}|\bam{_ODST}(?:start|broadcast|force-stop|kill|startservice)\b|\bmonkey\b|\bsendevent\b"
+    rf"|\bsettings{_ODST}put\b|\bcontent{_ODST}(?:insert|update|delete|call)\b|\bpm{_ODST}(?:install|grant|enable)\b"
+    rf"|[\s'\"](?:push|install|install-multiple){_ODST}|\bsvc{_ODST}|\bcmd{_ODST}(?:connectivity|wifi|statusbar|notification)\b",
+    re.I)
 _HOST = re.compile(r"(?<![\w.-])[A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?(?![\w-])")          # IP albo nazwa hosta z `adresy`
-_MAPA_TTL = 60.0
 _ZAJETY_S = 600.0                 # inne zadanie z krokiem na telefonie w tym czasie = telefon zajęty
 _ZAMEK_S = 5.0                    # tyle najdłużej czekamy na inne zadanie, które właśnie zapisuje rezerwację
 _PO_TURZE_S = 60.0                # po końcu tury zadanie trzyma telefon i pulpit już tylko tyle (odpowiedź właściciela)
-_MAPA: Dict[str, Any] = {"t": 0.0, "ip": {}}       # IP adb telefonu → nazwa, plus `wlaczony` i `przydzialy`
+_MAPA: Dict[str, Any] = {}
 
 
 def _stan_telefonow() -> Dict[str, Any]:
     """<stan>/telefon.json (ten sam plik co `stan_telefonu` w jarvo/telefon.py; <stan> = <korzeń>/stan obok
     <korzeń>/dane): `ip` = IP adb telefonu floty → nazwa (z `adresy`, {"first": "100.x.y.z:5555"}), `wlaczony`,
-    `przydzialy` (`profile`: agent biznesowy → telefon), `domyslny` (`telefon`, z `--telefon`). Cache _MAPA_TTL s."""
-    teraz = time.monotonic()
-    if _MAPA["ip"] and teraz - _MAPA["t"] < _MAPA_TTL:
-        return _MAPA
-    mapa: Dict[str, str] = {}
-    wlaczony, przydzialy, domyslny = False, {}, ""
+    `przydzialy` (`profile`: agent biznesowy → telefon), `domyslny` (`telefon`, z `--telefon`). Po atomowej podmianie
+    pliku nowy przydział obowiązuje od razu, nawet gdy inny wątek korzysta jeszcze z poprzedniego odczytu."""
+    global _MAPA
+    plik = _korzen_danych(_hermes_home()).parent / "stan" / "telefon.json"
     try:
-        plik = _korzen_danych(_hermes_home()).parent / "stan" / "telefon.json"
+        stat = plik.stat()
+        wersja = (plik, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+        st = _MAPA
+        if st.get("wersja") == wersja:
+            return st
         dane = json.loads(plik.read_text(encoding="utf-8"))
-        for nazwa, adres in (dane.get("adresy") or {}).items():
+        mapa: Dict[str, str] = {}
+        adresy = dane.get("adresy")
+        for nazwa, adres in (adresy.items() if isinstance(adresy, dict) else ()):
             ip = str(adres).rsplit(":", 1)[0].strip()
             if ip:
                 mapa[ip] = str(nazwa)
         wlaczony = dane.get("wlaczony") is True
         domyslny = str(dane.get("telefon") or "")
-        przydzialy = {str(p): str(t) for p, t in (dane.get("profile") or {}).items()}
+        profile = dane.get("profile")
+        przydzialy = {p: t for p, t in (profile.items() if isinstance(profile, dict) else ())
+                      if p.startswith("jarvo-") and isinstance(t, str)}
     except (OSError, ValueError, AttributeError):
-        pass
-    _MAPA.update(t=teraz, ip=mapa, wlaczony=wlaczony, przydzialy=przydzialy, domyslny=domyslny)
-    return _MAPA
+        return {"ip": {}, "wlaczony": False, "przydzialy": {}, "domyslny": ""}
+    st = dict(wersja=wersja, ip=mapa, wlaczony=wlaczony, przydzialy=przydzialy, domyslny=domyslny)
+    _MAPA = st
+    return st
 
 
 def _mapa_ip() -> Dict[str, str]:
@@ -3790,9 +3799,7 @@ def _telefony_wywolania(tool_name: str, args: Dict[str, Any]) -> List[str]:
         return [(st.get("przydzialy") or {}).get(_profil(_hermes_home())) or st.get("domyslny") or TELEFON_DOMYSLNY]
     pole = POLE_KODU.get(tool_name)
     tekst = str(args.get(pole) or "")[:_MAX_POLECENIA] if pole else ""
-    if not _ADB.search(tekst) or not _ADB_AKCJA.search(tekst):
-        return []
-    return _telefony_adb(tekst)
+    return _telefony_adb(tekst, _ADB_AKCJA)
 
 
 def _klucz_zadania(task_id: str, session_id: str) -> str:
@@ -4081,13 +4088,13 @@ def _adb_niszczace(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, s
 # czyta, idzie do narzędzia telefonu (bramka, paragon, cały ekran z flagami), gdy ciało PhoneUse tego telefonu odpowiada
 # i profil ma ten telefon w serwerze `phone`; bez ciała adb działa jak dawniej. Instalacja, pm list, dumpsys, getprop
 # i logcat zostają wolne. Odpowiedź ciała (GET /ping bez tokenu, ~0,15 s) pamiętamy, żeby nie spowalniać poleceń.
-_ODST = r"['\"]?(?:\s*,\s*|\s+)['\"]?"                  # odstęp w powłoce albo w liście argumentów (subprocess)
 ADB_EKRAN = re.compile(
     rf"\binput{_ODST}(?:-d{_ODST}\S+?{_ODST})?(?:tap|swipe|text|keyevent|press|roll|draganddrop|motionevent|"
     r"keycombination|touchscreen|touchpad|touchnavigation|mouse|keyboard|stylus|gamepad|dpad|trackball|joystick)\b|"
     rf"\buiautomator{_ODST}dump\b|\bscreencap\b|\bam{_ODST}start(?:-activity)?\b|\bmonkey\b", re.I)
-_SERIAL_ADB = re.compile(r"\badb\b[^;&|\n]*?\s-s\s*['\"]?([^\s'\";&|)]+)|\bANDROID_SERIAL\s*=\s*['\"]?([^\s'\";&|)]+)",
-                         re.I)
+_SERIAL_ADB = re.compile(rf"""\badb\b[^;&|\n]*?[\s'"]-s(?:{_ODST})?([^\s'",;&|)]+)""", re.I)
+_ANDROID_SERIAL = re.compile(r"""\bANDROID_SERIAL\s*=\s*['"]?([^\s'";&|)]+)""", re.I)
+_WYWOLANIE_ADB = re.compile(r"\badb\b[^;&|\n]*", re.I)
 PORT_CIALA = 18888                 # ciało PhoneUse na adresie Tailscale telefonu (PHONEUSE docs/body-api.md, sekcja 3)
 _CIALO_TIMEOUT = 0.8
 _CIALO_ZYWE_TTL = 60.0
@@ -4095,16 +4102,34 @@ _CIALO_MARTWE_TTL = 15.0
 _CIALA: Dict[str, Tuple[bool, float]] = {}
 
 
-def _telefony_adb(tekst: str) -> List[str]:
+def _telefony_adb(tekst: str, akcja: re.Pattern) -> List[str]:
     """Telefony floty, w które celuje polecenie adb: po IP albo nazwie hosta z telefon.json; bez nich i bez jawnego
     serialu (adb bez -s, serial w zmiennej) każdy telefon floty; jawny inny serial (emulator, obcy telefon) = []."""
-    mapa = _mapa_ip()
-    trafione = list(dict.fromkeys(mapa[h] for h in _HOST.findall(tekst) if h in mapa))
-    if trafione:
-        return trafione
-    if any("$" not in s for m in _SERIAL_ADB.finditer(tekst) for s in m.groups() if s):
+    if not _ADB.search(tekst) or not (pierwsza := akcja.search(tekst)):
         return []
-    return list(dict.fromkeys(mapa.values()))
+    mapa = _mapa_ip()
+    if not mapa:
+        return []
+    # Adres pierwszego adb nie mówi, w co celuje następne. Tylko dla pojedynczego wywołania
+    # bierzemy też adresy sprzed adb (np. `for S in ...; do adb -s $S ...`).
+    wywolania = _WYWOLANIE_ADB.findall(tekst)
+    cele = (pierwsza,) if len(wywolania) <= 1 else filter(None, map(akcja.search, wywolania))
+    telefony: Dict[str, None] = {}
+    for cel in cele:
+        # Adres wpisywany przez `input text` nie jest adresem urządzenia.
+        przed = cel.string[:cel.start()]
+        serial = _SERIAL_ADB.search(przed) or _ANDROID_SERIAL.search(przed)
+        if serial and "$" not in serial[1]:
+            host = serial[1].rsplit(":", 1)[0]
+            if host in mapa:
+                telefony[mapa[host]] = None
+            continue
+        trafione = [mapa[h] for h in _HOST.findall(przed) if h in mapa] if serial else []
+        if not trafione:
+            return list(dict.fromkeys(mapa.values()))
+        for telefon in trafione:
+            telefony[telefon] = None
+    return list(telefony)
 
 
 def _telefony_profilu() -> frozenset:
@@ -4147,10 +4172,11 @@ def _cialo_odpowiada(nazwa: str) -> bool:
 def _adb_ekranu(tool_name: str, args: Dict[str, Any]) -> Optional[Dict[str, str]]:
     pole = POLE_KODU.get(tool_name)
     tekst = str(args.get(pole) or "")[:_MAX_POLECENIA] if pole else ""
-    if not (_ADB.search(tekst) and ADB_EKRAN.search(tekst)):
+    telefony = _telefony_adb(tekst, ADB_EKRAN)
+    if not telefony:
         return None
     wolno = _telefony_profilu()
-    zywe = [t for t in _telefony_adb(tekst) if t in wolno and _cialo_odpowiada(t)]
+    zywe = [t for t in telefony if t in wolno and _cialo_odpowiada(t)]
     if not zywe:
         return None
     logger.warning("jarvo-zgody: surowe adb ekranu przy działającym ciele PhoneUse %s (%s)", zywe, tool_name)

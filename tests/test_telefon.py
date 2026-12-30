@@ -236,6 +236,7 @@ def test_wykonawca_pyta_najpierw_szybkich_dostawcow(inst, capsys):
     ("[{\"name\": ", "JSON"), ("{\"name\": \"neon\"}", "lista"), ([SZYBKI, "neon"], "nr 2"),
     ([{**SZYBKI, "url": "ftp://x"}], "nr 1"), ([{**SZYBKI, "key_env": "sk-tajny-klucz"}], "nr 1"),
     ([{k: v for k, v in SZYBKI.items() if k != "model"}], "nr 1"), ([{**SZYBKI, "extra": [1]}], "nr 1"),
+    ([{**SZYBKI, "extra": None}], "nr 1"),
     ([{**SZYBKI, "first_s": "chwila"}], "nr 1"), ([{**SZYBKI, "first_s": True}], "nr 1"),
     ([{**SZYBKI, "first_s": -1}], "nr 1"), ([{**SZYBKI, "first_s": float("nan")}], "nr 1"),
     ([{**SZYBKI, "first_s": float("inf")}], "nr 1"), ([{**SZYBKI, "extra": [["a", 1]]}], "nr 1"),
@@ -312,6 +313,36 @@ def test_restart_bramy_a_stary_albo_dziwny_zapis_pracy(inst, praca, wynik):
     plik.write_text(json.dumps({**praca, "at": at if at is True else time.time() + at}), encoding="utf-8")
     assert telefon.restart_bramy_gdy_wolno(inst.u)[0] == wynik
     assert inst.restarty == ([1] if wynik == "zrestartowana" else [])
+
+
+@pytest.mark.parametrize("jezyk,komunikat", [("pl", "nie restartuję bramy"), ("en", "gateway is not restarted")])
+@pytest.mark.parametrize("dane", [
+    {"opis": 123}, {"opis": "jarvo"}, {"opis": ["Jarvo: rozmowa"], "at": "NaN"},
+    {"opis": [], "at": 10**400}, {"opis": [], "aktywne": 1},
+    {"opis": ["s:op: rozmowa"], "aktywne": 2}, {"opis": ["  "]},
+])
+def test_niepewna_praca_wstrzymuje_restart_bez_bledu_polecenia(inst, monkeypatch, capsys, jezyk, komunikat, dane):
+    monkeypatch.setenv("JARVO_JEZYK", jezyk)
+    plik = inst.u.dane / "jarvo" / "state" / "praca.json"
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_text(json.dumps({"at": time.time(), **dane}), encoding="utf-8")
+    assert telefon.restart_gdy_wolno(inst.u, "PHONEUSE") == 0
+    out = capsys.readouterr().out
+    assert komunikat in out and "praca.json" in out and not inst.restarty
+
+
+def test_brak_dostepu_do_tablic_wstrzymuje_restart(inst, monkeypatch):
+    boards = inst.u.dane / "kanban" / "boards"
+    skanuj = os.scandir
+
+    def bez_tablic(sciezka):
+        if sciezka == boards:
+            raise PermissionError("boards")
+        return skanuj(sciezka)
+
+    monkeypatch.setattr(os, "scandir", bez_tablic)
+    assert telefon.restart_bramy_gdy_wolno(inst.u)[0] == "nie_sprawdze"
+    assert not inst.restarty
 
 
 def test_odmowa_zostawia_poprzednie_ustawienie(inst, monkeypatch):
