@@ -308,20 +308,16 @@ class KlientBramy:
 
     # ------------------------------------------------------------------------------------------- przebiegi
     async def start(self, agent: str, *, cialo_: dict, idem: str) -> dict:
-        """`POST /v1/runs` → {run_id, status, replayed}; ciało z `cialo()` (bajtowo stałe). Zgoda bez numeru pracy
-        (nieczytelna odpowiedź) = jedno pytanie tym samym kluczem: brama zwraca pracę, którą już przyjęła."""
+        """Jeden `POST /v1/runs` → {run_id, status, replayed}. O ponowieniu po nieczytelnej odpowiedzi decyduje
+        rejestr: tylko on wie, czy w trakcie nie przyszedł Stop."""
         tresc = cialo_json(cialo_)
         if len(tresc) > CIALO_MAX:
             raise BladBramy("odrzucone", "ciało za duże", status=413, typ="za_duze")
-        for _proba in range(2):
-            r = await self._zadanie("POST", agent, "/v1/runs", tresc=tresc, naglowki={"Idempotency-Key": idem})
-            try:
-                odp = self._json(r)
-            except BladBramy:
-                odp = {}
-            if odp.get("run_id"):
-                break
-        return odp
+        r = await self._zadanie("POST", agent, "/v1/runs", tresc=tresc, naglowki={"Idempotency-Key": idem})
+        try:
+            return self._json(r)
+        except BladBramy:
+            return {}
 
     async def opcje_modeli(self, agent: str, *, odswiez: bool = False) -> dict:
         """`GET /api/model/options` profilu (ten sam wybór co strona Modele dashboardu):

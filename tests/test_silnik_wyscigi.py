@@ -216,33 +216,69 @@ def test_stop_w_wysylaniu_i_429_nie_wysyla(swiat):
     assert stan["n"] == 1 and not swiat.brama.runs("test-e2e-a")
 
 
-def test_stop_w_wysylaniu_brama_niedostepna_po_dotarciu(swiat):
-    """POST mógł dotrzeć (przerwane czytanie odpowiedzi): jedna powtórka z tym samym kluczem znajduje przebieg
-    w bramie, a silnik go zatrzymuje."""
-    brama = swiat.sil.brama
-    oryginal = brama.start
-    wszedl, pusc = threading.Event(), threading.Event()
-    stan = {"n": 0}
+@pytest.mark.parametrize("wynik", ["zapis", "restart", "odczyt", "bez_id", "spoznione_id"])
+def test_stop_w_wysylaniu_nie_tworzy_pracy(swiat, wynik):
+    """Stop podczas pierwszego POST. Tylko spóźniony numer pozwala zatrzymać konkretną pracę."""
+    wszedl, pusc = threading.Event(), asyncio.Event()
+    proby = []
+    przyjeto = wynik in ("odczyt", "spoznione_id")
 
-    async def start(agent, **kw):
-        stan["n"] += 1
-        odp = await oryginal(agent, **kw)
-        if stan["n"] == 1:
+    async def obsluz(request):
+        if request.method != "POST" or not request.url.path.endswith("/v1/runs"):
+            return await swiat.brama.obsluz(request)
+        proby.append(request.headers["idempotency-key"])
+        if len(proby) == 1:
+            if przyjeto:
+                odp = await swiat.brama.obsluz(request)
             wszedl.set()
-            while not pusc.is_set():
-                await asyncio.sleep(0.02)
-            raise M.brama.BladBramy("niedostepna", "read timeout", dotarlo=True)
-        return odp
+            await pusc.wait()
+            if wynik == "zapis":
+                raise T.httpx.WriteTimeout("write", request=request)
+            if wynik == "bez_id":
+                return T.httpx.Response(202, content=b"{")
+            if wynik == "spoznione_id":
+                return odp
+        if wynik == "odczyt":
+            raise T.httpx.ReadTimeout("read", request=request)
+        return await swiat.brama.obsluz(request)
 
-    brama.start = start
-    pid = swiat.nowy("@teste2ea [wolno:5] dotarło")["przebiegi"][0]["id"]
+    swiat.sil.brama.http._transport.handler = obsluz
+    tekst = "[czekaj] accepted" if przyjeto else "nie zaczynaj"
+    pid = swiat.nowy("@teste2ea " + tekst)["przebiegi"][0]["id"]
     assert wszedl.wait(5)
     assert swiat.k.post(f"{P}/przebiegi/{pid}/stop").status_code == 202
-    pusc.set()
-    assert swiat.do_stanu(pid, "zatrzymane", "gotowe", "blad", czas=15)["stan"] == "zatrzymane"
-    runs = list(swiat.brama.przebiegi.values())
-    assert len(runs) == 1 and stan["n"] == 2                        # powtórka trafiła w ten sam przebieg
-    czekaj(lambda: runs[0].status != "running", 10, "przebieg bramy zatrzymany")
+    if wynik == "restart":
+        swiat.restart()
+    else:
+        swiat.sil.loop.call_soon_threadsafe(pusc.set)
+    p = swiat.do_stanu(pid, *M.przebiegi.STANY_KONCOWE)
+    assert not swiat.brama.wiersze("test-e2e-a")
+    assert len(swiat.brama.przebiegi) == len(swiat.brama.runs()) == int(przyjeto)
+    assert proby == [p["idem"]]
+    stopy = [z["sciezka"] for z in swiat.brama.dziennik if z["sciezka"].endswith("/stop")]
+    if wynik == "spoznione_id":
+        run, = swiat.brama.przebiegi.values()
+        assert stopy == [f"/v1/runs/{run.id}/stop"]
+        assert p["stan"] == "zatrzymane" and p["run_id"] == run.id and run.status == "cancelled"
+    else:
+        assert not stopy and not p["run_id"] and p["stan"] == "blad"
+        assert "nie potwierdziła" in p["blad"]["komunikat"]
+        assert "did not confirm" in p["blad"]["komunikat_en"]
+
+
+def test_bez_stopu_ponawia_po_utracie_odpowiedzi_tym_samym_kluczem(swiat):
+    async def obsluz(request):
+        odp = await swiat.brama.obsluz(request)
+        if request.url.path.endswith("/v1/runs") and len(swiat.brama.runs()) == 1:
+            raise T.httpx.ReadTimeout("read", request=request)
+        return odp
+
+    swiat.sil.brama.http._transport.handler = obsluz
+    pid = swiat.nowy("@teste2ea only once")["przebiegi"][0]["id"]
+    p = swiat.do_stanu(pid, "gotowe")
+    assert [z["naglowki"]["idempotency-key"] for z in swiat.brama.runs()] == [p["idem"]] * 2
+    assert list(swiat.brama.przebiegi) == [p["run_id"]]
+    assert [w["role"] for w in swiat.brama.wiersze("test-e2e-a")] == ["user", "assistant"]
 
 
 def test_usun_trwale_w_wysylaniu_zatrzymuje_przebieg_bramy(swiat):

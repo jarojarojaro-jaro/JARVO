@@ -22,8 +22,8 @@ Stany (nazwy dokładnie jak w `przebiegi.stan`): `kolejka` (powód `start` | `za
   limitu w trakcie aktualizacji); 401/403 → `blad(klucz)`; 400/404/413/422 → `blad(odrzucone)`; 409
   `idempotency_key_conflict` → zostaje `wysylanie` i czeka na nasz wiersz w state.db (najwyżej 60 s), potem tura
   „tylko z osi czasu” bez `run_id` (`pracuje`, po Stopie `zatrzymywanie`; koniec: wolna dzierżawa i odpowiedź). Stop
-  w `wysylanie` + błąd wysyłki = `zatrzymane` bez ponowienia (gdy POST mógł dotrzeć: jedno ponowienie tym samym
-  kluczem i ciałem, brama zwraca istniejący przebieg, i od razu stop). 202 dla usuniętego albo skończonego
+  w `wysylanie` wyklucza ponowienie POST, także po restarcie. Przy niepewnym przyjęciu bez `run_id` zgłaszamy
+  brak potwierdzenia, ze spóźnionym `run_id` zatrzymujemy pracę. 202 dla usuniętego albo skończonego
   przebiegu = stop w bramie (praca nie zostaje bez właściciela).
 - **Nasza tura** = nasz wiersz użytkownika w rodowodzie członka (skrót `payload_sha`, czas ≥ `wyslany_at − 2 s`):
   `przyjety`/`czeka_na_ture` → `pracuje` i `user_msg_id`. Bez wiersza, bez zdarzeń przez 5 s i z cudzą dzierżawą →
@@ -67,7 +67,7 @@ Stany (nazwy dokładnie jak w `przebiegi.stan`): `kolejka` (powód `start` | `za
   inną ramką przebiegu (narzędzie, komentarz, myśl, podagent, zgoda, stan, koniec) czekający tekst idzie najpierw.
   `przebieg.narzedzie` start po tekście niesie `granica: [indeks, ts]` (indeks = długość wysłanego tekstu w jednostkach
   UTF-16, `dl16`, jak indeksy cięć), ten sam zapis jest w `Dziennik.granice` i w migawce (`widok`: `granice`).
-- **Restart dashboardu** (`uruchom`): `kolejka`/`dopisany` zostają (`dopisany` zapamiętane jako niepewne), `wysylanie` wysyła to samo ciało z tym samym
+- **Restart dashboardu** (`uruchom`): `kolejka`/`dopisany` zostają (`dopisany` zapamiętane jako niepewne), `wysylanie` bez Stopu wysyła to samo ciało z tym samym
   kluczem (brama zwraca istniejący przebieg), przebiegi z `run_id` dostają `odlaczony` i odpytywanie (strumienia
   `/events` nie da się podpiąć drugi raz).
 Asyncio na pętli wątku silnika (silnik.py); zależności wstrzykiwane. Testy z atrapą bramy: tests/test_silnik_rozmow.py.
@@ -867,7 +867,6 @@ class Rejestr:
         self._konflikty: dict[str, float] = {}
         self._pierwszy_blad: dict[str, float] = {}
         self._pierwszy_429: dict[str, tuple[float, float]] = {}    # (pierwsza odmowa, kiedy miała być następna próba)
-        self._stop_ponowiony: set[str] = set()         # stop w `wysylanie`: jedno ponowienie POST (mógł dotrzeć)
         self._stop_proby: dict[str, dict] = {}         # nieudany stop: n, at, od, agent, run_id, sierota
         self._stop_w_locie: set[str] = set()           # ponowienie stopu właśnie idzie do bramy (zadanie tła)
         self._brak_404: dict[str, float] = {}
@@ -1087,12 +1086,15 @@ class Rejestr:
                     self._sledz_omp(p["id"])
                 continue
             if p["stan"] == "wysylanie" and not p.get("run_id"):
-                self.log(f"jarvo-hq: przebieg {p['id']}: wysyłka po restarcie (ten sam klucz)")
-                self._zadanie(self._wyslij(p["id"]))
+                if p.get("stop_lokalny"):
+                    self._stop_bez_id(p, niepewne=bool(p.get("wyslany_at")))
+                else:
+                    self.log(f"jarvo-hq: przebieg {p['id']}: wysyłka po restarcie (ten sam klucz)")
+                    self._zadanie(self._wyslij(p["id"]))
             elif p.get("run_id"):
                 p = self._zmien(p, odlaczony=True)
                 self._odpytuj_start(p["id"])
-                if p["stan"] == "zatrzymywanie" and p.get("stop_lokalny"):
+                if p.get("stop_lokalny"):
                     self._zadanie(self._stop_bramy(p))      # stop sprzed restartu mógł nie dojść do bramy
         if self.pierwsza is not None:
             self._zadanie(self._wroc_do_pierwszej())
@@ -1773,6 +1775,10 @@ class Rejestr:
             p = self.db.przebieg(pid)
             if not p or p["stan"] != "wysylanie":
                 return
+        poprzednia_proba = bool(p.get("wyslany_at"))
+        if p.get("stop_lokalny"):
+            self._stop_bez_id(p, niepewne=poprzednia_proba)
+            return
         try:
             # model i tryb (lekki / pełny) ustalane raz przed przygotowaniem bloku, sesją i cialo_sha:
             # ponowienie po restarcie wysyła to samo ciało, tym samym trybem i do tego samego profilu.
@@ -1871,8 +1877,8 @@ class Rejestr:
             p = self.db.przebieg(pid)               # po sondach: Stop albo usunięcie wątku mogły przyjść w trakcie
             if p is None or p["stan"] != "wysylanie":
                 return
-            if p.get("stop_lokalny") and not p.get("wyslany_at") and pid not in self._stop_ponowiony:
-                self._koniec(p, "zatrzymane")       # nic jeszcze nie poszło do bramy: bez POST
+            if p.get("stop_lokalny"):
+                self._stop_bez_id(p, niepewne=poprzednia_proba)
                 return
             inst = {"instrukcje": CZAT} if (payload.get("czat") and tryb != "lekki") else {}
             c = self.cialo(sesja, wejscie, p.get("autor"), model, **inst)
@@ -1892,11 +1898,21 @@ class Rejestr:
                 if not p or p["stan"] != "wysylanie":
                     return
                 if p.get("stop_lokalny"):
-                    self._koniec(p, "zatrzymane")
+                    self._stop_bez_id(p, niepewne=poprzednia_proba)
                     return
                 odp = await self.brama.start(profil, cialo_=c, idem=p["idem"])
+            if not odp.get("run_id"):
+                # 202 bez numeru: ten sam klucz może znaleźć pracę, ale też utworzyć ją po raz pierwszy.
+                p = self.db.przebieg(pid)
+                if not p or p["stan"] != "wysylanie":
+                    return
+                if p.get("stop_lokalny"):
+                    self._stop_bez_id(p, niepewne=True)
+                    return
+                poprzednia_proba = True
+                odp = await self.brama.start(profil, cialo_=c, idem=p["idem"])
         except self.BladBramy as e:
-            self._blad_wysylki(pid, e)
+            self._blad_wysylki(pid, e, poprzednia_proba=poprzednia_proba)
             return
         except FileNotFoundError:
             self._koniec(self.db.przebieg(pid), "blad", blad={"kod": "odrzucone", "komunikat": "Obraz z tej wiadomości zniknął z dysku."})
@@ -1932,6 +1948,9 @@ class Rejestr:
                 await self._stop_w_bramie(pid, agent or p["agent"], run_id, sierota=True)
             return
         if not run_id:
+            if p.get("stop_lokalny"):
+                self._stop_bez_id(p, niepewne=True)
+                return
             self._koniec(p, "blad", blad={"kod": "brak_id", "komunikat": "Brama nie potwierdziła numeru pracy.",
                                           "komunikat_en": "The gateway did not confirm the run ID."})
             return
@@ -1961,21 +1980,25 @@ class Rejestr:
             self._zadanie(self._zapamietaj_baze_metryk(pid, self._model_przebiegu(p)))
         self._sluchacze[pid] = self._zadanie(self._sluchaj(pid))
 
-    def _blad_wysylki(self, pid: str, e) -> None:
+    def _stop_bez_id(self, p: Mapping, *, niepewne: bool) -> None:
+        if not niepewne:
+            self._koniec(p, "zatrzymane")
+            return
+        self._koniec(p, "blad", blad={
+            "kod": "stop_niepotwierdzony",
+            "komunikat": "Brama nie potwierdziła zatrzymania. Praca może nadal trwać. Sprawdź rozmowę przed ponowieniem.",
+            "komunikat_en": "The gateway did not confirm the stop. Work may still be in progress. Check the conversation before retrying.",
+        })
+
+    def _blad_wysylki(self, pid: str, e, *, poprzednia_proba: bool) -> None:
         p = self.db.przebieg(pid)
         if p is None or p["stan"] != "wysylanie":
             return
         teraz = self.zegar()
         if p.get("stop_lokalny"):
-            # Stop przyszedł, gdy POST był w drodze: bez ponawiania. Gdy POST mógł dotrzeć (czas odpowiedzi minął po
-            # wysłaniu), jedno ponowienie tym samym kluczem i ciałem: brama zwraca istniejący przebieg (albo przyjmuje
-            # ten), `_przyjety` od razu go zatrzymuje.
-            if e.kod == "niedostepna" and getattr(e, "dotarlo", False) and pid not in self._stop_ponowiony:
-                self._stop_ponowiony.add(pid)
-                self._zadanie(self._wyslij_po_stopie(pid))
-                return
-            self._stop_ponowiony.discard(pid)
-            self._koniec(p, "zatrzymane")
+            # Odmowa bieżącej próby nie rozstrzyga losu wcześniejszego POST.
+            self._stop_bez_id(p, niepewne=poprzednia_proba or bool(p.get("wyslany_at")) and (
+                e.dotarlo or (e.status or 0) >= 500 or e.typ == "idempotency_key_conflict"))
             return
         if e.kod == "limit":
             # budżet liczą tylko odmowy jedna po drugiej: po dłuższym czekaniu z innego powodu (obca tura, wstrzymane)
@@ -2017,10 +2040,6 @@ class Rejestr:
             return
         self._koniec(p, "blad", blad={"kod": "odrzucone",
                                       "komunikat": self.utajnij(e.komunikat or "Brama odrzuciła wiadomość.")[:300]})
-
-    async def _wyslij_po_stopie(self, pid: str) -> None:
-        await asyncio.sleep(1.0)
-        await self._wyslij(pid)
 
     # =========================================================================================== zdarzenia
     async def _sluchaj(self, pid: str) -> None:
@@ -3341,7 +3360,6 @@ class Rejestr:
         for slownik in (self._konflikty, self._brak_404, self._pierwszy_blad, self._pierwszy_429, self._stop_proby,
                         self._sonda_stanu):
             slownik.pop(pid, None)
-        self._stop_ponowiony.discard(pid)
         self._sprawdzona_kolejka.discard(pid)
         self._auto_proby.pop(pid, None)
         self._proby_odbioru.pop(pid, None)
@@ -3772,7 +3790,6 @@ class Rejestr:
                 dz.koniec_at = teraz - DZIENNIK_PO_KONCU_S - 1     # wątek usunięty na stałe w trakcie pracy
                 for slownik in (self._konflikty, self._brak_404, self._pierwszy_blad, self._pierwszy_429):
                     slownik.pop(pid, None)
-                self._stop_ponowiony.discard(pid)
             if dz.koniec_at is not None and teraz - dz.koniec_at > DZIENNIK_PO_KONCU_S:
                 self._dzienniki.pop(pid, None)
                 self._wiersze.pop(pid, None)
