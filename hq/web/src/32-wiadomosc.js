@@ -363,12 +363,20 @@ function KrokiLista({ kroki, szczegoly, watek, zywe, agent }) {
     <ol>${linie}</ol></div>`;
 }
 
-function useKoniecKroku(tekst) {
+function useKoniecKroku(tekst, zmiennyRozmiar = false) {
   const ref = useRef(null), dol = useRef(true), ost = useRef(0);
+  const dopasuj = useCallback(() => {
+    const el = ref.current;
+    if (dol.current) el.scrollTop = el.scrollHeight;
+    ost.current = el.scrollTop;
+  }, []);
+  React.useLayoutEffect(dopasuj, [tekst, dopasuj]);
   React.useLayoutEffect(() => {
-    if (dol.current) ref.current.scrollTop = ref.current.scrollHeight;
-    ost.current = ref.current.scrollTop;
-  }, [tekst]);
+    if (!zmiennyRozmiar || !window.ResizeObserver) return;
+    const ro = new ResizeObserver(dopasuj);
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, [zmiennyRozmiar, dopasuj]);
   // od końca odkleja tylko przewinięcie wstecz (dopisany tekst przed zdarzeniem scroll nie odkleja)
   return { ref, onScroll: ({ currentTarget: el }) => {
     const d = el.scrollHeight - el.scrollTop - el.clientHeight <= 8;

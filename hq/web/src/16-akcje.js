@@ -107,7 +107,7 @@ const akcje = {
     clearTimeout(akcje._appCzas);
     // zmiany rozmówców ze strumienia z czasu tego odczytu wchodzą na niego jeszcze raz: serwer drugi raz ich nie wyśle
     const wDrodze = [];
-    const haki = ["rozmowca.stan", "watek.zmiana"].map((typ) => Strumien.naZdarzenie(typ, (_, z) => wDrodze.push(z)));
+    const haki = ["hello", "rozmowca.stan", "watek.zmiana"].map((typ) => Strumien.naZdarzenie(typ, (_, z) => wDrodze.push(z)));
     try {
       const a = await api.aplikacja();
       akcje._appProba = 0;

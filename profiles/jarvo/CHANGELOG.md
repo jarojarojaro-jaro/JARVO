@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Po opóźnionym połączeniu panel uzupełnia także wyniki prac zakończonych podczas otwierania rozmowy.
+- Rozmówca z aktywnym podagentem nie wyświetla „wolny”, a klawiatura nie zasłania najnowszego kroku ani nie przewija podglądu czytanego od początku.
 - Lista prac uwzględnia też zadania rozpoczęte lub zakończone w chwili otwierania rozmowy.
 - W niskim oknie nad klawiaturą można przeczytać kroki pracy i dosięgnąć „Wyślij” także po dołączeniu zdjęcia.
 - Na małym telefonie pierwsze spotkanie dopasowuje wysokość ilustracji do pytań i przycisków w obu językach.

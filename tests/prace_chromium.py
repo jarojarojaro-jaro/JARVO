@@ -170,14 +170,21 @@ def test_w_niskim_oknie_da_sie_czytac_prace_i_wyslac_zdjecie(prace, jezyk, szer,
             dostepne(wyslij)
             dostepne(belka)
             dostepne(wiersz)
-            podglad.evaluate("e => { e.scrollTop = e.scrollHeight; }")
-            expect(podglad.get_by_text("Krok 12: mierzę następny przypadek.", exact=True)).to_be_in_viewport()
+            expect(podglad.get_by_text("Krok 12: mierzę następny przypadek.", exact=True)).to_be_in_viewport(ratio=0.99)
             assert podglad.evaluate("""e => {
               const r = e.getBoundingClientRect(), x = r.x + r.width / 2;
               let widac = 0;
               for (let y = Math.ceil(r.top); y < r.bottom; y++) if (e.contains(document.elementFromPoint(x, y))) widac++;
               return widac;
             }""") >= 32
+        # Zmiana wysokości nie może też przenieść czytelnika z początku na koniec podglądu.
+        podglad.evaluate("e => { e.scrollTop = 0; }")
+        pierwszy = podglad.get_by_text("Krok 1: mierzę następny przypadek.", exact=True)
+        expect(pierwszy).to_be_in_viewport()
+        s.set_viewport_size({"width": szer, "height": wys + 50})
+        expect(pierwszy).to_be_in_viewport()
+        s.set_viewport_size({"width": szer, "height": wys})
+        expect(pierwszy).to_be_in_viewport()
         wiersz.click()
         if szer < 600:
             s.wait_for_function("!document.documentElement.hasAttribute('data-klawiatura')")
@@ -468,6 +475,43 @@ def test_pisanie_po_przerwie_budzi_sesje(prace):
         s.locator(".j-komp textarea").fill("abc")
         s.wait_for_timeout(300)
         assert len(budzenia) == 2
+        k.browser.close()
+
+
+@pytest.mark.parametrize("jezyk,czeka,wolny", [("pl", "czeka w tle", "wolny"), ("en", "waiting in background", "idle")])
+@pytest.mark.parametrize("spozniony", [False, True])
+def test_sami_podagenci_bez_osobnego_procesu(prace, jezyk, czeka, wolny, spozniony):
+    klucz = f"op-{jezyk}"
+    proces = prace.dom / klucz / "skrzynka" / "w-tle" / "1.json"
+    proces.rename(proces.with_suffix(".zakonczony"))
+    rozmowcy = prace.panel.api._silnik().rozmowcy
+
+    def stan_serwera():
+        return next(r["stan"] for r in rozmowcy.lista() if r["klucz"] == f"s:{klucz}")
+
+    if spozniony:
+        czekaj(lambda: stan_serwera() == "w_tle", opis="same prace na serwerze")
+    with sync_playwright() as pw:
+        k = _kontekst(pw, prace, jezyk, 360, 640)
+        s = k.new_page()
+        zatrzymane = []
+        if spozniony:
+            s.route("**/strumien?**", zatrzymane.append, times=1)
+        s.goto(f"{prace.panel.adres}/jarvo#/o/s:{klucz}", wait_until="domcontentloaded")
+        belka, stan = s.locator(".j-dok .j-po-g"), s.locator(".j-sygn")
+        expect(belka).to_contain_text(TEKSTY[jezyk]["pasek"])
+        expect(stan).to_have_text(czeka)
+        if katalog := os.environ.get("JARVO_ZRZUT"):
+            s.screenshot(path=Path(katalog) / f"bez-procesu-{jezyk}-{spozniony}.png")
+        for plik in prace.pliki[klucz].with_suffix("").glob("*.jsonl"):
+            dopisz(plik, wiadomosc("r11", "n11", time.time(), "toolResult", [{"type": "text", "text": "ok"}], toolCallId="c11", toolName="bash"),
+                   wiadomosc("k", "r11", time.time(), "assistant", [{"type": "text", "text": "OK"}], stopReason="stop"))
+        if spozniony:
+            czekaj(lambda: stan_serwera() == "wolny", opis="koniec ostatniej pracy przed podłączeniem strumienia")
+            droga, = zatrzymane
+            droga.continue_()
+        expect(stan).to_have_text(wolny)
+        expect(s.locator(".j-kp")).to_have_count(3)
         k.browser.close()
 
 

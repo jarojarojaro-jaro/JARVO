@@ -133,6 +133,7 @@ const Strumien = (() => {
   let czekajacy = null;              // {watki, ok}: subskrypcja tej karty czekająca na potwierdzenie lidera
   let dziala = false, bc = null, es = null, lider = false, klient = null, kursor = null, ostatnia = 0;
   let zwolnij = null, przerwij = null, proba = 0, wyslane = "", subTrwa = null, stan = "laczy";
+  let powitany = false;
   let czasCiszy = 0, czasPonow = 0, czasSub = 0, czasPrzerwy = 0, czasPowtorz = 0;
 
   const watekRamki = (d) => (d && (d.watek_id || (d.przebieg && d.przebieg.watek_id))) || null;
@@ -198,6 +199,7 @@ const Strumien = (() => {
   // ---------------------------------------------------------------------------------------------- lider: EventSource
   function zamknijEs() {
     clearTimeout(czasCiszy); clearTimeout(czasPonow);
+    powitany = false;
     if (es) { es.onerror = null; es.close(); es = null; }
   }
 
@@ -232,11 +234,15 @@ const Strumien = (() => {
         const z = { typ, dane, id: typ === "hello" ? null : e.lastEventId || null };
         nadaj({ t: "ramka", z });
         zastosuj(z);
-        if (typ === "hello") { potwierdz(watki); nadaj({ t: "wyslane", watki }); }
+        if (typ === "hello") {
+          powitany = true;
+          zglosWyslane();
+        }
       });
     }
     zrodlo.onerror = () => {
       if (zrodlo !== es) return;
+      powitany = false;
       przerwa();
       if (zrodlo.readyState === 2) { zamknijEs(); sprawdz(); }   // CLOSED: przeglądarka sama już nie wznowi
     };
@@ -269,21 +275,33 @@ const Strumien = (() => {
     ok();
   }
 
+  // Serwer może przyjąć POST przed pierwszym połączeniem. Odczyt wyrównujący luki ma ruszyć dopiero,
+  // gdy płyną już zdarzenia. Dotyczy też pozostałych kart słuchających tego samego lidera.
+  function zglosWyslane(watki) {
+    if (!powitany || wyslane === null) return;
+    if (!watki) watki = wyslane ? wyslane.split(",") : [];
+    potwierdz(watki);
+    nadaj({ t: "wyslane", watki });
+  }
+
   // jedno żądanie naraz: dwa w drodze mogłyby dojść w odwrotnej kolejności. Zmiana z tego czasu idzie zaraz po nim
   function planujSub() {
     clearTimeout(czasSub);
     czasSub = setTimeout(async () => {
       if (!lider || !klient || subTrwa) return;
       const watki = suma(), k = watki.join(",");
-      if (k === wyslane) { potwierdz(watki); nadaj({ t: "wyslane", watki }); return; }
+      if (k === wyslane) { zglosWyslane(watki); return; }
       const ta = subTrwa = {};
       try {
         await api.subskrypcje(klient, { watki });
+        if (subTrwa !== ta) return;
         wyslane = k;
-        potwierdz(watki);
-        nadaj({ t: "wyslane", watki });
-      } catch (_) { wyslane = null; }                      // nie wiadomo, czy doszło: następna zmiana albo nowe połączenie wyśle znowu
-      if (subTrwa === ta) subTrwa = null;
+        zglosWyslane(watki);
+      } catch (_) {
+        if (subTrwa !== ta) return;
+        wyslane = null;
+      }
+      subTrwa = null;
       if (suma().join(",") !== k) planujSub();
     }, 100);
   }

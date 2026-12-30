@@ -338,7 +338,17 @@ const Os = (() => {
         const rozmowcy = d.rozmowcy || [];
         return { ...s, rozmowcy, agenci: agenciRozmowcow(s.agenci, rozmowcy) };
       }
-      case "hello": return { ...s, wersja: d.wersja || s.wersja, silnik: d.silnik || s.silnik };
+      case "hello": {
+        const stan = { ...s, wersja: d.wersja || s.wersja, silnik: d.silnik || s.silnik };
+        if (d.stany_omp && s.rozmowcy?.length) {
+          stan.rozmowcy = s.rozmowcy.map((r) => {
+            const aktualny = d.stany_omp[r.klucz];
+            if (!aktualny || aktualny.stan_od <= r.stan_od) return r;
+            return { ...r, ...aktualny };
+          });
+        }
+        return stan;
+      }
       case "aktualizacja": return { ...s, aktualizacja: d };
       // Aktualizacje: nowy raport podbija `wersja` (otwarty widok wczytuje się na nowo), licznik z innej karty; po
       // zmianie na liście spraw (`lista`) też `wersja`: telefon i komputer pokazują to samo

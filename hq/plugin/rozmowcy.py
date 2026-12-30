@@ -246,11 +246,22 @@ class Serwis:
             st = self.omp.stan(w)
         except Exception as exc:
             return {"stan": "offline", "powod": type(exc).__name__}
+        # Po końcu tury mogą nadal pracować podagenci bez osobnego wpisu procesu w skrzynce.
+        if st.get("stan") == "wolny" and self.podagenci is not None:
+            prace = self.podagenci.stan(r["klucz"])["podagenci"]
+            if any(p["stan"] == "pracuje" and p.get("rodzaj") != "program" for p in prace):
+                st = {**st, "stan": "w_tle"}
         tura = st.get("tura") if st.get("stan") == "pracuje" and isinstance(st.get("tura"), dict) else None
         if tura and tura.get("id") and r.get("watek_id"):
             self._tury[r["klucz"]] = {"watek_id": r["watek_id"], "agent": r["klucz"], "tura": dict(tura)}
         return {"stan": st.get("stan") if st.get("stan") in STANY else "offline", "czeka": int(st.get("czeka") or 0),
                 "powod": st.get("powod") or "", "terminal_od": st.get("terminal_od"), "limit_do": st.get("limit_do")}
+
+    def na_start(self) -> dict:
+        """Stan z ostatniej rundy, bez odczytu bazy pod blokadą strumienia i bez ponawiania powiadomień."""
+        stany = self._stany.copy()
+        klucze = (f"s:{cel}" for cel in self._cele_omp)
+        return {**self.podagenci.na_start(), "stany_omp": {k: stany[k] for k in klucze if k in stany}}
 
     def tury_omp(self) -> list[dict]:
         """Trwające tury sesji omp rozmówców z ostatniej rundy stanów: [{watek_id, agent, tura {id, start, klucze, sama}}]."""
@@ -329,10 +340,11 @@ class Serwis:
             if r["zaplecze"] == "omp" and r.get("watek_id") and r["cel"] in wpisy:
                 self._os_omp(r, wpisy[r["cel"]])
             stary = self._stany.get(r["klucz"])
-            self._stany[r["klucz"]] = st
             if r["stan"] != st["stan"]:
                 r = self.db.zmien_rozmowce(r["klucz"], stan=st["stan"])
                 self._powiadomione.discard(r["klucz"])
+            st["stan_od"] = r.get("stan_od")
+            self._stany[r["klucz"]] = st
             powiadom = False
             if st["stan"] in ("czeka", "kolejka") and r["klucz"] not in self._powiadomione \
                     and teraz - float(r.get("stan_od") or teraz) >= POWIADOM_PO_S:

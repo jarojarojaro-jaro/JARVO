@@ -181,7 +181,7 @@ function PodgladPracy({ watek, p, tyk }) {
   }, [watek, id, slad]);
   const pozycje = useMemo(() => (d && d.pozycje ? Os.widok(d.pozycje, []) : []), [d]);
   const zywe = p.stan === "pracuje";
-  const przewin = useKoniecKroku(d);
+  const przewin = useKoniecKroku(d, !!d && d.rodzaj !== "blad" && !d.odpowiedz?.tekst);
   // otwarty wiersz, który nie mieści się w liście, staje nagłówkiem tuż pod belką (27.12: przewijał się do końca podglądu
   // i nagłówek znikał pod „Zwiń”); bez scrollIntoView, który ruszyłby całą aplikację
   useEffect(() => {
@@ -237,7 +237,7 @@ function PasekPodagentowOmp({ klucz, watek, lista }) {
 // czeka na swoją godzinę. Lista otwiera się więc od dołu i trzyma dół, dopóki właściciel jej nie przewinie.
 const kolejnoscPrac = (l) => [...l].sort((a, b) => (a.stan === "pracuje") - (b.stan === "pracuje") || (a.od || 0) - (b.od || 0));
 function ListaWDoku({ id, ile, children }) {
-  return html`<ul class="j-po-l" id=${id} ...${useKoniecKroku(ile)}>${children}</ul>`;
+  return html`<ul class="j-po-l" id=${id} ...${useKoniecKroku(ile, true)}>${children}</ul>`;
 }
 
 function ListaPrac({ klucz, watek, lista, etykieta, ctx, naDole }) {
