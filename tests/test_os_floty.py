@@ -354,7 +354,7 @@ def test_runda_co_5_s(swiat):
     assert s.z.runda() is None                                            # nic nowego
 
 
-def test_trasy(swiat):
+def test_trasy(swiat, monkeypatch):
     fastapi = pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
     s = swiat
@@ -382,6 +382,44 @@ def test_trasy(swiat):
     assert c.get("/flota/os", params={"q": "x" * 201}).json()["blad"]["kod"] == "zle_dane"
     assert c.get("/flota/os", params={"q": "sms", "agent": "jarvo,../x"}).status_code == 422
     assert c.get("/flota/os", params={"q": "  ", "dzien": "2026-11-28"}).json()["dzien"] == "2026-11-28"
+
+    def poza_zakresem(_data):
+        raise OverflowError
+
+    monkeypatch.setattr(OS.time, "mktime", poza_zakresem)
+    odp = c.get("/flota/os", params={"dzien": "1900-01-01"})
+    assert odp.status_code == 422 and odp.json()["blad"]["kod"] == "zle_dane"
+
+
+@pytest.mark.parametrize("en,powod", [(False, "odwołane przyciskiem w panelu"), (True, "cancelled from the dashboard")])
+def test_przycisk_odwolania_przekazuje_powod_i_nie_obiecuje_zatrzymania(swiat, monkeypatch, en, powod):
+    fastapi = pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    s = swiat
+    user = s.dane / "jarvo" / "knowledge" / "user"
+    user.mkdir(parents=True)
+    (user / "USER.md").write_text("Imię: Ania\n" + ("- Język: angielski: pisz po angielsku\n" if en else "- Język: polski\n"),
+                                  encoding="utf-8")
+    with sqlite3.connect(s.dane / "kanban.db") as db:
+        db.execute("UPDATE tasks SET id = 't_aa' WHERE id = 't1'")
+    db.close()
+    s.z.zbierz()
+    # Granica testu: zamiast zatrzymywania procesów dziecko zapisuje otrzymane argumenty.
+    start = s.dane / "start.py"
+    start.write_text("import json, sys, pathlib\n"
+                     "pathlib.Path('args.json').write_text(json.dumps(sys.argv[1:]))\n"
+                     "print(json.dumps({'kod': 1, 'nieznane': True, 'zywe': []}))\n"
+                     "sys.exit(1)\n", encoding="utf-8")
+    monkeypatch.setattr(OS, "START", start)
+    router = fastapi.APIRouter()
+    OS.dolacz(router, plik=s.plik)
+    app = fastapi.FastAPI()
+    app.include_router(router)
+    with TestClient(app) as c:
+        wynik = c.post("/flota/os/k:t_aa/odwolaj").json()["odwolanie"]
+    assert wynik["nieznane"] is True and wynik["ok"] is False
+    assert json.loads((s.dane / "args.json").read_text()) == ["flota", "stop", "--json", "t_aa", powod]
 
 
 def test_trasa_wpis_rutyny_ze_slashem(swiat):

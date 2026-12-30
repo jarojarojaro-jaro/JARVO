@@ -119,6 +119,33 @@ def test_w_turze_omp_w_toku_jest_ostatnia_wiadomosc(s):
                             "p:m": ("gotowe", 261.0)}
 
 
+@pytest.mark.parametrize("kolumna,tekst", [(True, "policz ceny"), (False, "check the prices")])
+def test_starsza_kolejka_nie_przejmuje_dopisku_z_poprzedniej_tury(s, kolumna, tekst):
+    s.sesja_omp()
+    _teraz(s)
+    s.wiadomosc("a", "budowa", 100, "pracuje", agent="s:op")
+    s.wiadomosc("q", tekst, 250, "przyjety", agent="s:op", powod="kolejka")
+    pola = {"dopisany_do": "a"} if kolumna else {"dane": json.dumps({"dopisane_do": "a"})}
+    s.wiadomosc("d", "sprawdź też dziennik ostatniego uruchomienia", 260, "wlaczony", 261, "s:op", **pola)
+    assert s.stany(270) == {"p:a": ("gotowe", 260), "p:d": ("w_toku", None), "p:q": ("czeka", None)}
+    s.ustaw("a", stan="gotowe", zakonczony_at=T + 900)
+    s.ustaw("q", stan="pracuje")
+    praca = _runda(s, 901)[1]["s:op"]
+    assert s.stany(902) == {"p:a": ("gotowe", 260), "p:d": ("gotowe", 900), "p:q": ("w_toku", None)}
+    assert (praca["zadanie"], praca["opis"]) == ("p:q", tekst)
+
+
+@pytest.mark.parametrize("meldunek", ["[Aktualizacje, nie właściciel] Sprawdź", "[Updates, not the owner] Check"])
+@pytest.mark.parametrize("anulowane", [False, True])
+def test_automat_pomija_kolejke_i_anulowane(s, meldunek, anulowane):
+    s.wiadomosc("q", "rano", 100, "kolejka")
+    if anulowane:
+        s.wiadomosc("x", "odwołane", 29900, "anulowane", 29950)
+    s.wiadomosc("m", meldunek, 30000, "pracuje")
+    assert s.stany(30100)["p:q"] == ("czeka", None)
+    assert [w["opis"] for w in s.z.otwarte()] == [meldunek]
+
+
 def test_kolejka_i_odlozone_zadanie_czekaja(s):
     s.wiadomosc("a", "zrób stronę", 100, "kolejka")
     s.wiadomosc("b", "za trwającą turą", 101, "czeka_na_ture", watek="v")
@@ -147,6 +174,16 @@ def test_kolejka_i_odlozone_zadanie_czekaja(s):
     jutro = T + 86400
     assert {z["id"] for z in OS.lista(s.z.plik, teraz=jutro)["zadania"]} >= {"p:a", "k:t_3"}
     assert "p:a" not in {z["id"] for z in OS.lista(s.z.plik, "2020-01-01", teraz=jutro)["zadania"]}
+
+    k = sqlite3.connect(s.dane / "kanban.db", isolation_level=None)
+    k.execute("UPDATE tasks SET model_override = 'opus' WHERE id = 't_3'")
+    _teraz(s)
+    assert _runda(s, 210)[1]["karta:t_3"]["model"] == "opus"
+    k.execute("DELETE FROM tasks WHERE id IN ('t_3', 't_0')")
+    k.close()
+    assert "karta:t_3" not in _runda(s, 220)[1]
+    stany = s.stany(221)
+    assert stany["k:t_3"] == stany["k:t_0"] == ("przerwane", 220)
 
 
 def test_usunieta_rozmowa_zamyka_wpis(s):
@@ -182,6 +219,17 @@ def test_cytat_zostaje_w_tresci_i_w_szukaniu(s):
                                                              "czas": "2026-12-27 10:00:00"}), encoding="utf-8")
     w = s.os(140)["o:op:20261227-100000-7"]
     assert (w["tytul"], w["wlasne"], w["prompt"], w["zlecil"]) == ("a co z ceną?", "a co z ceną?", tresc, "JARO")
+    assert w["stan"] == "czeka"
+    # Skrzynka zna dokładną partię. Sekunda różnicy nie znaczy, że wzięła nowy plik.
+    stan = nowe.parent / "stan.json"
+    tura = {"id": "t", "pid": os.getpid(), "start": w["start_at"] - 1, "pliki": ["inny.json"]}
+    stan.write_text(json.dumps({"tura": tura}), encoding="utf-8")
+    assert s.os(150)[w["id"]]["stan"] == "czeka"
+    tura["pliki"].append("20261227-100000-7.json")
+    stan.write_text(json.dumps({"tura": tura}), encoding="utf-8")
+    assert s.os(160)[w["id"]]["stan"] == "w_toku"
+    (s.jarvo / "konfig" / "sesje.json").write_text("{}", encoding="utf-8")
+    assert s.stany(170)[w["id"]] == ("przerwane", 170)
 
 
 @pytest.mark.parametrize("tekst", ["Od Jarva: sprawdź", "From Jarvo: please check"])
@@ -378,7 +426,18 @@ def test_raport_z_numerem_wykonania_i_ten_sam_numer_zadania_w_innym_profilu(s, h
     h.bieg("e1", 0, 400, "failed")
     s.os(600)
     h.raport("e1", 7000, "Praca się przerwała.")             # wiadomość o zgubionym wyniku wymienia wykonanie
-    assert _skrot(s.os(7010))["w:e1"][3] == "Praca się przerwała."
+    assert _skrot(s.os(7010))["w:e1"] == ("blad", 0, 400, "Praca się przerwała.")
+
+
+def test_znikniecie_profilu_konczy_rutyne_ale_blad_ksiegi_nie(s, h):
+    h.bieg("e1", 0)
+    assert s.stany(301)["w:e1"] == ("w_toku", None)
+    h.db.execute("ALTER TABLE executions RENAME TO uszkodzone")
+    assert s.stany(400)["w:e1"] == ("w_toku", None)
+    h.db.close()
+    s.z.zamknij()
+    (s.dane / "profiles" / "jarvo").rename(s.tmp / "poza_profilami")
+    assert s.stany(500)["w:e1"] == ("przerwane", 500)
 
 
 def test_podagenci_o_tej_samej_nazwie_maja_osobne_wpisy(s):
@@ -465,7 +524,6 @@ def test_podagent_i_praca_w_tle_maja_wpis_od_startu_do_konca(s):
         s.os(t)
         s.z.prace = {"op": []}
         s.os(t + 2)
-    s.z._trwaja.clear()
     assert s.z.zwykle_trwa("budowa") is None
     user = s.jarvo / "knowledge" / "user"
     user.mkdir(parents=True)
@@ -552,6 +610,102 @@ def test_model_na_osi_jest_ten_sam_co_pod_rozmowa(s):
     assert (p["model"], p["nazwa"], p["wlasciciel"]) == ("openai-codex/gpt-6.3-astra", "Operator", False)
 
 
+def test_hermes_bez_sesji_nie_dostaje_pracy_operatora(s):
+    s.sesja_omp()
+    _teraz(s)
+    s.wiadomosc("o", "sprawdź serwer", 100, "pracuje", agent="s:op")
+    s.wiadomosc("h", "check prices", 101, "wysylanie", agent="op", watek="v")
+    s.db.ustaw_model_czlonka("v", "op", {"model": "astra", "provider": "openai-codex"})
+    p = _runda(s, 110)[1]
+    assert set(p) == {"p:h", "s:op"}
+    assert (p["s:op"]["nazwa"], p["s:op"]["opis"]) == ("Operator", "sprawdź serwer")
+    assert tuple(p["p:h"][k] for k in ("nazwa", "opis", "model", "wlasciciel")) == ("op", "check prices", "astra", True)
+
+
+def test_po_pracy_model_z_wlasnego_watku(s):
+    s.watek("staly", "f:jarvo")
+    s.watek("w_ab12")
+    s.db.ustaw_sesje("w_ab12", "jarvo", "jarvo_w_ab12_jarvo")
+    for watek, model in (("staly", "flash"), ("w_ab12", "astra")):
+        s.db.ustaw_model_czlonka(watek, "jarvo", {"model": model, "provider": "openai-codex"})
+    z = OBR._obok("flota_zuzycie")
+    _teraz(s, pomiar=z.Obraz(rdzenie=4, zajete=1, prace={
+        "sesja:jarvo_w_ab12_jarvo": z.Zuzycie(0.5), "sesja:jarvo_r_jarvo": z.Zuzycie(0.5)}))
+    p = _runda(s, 110)[1]
+    assert {(x["id"], x["stan"], x["model"]) for x in p.values() if x["rodzaj"] == "rozmowa"} == {
+        ("sesja:jarvo_w_ab12_jarvo", "po_pracy", "astra"), ("sesja:jarvo_r_jarvo", "po_pracy", "flash")}
+
+
+def test_czas_budowy_odswieza_sie_po_udanych_biegach(s):
+    s.sesja_omp()
+    lista = []
+    _teraz(s, {"op": lista})
+    for i, czas in enumerate((10, 20, 50, 60, 70)):
+        od = 100 * (i + 1)
+        p = {"id": f"p:7:1:{od}", "nazwa": "budowa", "od": T + od, "stan": "pracuje"}
+        lista[:] = [p]
+        praca = _runda(s, od)[1]["w:op/7"]
+        assert praca.get("do") == (None if i < 2 else T + od + (20 if i < 4 else 50))
+        p.update(stan="gotowe", koniec=T + od + czas)
+        _runda(s, od + czas)
+
+
+def test_krotkie_prace_zostawiaja_model_na_osi(s):
+    s.sesja_omp()
+    _teraz(s, {"op": [{"nazwa": "Test", "stan": "gotowe", "od": T, "koniec": T + 2, "model": "opus"},
+                      {"id": "p:8:1:1", "nazwa": "Build", "stan": "blad", "od": T, "koniec": T + 3, "model": "astra"}]})
+    assert not _runda(s, 110)[1]
+    assert [(w["stan"], json.loads(w["zasoby"])) for w in s.os(111).values()] == [
+        ("gotowe", ["model:opus"]), ("blad", ["model:astra"])]
+
+
+def test_osobne_listy_operatora_i_kernela_oraz_usuniecie_ostatniej_sesji(s):
+    s.sesja_omp()
+    plik = s.jarvo / "konfig" / "sesje.json"
+    konf = json.loads(plik.read_text(encoding="utf-8"))
+    konf["kernel"] = {"nazwa": "Kernel", "skrzynka": str(s.tmp / "kernel" / "skrzynka"),
+                      "panel": {"zaplecze": "omp", "sesje": str(s.tmp / "kernel" / "sesje"), "sesja": "abcdef123456"}}
+    plik.write_text(json.dumps(konf), encoding="utf-8")
+    agent = {"nazwa": "Explore", "stan": "pracuje", "od": T, "model": "opus"}
+    listy = {"op": [{**agent, "opis": "system"}], "kernel": [{**agent, "opis": "build"}]}
+    t = _teraz(s, listy)
+    p = _runda(s, 110)[1]
+    assert (p["s:op/Explore"]["opis"], p["s:kernel/Explore"]["opis"]) == ("system", "build")
+    listy["op"] = None
+    listy["kernel"] = [{**agent, "opis": "deploy"}]
+    _runda(s, 120)
+    op, kernel = _a("Explore", T), _a("Explore", T, "kernel")
+    assert s.os(121)[kernel]["tytul"] == "Explore: deploy"
+    assert s.stany(122)[op] == ("w_toku", None)
+    logi = []
+    t.log = logi.append
+    listy["op"] = [{**agent, "od": "?"}]
+    listy["kernel"] = [{**agent, "opis": "release"}]
+    assert _runda(s, 125)[1]["s:kernel/Explore"]["opis"] == "release"
+    assert logi and s.stany(126)[op] == ("w_toku", None)
+    assert s.os(127)[kernel]["tytul"] == "Explore: release"
+    plik.write_text("{", encoding="utf-8")
+    _runda(s, 130)
+    assert s.stany(131)[op] == s.stany(132)[kernel] == ("w_toku", None)
+    plik.write_text("{}", encoding="utf-8")
+    assert not _runda(s, 140)[1]
+    assert s.stany(141)[op] == s.stany(142)[kernel] == ("przerwane", 140)
+
+
+def test_rownolegle_biegi_nie_przypisuja_wspolnego_pomiaru_pierwszemu(s):
+    s.sesja_omp()
+    z = OBR._obok("flota_zuzycie")
+    lista = [{"nazwa": "Explore", "stan": "pracuje", "od": T + i, "opis": opis} for i, opis in enumerate(("kod", "testy"))]
+    _teraz(s, {"op": lista}, z.Obraz(rdzenie=4, zajete=1, prace={"s:op/Explore": z.Zuzycie(1)}))
+    d, p = _runda(s, 110)
+    assert len(d["prace"]) == len(p)
+    assert {(x["opis"], x["cpu"]) for x in p.values() if x.get("stan") == "pracuje"} == {("kod", 0), ("testy", 0)}
+    assert p["s:op/Explore"]["cpu"] == sum(x["cpu"] for x in p.values()) == 1
+    assert d["maszyny"][0]["kto"] == ["s:op/Explore"]
+    lista.reverse()
+    assert _runda(s, 120)[1] == p
+
+
 def test_maszyna_jest_zajeta_od_pierwszego_polecenia_a_nie_od_startu_agenta(s):
     t = _teraz(s)
     praca, nic = [{"gdzie": ["serwer", "flota-02"], "od": 10.0}], [{"gdzie": ["serwer"]}]
@@ -566,12 +720,32 @@ def test_maszyna_jest_zajeta_od_pierwszego_polecenia_a_nie_od_startu_agenta(s):
 
 def test_blad_obrazu_nie_zatrzymuje_osi(s):
     logi = []
-    t = _teraz(s)
+    s.sesja_omp()
+    t = _teraz(s, {"op": [{"nazwa": "Build", "stan": "pracuje", "od": T, "model": "opus"}]})
     t.log = logi.append
     t.pomiar = types.SimpleNamespace(zmierz=lambda _r: 1 / 0)
     s.wiadomosc("a", "zrób", 100, "pracuje", sesja_id="S")
     d, p = _runda(s, 110)
     assert p["sesja:S"]["stan"] == "pracuje" and d["maszyny"] == [] and "ZeroDivisionError" in logi[0]
+    assert p["s:op/Build"]["model"] == "opus"
+    assert OS.wpis(s.z.plik, _a("Build", T))["zasoby"] == ["model:opus"]
+    assert "Serwer zajęty" not in TERAZ.blok(s.z.plik, s.z.telefony, "jarvo", set(), T + 111)
+
+
+def test_blad_konfiguracji_maszyn_nie_blokuje_osi(s, monkeypatch):
+    s.sesja_omp()
+    t = _teraz(s, {"op": [{"nazwa": "Build", "stan": "pracuje", "od": T}]})
+    logi = []
+    t.log = logi.append
+
+    def blad(_katalog):
+        raise ValueError("limit")
+
+    monkeypatch.setattr(t.m.Konfiguracja, "wczytaj", blad)
+    s.wiadomosc("a", "build", 100, "pracuje")
+    t.runda(s.z, T + 110)
+    assert OS.wpis(s.z.plik, "p:a")["stan"] == OS.wpis(s.z.plik, _a("Build", T))["stan"] == "w_toku"
+    assert "ValueError" in logi[0]
 
 
 def test_nazwa_uslugi_z_opisu_jednostki():
@@ -588,12 +762,16 @@ def test_nazwa_uslugi_pyta_systemd_raz(s, monkeypatch):
 
     def run(argv, **_kw):
         pytania.append(argv[-1])
-        return types.SimpleNamespace(stdout="Kopia Jarva (tajne)\n" if argv[-1] == "kopia.service" else "\n")
+        if len(pytania) == 1:
+            raise subprocess.TimeoutExpired(argv, 5)
+        return types.SimpleNamespace(returncode=1 if len(pytania) == 2 else 0,
+                                     stdout="Kopia Jarva (tajne)\n" if argv[-1] == "kopia.service" else "\n")
     monkeypatch.setattr(OBR.subprocess, "run", run)
     wpisy = {"op": types.SimpleNamespace(nazwa="Operator")}
+    assert [t._nazwa_uslugi("kopia.service", wpisy) for _ in range(2)] == ["kopia", "kopia"]
     assert [t._nazwa_uslugi(j, wpisy) for j in ("kopia.service", "kopia.service", "radio.service", "jarvo-sesja@op.service")] == [
         "Kopia Jarva", "Kopia Jarva", "radio", "Operator"]
-    assert pytania == ["kopia.service", "radio.service"]
+    assert pytania == ["kopia.service"] * 3 + ["radio.service"]
 
 
 @pytest.mark.linux_only
@@ -647,6 +825,48 @@ def test_trasa_teraz(s):
 
 
 # ------------------------------------------------------------------------------------------------ blok przed turą
+
+@pytest.mark.linux_only
+def test_od_licznikow_do_bloku_przed_tura(s, monkeypatch):
+    from test_flota_zuzycie import System
+
+    s.sesja_omp()
+    sys_ = System(s.tmp, monkeypatch)
+    grupa = sys_.uzytkownik / "jarvo-sesja@op.service"
+    env = {"PI_SESSION_FILE": str(s.tmp / "op" / "sesje" / "1_01a13b13-14db" / "Build.jsonl")}
+    sys_.grupa(grupa, pidy=(10, 11))
+    sys_.proces(10, 1, env=env)
+    sys_.proces(11, 10, argi=("ssh", "flota-02", "make"))
+    (s.jarvo / "konfig" / "flota-maszyny.json").write_text(
+        json.dumps({"maszyny": [{"id": "f2", "nazwa": "flota-02", "ciezka": True, "wzory": ["flota-02"]},
+                                {"id": "f3", "nazwa": "flota-03", "ciezka": True}]}), encoding="utf-8")
+    t = _teraz(s, {"op": [{"nazwa": "Build", "stan": "pracuje", "od": T, "model": "opus"}]})
+    t.pomiar = t.z.Pomiar.nowy(cgroup=sys_.cg, proc=sys_.proc)
+    _runda(s, 100)
+    assert OS.wpis(s.z.plik, _a("Build", T))["zasoby"] == ["model:opus"]
+    sys_.czas += 10
+    sys_.zegar(zajete=32, wolne=8)
+    sys_.grupa(sys_.cg, 32)
+    sys_.grupa(sys_.uzytkownik, 32)
+    sys_.grupa(grupa, 32, (10, 11))
+    sys_.proces(11, 10, czas=32, argi=("ssh", "flota-02", "make"))
+    d, p = _runda(s, 110)
+    assert d["maszyny"][0]["kto"] == ["s:op/Build"]
+    assert p["s:op/Build"]["cpu"] == 3.2
+    assert OS.wpis(s.z.plik, _a("Build", T))["zasoby"] == ["model:opus", "f2"]
+    assert "Serwer zajęty w 80%: Build 80%. Wolne maszyny: flota-03." in TERAZ.blok(
+        s.z.plik, s.z.telefony, "jarvo", set(), T + 111)
+    user = s.jarvo / "knowledge" / "user"
+    user.mkdir(parents=True)
+    (user / "USER.md").write_text("- Język: angielski: pisz po angielsku\n", encoding="utf-8")
+    assert "The server is 80% busy: Build 80%. Free machines: flota-03." in TERAZ.blok(
+        s.z.plik, s.z.telefony, "jarvo", set(), T + 112)
+    # Koniec między pomiarami nie może usunąć maszyny ani pierwszego modelu z historii pracy.
+    s.z.zrodlo_prac = lambda _: [{"nazwa": "Build", "stan": "gotowe", "od": T, "koniec": T + 113, "model": "astra"}]
+    _runda(s, 120)
+    w = OS.wpis(s.z.plik, _a("Build", T))
+    assert (w["stan"], w["zasoby"]) == ("gotowe", ["model:opus", "f2", "model:astra"])
+
 
 def test_blok_mowi_kto_zajmuje_serwer_i_gdzie_isc(tmp_path):
     baza = tmp_path / "jarvo" / "state" / "os-floty.db"

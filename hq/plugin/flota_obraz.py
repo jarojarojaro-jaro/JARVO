@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -103,16 +104,33 @@ class Teraz:
         self._odpoczynek = not self._odpoczynek and not self._patrzy() and teraz - self._start > 30
         if self._odpoczynek:
             return zb.zbierz(teraz)
-        konf, wpisy, listy, obraz = self.m.Konfiguracja.wczytaj(self.konfig), {}, {}, None
+        konf, obraz, listy = None, None, {}
         try:
             wpisy = zb._wpisy_omp()
-            znane = {k: zb.zrodlo_prac(k) for k in wpisy} if zb.zrodlo_prac is not None else {}
-            listy = {k: [dict(p) for p in x] for k, x in znane.items() if x is not None}
+        except Exception as exc:
+            self.log(f"jarvo-hq: obraz floty, sesje: {type(exc).__name__}")
+            return zb.zbierz(teraz)
+        if zb.zrodlo_prac is not None:
+            for klucz in wpisy:
+                try:
+                    lista = zb.zrodlo_prac(klucz)
+                    if lista is not None:
+                        if not isinstance(lista, list) or any(
+                                not isinstance(p, dict) or any(p.get(k) is not None and self.m.liczba(p[k], None) is None
+                                                               for k in ("od", "koniec")) for p in lista):
+                            raise ValueError("niepoprawna lista prac")
+                        listy[klucz] = [dict(p) for p in lista]
+                except Exception as exc:
+                    self.log(f"jarvo-hq: obraz floty, lista {klucz}: {type(exc).__name__}")
+        zb.prace = listy
+        try:
+            konf = self.m.Konfiguracja.wczytaj(self.konfig)
             obraz = self.zmierz(konf, wpisy, listy)
-            zb.prace = listy
         except Exception as exc:
             self.log(f"jarvo-hq: obraz floty, pomiar: {type(exc).__name__}")
         zmiany = zb.zbierz(teraz)
+        if konf is None:
+            return zmiany
         try:
             d = self.zloz(konf, wpisy, listy, zb, obraz, teraz)
             self.m.zapisz(self.plik, d)
@@ -138,7 +156,7 @@ class Teraz:
 
     # ---- pomiar
     def zmierz(self, konf, wpisy: dict, listy: dict[str, list[dict]]):
-        """Pomiar tego komputera; do prac z list dokłada maszyny i model (idą też na oś jako zasoby wpisu)."""
+        """Pomiar tego komputera; do prac z list dokłada maszyny (idą też na oś jako zasoby wpisu)."""
         sesje = {k: str(w.sesje) for k, w in wpisy.items() if w.sesje is not None}
         reguly = self.z.Reguly(sesje=sesje, zdalne=konf.zdalne())
         zywe = set()
@@ -160,12 +178,17 @@ class Teraz:
                 zywe.add(kto)
         self._w_tle = {k: v for k, v in self._w_tle.items() if k in zywe}
         obraz = self.pomiar.zmierz(reguly) if self.pomiar is not None else None
-        for klucz, lista in listy.items():
-            for p in filter(_pracuje, lista):
-                z = obraz.prace.get(_kto_z_listy(klucz, p)) if obraz else None
-                p["zasoby"] = sorted(z.zdalne) if z else []
-                if p.get("model"):
-                    p["zasoby"].append(f"model:{p['model']}")
+        if obraz:
+            for klucz, lista in listy.items():
+                zdalne = {}
+                for p in filter(_pracuje, lista):
+                    kto = _kto_z_listy(klucz, p)
+                    z = obraz.prace.get(kto)
+                    if z and z.zdalne:
+                        zdalne[kto] = p if kto not in zdalne else None
+                for kto, p in zdalne.items():
+                    if p is not None:
+                        p["zasoby"] = sorted(obraz.prace[kto].zdalne)
         return obraz
 
     def _zgloszenie(self, w, nr: int, sesje: dict[str, str]) -> tuple[str, str]:
@@ -201,9 +224,11 @@ class Teraz:
             try:
                 r = subprocess.run(["systemctl", "--user", "show", "-p", "Description", "--value", "--", jednostka],
                                    capture_output=True, text=True, timeout=5)
+                if r.returncode:
+                    return krotka
                 opis = opis_uslugi(r.stdout.strip(), jednostka)
-            except (OSError, subprocess.TimeoutExpired):
-                opis = ""
+            except (OSError, UnicodeError, subprocess.TimeoutExpired):
+                return krotka
             if len(self._uslugi) > 200:
                 self._uslugi.clear()
             self._uslugi[jednostka] = self.utajnij(opis) if opis else krotka
@@ -212,7 +237,7 @@ class Teraz:
     # ---- obraz
     def zloz(self, konf, wpisy: dict, listy: dict[str, list[dict]], zb, obraz, teraz: float) -> dict:
         zuzycie = dict(obraz.prace) if obraz is not None else {}
-        prace = self._z_osi(wpisy, zb, teraz) + self._z_list(listy, zb)
+        prace = self._z_osi(wpisy, zb, teraz) + self._z_list(listy, zb, zuzycie)
         rezerwacje = self.m.rezerwacje(self.stan, teraz)
         for p in prace:                                 # pod kluczem rozmowy może być kilka sesji
             z = self._razem(zuzycie.pop(k, None) for k in (p["id"], *p.get("klucze", ())))
@@ -238,12 +263,14 @@ class Teraz:
         wg = {w["id"]: w for w in otwarte}
         for w in otwarte:
             klucz, agent = w["klucz"] or "", w["agent"]
-            sesja = wpisy.get(agent) if w["rodzaj"] in ("panel", "omp") and not klucz else None
+            sesja = wpisy.get(agent) if w["omp"] else None
             rodzic = wg.get(w["rodzic"]) if w["id"].startswith("p:") else None
-            glowna = next((p for p in prace if p["zadanie"] == w["rodzic"]), None) if rodzic and rodzic["agent"] == agent else None
+            glowna = None
+            if rodzic and rodzic["agent"] == agent and rodzic["omp"] == w["omp"]:
+                glowna = next((p for p in prace if p["zadanie"] == w["rodzic"]), None)
             if glowna is not None:
                 if w["wlasciciela"]:                    # praca idzie dalej z tym, co właściciel dopisał ostatnio
-                    glowna.update(opis=w["opis"], wlasciciel=sesja is None)
+                    glowna.update(opis=w["opis"], wlasciciel=not w["omp"])
                 if klucz and klucz != glowna["id"] and klucz not in glowna["klucze"]:
                     glowna["klucze"].append(klucz)
                 continue
@@ -256,17 +283,19 @@ class Teraz:
                  "model": self._model_sesji(zb, sesja) if sesja else zb.model_pracy(w) or self.model_agenta(agent),
                  "stan": "pytanie" if w["stan"] == "pytanie" else "pracuje", "zlecil": w["zlecil"], "klucze": [],
                  # sesja omp pracuje cały dzień: jej prace w tle nie blokują reszcie zapasu serwera
-                 "wlasciciel": w["wlasciciela"] and sesja is None,
+                 "wlasciciel": w["wlasciciela"] and not w["omp"],
                  "gdzie": [z for z in w["zasoby"] if z.startswith("telefon:") or z in ("komputer", "pulpit")]}
             if w["rodzaj"] == "rutyna" and (ile := zb.zwykle_trwa(w["tytul"])):
                 p["do"] = (w["start_at"] or teraz) + ile
             prace.append(p)
         return prace
 
-    def _z_list(self, listy: dict[str, list[dict]], zb) -> list[dict]:
-        """Podagenci i prace w tle sesji omp."""
+    def _z_list(self, listy: dict[str, list[dict]], zb, zuzycie: dict) -> list[dict]:
+        """Podagenci i prace w tle sesji omp. Liczniki rozróżniają nazwy, nie równoległe biegi tej samej nazwy."""
         prace = []
         for klucz, lista in listy.items():
+            ile_biegow = Counter(_kto_z_listy(klucz, p) for p in filter(_pracuje, lista))
+            widziane = set()
             for p in filter(_pracuje, lista):
                 w_tle = _numer_pracy(p) is not None
                 nazwa, opis = str(p.get("nazwa") or ""), str(p.get("opis") or "")
@@ -275,6 +304,18 @@ class Teraz:
                      "od": p.get("od"), "stan": "pracuje", "wlasciciel": False, "gdzie": [],
                      "rodzic": p.get("rodzic") or f"s:{klucz}",
                      **{k: p[k] for k in ("faza", "narzedzie", "krok_at", "powtarza", "teraz") if p.get(k)}}
+                kto = n["id"]
+                if ile_biegow[kto] > 1:
+                    if kto in zuzycie and kto not in widziane:
+                        prace.append({"id": kto, "agent": klucz, "rodzaj": n["rodzaj"], "stan": "wspolne",
+                                      "nazwa": f"{nazwa} ×{ile_biegow[kto]}", "rodzic": n["rodzic"], "opis": "",
+                                      "model": "", "wlasciciel": False, "gdzie": []})
+                        widziane.add(kto)
+                    ident = f"{kto}/{p.get('od')}"
+                    if ident in widziane:
+                        ident += f":{len(prace)}"
+                    n["id"] = ident
+                    widziane.add(ident)
                 tytul = _obok("os_floty").tytul_pracy(nazwa, opis)
                 if w_tle and self.m.liczba(p.get("od"), None) and (ile := zb.zwykle_trwa(tytul)):
                     n["do"] = p["od"] + ile
@@ -309,7 +350,8 @@ class Teraz:
             else:
                 agent = reszta if przedrostek == "profil" else agent_sesji(reszta) if przedrostek == "sesja" else "jarvo"
                 # agent bez tury: model, na którym pójdzie następna
-                p.update(agent=agent, nazwa=agent, model=zb.model_rozmowcy(agent) or self.model_agenta(agent))
+                sesja_id = reszta if przedrostek == "sesja" else ""
+                p.update(agent=agent, nazwa=agent, model=zb.model_rozmowcy(agent, sesja_id) or self.model_agenta(agent))
             self._wpisz(p, z)
             prace.append(p)
         if zmierzone:
