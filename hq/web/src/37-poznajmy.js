@@ -44,6 +44,7 @@ Object.assign(SLOWNIK.pl, {
   "poz.hf_lista": "Kwantyzacje modelu", "poz.hf_wizja": "z wizją", "poz.hf_pobierz": "Pobierz {kwant} ({rozmiar})",
   "poz.hf_za_duzy": "Ten wariant może nie zmieścić się w pamięci tego komputera.", "poz.hf_blad": "Nie udało się sprawdzić linku Hugging Face.",
   "poz.pozniej": "Zrobię to później", "poz.do_pracy": "Do pracy", "poz.dalej": "Dalej", "poz.pomin": "Dokończę później",
+  "poz.zmienione_cele": "Cele zmieniły się w innym oknie. Nie zapisano zmian. Odśwież stronę i sprawdź cele.",
   "poz.blad_zapisu": "Nie udało się zapisać. Spróbuj jeszcze raz.", "poz.blad_wyjscia": "Nie udało się zapisać. Odpowiedzi czekają w tej przeglądarce.", "poz.postep": "Krok {n} z {z}", "poz.notka.strona": "strona",
   "poz.notka.instagram": "Instagram", "poz.notka.facebook": "Facebook", "poz.notka.tiktok": "TikTok", "poz.notka.youtube": "YouTube",
   "poz.notka.linkedin": "LinkedIn", "poz.notka.mapy": "Mapy Google", "poz.notka.inne": "link",
@@ -134,6 +135,7 @@ Object.assign(SLOWNIK.en, {
   "poz.hf_lista": "Model quantizations", "poz.hf_wizja": "vision", "poz.hf_pobierz": "Download {kwant} ({rozmiar})",
   "poz.hf_za_duzy": "This quantization may not fit in this computer's memory.", "poz.hf_blad": "Could not check the Hugging Face link.",
   "poz.pozniej": "I'll do it later", "poz.do_pracy": "Get to work", "poz.dalej": "Next", "poz.pomin": "Finish later",
+  "poz.zmienione_cele": "Goals changed in another window. Changes were not saved. Reload the page and check your goals.",
   "poz.blad_zapisu": "Could not save. Try again.", "poz.blad_wyjscia": "Could not save. Your answers are waiting in this browser.", "poz.postep": "Step {n} of {z}", "poz.notka.strona": "website", "poz.notka.instagram": "Instagram",
   "poz.notka.facebook": "Facebook", "poz.notka.tiktok": "TikTok", "poz.notka.youtube": "YouTube", "poz.notka.linkedin": "LinkedIn",
   "poz.notka.mapy": "Google Maps", "poz.notka.inne": "link",
@@ -1133,10 +1135,14 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     // linki zapisane wcześniej przez kogoś bez firmy nie mają tu pola, więc zostają
     const zostaja = d.maFirme || s.firma ? [] : (s.linki || []).filter((l) => !zdjete.includes(`l:${l.wartosc.toLowerCase()}`)).map((l) => ({ ...l, link: true }));
     const linki = Poznanie.linki(linkiFirmy, zOpowiesci, zostaja).map((l) => (s.linki || []).find((x) => x.wartosc.toLowerCase() === l.wartosc.toLowerCase()) || l);
-    const wpisane = { firma: d.maFirme ? jedna(d.firma, 80) : "", zajecie: jedna(zajecie, 120), linki, cele: d.cel && d.cel === (s.cele || [])[0] ? [jedna(cel, 120), ...s.cele.slice(1)] : cel ? [jedna(cel, 120)] : [],
+    // Formularz pokazuje tylko pierwszy cel. Puste miejsce po nim zostaje w stanie karty do jej zamknięcia.
+    const poprzednie = s.cele || [];
+    const cele = cel || poprzednie.length ? [jedna(cel, 120), ...poprzednie.slice(1)] : [];
+    const wpisane = { firma: d.maFirme ? jedna(d.firma, 80) : "", zajecie: jedna(zajecie, 120), linki, cele,
       historia: [historia.trim(), historia.includes(wpisyTekst) ? "" : wpisyTekst].filter(Boolean).join("\n\n") };
     // puste pole czyści to, co zapisane, więc puste idą tylko wtedy, gdy zapisane dane były tu wczytane i widoczne
     const cialo = { imie: czyste, jezyk, poprawka: !!serwer, ...Object.fromEntries(Object.entries(wpisane).filter(([, v]) => serwer || v.length)) };
+    if (serwer) cialo.cele_przed = poprzednie.filter(Boolean);
     const w = await api.poznanie(cialo);
     sklep.ustaw({ wlasciciel: w.wlasciciel || null, gotowosc: w.gotowosc || got });
     Pamiec.daj(POZNANIE_SZKIC, null);
@@ -1160,7 +1166,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
       if (!bezRuchu && znaki.length) { setObrys(true); await new Promise((r) => { czas.current = setTimeout(r, 1500); }); setObrys(false); }
       setKrok(cel);
     } catch (e) {
-      setZapis({ trwa: false, blad: e.status ? "poz.blad_zapisu" : "blad.siec" });
+      setZapis({ trwa: false, blad: e.kod === "zmienione_cele" ? "poz.zmienione_cele" : e.status ? "poz.blad_zapisu" : "blad.siec" });
     }
   };
   // wyjście w połowie: samo imię wystarczy, żeby zapisać to, co już jest; bez zapisu szkic czeka w przeglądarce
@@ -1169,7 +1175,14 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     Glos.ucisz();
     if (czyste && krok !== "witaj") {
       setZapis({ trwa: true, blad: null });
-      try { await zapiszDane(); } catch (_) { Komunikaty.pokaz(T("poz.blad_wyjscia")); }
+      try { await zapiszDane(); } catch (e) {
+        if (e.kod === "zmienione_cele") {
+          setZapis({ trwa: false, blad: "poz.zmienione_cele" });
+          Komunikaty.pokaz(T("poz.zmienione_cele"), { rodzaj: "blad" });
+          return;
+        }
+        Komunikaty.pokaz(T("poz.blad_wyjscia"));
+      }
     }
     Pamiec.daj(POZNANIE_POMINIETE, Instalacja.id || true);
     koniec();

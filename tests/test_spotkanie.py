@@ -342,6 +342,25 @@ def test_wlasciciel_pisze_dalej_zamiast_ponawiac():
 
 
 # ----------------------------------------------------------------------------------------------- trasy
+def test_nowsze_cele_nie_gina_przy_poprawce_z_innej_karty(swiat):
+    url = f"{P}/app/poznanie"
+    cele = ["Zapisy", "Raport miesięczny", "Praca z klientem"]
+    swiat.ka.post(url, json={"imie": "Anna", "cele": cele}).raise_for_status()
+    stare = swiat.ka.get(url).json()["cele"]
+    teraz = ["Nowy sklep", *cele[1:]]
+    dobra = {"imie": "Anna", "poprawka": True, "cele_przed": stare, "cele": teraz}
+    for _ in range(2):
+        swiat.ka.post(url, json=dobra).raise_for_status()
+        assert swiat.ka.get(url).json()["cele"] == teraz
+    r = swiat.ka.post(url, json={**dobra, "imie": "Ala", "cele": ["Nieaktualne", *cele[1:]]})
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "zmienione_cele"
+    assert "Nie zapisano" in r.json()["blad"]["komunikat"] and "not saved" in r.json()["blad"]["komunikat_en"]
+    po = swiat.ka.get(url).json()
+    assert (po["cele"], po["imie"]) == (teraz, "Anna")
+    swiat.ka.post(url, json={**dobra, "cele_przed": teraz, "cele": ["", *teraz[1:]]}).raise_for_status()
+    assert swiat.ka.get(url).json()["cele"] == teraz[1:]
+
+
 def test_trasa_zapisuje_i_oddaje_spotkanie(swiat):
     historia = "🍕" * A.HISTORIA_MAKS                              # ciało większe niż zwykły limit tras
     r = swiat.ka.post(f"{P}/app/poznanie", json={"imie": "Ola", "historia": historia, "jezyk": "en", "poprawka": True})

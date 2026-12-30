@@ -129,6 +129,7 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
         zajecie: str = Field("", max_length=120)
         linki: list[LinkBody] = Field(default_factory=list, max_length=6)
         cele: list[str] = Field(default_factory=list, max_length=6)
+        cele_przed: list[str] | None = Field(None, max_length=6)
         historia: str | None = Field(None, max_length=m.aplikacja.HISTORIA_MAKS)
         jezyk: Literal["pl", "en"] | None = None
         poprawka: bool = False
@@ -290,6 +291,9 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, gotowosc, naw
             raise trasy.BladTrasy(422, "zle_dane", "Podaj imię.", "Enter your name.")
         try:
             wlasciciel = await asyncio.to_thread(gotowosc.zapisz_poznanie, body.model_dump(exclude_unset=True))
+        except m.aplikacja.ZmienioneCele:
+            raise trasy.BladTrasy(409, "zmienione_cele", "Cele zmieniły się w innym oknie. Nie zapisano zmian.",
+                                  "Goals changed in another window. Changes were not saved.") from None
         except OSError as exc:
             log(f"jarvo-hq: poznanie: zapis USER.md ({type(exc).__name__})")
             raise trasy.BladTrasy(500, "zapis", "Nie udało się zapisać profilu.", "Could not save the profile.") from None

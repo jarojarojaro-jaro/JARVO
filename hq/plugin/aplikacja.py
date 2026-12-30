@@ -266,11 +266,15 @@ def _popraw_liste(linie: list[str], naglowek: str, nowe: list[str], klucz: Calla
     znikają; to, co poza nimi dopisał agent, zostaje."""
     start, koniec = _sekcja(linie, naglowek) or (0, 0)
     oddane = [(i, k) for i in range(start, koniec) if (k := klucz(_pozycja(linie[i])))][:POZNANIE_LISTA_MAKS]
-    zostaje = {k for _, k in oddane if k in nowe}
-    for i, k in reversed(oddane):
-        if k not in zostaje:
+    # Zachowaj kolejność z formularza i oryginalną treść niezmienionych pozycji (np. dopiski przy linku).
+    oryginaly = {k: linie[i] for i, k in oddane}
+    nowe = list(dict.fromkeys(nowe))
+    for nr, (i, _) in reversed(list(enumerate(oddane))):
+        if nr < len(nowe):
+            linie[i] = oryginaly.get(nowe[nr]) or f"- {nowe[nr]}"
+        else:
             del linie[i]
-    _dopisz_liste(linie, naglowek, [n for n in nowe if n not in zostaje])
+    _dopisz_liste(linie, naglowek, nowe[len(oddane):])
 
 
 def _pozycja_linku(rodzaj: str, adres: str) -> str:
@@ -341,6 +345,10 @@ def zapisz_jezyk(sciezka: Path | str, jezyk: str) -> None:
             _zapisz_atomowo(p, "\n".join(linie).rstrip("\n") + "\n")
 
 
+class ZmienioneCele(ValueError):
+    """Ktoś zmienił cele po otwarciu formularza."""
+
+
 def zapisz_poznanie(sciezka: Path | str, dane: dict, dzis: str) -> dict:
     """Wynik pierwszego spotkania → USER.md (pola skillu onboarding-interview) i opowieść; zwraca to co `wlasciciel`.
     `dane`: {imie, firma, zajecie, linki: [{rodzaj, wartosc}], cele: [str], historia, jezyk, poprawka}; puste pole nie
@@ -349,6 +357,10 @@ def zapisz_poznanie(sciezka: Path | str, dane: dict, dzis: str) -> dict:
     with _ZAMEK_PROFILU:
         opowiesc = _modul("opowiesc")
         bylo = poznanie_zapisane(p)
+        if dane.get("cele_przed") is not None and dane["cele_przed"] != bylo["cele"]:
+            # Po utracie odpowiedzi ponowienie zapisu tych samych celów jest bezpieczne.
+            if [c for c in map(wiersz_poznania, dane.get("cele", [])) if c] != bylo["cele"]:
+                raise ZmienioneCele
         poprawka = bool(dane.get("poprawka") and bylo["imie"])
         plik_o = opowiesc.plik(p)
         historia = dane.get("historia")

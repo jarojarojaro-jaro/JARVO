@@ -180,6 +180,40 @@ class Spotkanie:
         return self.s.evaluate("window.zagrane")
 
 
+@pytest.mark.parametrize("jezyk,nowy", [("pl", "Nowa piekarnia"), ("en", "")])
+def test_zmiana_jedynego_widocznego_celu_chroni_pozostale(chromium, panel, jezyk, nowy):
+    telefon = jezyk == "en"
+    sp = Spotkanie(chromium, panel, "cele-" + jezyk, w=390 if telefon else 1280, h=800,
+                   jezyk=jezyk, telefon=telefon, ruch="reduce")
+    s = sp.s
+    sp.krok("witaj", zrzut=False)
+    sp.stuknij("[data-swiatlo]")
+    sp.krok("imie", zrzut=False)
+    s.fill("[data-imie]", "Anna")
+    sp.dalej()
+    sp.krok("zajecie", zrzut=False)
+    sp.stuknij('[data-wybor="nauka"]')
+    sp.krok("firma", zrzut=False)
+    sp.stuknij('[data-firma="nie"]')
+    sp.krok("cel", zrzut=False)
+    # Przy powrocie do szkicu w profilu są już trzy cele, a ekran ma jedno pole.
+    user = panel.swiat.got.user_md
+    cele = ["Zamówienia indywidualne", "Raport miesięczny", "Rezerwacje"]
+    A.zapisz_poznanie(user, {"imie": "Anna", "cele": cele, "jezyk": jezyk}, "2026-12-29")
+    s.reload()
+    sp.krok("cel", zrzut=False)
+    pole = s.locator("[data-cel-inny]")
+    assert pole.input_value() == cele[0]
+    pole.fill(nowy)
+    sp.zrzut("zmiana")
+    with s.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/app/poznanie")) as zapis:
+        sp.stuknij(".j-poz-pomin")
+    assert zapis.value.ok
+    assert A.poznanie_zapisane(user)["cele"] == ([nowy] if nowy else []) + cele[1:]
+    assert not sp.bledy
+    sp.ctx.close()
+
+
 def test_cala_droga_po_polsku_z_nagraniami(chromium, panel, nagrania):
     shutil.copytree(nagrania, panel.swiat.nagrania)
     sp = Spotkanie(chromium, panel, "pl-1366", w=1366, h=640)

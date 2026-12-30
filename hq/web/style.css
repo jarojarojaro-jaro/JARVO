@@ -1702,10 +1702,14 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-poz:not(.is-final, [data-krok="witaj"], [data-krok="imie"], [data-krok="pokaz"], [data-krok="mozg"]) .j-poz-o, .j-poz[data-krok="historia"] .j-poz-drobne { display: none; }
   .j-poz:is([data-krok="witaj"], [data-krok="imie"]) > .j-bud { height: calc(var(--j-vh, 100dvh) * .37); }
   .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) > .j-bud { height: clamp(118px, calc(var(--j-vh, 100dvh) - 522px), 170px); }
-  .j-poz[data-krok="cel"] > .j-bud { height: clamp(66px, calc(var(--j-vh, 100dvh) - 574px), 150px); }
   .j-poz[data-krok="cel"] .j-poz-wybory { gap: 8px; }
   .j-poz[data-krok="cel"] .j-poz-wybory button { padding-inline: 10px; font-size: 15px; }
   .j-poz-tak-nie .j-poz-rys { width: 96px; }
+}
+@container app (max-width: 639px) {
+  /* Liczba rzędów podpowiedzi zależy od języka. Najpierw układamy formularz, scenie przypada reszta. */
+  .jarvo-app .j-poz[data-krok="cel"]:not([data-pisze]) { height: var(--j-vh, 100dvh); grid-template-rows: auto minmax(66px, 1fr) max-content; }
+  .j-poz[data-krok="cel"]:not([data-pisze]) > .j-bud { height: auto; min-height: 0; }
 }
 /* otwarta klawiatura telefonu (`data-pisze`, 37-poznajmy.js): zostaje pytanie, pole i przycisk, najniżej w 360 × 329. Scena stoi
    niewidoczna w swoim rozmiarze. Bez zmiany animacji: ruszyłaby od nowa po schowaniu klawiatury */

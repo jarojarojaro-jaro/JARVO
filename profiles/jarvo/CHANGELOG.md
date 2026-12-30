@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Zmiana lub wyczyszczenie pierwszego celu nie usuwa pozostałych, a starsza karta nie nadpisze nowszych celów.
+
 - Słowa z prób i zwykłego czatu nie zamykają spraw w porannej gazecie, a tytuły próbnych zadań nie trafiają do jej redaktora.
 
 - Poranne podsumowanie sprawdza w obu językach, czy cytat dotyczy wskazanego agenta z floty, i pomija lokalne ścieżki do plików.
