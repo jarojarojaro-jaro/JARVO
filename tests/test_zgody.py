@@ -374,6 +374,25 @@ def test_przestrzen_nt_zostawiamy_hermesowi(sr):
     assert hak("write_file", path="\\\\?\\C:\\x.txt", content="x") is None
 
 
+@pytest.mark.parametrize("jezyk,adres", [("cmd", "%UserProfile%"), ("powershell", "$env:USERPROFILE"),
+                                         ("powershell", "${env:UserProfile}"), ("powershell", "${HOME}"), ("powershell", "$HOME")])
+@pytest.mark.parametrize("separator", ["/", "\\"])
+def test_przekierowanie_w_profilu_ma_ten_sam_cel_w_roznych_powlokach(sr, jezyk, adres, separator):
+    kod = f'echo raport > "{adres}{separator}wynik.txt"'
+    analiza = z._analizuj_terminal(kod, str(sr.proj), str(sr.dom), jezyk=jezyk)
+    assert [cele for _, cele in analiza.cele] == [[str((sr.dom / "wynik.txt").resolve())]]
+
+
+def test_wzorzec_po_opcji_szuka_w_rozwiazanym_katalogu(sr):
+    dom = sr.dom / "Biuro [A]"
+    dom.mkdir()
+    plik = dom / "raport-1.txt"
+    plik.touch()
+    kod = "Set-Content -Path:~/raport-*.txt -Value raport"
+    analiza = z._analizuj_terminal(kod, str(sr.proj), str(dom), [], jezyk=z._windows.POWERSHELL)
+    assert any(str(plik.resolve()) in (cele or ()) for _, cele in analiza.cele)
+
+
 def test_katalog_domowy_i_korzen_nie_sa_projektem(sr, monkeypatch):
     dom = os.path.expanduser("~")
     monkeypatch.setenv("TERMINAL_CWD", dom)

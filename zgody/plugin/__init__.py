@@ -1336,7 +1336,7 @@ def _rozwin(slowo: _Slowo, zmienne: Dict[str, Optional[str]], dom: str) -> Optio
             kawalki = [_windows.PRZECINEK]
         else:
             if rodzaj == "u" and idx == 0 and t.startswith("~"):
-                koniec = t.find("/")
+                koniec = 1 if WINDOWS and t.startswith("~\\") else t.find("/")
                 glowa = t if koniec < 0 else t[:koniec]
                 if glowa == "~":
                     t = _dom_powloki(dom) + ("" if koniec < 0 else t[koniec:])
@@ -1415,12 +1415,11 @@ def _sciezki_celu(tekst: str, cwd: Optional[str], dom: str) -> Optional[List[str
     if baza is None:
         return None
     wynik = [baza]
-    wzor = "".join(_ODGLOB[ch] if ch in _ODGLOB else (_glob.escape(ch) if ch in "*?[" else ch) for ch in tekst)
-    wzor = _z_msys(wzor)
-    if not os.path.isabs(wzor):
-        if not cwd:
-            return None
-        wzor = os.path.join(_z_msys(cwd), wzor)
+    if WINDOWS and _unc(baza):
+        return None  # nie pytaj udziału sieciowego o dopasowania
+    # Po oddzieleniu opcji od ścieżki także wzorzec ma ten sam rozwiązany prefiks, w tym katalog domowy.
+    ogon = "".join(_ODGLOB[ch] if ch in _ODGLOB else (_glob.escape(ch) if ch in "*?[" else ch) for ch in tekst[sep + 1:])
+    wzor = os.path.join(_glob.escape(baza), ogon)
     try:
         trafienia = list(itertools.islice(_glob.iglob(wzor), _MAX_DOPASOWAN))    # leniwie: katalog bywa ogromny
     except (OSError, ValueError, re.error):
@@ -1822,6 +1821,8 @@ def _analizuj_terminal(polecenie: str, cwd0: Optional[str], dom: str, kasowania:
     a.nieznane = zlozone
     cwd: Optional[str] = cwd0
     zmienne: Dict[str, Optional[str]] = {"PWD": cwd0}
+    if jezyk:
+        zmienne["USERPROFILE"] = _dom_powloki(dom)
     w_potoku = False
     odlozone: List[Optional[str]] = []        # katalogi z pushd w cmd i PowerShellu
     for p in polecenia:
@@ -4934,6 +4935,8 @@ def _kl_terminal(polecenie: str, cwd0: Optional[str], dom: str, mk: Any, wynik: 
         return                                     # powłoka też go nie wykona
     cwd: Optional[str] = cwd0
     zmienne: Dict[str, Optional[str]] = {"PWD": cwd0}
+    if jezyk:
+        zmienne["USERPROFILE"] = _dom_powloki(dom)
     wynik_funkcji, w_kodzie = do_zmiennej, _KodWindows(polecenia)
     if jezyk == _windows.POWERSHELL:
         _kl_metody_ps(polecenie, cwd, dom, mk, wynik)

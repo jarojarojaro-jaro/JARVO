@@ -65,7 +65,15 @@ class _Rozbior:
         self.w_slowie = True
 
     def zlozone(self) -> Czesci:
-        return [(r, "".join(k)) for r, k in self.czesci]
+        czesci = [(r, "".join(k)) for r, k in self.czesci]
+        # Obie powłoki Windows rozumieją ukośniki w ścieżkach profilu. Analiza bywa na innym systemie.
+        for rodzaj, tekst in czesci:
+            if not tekst:  # otwarcie cudzysłowu przed zmienną
+                continue
+            if tekst.startswith("~\\") or (rodzaj == "d" and tekst.startswith(("${USERPROFILE}", "${HOME}", "$HOME"))):
+                return [(r, t.replace("\\", "/")) for r, t in czesci]
+            break
+        return czesci
 
     def zamknij_slowo(self) -> None:
         if not self.w_slowie:
@@ -320,8 +328,10 @@ class _Rozbior:
         zmienna = self.t[i:koniec]
         if zmienna == "$":
             self.dodaj("s", "$")
-        elif zmienna.upper() in ("$HOME", "$PWD"):
+        elif zmienna.upper() in ("$HOME", "$PWD", "${HOME}", "${PWD}"):
             self.dodaj("d", zmienna.upper())
+        elif zmienna.upper() in ("$ENV:USERPROFILE", "${ENV:USERPROFILE}"):
+            self.dodaj("d", "${USERPROFILE}")
         else:
             self.dodaj("x", zmienna)
         return koniec
