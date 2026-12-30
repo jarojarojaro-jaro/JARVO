@@ -40,11 +40,19 @@ def _profil_wlasciciela() -> Path | None:
 
 
 @functools.lru_cache(maxsize=1)
+def _jezyk_profilu(profil: Path, _wersja: tuple) -> bool:
+    with profil.open(encoding="utf-8", errors="replace") as plik:
+        return bool(_JEZYK.search(plik.read(20000)))
+
+
 def angielski() -> bool:
-    """Czy właściciel ma Jarva po angielsku (pole „Język” w USER.md, jak wiedza/plugin/tematy.py); bez profilu polski."""
+    """W długo działającym panelu kolejna konwersja widzi również zmianę języka lub profilu."""
     profil = _profil_wlasciciela()
+    if profil is None:
+        return False
     try:
-        return bool(profil and _JEZYK.search(profil.read_text(encoding="utf-8", errors="replace")[:20000]))
+        s = profil.stat()
+        return _jezyk_profilu(profil, (s.st_ino, s.st_mtime_ns, s.st_ctime_ns, s.st_size))
     except OSError:
         return False
 

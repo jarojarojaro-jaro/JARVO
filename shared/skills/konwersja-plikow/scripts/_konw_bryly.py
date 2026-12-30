@@ -294,8 +294,11 @@ def _z_draco(f: _Plik, czesc, atrybuty: dict[str, int]) -> tuple[dict, bytes] | 
         ct, skladowych = _idx(_pole(a, "componentType")), SKLADOWE.get(str(_pole(a, "type")), 0)
         if ct not in TYPY or TYPY[ct][0] != typ or not skladowych:
             raise _draco_niezgodne()
+        ile = _idx(_pole(a, "count"))
+        if ile is None or len(surowe) != ile * skladowych * array(typ).itemsize:
+            raise _draco_niezgodne()
         v = array(typ, surowe)
-        dlugosci.add(len(v) / skladowych)
+        dlugosci.add(ile)
         wynik[n] = _liczby(v, ct, _pole(a, "normalized") is True)
     if len(dlugosci) != 1:
         raise _draco_niezgodne()
@@ -333,12 +336,20 @@ def _siatka(f: _Plik, nr: int, wezel, m, swiat: dict[int, tuple]) -> list[Bryla]
         ai = _idx(_pole(czesc, "indices"))
         if tryb == 4 and (_idx(_pole(f._opis("accessors", ai), "count")) or 0) // 3 > f.limit - f.trojkatow:
             raise _za_duzo_trojkatow()
+        if "JOINTS_0" in atrybuty:
+            stawy_opis = f._opis("accessors", atrybuty["JOINTS_0"])
+            if _pole(stawy_opis, "componentType") not in (5121, 5123) or _pole(stawy_opis, "normalized"):
+                raise _uszkodzony("zły typ numerów kości", "invalid joint index type")
         draco = _z_draco(f, czesc, atrybuty)
 
         def dane(n: str, skladowych: int):
             if n not in atrybuty:
                 return []
-            return draco[0][n] if draco and n in draco[0] else f.akcesor(atrybuty[n], skladowych)
+            if draco and n in draco[0]:
+                if _pole(f._opis("accessors", atrybuty[n]), "type") != f"VEC{skladowych}":
+                    raise _draco_niezgodne()
+                return draco[0][n]
+            return f.akcesor(atrybuty[n], skladowych)
         punkty = dane("POSITION", 3)
         n = len(punkty) // 3
         f.punktow += n

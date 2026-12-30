@@ -107,10 +107,11 @@ def draco(z: dict) -> dict:
     if max(punktow, len(trojkaty)) > z["limit"]:
         raise Blad(dw("model jest za duży: ma za dużo punktów", "the model is too large: it has too many vertices"))
     katalog, atrybuty = Path(z["katalog"]), {}
+    skladowe = {"POSITION": 3, "NORMAL": 3, "TEXCOORD_0": 2, "JOINTS_0": 4, "WEIGHTS_0": 4}
     for nazwa, numer in z["atrybuty"].items():
         a = siatka.get_attribute_by_unique_id(numer)
         dane = None if a is None else a["data"]
-        if dane is None or len(dane) != punktow or dane.dtype.name not in TYPY_DRACO:
+        if dane is None or dane.shape != (punktow, skladowe.get(nazwa)) or dane.dtype.name not in TYPY_DRACO:
             raise Blad(dw("siatka spakowana Draco nie zgadza się z opisem modelu",
                           "the Draco-compressed mesh does not match the model description"))
         plik = katalog / f"{len(atrybuty)}.bin"

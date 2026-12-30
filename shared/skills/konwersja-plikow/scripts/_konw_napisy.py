@@ -152,11 +152,13 @@ def _bloki(linie: list[str], vtt: bool) -> list[Kwestia]:
 _ASS = re.compile(r"\\(?P<nawias>[{}])|\\(?P<ukosnik>\u2060)|\\(?P<wiersz>[Nn])|\\(?P<spacja>h)|\{(?P<styl>[^}]*)\}")
 
 
-def _z_ass(t: str) -> str:
-    """Tekst ASS: „\\N” to nowy wiersz, {\\i1} to kursywa, inne nadpisania stylu wypadają."""
+def _z_ass(t: str) -> tuple[str, bool]:
+    """Tylko niecytowany blok stylu może zmienić położenie napisu albo oznaczać rysunek."""
     otwarte: list[str] = []
+    rysunek = gora = False
 
     def zamien(m: re.Match) -> str:
+        nonlocal rysunek, gora
         if m["nawias"]:
             return m["nawias"]
         if m["ukosnik"]:
@@ -165,6 +167,8 @@ def _z_ass(t: str) -> str:
             return "\n"
         if m["spacja"]:
             return "\u00a0"
+        rysunek |= bool(re.search(r"\\p[1-9]", m["styl"]))
+        gora |= bool(re.search(r"\\an[789]", m["styl"]))
         out = ""
         for znak, stan in re.findall(r"\\([biu])([01])(?=\\|$)", m["styl"]):
             if stan == "1" and znak not in otwarte:
@@ -175,7 +179,7 @@ def _z_ass(t: str) -> str:
                 out += f"</{znak}>"
         return out
     t = _ASS.sub(zamien, t)
-    return t + _domknij(otwarte)
+    return ("" if rysunek else t + _domknij(otwarte)), gora
 
 
 def _czytaj_ass(linie: list[str]) -> list[Kwestia]:
@@ -195,8 +199,9 @@ def _czytaj_ass(linie: list[str]) -> list[Kwestia]:
             od, do, tekst = _czas(d.get("start", "")), _czas(d.get("end", "")), d.get("text", "")
             if od is None or do is None or do < od:
                 raise Blad(dw(f"wiersz {nr}: nieczytelny czas w Dialogue", f"line {nr}: unreadable time in Dialogue"))
-            if not re.search(r"\{[^}]*\\p[1-9]", tekst):                # rysunek, nie napis
-                wynik.append(Kwestia(od, do, _z_ass(tekst), bool(re.search(r"\{[^}]*\\an[789]", tekst))))
+            podpis, gora = _z_ass(tekst)
+            if podpis:
+                wynik.append(Kwestia(od, do, podpis, gora))
     return wynik
 
 
@@ -238,7 +243,7 @@ def _do_ass(t: str) -> str:
     """Nawiasy klamrowe to w ASS style, a „\\n”, „\\N” i „\\h” to znaki sterujące: w zwykłym tekście dostają ukośnik
     albo niewidoczny łącznik U+2060."""
     t = t.replace("{", "\\{").replace("}", "\\}")
-    t = re.sub(r"\\([nNh])", "\\\\\u2060\\1", t).replace("\n", "\\N")
+    t = re.sub(r"\\(?=[nNh\u2060]|</?[biu]>)", "\\\\\u2060", t).replace("\n", "\\N")
     return re.sub(r"<(/?)([biu])>", lambda m: "{\\" + m[2] + ("0" if m[1] else "1") + "}", t)
 
 

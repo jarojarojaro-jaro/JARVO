@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Konwerter zachowuje dosłowne klamry i ukośniki w napisach, odrzuca błędne dane szkieletu i opisuje właściwości dokumentu w aktualnym języku właściciela.
+
 - PDF ze zdjęcia nie zawiera dopisanego filmu ani drugiego zdjęcia. Konwerter sprawdza każdą ścieżkę obrazu SVG oraz kodowane nazwy właściwości dokumentów biurowych.
 
 - Piaskownica sprząta tylko własne kopie jednorazowe, a przy tworzeniu czystej floty odmawia użycia katalogu instalacji lub cudzego projektu.

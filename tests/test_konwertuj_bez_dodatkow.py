@@ -22,7 +22,6 @@ K = load_script("shared/skills/konwersja-plikow/scripts/konwertuj.py")
 import _konw_bryly as bryly  # noqa: E402
 import _konw_meshopt as meshopt  # noqa: E402
 import _konw_napisy as napisy  # noqa: E402
-import _skrypt  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -43,9 +42,6 @@ def po_angielsku(monkeypatch, tmp_path):
     user.parent.mkdir(parents=True)
     user.write_text("# Emma\n- Język: angielski: pisz do mnie i oddawaj wyniki po angielsku\n", encoding="utf-8")
     monkeypatch.setenv("JARVO_KNOWLEDGE_DIR", str(tmp_path / "skarbiec"))
-    _skrypt.angielski.cache_clear()
-    yield
-    _skrypt.angielski.cache_clear()
 
 
 def zamien(plik: Path, na: str, **opcje) -> Path:
@@ -107,6 +103,13 @@ def test_niechlujne_napisy_nie_przepadaja(tekst, wynik):
     for posredni in ("ass", "vtt"):
         od_nowa = napisy.zamien(napisy.zamien(srt.encode(), posredni), "srt").decode()
         assert od_nowa.split("\n\n")[0] == f"1\n00:00:01,000 --> 00:00:02,000\n{wynik}", posredni
+
+
+@pytest.mark.parametrize("tekst", [r"{C:\p1}", r"{tekst \p2}", r"{tekst \an8}", r"C:\<b>folder</b>", r"<i>A:\</i>"])
+def test_doslowny_ukosnik_nie_zmienia_tekstu_w_rysunek_lub_styl(tekst):
+    srt = f"1\n00:00:01,000 --> 00:00:03,000\n{tekst}\n\n"
+    ass = napisy.zamien(srt.encode(), "ass")
+    assert napisy.zamien(ass, "srt").decode().strip() == srt.strip()
 
 
 def test_kolejnosc_napisow_po_zaokragleniu_do_setnych():
@@ -221,6 +224,24 @@ def test_siatka_z_poprawkami_i_na_szkielecie():
     assert _stl(glb(j, dane + b"\0\0" + kosci)) == [(0, 0, 7, 1, 0, 3.5, 0, 1, 0)]
 
 
+@pytest.mark.parametrize("ct,fmt,indeks", [(5120, "b", -1), (5122, "h", -10), (5126, "f", math.nan), (5126, "f", math.inf)])
+def test_model_z_niedozwolonymi_indeksami_kosci(tmp_path, ct, fmt, indeks):
+    d = trojkat()
+    j = json.loads(d[20:20 + struct.unpack_from("<I", d, 12)[0]])
+    j["nodes"] = [{"mesh": 0, "skin": 0}, {}]
+    j["scenes"] = [{"nodes": [0, 1]}]
+    j["skins"] = [{"joints": [1]}]
+    kosci = struct.pack("<12" + fmt, *([indeks, 0, 0, 0] * 3))
+    j["bufferViews"] += [{"buffer": 0, "byteOffset": 44, "byteLength": len(kosci)},
+                         {"buffer": 0, "byteOffset": 44 + len(kosci), "byteLength": 48}]
+    j["accessors"] += [{"bufferView": 2, "componentType": ct, "count": 3, "type": "VEC4"},
+                       {"bufferView": 3, "componentType": 5126, "count": 3, "type": "VEC4"}]
+    j["meshes"][0]["primitives"][0]["attributes"].update(JOINTS_0=2, WEIGHTS_0=3)
+    p = tmp_path / "stawy.glb"
+    p.write_bytes(glb(j, TROJKAT + struct.pack("<3Hxx", 0, 1, 2) + kosci + struct.pack("<12f", *([1, 0, 0, 0] * 3))))
+    odmowa(p, "obj", "typ numerów kości")
+
+
 # wektory z testów meshoptimizera (demo/tests.cpp, MIT)
 MESHOPT_TROJKATY = bytes.fromhex("e1f010fe1f3d000a00768756677 8a986658968980169 0000".replace(" ", ""))
 MESHOPT_CIAG = bytes.fromhex("d10004cd010407981f00000000")
@@ -261,6 +282,10 @@ def test_model_spakowany_draco(tmp_path):
     p.write_bytes(glb(opis, siatka))
     punkty = {tuple(round(x, 2) for x in t[i:i + 3]) for t in trojkaty(zamien(p, "stl").read_bytes()) for i in (0, 3, 6)}
     assert punkty == {(0, 0, 0), (4, 0, 0), (0, 4, 0), (4, 4, 2)}
+    opis["accessors"][0]["count"] = 5
+    p.write_bytes(glb(opis, siatka))
+    odmowa(p, "obj", "Draco nie zgadza się")
+    opis["accessors"][0]["count"] = 4
     p.write_bytes(glb(opis, siatka[:20].ljust(len(siatka), b"\xff")))
     odmowa(p, "obj", "Draco jest uszkodzona")
 

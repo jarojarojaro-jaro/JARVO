@@ -2058,28 +2058,28 @@ DOKUMENTY_META = {"pdf"} | PAKIETY
 BEZ_KONTROLI = re.compile(r"^(System|File|Composite|ExifTool|ICC.*)$")   # spoza pliku, wyliczone albo celowo zostaje
 ZAWSZE = {"File:Comment"}   # komentarz JPG/GIF exiftool podaje w grupie File
 WRAZLIWE = (   # (klucz, opis, nazwy tagów exiftool); pierwsza pasująca kategoria wygrywa
-    ("miejsce", "miejsce (GPS)", r"GPS\w*|\w*Location\w*|\w*Coordinates|\w*ISO6709|City|Country\w*|State|"
+    ("miejsce", ("miejsce (GPS)", "location (GPS)"), r"GPS\w*|\w*Location\w*|\w*Coordinates|\w*ISO6709|City|Country\w*|State|"
                                 r"Province-State|Sub-?location"),
-    ("urzadzenie", "telefon albo aparat", r"Make|Model|LensMake|LensModel|LensInfo|LensID|Software|HostComputer|"
+    ("urzadzenie", ("telefon albo aparat", "phone or camera"), r"Make|Model|LensMake|LensModel|LensInfo|LensID|Software|HostComputer|"
                                          r"CameraModelName|UniqueCameraModel|Android\w+|\w*SerialNumber\w*"),
-    ("czas", "data i godzina", r"DateTimeOriginal|CreateDate|CreationDate|CreationTime|ModifyDate|DateTimeDigitized|"
+    ("czas", ("data i godzina", "date and time"), r"DateTimeOriginal|CreateDate|CreationDate|CreationTime|ModifyDate|DateTimeDigitized|"
                                r"DateCreated|DateTimeCreated|DigitalCreation\w+|TimeCreated|MetadataDate|DateTime|"
                                r"SubSec\w+|OffsetTime\w*|Track(Create|Modify)Date|Media(Create|Modify)Date|"
                                r"ContentCreateDate|RecordingTime|Date|LastPrinted|PrintDate"),
-    ("firma", "firma, program albo szablon", r"Company|Manager|Application|AppVersion|Template|CreatorTool|Generator|"
+    ("firma", ("firma, program albo szablon", "company, application or template"), r"Company|Manager|Application|AppVersion|Template|CreatorTool|Generator|"
                                             r"HyperlinkBase"),
-    ("historia", "historia zmian (wersje, czas edycji)", r"RevisionNumber|TotalEditTime|EditingCycles|EditingDuration"),
-    ("osoba", "autor albo właściciel", r"Artist|Author|Creator|InitialCreator|PrintedBy|Creator(Address|City|Country|WorkEmail|WorkTelephone|"
+    ("historia", ("historia zmian (wersje, czas edycji)", "change history (versions and editing time)"), r"RevisionNumber|TotalEditTime|EditingCycles|EditingDuration"),
+    ("osoba", ("autor albo właściciel", "author or owner"), r"Artist|Author|Creator|InitialCreator|PrintedBy|Creator(Address|City|Country|WorkEmail|WorkTelephone|"
                                      r"WorkURL)|By-line|Copyright|CopyrightNotice|Rights|OwnerName|CameraOwnerName|"
                                      r"XPAuthor|LastModifiedBy|Credit|Publisher|PersonInImage|"
                                      r"Region(Name|PersonDisplayName)|AlbumArtist|Composer|Performer|Band|"
                                      r"Writer-Editor|Director|Producer"),
-    ("opis", "opis, tytuł albo komentarz", r"ImageDescription|Description|Title|Subject|Keywords|Comment|UserComment|"
+    ("opis", ("opis, tytuł albo komentarz", "description, title or comment"), r"ImageDescription|Description|Title|Subject|Keywords|Comment|UserComment|"
                                           r"XP(Comment|Keywords|Subject|Title)|Caption-Abstract|Headline|Label|Album|"
                                           r"ObjectName|SpecialInstructions|Notes|Lyrics\w*"),
-    ("identyfikator", "identyfikatory zdjęcia", r"\w*(UUID|UniqueID|DocumentID|InstanceID|ContentIdentifier|RequestID)\w*"),
-    ("miniatura", "miniatura w środku pliku", r"Thumbnail\w*|PreviewImage\w*|OtherImage\w*|MPImage\d*|CoverArt|Picture"),
-    ("wlasne", "własne pola dokumentu", r"(?!)"),   # tylko przez grupę Custom (niżej)
+    ("identyfikator", ("identyfikatory zdjęcia", "image identifiers"), r"\w*(UUID|UniqueID|DocumentID|InstanceID|ContentIdentifier|RequestID)\w*"),
+    ("miniatura", ("miniatura w środku pliku", "embedded thumbnail"), r"Thumbnail\w*|PreviewImage\w*|OtherImage\w*|MPImage\d*|CoverArt|Picture"),
+    ("wlasne", ("własne pola dokumentu", "custom document properties"), r"(?!)"),   # tylko przez grupę Custom (niżej)
 )
 # kategoria po grupie i nazwie, przed wzorami: w PDF Creator i Producer to program, a nie osoba
 PO_GRUPIE = {("PDF", "Creator"): "firma", ("PDF", "Producer"): "firma", ("XMP-pdf", "Producer"): "firma"}
@@ -2152,10 +2152,10 @@ PUSTE_XML = {
 TRESC_Z_NAZWISKAMI = (
     (re.compile(r"^(word/comments\w*\.xml|xl/comments\d*\.xml|xl/threadedComments/.+|ppt/comments/.+|"
                 r"ppt/commentAuthors\.xml)$"), re.compile(rb"<(\w+:)?(comment|threadedComment|cm|cmAuthor)[ >]"),
-     "komentarze z nazwiskami autorów"),   # pusty comments.xml (pandoc dodaje go zawsze) się nie liczy
-    (re.compile(r"^word/document\.xml$"), re.compile(rb"<w:(ins|del) "), "śledzone zmiany z nazwiskami autorów"),
-    (re.compile(r"^content\.xml$"), re.compile(rb"<office:annotation[ >]"), "komentarze z nazwiskami autorów"),
-    (re.compile(r"^content\.xml$"), re.compile(rb"<text:changed-region[ >]"), "śledzone zmiany z nazwiskami autorów"),
+     ("komentarze z nazwiskami autorów", "comments with author names")),   # pusty comments.xml (pandoc dodaje go zawsze) się nie liczy
+    (re.compile(r"^word/document\.xml$"), re.compile(rb"<w:(ins|del) "), ("śledzone zmiany z nazwiskami autorów", "tracked changes with author names")),
+    (re.compile(r"^content\.xml$"), re.compile(rb"<office:annotation[ >]"), ("komentarze z nazwiskami autorów", "comments with author names")),
+    (re.compile(r"^content\.xml$"), re.compile(rb"<text:changed-region[ >]"), ("śledzone zmiany z nazwiskami autorów", "tracked changes with author names")),
 )
 
 
@@ -2242,7 +2242,7 @@ def _uszkodzony_dokument(p: Path, exc: Exception) -> Blad:
 
 def _uwagi_tresci(p: Path) -> list[str]:
     """Co z nazwiskami zostaje w treści dokumentu (komentarze, śledzone zmiany): mówimy, nie ruszamy."""
-    out: list[str] = []
+    out: list[tuple[str, str]] = []
     try:
         with zipfile.ZipFile(p) as z:
             for info in z.infolist():
@@ -2259,7 +2259,7 @@ def _uwagi_tresci(p: Path) -> list[str]:
     except BLEDY_ZIP:
         return []
     kolejnosc = [o for *_, o in TRESC_Z_NAZWISKAMI]
-    return sorted(out, key=kolejnosc.index)
+    return [dw(*opis) for opis in sorted(out, key=kolejnosc.index)]
 
 
 def _odczyt(p: Path) -> dict:
@@ -2327,7 +2327,7 @@ def _pokaz(k: str, tagi: dict, klucze: list[str]) -> str:
 
 def _opisz(tagi: dict) -> dict:
     kat = kategorie(tagi)
-    return {k: {"opis": o, "wartosc": _pokaz(k, tagi, kat[k]), "wpisy": len(kat[k])} for k, o, _ in WRAZLIWE if k in kat}
+    return {k: {"opis": dw(*o), "wartosc": _pokaz(k, tagi, kat[k]), "wpisy": len(kat[k])} for k, o, _ in WRAZLIWE if k in kat}
 
 
 def metadane(src: Path) -> dict:

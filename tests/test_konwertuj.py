@@ -616,6 +616,17 @@ def test_wynik_na_innym_dysku_niz_katalog_tymczasowy(monkeypatch, tmp_path):
     assert cel.read_bytes() == b"pdf" and sorted(p.name for p in tmp_path.iterdir()) == ["a.pdf", "wynik.pdf"]
 
 
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="brak ffmpeg")
+def test_ffprobe_rozpoznaje_tytul_w_prawdziwym_filmie_bez_exiftoola(tmp_path, monkeypatch):
+    p = tmp_path / "film.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=48x32:duration=0.1", "-c:v", "mpeg4",
+                    "-metadata", "title=Rodzinne nagranie", str(p)], check=True)
+    program = K.program
+    monkeypatch.setattr(K, "program", lambda n: None if n == "exiftool" else program(n))
+    with pytest.raises(K.Blad, match="title"):
+        K._dopilnuj([p])
+
+
 def test_film_bez_exiftoola_sprawdza_ffprobe(monkeypatch, tmp_path):
     p = tmp_path / "a.mp4"
     p.write_bytes(b"mp4")
@@ -776,6 +787,20 @@ def _docx(p: Path, czesci: dict) -> Path:
             z.writestr(zipfile.ZipInfo(nazwa, date_time=(2026, 10, 5, 14, 31, 0)), dane)
         z.comment = b"Jan K."
     return p
+
+
+def test_uwagi_i_kategorie_zmieniaja_jezyk_z_profilem(tmp_path, monkeypatch):
+    profil = tmp_path / "user" / "USER.md"
+    profil.parent.mkdir()
+    monkeypatch.setenv("JARVO_KNOWLEDGE_DIR", str(tmp_path))
+    d = _docx(tmp_path / "plik.docx", {"[Content_Types].xml": "<Types/>", "docProps/core.xml": CORE,
+                                       "word/comments.xml": '<w:comments><w:comment w:author="Emma">abc</w:comment></w:comments>'})
+    for kod, osoba, uwagi in (("pl", "autor albo właściciel", "komentarze z nazwiskami autorów"),
+                              ("English", "author or owner", "comments with author names"),
+                              ("pl", "autor albo właściciel", "komentarze z nazwiskami autorów")):
+        profil.write_text(f"- Language: {kod}\n", encoding="utf-8")
+        dane = K.metadane(d)
+        assert dane["wrazliwe"]["osoba"]["opis"] == osoba and dane["uwagi"] == [uwagi]
 
 
 def test_pakiet_odczyt_kategorie_i_uwagi(tmp_path):

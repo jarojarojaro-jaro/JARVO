@@ -5,6 +5,8 @@ Programy są tu prawdziwymi procesami: skrypt powłoki uruchamia dziecko, które
 """
 from __future__ import annotations
 
+import contextlib
+from concurrent.futures import ThreadPoolExecutor
 import http.client
 import os
 import shutil
@@ -149,12 +151,16 @@ def test_lokalny_serwer_oddaje_calosc_powolnemu_i_wielu_naraz(tmp_path):
             naglowki, _, tresc = odebrane.partition(b"\r\n\r\n")
             assert tresc == dane and b"Content-Length: 20000000" in naglowki
 
-            polaczenia = [http.client.HTTPConnection("127.0.0.1", port, timeout=20) for _ in range(40)]
-            for p in polaczenia:
-                p.connect()
-            for p in polaczenia:
-                p.request("GET", "/strona.html")
-            assert all(p.getresponse().read() == "<p>Zażółć</p>".encode() for p in polaczenia)
+            start = threading.Barrier(40, timeout=20)
+
+            def pobierz(_):
+                with contextlib.closing(http.client.HTTPConnection("127.0.0.1", port, timeout=20)) as p:
+                    start.wait()
+                    p.request("GET", "/strona.html")
+                    return p.getresponse().read()
+
+            with ThreadPoolExecutor(max_workers=40) as pula:
+                assert list(pula.map(pobierz, range(40))) == ["<p>Zażółć</p>".encode()] * 40
         finally:
             srv.shutdown()
             srv.server_close()
