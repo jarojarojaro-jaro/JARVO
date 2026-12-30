@@ -183,17 +183,39 @@ class MacierzWektorow:
         self.np = _numpy()
         self._zamek = threading.Lock()
         self._db: sqlite3.Connection | None = None
+        self._wersja_aliasow = None
+        self._aliasy = []
         self._wersja = None                                    # PRAGMA data_version przy ostatnim sprawdzeniu
         self._odcisk = None                                    # [(ścieżka, hash)] wczytanych wektorów
         self._sciezki: list[str] = []
         self._wektory = None                                   # macierz (numpy) albo [(ścieżka, bajty)]; None: brak wektorów
         self._zakresy: dict[tuple, object] = {}                # zakres → numery wierszy macierzy z zakresu
 
-    def _aktualne(self) -> None:
-        """Pod zamkiem: wektory zgodne z bazą (połączenie przy pierwszym rankingu, bo bazę zakłada indeks)."""
+    def _wersja_bazy(self) -> int:
         if self._db is None:
             self._db = sqlite3.connect(self.baza.as_uri() + "?mode=ro", uri=True, timeout=5, check_same_thread=False)
-        wersja = self._db.execute("PRAGMA data_version").fetchone()[0]
+        return self._db.execute("PRAGMA data_version").fetchone()[0]
+
+    def rozwin_szkic(self, teksty: list[str]) -> list[str]:
+        """Przygotuj tylko wektor. Właściwe pytanie zawsze wyznacza zakres, a inny tekst nie trafi w odcisk."""
+        lib = _lib()
+        with self._zamek:
+            try:
+                wersja = self._wersja_bazy()
+                if wersja != self._wersja_aliasow:
+                    self._aliasy = lib._wczytaj_aliasy(self._db)
+                    self._wersja_aliasow = wersja
+                aliasy = self._aliasy
+            except sqlite3.Error:
+                # Usługa startuje też przed założeniem indeksu i dla sesji bez aliasów.
+                return teksty
+        if not aliasy:
+            return teksty
+        return ['query: ' + lib._rozszerz_aliasy(t.removeprefix('query: '), aliasy) for t in teksty]
+
+    def _aktualne(self) -> None:
+        """Pod zamkiem: wektory zgodne z bazą (połączenie przy pierwszym rankingu, bo bazę zakłada indeks)."""
+        wersja = self._wersja_bazy()
         if wersja == self._wersja:
             return
         zapytanie = "SELECT sciezka, hash{} FROM wektory WHERE model = ? ORDER BY sciezka"
@@ -416,6 +438,7 @@ class SerwerWektorow(http.server.ThreadingHTTPServer):
         if not self._przygotowanie.acquire(blocking=False):
             return False
         try:
+            teksty = self.macierz.rozwin_szkic(teksty)
             wektor = self.koder(teksty)
         finally:
             self._przygotowanie.release()

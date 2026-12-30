@@ -254,6 +254,8 @@ def _cechy_zdania(z: str, rdzenie: Callable[[str], set]) -> tuple:
     # „doesn't” i „does not” muszą dać też te same rdzenie, nie tylko to samo przeczenie.
     z = _PRZECZENIE_RE.sub(_rozwin_przeczenie, z.removeprefix("- ").lstrip("*• "))
     # Na początku zdania „W sobotę”, „I moved”, „A shop” to nie kody. Zostaw „A/B”, „A:” i „plan A”.
+    # Angielskie „I” przed czasownikiem nie oznacza kodu, w odróżnieniu od „plan I” lub „I:”.
+    z = re.sub(r"\bI(?=['’](?:m|ve|ll|d)\b| [a-z])", "i", z)
     poczatek = 2 if _SLOWO_JEDNOLITEROWE_RE.match(z) else 0
     dane = [m.lower() for m in _SZCZEGOLY_RE.findall(z, poczatek)]
     return dane, rdzenie(z)

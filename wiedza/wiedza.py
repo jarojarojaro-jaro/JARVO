@@ -233,7 +233,8 @@ DATA_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 STOPSLOWA = {"i", "a", "w", "z", "na", "do", "to", "że", "ze", "się", "sie", "nie", "jak", "co", "czy", "dla", "od", "po",
              "przez", "jest", "są", "sa", "the", "and", "or", "of", "for", "mi", "mnie", "ten", "ta", "te", "ale", "oraz", "o",
              "kto", "we", "gdzie", "kiedy", "czym", "który", "która", "które", "ktory", "ktora", "ktore", "jaki", "jaka", "jakie",
-             "ma", "mam", "masz", "być", "byc", "był", "była", "było", "będzie", "bedzie", "ich", "jego", "jej", "nam", "nas", "moja", "mój", "moje"}
+             "ma", "mam", "masz", "być", "byc", "był", "była", "było", "będzie", "bedzie", "ich", "jego", "jej", "nam", "nas", "moja", "mój", "moje",
+             "who", "what", "where", "when", "which", "how", "does", "did", "is", "are", "was", "were", "our", "my", "it", "its", "that", "this"}
 MAX_SLOW_ZAPYTANIA = 12          # słów w zapytaniu FTS5; dłuższe pytanie zostawia najrzadsze (Indeks.slowa_informacyjne)
 MAX_SLOW_OCENIANYCH = 60         # tyle pierwszych słów długiego pytania liczymy w indeksie
 # wektory (docs/WIEDZA.md §7, decyzja W4): jeden ciepły model e5-small na instalację w usłudze wiedza/wektory.py
@@ -374,14 +375,24 @@ ZLA_PROSBA = (400, 413, 422)       # wina zapytania, nie dostawcy: następny odp
 
 
 def _pusta_odpowiedz(odp: Any) -> bool:
-    """Odpowiedź bez treści (model tylko „myślał” albo urwał), nie nieznany kształt odpowiedzi."""
+    """Wyciąg i kompilator czytają wyłącznie tekst pierwszej odpowiedzi."""
     try:
         wybor = (odp["choices"] if isinstance(odp, dict) else odp.choices)[0]
         wiadomosc = wybor["message"] if isinstance(wybor, dict) else wybor.message
         tresc = wiadomosc["content"] if isinstance(wiadomosc, dict) else wiadomosc.content
     except (KeyError, IndexError, TypeError, AttributeError):
+        return True
+    return not isinstance(tresc, str) or not tresc.strip()
+
+
+def _odmowa_wysilku(e: Exception) -> bool:
+    if getattr(e, "status_code", None) not in (400, 422) or brak_kredytow(e):
         return False
-    return not tresc or isinstance(tresc, str) and not tresc.strip()
+    opis = str(e)
+    if not re.search(r"\breasoning[ _.-]?effort\b", opis, re.I) and getattr(e, 'param', '') != 'reasoning_effort':
+        return False
+    return bool(re.search(r"unsupported|not support(?:ed)?\b|unknown|unrecognized|not (?:allowed|permitted)|extra_forbidden|"
+                          r"invalid value\s*:?\s*['\"]?(?:off|none)\b", opis, re.I))
 
 
 def zadanie_z_zapasem(task: str, **kw) -> Any:
@@ -422,10 +433,7 @@ def zadanie_z_zapasem(task: str, **kw) -> Any:
                 odp = call_llm(task=task, **parametry)
             except Exception as e:
                 # Tylko jedno ponowienie bez naszego pola. Nie zmieniaj ustawień właściciela ani źle sformatowanej prośby.
-                if (wlasny_wysilek or getattr(e, "status_code", None) not in (400, 422) or brak_kredytow(e)
-                        or not re.search(r"\breasoning[ _.-]?effort\b", str(e), re.I)
-                        or not re.search(r"unsupported|not supported|unknown|unrecognized|not (?:allowed|permitted)|extra_forbidden",
-                                         str(e), re.I)):
+                if wlasny_wysilek or not _odmowa_wysilku(e):
                     raise
                 del parametry["extra_body"]
                 odp = call_llm(task=task, **parametry)
@@ -822,8 +830,8 @@ def zawiera_sekret(text: str) -> str | None:
 
 
 _DANE_LOGOWANIA = re.compile(
-    r'\b(?:has[łl]o|password|passwd|passphrase|pin|token|secret|klucz api|api[ _-]?key|'
-    r"authorization|bearer|login|username|nazwa użytkownika)\b[\"']?"
+    r'\b(?:has[łl]o|password|passwd|passphrase|pin|token|secret|klucz (?:do )?api|api[ _-]?key|'
+    r"authorization|bearer|login|username|nazwa użytkownika)\b[\"'*_`]*"
     r'(?:[ \t]+(?:(?:dla|do|for|on|w)\s+[^\s:=]+|\([^()\n]{1,40}\)|(?!(?:the|this|that|a|an)\b)[\w.-]+)){0,2}?'
     r'(?:[ \t]*[:=]|[ \t]+(?:to|is|jest)\s+(?!(?:w sejfie|in the vault|required|necessary|optional|wymagane)\b)\S+|'
     r'[ \t]+(?:\S*[@!#$%^&*]\S*|\S*\d\S*))', re.I)
@@ -832,6 +840,10 @@ _POLE_TABELI = re.compile(
     r'\b[^|\n]{0,30}\|[ \t*_`]*(?![: -]+\|)[^\s|*_`][^|\n]*(?:\||$)', re.I | re.M)
 _OPIS_LOGOWANIA = re.compile(
     r'login to (?:the )?[\w.-]+\s+(?:takes|requires|is|was|fails)\b|'
+    r'(?:password|login|pin|secret) to (?:the|an?|your|our|my)\s+(?!\S*[:=])\w+\b(?!\s*[:=])|'
+    r'secret to [a-z]+(?: [a-z]+){0,4} is \w+\b|'
+    r'password is (?:a |an )?\d+[- ]character (?:string|sequence)\b|'
+    r'token is (?:expired|expiring|invalid|missing|revoked)(?=[.,;! ]*(?:\n|$))|'
     r'token (?:kosztuje|costs|price)\s+[\d.,]+\s+(?:usd|eur|pln)\b|'
     r'token (?:budget|limit|usage)\s*[:=]\s*[\d.,]+(?=\s|$)|'
     r'(?:has[łl]o|password)\s*:\s*(?:sejf niedostępny|w sejfie|in the vault)(?=[.,;! ]*(?:\n|$))|'
@@ -853,7 +865,8 @@ def sekret_pamieci(tekst: str) -> str | None:
         if not _OPIS_LOGOWANIA.match(tekst, m.start()):
             return "dane logowania"
     for m in _NUMER_KARTY.finditer(tekst):
-        if not 13 <= len(m[0]) <= 37 or re.search(r'\b(?:IMEI|EAN)\s*[:=]?\s*$', tekst[max(0, m.start()-15):m.start()], re.I):
+        if not 13 <= len(m[0]) <= 37 or re.search(
+                r'\b(?:IMEI|EAN|przesy[łl]k[ai]|shipment|tracking(?: number)?)\s*[:=#]?\s*$', tekst[max(0, m.start()-24):m.start()], re.I):
             continue
         cyfry = [int(c) for c in reversed(m[0]) if c.isdigit()]
         if 13 <= len(cyfry) <= 19 and sum(c if i % 2 == 0 else (c * 2 - 9 if c > 4 else c * 2) for i, c in enumerate(cyfry)) % 10 == 0:
@@ -1855,31 +1868,13 @@ class Indeks:
         # Inny proces może odświeżyć indeks, a odswiez_przed_tura pominie własny przegląd.
         wersja = self.db.execute("PRAGMA data_version").fetchone()[0]
         if self._wersja_aliasow != wersja:
-            wiersze = self.db.execute("SELECT alias, tytul, sciezka FROM aliasy ORDER BY sciezka, alias").fetchall()
-            ile: dict[str, int] = {}
-            for alias, _, _ in wiersze:  # aliasy_notatki usuwa powtórzenia w obrębie jednej notatki
-                ile[alias] = ile.get(alias, 0) + 1
-            self._aliasy = [(alias[:4].partition(" ")[0], alias.split(), tytul, sciezka)
-                            for alias, tytul, sciezka in wiersze if ile[alias] <= MAX_NOTATEK_ALIASU]
+            self._aliasy = _wczytaj_aliasy(self.db)
             self._wersja_aliasow = wersja
             self._rozszerzone.clear()
         klucz = (q, tuple(zakres))
         if klucz in self._rozszerzone:
             return self._rozszerzone[klucz]
-        slowa = _slowa_lista(q)
-        dopiski: list[str] = []
-        if slowa:
-            w_pytaniu = " ".join(slowa)
-            # _ma_fraze wymaga co najmniej czterech zgodnych liter albo całego krótszego słowa.
-            poczatki = {slowo[:4] for slowo in slowa}
-            for poczatek, fraza, tytul, sciezka in self._aliasy:
-                if (poczatek not in poczatki or not _ma_fraze(slowa, fraza) or tytul in dopiski
-                        or " ".join(_slowa_lista(tytul)) in w_pytaniu or not w_zakresie(sciezka, zakres)):
-                    continue
-                dopiski.append(tytul)
-                if len(dopiski) >= MAX_DOPISKOW_ALIASOW:
-                    break
-        wynik = q + (" " + " ".join(dopiski) if dopiski else "")
+        wynik = _rozszerz_aliasy(q, self._aliasy, zakres)
         self._rozszerzone[klucz] = wynik
         return wynik
 
@@ -2185,6 +2180,32 @@ def _ma_fraze(slowa: list[str], fraza: list[str]) -> bool:
     return n > 0 and any(all(pasuje(slowa[i + j], f) for j, f in enumerate(fraza)) for i in range(len(slowa) - n + 1))
 
 
+def _wczytaj_aliasy(db):
+    wiersze = db.execute("SELECT alias, tytul, sciezka FROM aliasy ORDER BY sciezka, alias").fetchall()
+    ile: dict[str, int] = {}
+    for alias, _, _ in wiersze:  # aliasy_notatki usuwa powtórzenia w obrębie jednej notatki
+        ile[alias] = ile.get(alias, 0) + 1
+    return [(alias[:4].partition(" ")[0], alias.split(), tytul, sciezka)
+            for alias, tytul, sciezka in wiersze if ile[alias] <= MAX_NOTATEK_ALIASU]
+
+
+def _rozszerz_aliasy(q, aliasy, zakres=()):
+    slowa = _slowa_lista(q)
+    dopiski: list[str] = []
+    if slowa:
+        w_pytaniu = " ".join(slowa)
+        # _ma_fraze wymaga co najmniej czterech zgodnych liter albo całego krótszego słowa.
+        poczatki = {slowo[:4] for slowo in slowa}
+        for poczatek, fraza, tytul, sciezka in aliasy:
+            if (poczatek not in poczatki or not _ma_fraze(slowa, fraza) or tytul in dopiski
+                    or " ".join(_slowa_lista(tytul)) in w_pytaniu or not w_zakresie(sciezka, zakres)):
+                continue
+            dopiski.append(tytul)
+            if len(dopiski) >= MAX_DOPISKOW_ALIASOW:
+                break
+    return q + (" " + " ".join(dopiski) if dopiski else "")
+
+
 def aliasy_notatki(n: Notatka) -> list[str]:
     """Aliasy z frontmattera `aliasy: [właściciel, szef]` (lista albo tekst z przecinkami) jako frazy bez ogonków,
     małymi literami, najwyżej MAX_ALIASOW."""
@@ -2300,7 +2321,8 @@ class KlientWektorow:
         return w if w and w.get("model") == self.model else None
 
     def przygotuj_pytanie(self, klucz: str, nr: int, tekst: str) -> bool:
-        teksty = [f"query: {z}" for z in zdania_zapytania(tekst)] if tekst else []
+        # Prywatna treść unieważnia poprzedni szkic tak jak wyczyszczenie pola.
+        teksty = [f"query: {z}" for z in zdania_zapytania(tekst)] if tekst and not sekret_pamieci(tekst) else []
         r = self._zapytaj("POST", "/szkic", {"klucz": klucz, "nr": nr, "teksty": teksty})
         return bool(r and r.get("model") == self.model and r.get("ok"))
 
@@ -4209,8 +4231,8 @@ ZRODLO_ORZECZENIA_RE = re.compile(r"\s*\(źródło: .*\)\s*$")
 LINIA_ORZECZENIA_RE = re.compile(r"^- (\d{4}-\d{2}-\d{2}) · \[[^\]]*\] (.*)$")
 # Uchylenie to zwykła linia orzeczenia, która mówi „uchyl…” i wskazuje starą linię datą i cytowanym początkiem jej
 # treści, np. „Orzeczenie z 2026-11-14 „W wynikach Enigmy nie raportuj…” jest uchylone” (orzeczenia/marki/enigmalabz).
-UCHYLENIE_RE = re.compile(r"\buchyl", re.I)
-CEL_UCHYLENIA_RE = re.compile(r"(\d{4}-\d{2}-\d{2})[^„\"]{0,40}[„\"]([^”\"]{6,})[”\"]")
+UCHYLENIE_RE = re.compile(r"\b(?:uchyl\w*|(?:is|has been) (?:revoked|withdrawn|rescinded))\b", re.I)
+CEL_UCHYLENIA_RE = re.compile(r'(\d{4}-\d{2}-\d{2})[^„“"]{0,40}[„“"]([^”"]{6,})[”"]')
 
 
 def linie_orzeczen(sk: "Skarbiec", rel: str) -> list[str]:
@@ -4239,7 +4261,8 @@ def _uchylone_pozycje(linie: list[str]) -> dict[int, list[int]]:
         rozbite.append((m[1], m[2], int(czas[1]) if czas else 0, linia.partition("] ")[0]) if m else ("", "", 0, ""))
     wynik = {}
     for i, (data, tresc, czas, plik) in enumerate(rozbite):
-        if not UCHYLENIE_RE.search(tresc):
+        polecenie = CEL_UCHYLENIA_RE.sub('', tresc)
+        if not UCHYLENIE_RE.search(polecenie) or re.search(r'\bnie (?:jest )?uchyl|\b(?:do not|never) revoke\b', polecenie, re.I):
             continue
         cele = []
         for data_celu, cytat in CEL_UCHYLENIA_RE.findall(tresc):

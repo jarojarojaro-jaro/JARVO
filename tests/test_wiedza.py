@@ -1404,15 +1404,14 @@ def test_zadanie_bez_kredytow_idzie_do_zapasowego_dostawcy(monkeypatch):
         wolania.append(provider)
         if provider is None:
             raise Blad("Error code: 400 - You have insufficient credits to make this request.", 400)
-        return {"provider": provider, "model": model}
+        return {"choices": [{"message": {"content": "raport od " + provider}}]}
 
     cfg = {"auxiliary": {"jarvo_wiedza": {"provider": "commandcode"}},
            "fallback_providers": [{"provider": "commandcode", "model": "deepseek/deepseek-v4-flash"},
                                   {"provider": "numes", "model": "deepseek/deepseek-v4.1-flash:free"}]}
     monkeypatch.setitem(sys.modules, "agent.auxiliary_client", types.SimpleNamespace(call_llm=call_llm))
     monkeypatch.setitem(sys.modules, "hermes_cli.config", types.SimpleNamespace(load_config_readonly=lambda: cfg))
-    assert w.zadanie_z_zapasem("jarvo_wiedza", messages=[]) == {"provider": "numes",
-                                                                "model": "deepseek/deepseek-v4.1-flash:free"}
+    assert w.zadanie_z_zapasem("jarvo_wiedza", messages=[])["choices"][0]["message"]["content"] == "raport od numes"
     assert wolania == [None, "numes"]
 
     def zly_format(task=None, provider=None, model=None, **kw):

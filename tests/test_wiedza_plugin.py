@@ -965,9 +965,14 @@ def test_slowa_logowania_nie_wchodza_do_bufora(srodowisko, message):
     p.sync_turn(message, message)
     assert message not in p._plik_bufora('sesja-123').read_text(encoding='utf-8')
     assert pl.straznik('memory', {'content':message})['action'] == 'block'
-    assert pl._przywolanie().zapytanie(w, 'Przesyłka 5901234567890') == 'Przesyłka 5901234567890'
+    assert pl._przywolanie().zapytanie(w, 'Przesyłka 5901234567893') == 'Przesyłka 5901234567893'
     assert not pl._przywolanie().zapytanie(w, '4111 1111 1111 1111')
     assert pl._przywolanie().zapytanie(w, 'https://x.com/testing/status/2100062354888512345')
+    for chronione in ('**Password**: PrzykładoweHasło', 'Klucz do API: syntetyczny123456', 'Password to the panel: dane'):
+        assert not pl._przywolanie().zapytanie(w, chronione)
+    for normalne in ('Change the password to a new one', 'Send the login to the client', 'Add a pin to the map',
+                     'The secret to good bread is fermentation', 'The password is a 12-character string', 'The token is expired'):
+        assert pl._przywolanie().zapytanie(w, normalne) == normalne
     for normalne in ('Password is required on this form', 'Login to panel takes 2 seconds', 'Pin the post to top',
                      'IMEI 356938035643809', 'Token kosztuje 0.01 USD'):
         assert pl._przywolanie().zapytanie(w, normalne) == normalne
@@ -1031,6 +1036,28 @@ def test_proba_karta_kompresja_i_podagent_bez_trwalych_zmian(srodowisko, monkeyp
     worker = _dostawca(home, 'worker-1812')
     worker.sync_turn('Załóż temat Ślad. Status: gotowy.', '')
     assert not worker._plik_bufora('worker-1812').exists() and not sk.istnieje('tematy/ślad')
+
+
+@pytest.mark.parametrize('awaria', ['brak', 'uszkodzona', 'blokada'])
+def test_nieczytelna_tablica_nie_pozwala_zapisac_pamieci_pracownika(srodowisko, monkeypatch, awaria):
+    root, home, sk, p = srodowisko
+    tablica = root / 'kanban.db'
+    monkeypatch.setenv('HERMES_KANBAN_TASK', 't_moja')
+    monkeypatch.setenv('HERMES_KANBAN_DB', str(tablica))
+    if awaria == 'uszkodzona':
+        tablica.write_bytes(b'nieczytelna baza')
+    if awaria == 'blokada':
+        oryginal = sqlite3.connect
+        def polacz(plik, *a, **kw):
+            if str(plik).startswith(tablica.as_uri()):
+                raise sqlite3.OperationalError('database is locked')
+            return oryginal(plik, *a, **kw)
+        monkeypatch.setattr(sqlite3, 'connect', polacz)
+    p.sync_turn('Załóż temat Test próby. Status: gotowy.', '')
+    assert not p._plik_bufora('sesja-123').exists() and not sk.istnieje('tematy/test próby')
+    assert pl.straznik('memory', {'content': 'nowy wpis'}, session_id='sesja-123')['action'] == 'block'
+    wynik = p.handle_tool_call('wiedza_zapisz', {'typ':'fakt', 'tytul':'Logistyka', 'tresc':'Dostawa jutro.', 'zrodlo':'rozmowa'})
+    assert 'error' in json.loads(wynik)
 
 
 def test_dwie_rownoczesne_decyzje_ten_sam_temat(srodowisko):
@@ -1553,7 +1580,7 @@ def test_historia_w_poleceniu_pracownika_nie_cytuje_proby(srodowisko, monkeypatc
         mapa.zamknij()
         jawna = zakoncz("Zwykła dostawa", "do 17:00", None)
         probne = [zakoncz(f"Próba kuriera {i}", "wyłącznie w próbie", f"jarvo_wp_{i:021x}_jarvo") for i in range(6)]
-        probne.append(zakoncz('Prywatny odbiór', 'wyłącznie w próbie', 'ukryty-czat'))
+        probne.extend(zakoncz(f'Prywatny odbiór {i}', 'wyłącznie w próbie', 'ukryty-czat') for i in range(6))
         nowa = kb.create_task(c, title="Real order", assignee="jarvo-web")
         for archiwum in (False, True):
             if archiwum:
@@ -1707,11 +1734,18 @@ def test_generacja_zatrzymana_bez_rezerwacji(tmp_path, monkeypatch, narzedzie, a
         assert plik.read_text(encoding="utf-8") == "{"
 
 
+def _pracownik_z_karta(tmp_path, monkeypatch, numer):
+    baza = tmp_path / 'kanban.db'
+    _baza_kart(baza, {numer: []})
+    monkeypatch.setenv('HERMES_KANBAN_DB', str(baza))
+    monkeypatch.setenv('HERMES_KANBAN_TASK', numer)
+
+
 def test_straznik_odradza_etap_oceny_na_wlasnej_karcie(tmp_path, monkeypatch):
     """Wykonawca zamyka zadanie sam przez kanban_complete: request_review i request_changes na własnej karcie
     dostają blokadę z radą zamknięcia przez kanban_complete."""
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo-web"))
-    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_06f3c3fc")
+    _pracownik_z_karta(tmp_path, monkeypatch, "t_06f3c3fc")
     for narzedzie in ("kanban_request_review", "kanban_request_changes"):
         w = pl.straznik(tool_name=narzedzie, args={"summary": "Audyt gotowy"})
         assert w["action"] == "block" and "kanban_complete" in w["message"] and narzedzie in w["message"]
@@ -1730,7 +1764,7 @@ def test_straznik_zamkniecie_kompletnego_zadania_i_braki_metadanych(tmp_path, mo
     (ws / "out").mkdir(parents=True)
     (ws / "out" / "raport.md").write_text("Gotowy raport z liczbami.", encoding="utf-8")
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo-lowca"))
-    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_06f3c3fc")
+    _pracownik_z_karta(tmp_path, monkeypatch, "t_06f3c3fc")
     monkeypatch.setenv("HERMES_KANBAN_WORKSPACE", str(ws))
 
     komplet = {"summary": "10 firm z kontaktem",
@@ -1767,7 +1801,7 @@ def test_straznik_zamkniecie_z_dziurami_wraca_do_wykonawcy(tmp_path, monkeypatch
     ws = tmp_path / "karta"
     (ws / "out" / "strony").mkdir(parents=True)
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo-web"))
-    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_dfde9ecf")
+    _pracownik_z_karta(tmp_path, monkeypatch, "t_dfde9ecf")
     monkeypatch.setenv("HERMES_KANBAN_WORKSPACE", str(ws))
     (ws / "out" / "index.html").write_text("<h1>Salon Ania</h1><p>Tel. 600 100 200</p>", encoding="utf-8")
     (ws / "out" / "RAPORT.md").write_text("Sprawdziłem: 0 wystąpień [TU WPISZ.", encoding="utf-8")
@@ -1787,7 +1821,7 @@ def test_straznik_sherlock_zamyka_tylko_z_rejestrem_zrodel(tmp_path, monkeypatch
     (ws / "out").mkdir(parents=True)
     (ws / "out" / "konkurencja.md").write_text("3 konkurentów [1][2]", encoding="utf-8")
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "profiles" / "jarvo-sherlock"))
-    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_2d67cf6c")
+    _pracownik_z_karta(tmp_path, monkeypatch, "t_2d67cf6c")
     monkeypatch.setenv("HERMES_KANBAN_WORKSPACE", str(ws))
     oddanie = {"summary": "Konkurencja",
                "metadata": {"artifacts": ["out/konkurencja.md"], "dod_check": ["1: spełniony, verify OK"]}}
@@ -1804,9 +1838,9 @@ def _baza_kart(db: Path, karty: dict) -> None:
     """kanban.db jak Hermesa: karty {id: skills}."""
     db.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db)
-    conn.execute("CREATE TABLE tasks(id TEXT PRIMARY KEY, title TEXT, body TEXT, skills TEXT, status TEXT)")
+    conn.execute("CREATE TABLE tasks(id TEXT PRIMARY KEY, title TEXT, body TEXT, skills TEXT, status TEXT, session_id TEXT)")
     for tid, skille in karty.items():
-        conn.execute("INSERT INTO tasks VALUES (?, 'Audyt', '', ?, 'running')", (tid, json.dumps(skille) if skille is not None else None))
+        conn.execute("INSERT INTO tasks VALUES (?, 'Audyt', '', ?, 'running', NULL)", (tid, json.dumps(skille) if skille is not None else None))
     conn.commit()
     conn.close()
 
@@ -2250,6 +2284,35 @@ def test_zasada_po_poleceniu_nie_jest_czescia_polecenia(wstep, zasada, polecenie
     assert sprawdz(polecenie + zasada + '. ' + zasada + '.') == wyciag
 
 
+@pytest.mark.parametrize('pytanie,decyzja', [('Sprawdź stronę Acme.', 'Od teraz kurier to InPost.'),
+                                           ('Is everything ready?', 'From now on the courier is InPost.')])
+def test_decyzja_po_pytaniu_pozostaje_decyzja(pytanie, decyzja):
+    historia = [('WŁAŚCICIEL', pytanie + ' ' + decyzja)]
+    wyciag = f'## Decyzje\n- Kurier | cytat: „{decyzja}”\n- Pytanie | cytat: „{pytanie}”'
+    wynik = pl._kontrola_decyzji(wyciag, historia)
+    assert '## Decyzje' in wynik and f'WŁAŚCICIEL: „{decyzja}”' in wynik
+    assert pytanie not in wynik
+
+
+@pytest.mark.parametrize('uchylenie', ['Orzeczenie z 2026-09-30 “Odpowiadaj po polsku” jest uchylone',
+                                       'The rule from 2026-09-30 “Odpowiadaj po polsku” is revoked.'])
+def test_angielski_cudzyslow_w_obiegu_orzeczenia(srodowisko, uchylenie):
+    _, home, sk, p = srodowisko
+    przed = p.system_prompt_block()
+    assert 'Odpowiadaj po polsku' in przed
+    w.dodaj_orzeczenie(sk, 'wszyscy', uchylenie, 'rozmowa')
+    assert 'Odpowiadaj po polsku' not in _dostawca(home, 'po-uchyleniu').system_prompt_block()
+    assert all('Odpowiadaj po polsku' not in l for l in k.Kompilacja(sk, None).orzeczenia({'agent': 'jarvo-web'}))
+
+
+def test_angielskie_pytajniki_nie_wypieraja_odpowiedzi_z_opisu(srodowisko):
+    _, _, sk, p = srodowisko
+    sk.zapisz_plik('user/USER', '# Owner\n- Language: English\n')
+    sk.zapisz_plik('projekty/bakery', w.sklej({'typ': 'projekt', 'status': 'aktualna', 'tytul': 'Bakery', 'streszczenie': 'When does the owner check emails?'},
+                                            '# Bakery\n\nBakery opens daily at 07:15.'))
+    assert '07:15' in p.prefetch('When does the bakery open?')
+
+
 def test_zasada_wlasciciela_tylko_z_cytatem_ktory_padl():
     """Linia „Zasad właściciela” zostaje tylko z cytatem (po ujednoliceniu odstępów, wielkości liter, cudzysłowów
     i wielokropka, od 12 znaków), który jest fragmentem jednej wiadomości właściciela. Cytat operatora: decyzja
@@ -2352,8 +2415,8 @@ def test_karta_kanbana_szuka_po_tytule_i_tresci_karty(srodowisko, monkeypatch):
     z bazy kanbana (tylko odczyt), a nie po tych czterech słowach."""
     root, home, sk, p = srodowisko
     db = sqlite3.connect(root / "kanban.db")
-    db.execute("CREATE TABLE tasks(id TEXT PRIMARY KEY, title TEXT, body TEXT, workspace_path TEXT, result TEXT, assignee TEXT, status TEXT)")
-    db.execute("INSERT INTO tasks VALUES ('t_k1', 'Zrzuty strony z animacją', 'CEL: zrzuty ekranu sceny three.js na mobile', '', '', 'jarvo-web', 'running')")
+    db.execute("CREATE TABLE tasks(id TEXT PRIMARY KEY, title TEXT, body TEXT, workspace_path TEXT, result TEXT, assignee TEXT, status TEXT, session_id TEXT)")
+    db.execute("INSERT INTO tasks VALUES ('t_k1', 'Zrzuty strony z animacją', 'CEL: zrzuty ekranu sceny three.js na mobile', '', '', 'jarvo-web', 'running', NULL)")
     db.commit()
     db.close()
     monkeypatch.delenv("HERMES_KANBAN_DB", raising=False)
@@ -2505,7 +2568,7 @@ def test_haki_po_ladowaniu_jak_hermes_i_odmowa_komputera_u_pracownika_karty(tmp_
     root = tmp_path / "dane"
     (root / "profiles" / "jarvo").mkdir(parents=True)
     monkeypatch.setenv("HERMES_HOME", str(root / "profiles" / "jarvo"))
-    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_8a8a79ab")
+    _pracownik_z_karta(tmp_path, monkeypatch, "t_8a8a79ab")
     sk = w.Skarbiec(root / "jarvo" / "knowledge", root / "jarvo" / "state")
     w.zasiej(sk, None, None, None, None, REPO / "wiedza" / "bledy")
     # odmowa wejścia Komputera (infra/komputer/zasady.wynik_odmowy, kod `zajete`) tak, jak oddaje ją computer_use

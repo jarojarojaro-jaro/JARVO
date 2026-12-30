@@ -590,7 +590,8 @@ def _baza_tablicy(korzen: Path, board: str) -> Path:
 
 def _sesja_karty(numer, board=""):
     baza = _baza_tablicy(_korzen(_hermes_home()), board)
-    return _karta_z_bazy(baza, numer).get("session_id") or ""
+    karta = _karta_z_bazy(baza, numer, wymagaj=True)
+    return karta["session_id"] or ""
 
 
 def _watek_proby(sid, stan=None, rodzic="", karta=""):
@@ -702,9 +703,14 @@ def _historia_kart(lines, conn, task, now):
     ostatnie = conn.execute(
         "SELECT t.id, t.title, t.session_id, r.summary, r.ended_at FROM task_runs r JOIN tasks t ON t.id=r.task_id "
         "WHERE r.profile=? AND r.task_id!=? AND r.outcome='completed' "
-        "AND (t.session_id IS NULL OR t.session_id NOT GLOB 'jarvo_wp_*') ORDER BY r.ended_at DESC LIMIT 5",
+        "AND (t.session_id IS NULL OR t.session_id NOT GLOB 'jarvo_wp_*') ORDER BY r.ended_at DESC, t.id DESC",
         (task.assignee, task.id))
-    widoczne = [r for r in ostatnie if not _ukryta_sesja(r["session_id"], prywatne)]
+    widoczne = []
+    for r in ostatnie:
+        if not _ukryta_sesja(r["session_id"], prywatne):
+            widoczne.append(r)
+            if len(widoczne) == 5:
+                break
     if not widoczne:
         return
     lines.append(f"## Recent work by @{task.assignee}")
@@ -915,6 +921,7 @@ def _pojedynczy_fakt(czesc: dict, wyciag: str) -> str:
         return ""
     fakt = ""
     wy, tematy = _wyciagi(), _tematy()
+    przytoczone = wyciag.casefold()
     for kto, tekst in czesc["wiadomosci"]:
         if kto != "WŁAŚCICIEL":
             return ""
@@ -925,7 +932,7 @@ def _pojedynczy_fakt(czesc: dict, wyciag: str) -> str:
                 or tematy.DECYZJA.search(tekst) or tematy.COFNIECIE.search(tekst) or tematy.PROPOZYCJA.search(tekst)
                 or re.search(r"\b(?:zawsze|nigdy|pamiętaj|always|never|remember)\b", tekst, re.I)
                 or any(tematy.PROSBA.match(z) for z in zdania) or wy.fakt_i_prosba(_lib(), tekst, MIN_CYTATU)[1]
-                or not any(len(z) >= MIN_CYTATU and z in wyciag for z in zdania)):
+                or not any(len(z) >= MIN_CYTATU and z.casefold() in przytoczone for z in zdania)):
             return ""
         fakt = tekst
     return fakt
@@ -945,7 +952,8 @@ def _kontrola_decyzji(wyciag, wiadomosci, en=False):
             m = re.search(r"\|\s*(?:cytat|quote):\s*(.*?)\s*$", linia, re.I)
             cytat = m[1].strip("„”“\" ") if m else ""
             jego = [(k, t) for k, t in wiadomosci if k in ("WŁAŚCICIEL", "OPERATOR") and len(cytat) >= MIN_CYTATU and cytat in t]
-            autor = next((k for k, t in jego if _tematy().stwierdzenie(t)), "")
+            autor = next((k for k, t in jego if _tematy().stwierdzenie(t) or any(
+                cytat in z and _tematy().stwierdzenie(z) for z in wy.zdania(t))), "")
             if autor:
                 linie.append(f"- {wy.AUTORZY[autor]}: “{cytat}”" if en else f"- {autor}: „{cytat}”")
                 continue
@@ -1714,7 +1722,7 @@ class SkarbiecProvider(MemoryProvider):
             orzeczenie['description'] = 'Record a correction the owner just made as a binding rule, quoting their words from this turn.'
             pola = orzeczenie['parameters']['properties']
             pola['kogo']['description'] = f'ja (default) or marki/{marka}' if marka else 'ja (default), wszyscy or marki/<brand>'
-            pola['tresc']['description'] = 'One imperative sentence. To revoke: Orzeczenie z YYYY-MM-DD „<start of the old text>” jest uchylone.'
+            pola['tresc']['description'] = 'One imperative sentence. To revoke: The rule from YYYY-MM-DD “<start of the old text>” is revoked.'
             pola['cytat']['description'] = 'Exact words of the owner in this turn'
         elif marka:
             narzedzia[0]["description"] = (f"Szuka w Twoim zakresie skarbca (marka `{marka}`: brand kit i notatki marki, Twoje notatki, "
@@ -2637,8 +2645,8 @@ def karta_zamknieta(task_id: str = "", profile_name: str = "", board: str = "", 
         logger.warning("jarvo-wiedza: szkic karty %s niezapisany: %s: %s", task_id, type(e).__name__, e)
 
 
-def _karta_z_bazy(db: Path, task_id: str) -> Dict[str, Any]:
-    if not db.exists() or not task_id:
+def _karta_z_bazy(db: Path, task_id: str, *, wymagaj: bool = False) -> Dict[str, Any]:
+    if not task_id:
         return {}
     try:   # adres file: z Path.as_uri(): litera dysku, spacje, „#” i polskie znaki w ścieżce danych
         conn = sqlite3.connect(Path(os.path.abspath(db)).as_uri() + "?mode=ro", uri=True, timeout=2)
@@ -2646,13 +2654,17 @@ def _karta_z_bazy(db: Path, task_id: str) -> Dict[str, Any]:
         try:
             cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)")}
             chce = [c for c in ("title", "body", "workspace_path", "result", "assignee", "skills", "session_id") if c in cols]
-            if not chce:
-                return {}
+            if not chce or (wymagaj and "session_id" not in cols):
+                raise sqlite3.OperationalError('brak danych kart')
             row = conn.execute(f"SELECT {', '.join(chce)} FROM tasks WHERE id = ?", (task_id,)).fetchone()
-            return dict(row) if row else {}
+            if row is None:
+                raise sqlite3.OperationalError('brak karty')
+            return dict(row)
         finally:
             conn.close()
     except sqlite3.Error:
+        if wymagaj:
+            raise
         return {}
 
 

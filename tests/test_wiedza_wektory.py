@@ -332,6 +332,30 @@ def test_wycofanie_szkicu_w_trakcie_liczenia_nie_cofa_ostatniego_slowa(sk, pocza
         assert wywolania == ["query: " + t for t in (stare, nowe, nowe, stare)]
 
 
+def test_szkic_z_aliasem_przygotowuje_odczyt_i_poufna_zmiana_go_uniewaznia(sk):
+    wywolania = []
+    def koduj(teksty):
+        wywolania.extend(teksty)
+        return koder(teksty)
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        pytanie = 'Where is pracownia szefowej?'
+        with usluga_atrapy(sk.stan, koduj):
+            klient = w.KlientWektorow(sk.stan, 10)
+            assert klient.przygotuj_pytanie('pole', 1, pytanie)
+            tekst = 'query: ' + ix.rozszerz(pytanie)
+            assert 'Ola Wrona' in tekst
+            assert klient.osadz([tekst]) == AtrapaWektorow().osadz([tekst])
+            assert wywolania == [tekst]
+            assert klient.przygotuj_pytanie('pole', 2, '**Password**: SyntetycznyPrzyklad')
+            assert not klient.przygotuj_pytanie('pole', 1, pytanie)
+            assert klient.osadz([tekst]) == AtrapaWektorow().osadz([tekst])
+            assert wywolania == [tekst, tekst]
+    finally:
+        ix.zamknij()
+
+
 def test_usluga_http_token_czas_i_plik_stanu(tmp_path):
     stan = tmp_path / "state"
     plik = stan / w.WEKTORY_STAN

@@ -61,6 +61,33 @@ def dostawcy(monkeypatch):
     return types.SimpleNamespace(cfg=cfg, dzialanie=dzialanie, wolania=wolania, pytaj=lambda: model("system", "szkic"))
 
 
+@pytest.mark.parametrize('urwana', [None, {'choices': []}, {'choices': [{'message': {'reasoning_content': 'working'}}]},
+                                    {'choices': [{'message': {'content': [{'text': 'wrong format'}]}}]}])
+@pytest.mark.parametrize('droga', ['wyciag', 'kompilacja'])
+def test_urwana_odpowiedz_przechodzi_na_zapasowego(dostawcy, monkeypatch, urwana, droga):
+    from test_wiedza_plugin import pl
+    def klient(*, provider=None, **kw):
+        if not provider:
+            return urwana
+        return odpowiedz('Ustalono godzinę dostawy: 12:45')
+    monkeypatch.setattr(sys.modules['agent.auxiliary_client'], 'call_llm', klient)
+    wynik = pl.wywolaj_model('wyciąg', 'notatka') if droga == 'wyciag' else dostawcy.pytaj()
+    assert wynik == 'Ustalono godzinę dostawy: 12:45'
+
+
+@pytest.mark.parametrize('status,opis', [(400, 'This model does not support reasoning_effort'),
+                                         (422, "reasoning_effort: Invalid value: 'off'")])
+def test_odmowa_dodanego_pola_nie_gubi_wyniku(dostawcy, monkeypatch, status, opis):
+    def klient(*, provider=None, **kw):
+        if provider:
+            return odpowiedz('inna odpowiedź')
+        if 'extra_body' in kw:
+            raise Blad(opis, status)
+        return odpowiedz('pierwotny dostawca przyjął tekst')
+    monkeypatch.setattr(sys.modules['agent.auxiliary_client'], 'call_llm', klient)
+    assert dostawcy.pytaj() == 'pierwotny dostawca przyjął tekst'
+
+
 def test_model_w_tle_nie_mysli_a_po_ciszy_pyta_nastepnego(dostawcy):
     d = dostawcy
     d.dzialanie.update({"commandcode": TimeoutError("request timed out"), "numes": "", "local-ai": "z komputera"})
@@ -140,6 +167,8 @@ def sprawdz_szkic(sk, rel, raport, *, potwierdzony=True):
     ("Magazyn jest zamknięty w sobotę.", "W sobotę magazyn jest zamknięty.", True),
     ("Z magazynu paczki odbiera kurier.", "Kurier odbiera paczki z magazynu.", True),
     ("The owner moved the warehouse to Opole.", "I moved the warehouse to Opole.", True),
+    ("The owner works from home on Fridays.", "On Fridays I work from home.", True),
+    ("The owner is moving the warehouse to Opole.", "I'm moving the warehouse to Opole.", True),
     ("The warehouse opens on Saturday.", "A warehouse opens on Saturday.", True),
     ("The store does not accept returns.", "The store doesn't accept returns.", True),
     ("The store won’t accept returns.", "The store will not accept returns.", True),
@@ -777,11 +806,14 @@ def test_jedna_krotka_wiadomosc_z_faktem(srodowisko, monkeypatch, wiadomosc, fak
     ("en", "Where will the warehouse move?", "The warehouse moves to Opole. Nowak handles transport.",
      "The warehouse is closed on Saturday."),
 ])
+@pytest.mark.parametrize('male_litery', [False, True])
 def test_jeden_fakt_z_rozmowy_nie_traci_drugiego_zdania_ani_nie_zyskuje_zmyslonych_danych(
-        srodowisko, monkeypatch, jezyk, pytanie, fakt, obce):
+        srodowisko, monkeypatch, jezyk, pytanie, fakt, obce, male_litery):
     _, _, sk, p = srodowisko
     sk.zapisz_plik("user/USER", "# USER\n\n- Language: " + ("English" if jezyk == "en" else "Polski"))
     cytat = fakt.split(". ")[0] + "."
+    if male_litery:
+        cytat = cytat.lower()
     ustaw_model(monkeypatch, f'## Owner’s rules\n- {obce} | quote: “{cytat}” | applies to: everyone\n'
                              f'## Facts\n- {cytat}\n- {obce}\n## Files\n- /warehouse\nTitle: {obce}')
     p.sync_turn(pytanie, "OK")
