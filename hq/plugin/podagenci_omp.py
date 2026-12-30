@@ -1533,7 +1533,8 @@ class Czujnik:
             z = {"sesja": p.sciezka} if p else None
         else:
             p = r.prace.prace.get(ident)
-            z = p.zrodlo() if p else None
+            # Po wyrejestrowaniu czekamy jeszcze na kod wyjścia, ale to już nie jest wiersz do podglądu.
+            z = p.zrodlo() if p and p.widoczna else None
         if not z:
             return None
         if "sesja" in z:

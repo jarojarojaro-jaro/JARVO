@@ -566,10 +566,12 @@ def test_program_zmiana_logu_i_pid_a_koniec_nie_idzie_do_rozmowy(flota, tmp_path
         assert not widok["podglad"] and not widok.get("teraz") and "NIE POKAZUJ" not in str(hub.ramki)
         proces.terminate()
         proces.wait()
-        zglos(os.getpid(), log)
+    with subprocess.Popen(["cat"], stdin=subprocess.PIPE) as nastepny:
+        zglos(nastepny.pid, log)
         czas[0] += 3
         (nowy_wpis,) = cz.tik()[0]["podagenci"]
         assert nowy_wpis["id"] != w["id"] and nowy_wpis["teraz"] == "40%"
+        assert nowy_wpis["rodzaj"] == "program"
         cz.zamknij()
     wpis.unlink()
     czas[0] += 3
@@ -577,6 +579,59 @@ def test_program_zmiana_logu_i_pid_a_koniec_nie_idzie_do_rozmowy(flota, tmp_path
     cz.tik()
     assert cz.stan("s:operator")["podagenci"] == [] and not wyniki("operator") and not wyniki("kernel")
     cz.zamknij()
+
+
+def _proces_omp(tmp_path, transkrypt):
+    program = tmp_path / "omp"
+    program.write_text('#!/bin/sh\nexec 7>>"$1"\necho start\nread wiersz\nexit "$wiersz"\n')
+    program.chmod(0o700)
+    return subprocess.Popen([program, transkrypt], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="drzewo procesów /proc")
+def test_dwie_instancje_ten_sam_rozmowca_osobne_prace_i_podglady(flota, tmp_path):
+    """Procesy są rodzeństwem pod pytest, a obie instancje mają ten sam klucz rozmówcy i identyfikator sesji."""
+    from hq.plugin import ochrona, omp_sesje
+
+    czujnik, czas, _, _, _ = flota
+    a = czujnik()
+    dom = tmp_path / "drugi"
+    w = SimpleNamespace(klucz="operator", sesje=dom / "sesje", sesja="operator", skrzynka=dom / "operator")
+    w.sesje.mkdir(parents=True)
+    (w.skrzynka / "w-tle").mkdir(parents=True)
+    b = po.Czujnik(Hub(), lambda: {"operator": w}, omp_sesje.plik_sesji, pomocnicy=omp_sesje.pomocnicy,
+                   zegar=lambda: czas[0], poufny=ochrona.poufny_krok, log=pytest.fail)
+    sesja = nowy(tmp_path, "Badanie", czas[0])
+    dopisz(sesja, linia("narzedzie", czas[0], nazwa="edit"))
+    log = dom / "budowa.log"
+    log.write_text("40%\n")
+    klucz = "s:operator"
+    try:
+        with _proces_omp(tmp_path, sesja) as agent, subprocess.Popen(["cat"], stdin=subprocess.PIPE) as program:
+            assert agent.stdout.readline() == b"start\n"
+            (tmp_path / "operator" / "w-tle" / "1.json").write_text(json.dumps(
+                {"pid": agent.pid, "od": czas[0], "opis": "Badanie"}))
+            (w.skrzynka / "w-tle" / "1.json").write_text(json.dumps(
+                {"pid": program.pid, "od": czas[0], "opis": "Budowa", "log": str(log)}))
+            a.tik()
+            b.tik()
+            (pa,) = a.stan(klucz)["podagenci"]
+            (pb,) = b.stan(klucz)["podagenci"]
+            assert (pa["nazwa"], pa["rodzaj"], pb["nazwa"], pb["rodzaj"]) == ("Badanie", "agent", "Budowa", "program")
+            assert a.zrodlo(klucz, pa["id"]) == {"sesja": str(sesja)}
+            assert a.zrodlo(klucz, pb["id"]) is None and b.zrodlo(klucz, pa["id"]) is None
+            assert po.podglad_programu(b.zrodlo(klucz, pb["id"]), str)["tekst"] == "40%\n"
+            a.zamknij()
+            agent.communicate(b"0\n", timeout=3)
+            log.write_text("100%\n")
+            czas[0] += po.POMOCNICY_S
+            b.tik()
+            (nadal,) = b.stan(klucz)["podagenci"]
+            assert (nadal["id"], nadal["rodzaj"], nadal["teraz"]) == (pb["id"], "program", "100%")
+            assert po.podglad_programu(b.zrodlo(klucz, pb["id"]), str)["tekst"] == "100%\n"
+    finally:
+        a.zamknij()
+        b.zamknij()
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="deskryptory /proc")
@@ -588,10 +643,7 @@ def test_transkrypt_osobnego_procesu_i_wynik_po_zamknieciu(flota, tmp_path, przy
     dopisz(p, json.dumps({"type": "message", "id": "u", "timestamp": iso(czas[0] - 2),
                           "message": {"role": "user", "content": [{"type": "text", "text": zlecenie}]}}) + "\n",
            linia("narzedzie", czas[0], nazwa="edit"))
-    program = tmp_path / "omp"
-    program.write_text('#!/bin/sh\nexec 7>>"$1"\necho start\nread wiersz\nexit "$wiersz"\n')
-    program.chmod(0o700)
-    with subprocess.Popen([program, p], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proces:
+    with _proces_omp(tmp_path, p) as proces:
         assert proces.stdout.readline() == b"start\n"
         wpis = tmp_path / "kernel" / "w-tle" / f"{proces.pid}.json"
         wpis.write_text(json.dumps({"pid": proces.pid, "opis": "Raport", "od": czas[0]}))

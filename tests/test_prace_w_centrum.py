@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime
 import json
-import os
+import subprocess
 import time
 
 import pytest
@@ -108,15 +108,21 @@ def test_podglad_pomocnika_zlecenie_log_i_odpowiedz(c, tmp_path):
     log.write_text("krok 1 z 3\n\x1b[32mkrok 2 z 3\x1b[0m\nTOKEN=" + "ghp_" + "Q" * 36 + "\n")
     praca = c.home.parent / "op" / "skrzynka" / "w-tle"
     praca.mkdir(parents=True, exist_ok=True)
-    (praca / "1.json").write_text(json.dumps({"pid": os.getpid(), "opis": "Budowa paczki", "od": time.time(), "log": str(log)}))
-    (w,) = czekaj(lambda: c.rozmowcy()["s:op"].get("podagenci"), opis="praca na liście")
-    assert w["rodzaj"] == "program" and w["podglad"]
-    assert c.k.get(f"{P}/rozmowy/{c.wid('s:gpu')}/praca/{w['id']}").status_code == 404
-    r = c.k.get(f"{P}/rozmowy/{c.wid('s:op')}/praca/{w['id']}")
-    assert r.status_code == 200 and "ghp_" not in r.text and str(tmp_path) not in json.dumps(c.rozmowcy())
-    assert r.json()["rodzaj"] == "log" and r.json()["tekst"].startswith("krok 1 z 3\nkrok 2 z 3\nTOKEN=")
-    (praca / "1.json").unlink()
-    czekaj(lambda: not c.rozmowcy()["s:op"].get("podagenci"), opis="wyrejestrowana praca znika")
+    # Czujnik rozpoznaje agentów w całym drzewie pracy. PID pytest obejmował też obce procesy omp.
+    with subprocess.Popen(["cat"], stdin=subprocess.PIPE) as proces:
+        wpis = praca / f"{proces.pid}.json"
+        wpis.write_text(json.dumps({"pid": proces.pid, "opis": "Budowa paczki", "od": time.time(), "log": str(log)}))
+        (w,) = czekaj(lambda: c.rozmowcy()["s:op"].get("podagenci"), opis="praca na liście")
+        assert (w["nazwa"], w["rodzaj"], w["podglad"]) == ("Budowa paczki", "program", True)
+        assert not c.rozmowcy()["s:gpu"].get("podagenci")
+        assert c.k.get(f"{P}/rozmowy/{c.wid('s:gpu')}/praca/{w['id']}").status_code == 404
+        adres = f"{P}/rozmowy/{c.wid('s:op')}/praca/{w['id']}"
+        r = c.k.get(adres)
+        assert r.status_code == 200 and "ghp_" not in r.text and str(tmp_path) not in json.dumps(c.rozmowcy())
+        assert r.json()["rodzaj"] == "log" and r.json()["tekst"].startswith("krok 1 z 3\nkrok 2 z 3\nTOKEN=")
+        wpis.unlink()
+        czekaj(lambda: not c.rozmowcy()["s:op"].get("podagenci"), opis="wyrejestrowana praca znika")
+        assert c.k.get(adres).status_code == 404
     assert not [x for x in c.os("s:op") if (x.get("wpis") or {}).get("dane", {}).get("typ") == "koniec_pracy"]
 
 
