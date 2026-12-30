@@ -1,6 +1,9 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Oś floty pokazuje telefon i przewidywany koniec pracy także przy dopisku z innej sesji, a wykrycie maszyny zdalnej nie usuwa wcześniejszych zasobów zadania.
+- Oś uwzględnia obciążenie spoza floty, nie liczy wspólnego pomiaru jako kolejnej pracy i przywraca kolejność po zamknięciu szczegółów.
+- Przydział pracy uwzględnia zajętość usług i trwającą rozmowę także bez panelu, a przerwa w pytaniu o zdalny komputer nie oznacza jego awarii.
 - Oś floty odróżnia średnią z zakończonej pracy od działających procesów i nie przypisuje ich Jarvowi po zamknięciu zadania innego agenta.
 - W Aktualizacjach zbyt długa odpowiedź zostaje w polu, a zamknięcie karty nie wymaga przesyłania wpisanego tekstu dwukrotnie.
 - Poufna ścieżka albo nazwa raportu nie trafia do pamięci i nie odbiera zadaniu jawnego podsumowania.

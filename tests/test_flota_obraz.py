@@ -595,6 +595,36 @@ def test_obraz_pokazuje_prawdziwego_winnego_i_sumuje_sie_do_calosci(s):
     assert _a("Dawny", T + 1) in s.os(201)                        # skończony podagent zostaje na osi dnia
 
 
+def test_dopisek_w_innej_sesji_zachowuje_telefon_i_czas_rezerwacji(s):
+    s.wiadomosc("a", "przygotuj szkic", 100, "pracuje", sesja_id="x")
+    s.wiadomosc("b", "obejrzyj na telefonie", 101, "wlaczony", 102, dopisany_do="a", sesja_id="y")
+    s.wiadomosc("c", "inna rozmowa", 103, "pracuje", sesja_id="z", watek="v")
+    t = _teraz(s)
+    t.m.zapisz(s.z.telefony, {"pixel": {"klucz": "sesja:y", "t": T + 199}})
+    t.m.zapisz(s.state / t.m.PLIK_REZERWACJI, {"lista": [
+        {"kto": "sesja:inna", "od": T + 198, "do": T + 600},
+        {"kto": "sesja:y", "od": T + 199, "do": T + 1999}]})
+    d, p = _runda(s, 200)
+    assert p["sesja:x"]["do"] == T + 1999 and "telefon:pixel" in p["sesja:x"]["gdzie"]
+    assert d["zajete_od"]["telefon:pixel"] == T + 200
+    assert "do" not in p["sesja:z"] and "telefon:pixel" not in p["sesja:z"]["gdzie"]
+    assert "do" not in _runda(s, 300)[1]["sesja:x"]
+
+
+def test_pomiar_maszyny_nie_usuwa_zasobow_pracy_z_osi_dnia(s):
+    s.sesja_omp()
+    z = OBR._obok("flota_zuzycie")
+    pomiar = z.Obraz(rdzenie=4, zajete=0.1, prace={"s:op/Build": z.Zuzycie(0.1, zdalne={"f2", "f3"})})
+    praca = {"nazwa": "Build", "stan": "pracuje", "od": T, "zasoby": ["telefon:pixel", "f2", "model:astra"]}
+    _teraz(s, {"op": [praca]}, pomiar)
+    d, p = _runda(s, 110)
+    assert set(p["s:op/Build"]["gdzie"]) == {"serwer", "f2", "f3", "telefon:pixel"}
+    assert set(d["zajete_od"]) == {"f2", "f3", "telefon:pixel"}
+    praca.update(stan="gotowe", koniec=T + 115, zasoby=[])
+    _runda(s, 120)
+    assert sorted(OS.wpis(s.z.plik, _a("Build", T))["zasoby"]) == ["f2", "f3", "model:astra", "telefon:pixel"]
+
+
 def test_model_na_osi_jest_ten_sam_co_pod_rozmowa(s):
     """27.12: rozmowa Jarva szła na Astrze, pasek pod nią mówił „Astra”, a Oś „DS Flash” z ustawień profilu."""
     s.sesja_omp()
@@ -785,20 +815,25 @@ def test_nazwa_uslugi_z_opisu_jednostki():
         assert OBR.agent_sesji(sesja) == agent, sesja
 
 
-def test_nazwa_uslugi_pyta_systemd_raz(s, monkeypatch):
-    t, pytania = _teraz(s), []
+def test_opis_widocznej_uslugi_jest_utajniony_i_zapamietany(s, monkeypatch):
+    z = OBR._obok("flota_zuzycie")
+    pomiar = z.Obraz(rdzenie=4, zajete=1, prace={
+        "j:kopia.service": z.Zuzycie(1, procesy=[{"polecenie": "kopia", "cpu": 1, "pamiec": 0}])})
+    t, pytania = _teraz(s, pomiar=pomiar), []
 
     def run(argv, **_kw):
         pytania.append(argv[-1])
         if len(pytania) == 1:
             raise subprocess.TimeoutExpired(argv, 5)
         return types.SimpleNamespace(returncode=1 if len(pytania) == 2 else 0,
-                                     stdout="Kopia Jarva (tajne)\n" if argv[-1] == "kopia.service" else "\n")
+                                     stdout="Kopia Jarva tajne (nocna)\n" if argv[-1] == "kopia.service" else "\n")
     monkeypatch.setattr(OBR.subprocess, "run", run)
     wpisy = {"op": types.SimpleNamespace(nazwa="Operator")}
-    assert [t._nazwa_uslugi("kopia.service", wpisy) for _ in range(2)] == ["kopia", "kopia"]
-    assert [t._nazwa_uslugi(j, wpisy) for j in ("kopia.service", "kopia.service", "radio.service", "jarvo-sesja@op.service")] == [
-        "Kopia Jarva", "Kopia Jarva", "radio", "Operator"]
+    for i, oczekiwana in enumerate(("kopia", "kopia", "Kopia Jarva [ukryte]", "Kopia Jarva [ukryte]")):
+        d, p = _runda(s, 100 + i * OS.RUNDA_S)
+        assert p["j:kopia.service"]["nazwa"] == oczekiwana
+        assert "tajne" not in json.dumps(d)
+    assert [t._nazwa_uslugi(j, wpisy) for j in ("radio.service", "jarvo-sesja@op.service")] == ["radio", "Operator"]
     assert pytania == ["kopia.service"] * 3 + ["radio.service"]
 
 

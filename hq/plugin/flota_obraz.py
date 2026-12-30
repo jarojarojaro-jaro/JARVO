@@ -68,6 +68,10 @@ def _pracuje(p: dict) -> bool:
     return p.get("stan") == "pracuje"
 
 
+def _urzadzenia(zasoby) -> list[str]:
+    return [z for z in zasoby if isinstance(z, str) and (z.startswith("telefon:") or z in ("komputer", "pulpit"))]
+
+
 class Teraz:
     def __init__(self, jarvo_dir: Path | str, *, profile: Path | str, model_profilu: Callable[[str], str] | None = None,
                  utajnij: Callable[[str], str] = str, log: Callable[[str], None] | None = None,
@@ -188,7 +192,10 @@ class Teraz:
                         zdalne[kto] = p if kto not in zdalne else None
                 for kto, p in zdalne.items():
                     if p is not None:
-                        p["zasoby"] = sorted(obraz.prace[kto].zdalne)
+                        zasoby = obraz.prace[kto].zdalne
+                        if p.get("zasoby"):
+                            zasoby = zasoby.union(z for z in p["zasoby"] if isinstance(z, str))
+                        p["zasoby"] = sorted(zasoby)
         return obraz
 
     def _zgloszenie(self, w, nr: int, sesje: dict[str, str]) -> tuple[str, str]:
@@ -240,8 +247,9 @@ class Teraz:
         prace = self._z_osi(wpisy, zb, teraz) + self._z_list(listy, zb, zuzycie)
         rezerwacje = self.m.rezerwacje(self.stan, teraz)
         for p in prace:                                 # pod kluczem rozmowy może być kilka sesji
-            z = self._razem(zuzycie.pop(k, None) for k in (p["id"], *p.get("klucze", ())))
-            r = next((r for r in rezerwacje if r.get("kto") == p["id"] and self.m.liczba(r.get("do"), None)), None)
+            klucze = (p["id"], *p.get("klucze", ()))
+            z = self._razem(zuzycie.pop(k, None) for k in klucze)
+            r = next((r for r in rezerwacje if r.get("kto") in klucze and self.m.liczba(r.get("do"), None)), None)
             if r:
                 p["do"] = r["do"]
             self._wpisz(p, z)
@@ -276,6 +284,9 @@ class Teraz:
                     glowna.update(opis=w["opis"], wlasciciel=not w["omp"])
                 if klucz and klucz != glowna["id"] and klucz not in glowna["klucze"]:
                     glowna["klucze"].append(klucz)
+                for zasob in _urzadzenia(w["zasoby"]):
+                    if zasob not in glowna["gdzie"]:
+                        glowna["gdzie"].append(zasob)
                 continue
             id_ = f"s:{agent}" if sesja else w["id"] if not klucz or klucz.startswith("rutyna:") else klucz
             if any(p["id"] == id_ for p in prace):
@@ -287,7 +298,7 @@ class Teraz:
                  "stan": "pytanie" if w["stan"] == "pytanie" else "pracuje", "zlecil": w["zlecil"], "klucze": [],
                  # sesja omp pracuje cały dzień: jej prace w tle nie blokują reszcie zapasu serwera
                  "wlasciciel": w["wlasciciela"] and not w["omp"],
-                 "gdzie": [z for z in w["zasoby"] if z.startswith("telefon:") or z in ("komputer", "pulpit")]}
+                 "gdzie": _urzadzenia(w["zasoby"])}
             if w["rodzaj"] == "rutyna" and (ile := zb.zwykle_trwa(w["tytul"])):
                 p["do"] = (w["start_at"] or teraz) + ile
             prace.append(p)
@@ -304,7 +315,7 @@ class Teraz:
                 nazwa, opis = str(p.get("nazwa") or ""), str(p.get("opis") or "")
                 n = {"id": _kto_z_listy(klucz, p), "agent": klucz, "rodzaj": "praca" if w_tle else "podagent",
                      "nazwa": nazwa, "opis": opis, "model": str(p.get("model") or ""), "poziom": str(p.get("poziom") or ""),
-                     "od": p.get("od"), "stan": "pracuje", "wlasciciel": False, "gdzie": [],
+                     "od": p.get("od"), "stan": "pracuje", "wlasciciel": False, "gdzie": _urzadzenia(p.get("zasoby") or ()),
                      "rodzic": p.get("rodzic") or f"s:{klucz}",
                      **{k: p[k] for k in ("faza", "narzedzie", "krok_at", "powtarza", "teraz") if p.get(k)}}
                 kto = n["id"]
