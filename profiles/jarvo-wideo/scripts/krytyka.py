@@ -525,14 +525,16 @@ def wczytaj_slowa(plik: Path) -> list[list]:
 
 def ciecia(film: Path, katalog: Path, czasy: list[float] | None = None, projekt: Path | None = None,
            slowa_plik: Path | None = None, okno: float = 1.5, tylko: list[int] | None = None, prog_sceny: float = 0.3) -> dict:
+    media = wl.probe(film)
+    if not media["video"]:
+        raise wl.FFError(f"brak ścieżki obrazu: {film}")
     try:
         import PIL  # noqa: F401
     except ImportError:
         raise SystemExit("✗ brak Pillow: uruchom python3 z venv Hermesa")
-    media = wl.probe(film)
-    if not media["video"]:
-        raise wl.FFError(f"brak ścieżki obrazu: {film}")
     dl, fps = media["duration"], media["video"]["fps"] or 30.0
+    # Podkład może grać jeszcze po ostatniej klatce. Projekt porównujemy z całym filmem, kadry z obrazem.
+    dl_obrazu = media["video"]["duration"] or dl
     slowa, uwaga_filmu, info = [], None, None
     if not czasy and not projekt and film.with_name(f"{film.stem}.edycja.json").is_file():
         projekt = film                                   # rolka clipmakera: projekt leży obok filmu
@@ -562,6 +564,8 @@ def ciecia(film: Path, katalog: Path, czasy: list[float] | None = None, projekt:
         if tylko and nr not in tylko:
             continue
         t = c["t"]
+        if not 0 < t < dl_obrazu:
+            raise wl.FFError(f"cięcie poza obrazem {film} przy {t:.3f} s")
         c.update({"nr": nr, "problemy": [], "uwagi": []})
         c.setdefault("slowa", [])
         if not c.get("przejscie") and len(a):
@@ -586,11 +590,11 @@ def ciecia(film: Path, katalog: Path, czasy: list[float] | None = None, projekt:
         obraz = katalog / f"ciecie-{nr:02d}-{t:.2f}s.jpg"
         naglowek = f"Cięcie {nr}/{len(lista)} · {t:.2f} s" + (f" · {c['przed']} → {c['za']}" if c.get("przed") else "")
         # różnicę klatek liczy obraz_ciecia; przeskok dopisujemy przed rysowaniem z drugiego przebiegu tylko gdy trzeba
-        m = obraz_ciecia(film, a, c, okno, fps, dl, slowa, obraz, naglowek)
+        m = obraz_ciecia(film, a, c, okno, fps, dl_obrazu, slowa, obraz, naglowek)
         if not c.get("przejscie") and PRZESKOK[0] <= m["skok_obrazu"] < PRZESKOK[1] and m["skok_obrazu"] >= 2.5 * max(m["tlo_obrazu"], 0.5):
             c["uwagi"].append(f"przeskok: ten sam kadr po obu stronach (różnica {m['skok_obrazu']}): przybliżenie drugiej części "
                               f"(projekt.py kadr <id> --wypelnij --zoom 1.15) albo przebitka")
-            m = obraz_ciecia(film, a, c, okno, fps, dl, slowa, obraz, naglowek)
+            m = obraz_ciecia(film, a, c, okno, fps, dl_obrazu, slowa, obraz, naglowek)
         c.update(m, obraz=str(obraz), rodzaj="przejście" if c.get("przejscie") else
                  "ten sam obraz" if m["skok_obrazu"] < PRZESKOK[0] else "przeskok" if any(u.startswith("przeskok") for u in c["uwagi"])
                  else "zmiana ujęcia")

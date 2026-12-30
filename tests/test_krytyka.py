@@ -152,6 +152,17 @@ def test_obraz_ciecia_trzask_i_zmiana_ujecia(tmp_path):
 
 
 @needs_ff_pil
+def test_dzwiek_dluzszy_od_obrazu_nie_przesuwa_ostatniej_klatki(tmp_path):
+    film = tmp_path / "podklad.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x120:r=25:d=2",
+                    "-f", "lavfi", "-i", "sine=d=3", "-c:a", "aac", str(film)], check=True)
+    wynik = krytyka.ciecia(film, tmp_path / "kadry", czasy=[1.0])
+    assert Path(wynik["ciecia"][0]["obraz"]).is_file()
+    with pytest.raises(krytyka.wl.FFError, match="poza obrazem"):
+        krytyka.ciecia(film, tmp_path / "poza", czasy=[2.5])
+
+
+@needs_ff_pil
 def test_przeskok_ten_sam_kadr(tmp_path):
     # to samo ujęcie (szare tło, kwadrat jedzie w prawo), wycięta sekunda: kwadrat przeskakuje, tło stoi
     wideo = "color=c=gray:s=160x120:r=25:d=4[t];color=c=white:s=20x20:r=25:d=4[k];[t][k]overlay=x='10+t*30':y=50"

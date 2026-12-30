@@ -365,7 +365,7 @@ def probe(path: Path) -> dict:
     ma width < height, bo ffmpeg obraca klatki przy dekodowaniu. `video.hdr` = rodzaj HDR (np. „HLG” z iPhone'a)
     albo None, `video.sdr` = łańcuch przeliczenia na zwykły obraz (edytor.sdr_filter; "" dla zwykłego filmu)."""
     res = run(["ffprobe", "-v", "error", "-show_entries",
-               f"stream=index,codec_type,codec_name,width,height,r_frame_rate,pix_fmt,sample_rate,channels,{ed.PROBE_KOLOR}"
+               f"stream=index,codec_type,codec_name,width,height,r_frame_rate,duration,pix_fmt,sample_rate,channels,{ed.PROBE_KOLOR}"
                f":stream_side_data={ed.PROBE_SIDE}:stream_tags=rotate:format=duration,size,format_name",
                "-of", "json", str(path)])
     data = json.loads(res.stdout or "{}")
@@ -384,7 +384,7 @@ def probe(path: Path) -> dict:
         "video": v and {"codec": v.get("codec_name"),
                         **dict(zip(("width", "height"), (v.get("height"), v.get("width")) if obrot(v) in (90, 270)
                                    else (v.get("width"), v.get("height")))),
-                        "fps": round(fps, 3), "pix_fmt": v.get("pix_fmt"),
+                        "fps": round(fps, 3), "pix_fmt": v.get("pix_fmt"), "duration": float(v.get("duration") or 0),
                         "hdr": hd and hd["rodzaj"], "hdr_uwaga": hd and hd["uwaga"], "sdr": ed.sdr_filter(hd)},
         "audio": a and {"codec": a.get("codec_name"), "sample_rate": int(a.get("sample_rate") or 0),
                         "channels": a.get("channels")},
