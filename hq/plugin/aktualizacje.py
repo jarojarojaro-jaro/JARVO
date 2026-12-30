@@ -145,7 +145,7 @@ class InnePytanie(Exception):
 class WysylkaKarty(NamedTuple):
     profil: str
     znaczniki: tuple[str, ...]
-    zapisana: bool
+    potwierdzone: frozenset[str]
 
 
 class NieaktualnaDecyzja(Exception):
@@ -178,7 +178,8 @@ class Aktualizacje(bd.BriefDnia):
             if a is not None:
                 return a, b
             zywe, ulozone = bd.sprawy(db, float("inf")), self._ulozone_at(db) or 0.0
-        slowa = [d for d in bd.dopiski(self.rozmowy, ulozone) if d["ts"] > ulozone] if zywe else []
+        od = max(ulozone, self.zegar() - PAMIEC_SPRAW_S)
+        slowa = [d for d in bd.dopiski(self.rozmowy, od) if d["ts"] > ulozone] if zywe else []
         nowe = red.pasujace_dopiski(slowa, [], zywe)
         return (nowe[0]["ts"], nowe[-1]["ts"]) if nowe else None
 
@@ -366,7 +367,7 @@ class Aktualizacje(bd.BriefDnia):
         return wynik
 
     @staticmethod
-    def _osadz(w: dict, wynik, teraz: float, pytaj: Callable[[str, str], str]) -> list[tuple[int, dict]]:
+    def _osadz(w: dict, wynik, teraz: float, pytaj: Callable[[str, str], str] | None) -> list[tuple[int, dict]]:
         """Sędzia nad nowymi kartami i tymi, które już stoją. Zwraca stare karty, z których coś zdjął."""
         def bez_odpuszczonych(k):
             return red.bez_odpuszczonych(k, w["dopiski"], [w["pelne"][z] for z in k["zrodla"] if z in w["pelne"]])
@@ -404,6 +405,9 @@ class Aktualizacje(bd.BriefDnia):
             else:
                 nowe.append((id_, k))
         wynik.zlecenia = [z for z in wynik.zlecenia if not red.odpuszczone(z["pytanie"], w["dopiski"])]
+        if pytaj is None:       # bez modelu nadal obowiązują decyzje właściciela
+            wynik.karty = nowe
+            return [(nr, po) for nr, k, po in stare if po != k]
         if not nowe and not stare:
             return []
         wpisy = [{**x, "tekst": w["pelne"].get(x["id"], "")} for x in w["wpisy"] + w["dawne"]]
@@ -462,10 +466,9 @@ class Aktualizacje(bd.BriefDnia):
             wynik.karty += [[None, surowe[i]] for i in zamowione if not any(i in k["zrodla"] for _, k in wynik.karty)]
             self._zgubione_pytania(w, wynik, teraz)
             poprawione = self._osadz(w, wynik, teraz, pytaj)
-            wynik.zlecenia = [z for z in wynik.zlecenia if red.zlecenie_dozwolone(z, w["pelne"])]
         except (RuntimeError, ValueError) as e:
-            blad = str(e)
-            if not ostatnia_proba:
+            blad = str(e) or type(e).__name__
+            if not ostatnia_proba or not w["wpisy"]:
                 return blad
             wynik = red.nowy_wynik()
             for i, karta in surowe.items():
@@ -473,9 +476,11 @@ class Aktualizacje(bd.BriefDnia):
                     wynik.karty.append([None, karta])
                 else:
                     red.dodaj_karte(wynik, karta, None, w["sprawy"], teraz)
+            poprawione = self._osadz(w, wynik, teraz, None)
+        wynik.zlecenia = [z for z in wynik.zlecenia if red.zlecenie_dozwolone(z, w["pelne"])]
         for o in wynik.odrzucone:
             log(f"jarvo-hq: redaktor odrzucił: {self.utajnij(o)}")
-        self._zapisz_wynik(w, wynik, poprawione, teraz)
+        self._zapisz_wynik(w, wynik, poprawione, teraz, osadzone=blad is None)
         return blad
 
     def _zgubione_pytania(self, w: dict, wynik, teraz: float) -> None:
@@ -504,7 +509,7 @@ class Aktualizacje(bd.BriefDnia):
                 return False
         return True
 
-    def _zapisz_wynik(self, w: dict, wynik, poprawione: list[tuple[int, dict]], teraz: float) -> None:
+    def _zapisz_wynik(self, w: dict, wynik, poprawione: list[tuple[int, dict]], teraz: float, *, osadzone: bool) -> None:
         """`poprawione`: karty, z których sędzia zdjął część; nie wracają przez to na górę jako nowe."""
         nowe_id = {x["id"] for x in w["wpisy"]}
         nazwy, imiona = [a.partition(" to ")[2] for a in w["tlo"]["agenci"]], self.imiona()
@@ -553,7 +558,9 @@ class Aktualizacje(bd.BriefDnia):
             db.executemany("DELETE FROM losy WHERE raport_id = ?", [(x,) for x in jeszcze_raz])
             db.executemany("UPDATE sprawy SET stan = ?, zmieniona = ?, odlozona_do = NULL WHERE id = ? AND stan = 'otwarta'",
                            [(stan, teraz, sid) for sid, stan in wynik.zamkniete if sid not in ruszone])
-            raporty.zapisz_stan(db, "ulozone_at", repr(teraz))
+            # Surowe karty rozliczają raporty, ale nie dopiski, których sędzia jeszcze nie ocenił.
+            if osadzone:
+                raporty.zapisz_stan(db, "ulozone_at", repr(teraz))
 
     @staticmethod
     def _zapisz_zlecenie(db, w: dict, z: dict, imiona: list[str], teraz: float) -> None:
@@ -576,22 +583,47 @@ class Aktualizacje(bd.BriefDnia):
     # ------------------------------------------------------------------------------------------- polecenia dla agentów
     def do_wyslania(self) -> list[dict]:
         """Polecenia dla agentów, których panel jeszcze nie wysłał, po jednym na agenta: {agent, tekst, klucz, zlecenia}."""
-        teraz, out = self.zegar(), {}
-        with self._lock:
-            db = self._baza()
-            dzis = db.execute("SELECT COUNT(DISTINCT klucz) FROM zlecenia WHERE wyslane >= ?", (teraz - DZIEN_S,)).fetchone()[0]
-            for r in db.execute("SELECT id, profil, pytanie, zasada, klucz FROM zlecenia WHERE wyslane IS NULL AND at >= ? "
-                                "ORDER BY id", (teraz - DZIEN_S,)):
-                p = out.setdefault(r["profil"], {"agent": r["profil"], "tekst": "", "klucz": r["klucz"], "zlecenia": []})
+        od, out = self.zegar() - DZIEN_S, {}
+        with self._lock, self._baza() as db:
+            dzis = db.execute("SELECT COUNT(DISTINCT klucz) FROM zlecenia WHERE wyslane >= ?", (od,)).fetchone()[0]
+            limit = ZLECEN_DZIENNIE - dzis
+            if limit <= 0:
+                return []
+            # Po przerwaniu między rozmową a pokwitowaniem ponawiamy dokładnie tę samą
+            # wiadomość. Kolejne pytania tego agenta dostaną osobny klucz i numerację.
+            ponow = {}
+            for klucz, dane in db.execute("SELECT klucz, wartosc FROM stan WHERE klucz GLOB 'wysylka:*'").fetchall():
+                at, p = json.loads(dane)
+                if at >= od:
+                    ponow[p["agent"]] = p
+                else:
+                    db.execute("DELETE FROM stan WHERE klucz = ?", (klucz,))
+            ostatnie = {}
+            for r in db.execute("SELECT id, profil, pytanie, zasada, klucz, at FROM zlecenia WHERE wyslane IS NULL AND at >= ? "
+                                "ORDER BY id", (od,)):
+                agent = r["profil"]
+                if agent not in out and len(out) >= limit:
+                    continue
+                if agent in ponow:
+                    out[agent] = ponow[agent]
+                    continue
+                p = out.setdefault(agent, {"agent": agent, "tekst": "", "klucz": r["klucz"], "zlecenia": []})
                 p["zlecenia"].append(r["id"])
+                ostatnie[agent] = r["at"]
                 # po tym numerze panel czyta linię „WYNIK n: …”
                 p["tekst"] += f"\n{len(p['zlecenia'])}. Pytanie: „{r['pytanie']}”\n   {r['zasada']}"
-        return [{**p, "tekst": POLECENIE.format(pytania=p["tekst"])} for p in out.values()][:max(0, ZLECEN_DZIENNIE - dzis)]
+            for agent, at in ostatnie.items():
+                p = out[agent]
+                p["tekst"] = POLECENIE.format(pytania=p["tekst"])
+                raporty.zapisz_stan(db, "wysylka:" + agent, json.dumps([at, p], ensure_ascii=False))
+        return list(out.values())
 
     def wyslane(self, p: dict) -> None:
         with self._lock, self._baza() as db:
-            db.executemany("UPDATE zlecenia SET wyslane = ?, klucz = ? WHERE id = ?",
+            db.executemany("UPDATE zlecenia SET wyslane = ?, klucz = ? WHERE id = ? AND wyslane IS NULL",
                            [(self.zegar(), p["klucz"], x) for x in p["zlecenia"]])
+            db.execute("DELETE FROM stan WHERE klucz = ? AND json_extract(wartosc, '$[1].klucz') = ?",
+                       ("wysylka:" + p["agent"], p["klucz"]))
 
     # ------------------------------------------------------------------------------------------- lista
     def aktualizacje(self) -> dict:
@@ -701,7 +733,8 @@ class Aktualizacje(bd.BriefDnia):
             s = self._sprawa(db, id_, zmiana)
             k = s["karta"]
             pytane = [p for p in k["pytania"] if p["pl"] in zmiana.get("pytanie", ())]
-            karta = WysylkaKarty(k["profil"], tuple(_znacznik(s, p) for p in pytane or [None]), self._byla(s, zmiana))
+            karta = WysylkaKarty(k["profil"], tuple(_znacznik(s, p) for p in pytane or [None]),
+                                 frozenset(x["klucz"] for x in k["praca"]))
             return self.cytat_briefu(db, id_, k, zmiana, angielski), karta
 
     def cytat_briefu(self, db, id_: int, k: dict, zmiana: dict, angielski: bool) -> str:
@@ -838,8 +871,14 @@ def przekaz(sil, wid: str | None, tekst: str, klucz: str, *, agent: str | None =
         # Obie bazy nie mają wspólnej transakcji. Pokwitowanie żyje z wpisem i pracą, nigdy przed nimi.
         # Drugi telefon może mieć inny klucz. Po awarii zapisu karty kończy tę samą operację.
         znaczniki = karta.znaczniki if karta else ()
-        byla = karta is not None and karta.zapisana
-        klucze = {db.meta(z) for z in znaczniki} if not byla else set()
+        byla = karta is not None and klucz in karta.potwierdzone
+        # Cofnij i Wróć na listę przywracają ten sam znacznik. Jeżeli karta już
+        # pokwitowała poprzednią pracę, nowy klucz oznacza nową decyzję.
+        klucze = set()
+        if not byla:
+            for z in znaczniki:
+                zapis = db.meta(z)
+                klucze.add(None if zapis in karta.potwierdzone else zapis)
         if len(klucze) > 1:
             raise NieaktualnaDecyzja       # tylko część grupy była już wysłana
         poprzedni = next(iter(klucze), None)

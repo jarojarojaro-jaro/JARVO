@@ -305,6 +305,45 @@ def test_zmiana_karty_po_wyslaniu_mowi_ze_odpowiedz_doszla(p, monkeypatch):
     assert len(p.wpisy("jarvo-web")) == 1
 
 
+@pytest.mark.parametrize("przywroc", [False, True])
+@pytest.mark.parametrize("odp,tekst", [("tak", "Tak."), ("nie", "No.")])
+def test_ponowna_decyzja_po_cofnieciu_to_nowa_praca(p, przywroc, odp, tekst):
+    k = z_faktura(p)
+    p.odpowiedz(k).raise_for_status()
+    if przywroc:
+        p.teraz += red.PRACA_ZYJE_S + 1
+        p.zmien(k["id"], akcja="przywroc").raise_for_status()
+    else:
+        p.zmien(k["id"], akcja="odpowiedz", pytanie=[HOSTING], odp=None).raise_for_status()
+    p.otworz()
+    lista = p.lista()
+    otwarta, = lista["wierzch"] + lista["dawno"]
+    for _ in range(2):
+        p.odpowiedz(otwarta, odp=odp, tekst=tekst, klucz="klucz-0002").raise_for_status()
+    ponowna, = p.lista()["w_toku"]
+    assert ponowna["pytania"][0]["odp"] == odp
+    wpisy = p.wpisy("jarvo-web")
+    assert [w["dane"]["wlasne"] for w in wpisy] == ["tak", odp]
+    assert [x["klucz"] for x in ponowna["praca"]] == [w["klucz"] for w in wpisy] == ["klucz-0001", "klucz-0002"]
+    assert sorted(x["wpis_id"] for x in p.przebiegi("jarvo-web")) == sorted(w["id"] for w in wpisy)
+
+
+def test_napraw_to_po_przywroceniu_ponawia_prace(p):
+    p.raport("Skrypt kopii nie działa od rana.", "jarvo-web", blad=True)
+    p.redaguj(decyzja(None, rodzaj="zepsute", tytul="Kopia zapasowa nie działa", zdanie="Skrypt kopii nie działa od rana."))
+    k, = p.lista()["wierzch"]
+    w = {"watek": p.watek("jarvo-web"), "tekst": "Fix it."}
+    p.zmien(k["id"], akcja="zalatwione", klucz="napraw-01", wiadomosc=w).raise_for_status()
+    p.teraz += red.PRACA_ZYJE_S + 1
+    p.zmien(k["id"], akcja="przywroc").raise_for_status()
+    for _ in range(2):
+        p.zmien(k["id"], akcja="zalatwione", klucz="napraw-02", wiadomosc=w).raise_for_status()
+    karta, = p.lista()["w_toku"]
+    assert [x["klucz"] for x in karta["praca"]] == ["napraw-01", "napraw-02"]
+    assert [x["tekst"] for x in p.wpisy("jarvo-web")] == ["Fix it.", "Fix it."]
+    assert len(p.przebiegi("jarvo-web")) == 2
+
+
 def test_cofnij_odloz_i_wroc_na_liste(p):
     k = z_faktura(p)
     p.zmien(k["id"], akcja="odpowiedz", pytanie=[HOSTING], odp="nie").raise_for_status()
@@ -490,6 +529,32 @@ def test_awaria_sedziego_nie_przepuszcza_ani_nie_gubi(p):
     assert [x["pl"] for x in p.lista()["wierzch"][0]["pytania"]] == [HOSTING]
 
 
+@pytest.mark.parametrize("slowa", ["Odpuszczamy OOBE", "let's not do the OOBE contest"])
+def test_dopisek_po_awarii_sedziego_czeka_do_udanej_oceny(p, slowa):
+    z_faktura(p)
+    portfel = "OOBE: fundujemy portfel agenta 20 USDC?"
+    p.raport("Do decyzji:\n1. " + portfel)
+    p.redaguj(decyzja(portfel))
+    assert set(p.karty()) == {HOSTING, portfel}
+    p.teraz += 60
+    p.napisz(slowa)
+    p.teraz += akt.CISZA_S
+    assert p.redaguj(sedzia=RuntimeError("limit"))
+    assert p.redaguj(sedzia="nie json", ostatnia=True)
+    p.otworz()
+    assert p.a.czeka()
+    assert p.redaguj() is None
+    assert p.karty() == [HOSTING] and p.a.czeka() is None
+
+
+def test_surowy_raport_nie_przywraca_odpuszczonej_sprawy(p):
+    p.napisz("Odpuszczamy OOBE")
+    p.teraz += 60
+    p.raport("Do decyzji:\n1. OOBE: fundujemy portfel agenta 20 USDC?")
+    assert p.redaguj(RuntimeError("limit"), ostatnia=True)
+    assert not p.karty() and not p.a.czeka()
+
+
 @pytest.mark.parametrize("zasada,slowa,pyta", [
     ("Robisz bez pytania wszystko oprócz płatności.", "Odpuszczamy OOBE", "Czy zapisać nas na Sarvam?"),
     ("Do everything without asking, except payments.", "let's not do the OOBE contest", "Should Hacker sign us up for Sarvam?")])
@@ -666,6 +731,33 @@ def polecenie(p, *pytania, profil="jarvo-hacker"):
     p.a.wyslane(x)
     assert not p.a.do_wyslania() and len(p.wpisy(profil)) == ile + 1
     return x["klucz"]
+
+
+def test_przerwana_wysylka_nie_dolacza_nastepnych_pytan_do_wyslanej_wiadomosci(p):
+    def dodaj(*pytania):
+        p.raport("Do decyzji:\n" + "\n".join(f"{i}. {t}" for i, t in enumerate(pytania, 1)))
+        p.redaguj({"karty": [], "zlecenia": [{"pytanie": t, "z": ["W1"], "zasada": "Z1"} for t in pytania]})
+
+    def wyslij(x):
+        p.na_petli(lambda: akt.przekaz(p, None, x["tekst"], x["klucz"], agent=x["agent"]))
+
+    p.zasada("Robisz bez pytania wszystko oprócz płatności.")
+    dodaj("Czy zapisać nas na Sarvam Challenge?", "Czy zapisać nas na FrontierOR Challenge?")
+    pierwsze, = p.a.do_wyslania()
+    wyslij(pierwsze)
+    p.otworz()  # bez wyslane()
+    p.teraz += 60
+    dodaj("Czy wypełnić formularz AI4Life?")
+    petla = akt.Petla(p.a, pytaj=None, wyslij=wyslij, gotowe=lambda: None, log=p.log.append)
+    for _ in range(3):
+        petla.krok()
+    assert not p.a.do_wyslania()
+    stare, nowe = p.wpisy()
+    assert "Sarvam" in stare["tekst"] and "FrontierOR" in stare["tekst"] and "AI4Life" not in stare["tekst"]
+    assert "AI4Life" in nowe["tekst"] and "Sarvam" not in nowe["tekst"]
+    assert len(p.przebiegi()) == 2
+    zlecone = bd.zlecone(p.a._baza(), 0, p.teraz)
+    assert [(z["klucz"], z["nr"]) for z in zlecone] == [(stare["klucz"], 1), (stare["klucz"], 2), (nowe["klucz"], 1)]
 
 
 def test_niedokonczona_sprawa_wraca_z_terminem_i_schodzi_po_udanej_probie(p):
