@@ -452,18 +452,31 @@ def test_zamyka_tylko_slowo_wlasciciela_o_tej_sprawie():
 
 # ------------------------------------------------------------------------------------------------- terminy
 PO_TERMINIE = [
-    "submisja 23:59 CET", "submisja 24.12 23:59", "dziś do 18:00", "do północy", "do końca dnia",
+    "submisja 24.12 23:59", "dziś do 18:00", "do północy", "do końca dnia",
     "do 24 grudnia 16:59", "do 24.12", "termin 2026-12-24 23:59", "krok 24.12 17:00, submisja 24.12 23:59",
     "deadline Dec 24, 11:59 PM", "due by 5pm", "submission closes at 11:59 pm", "until 24 December", "by midnight",
-    "zgłoszenie z 20 grudnia, dziś do 18:00", "submission by 5pm PT",
+    "zgłoszenie z 20 grudnia, dziś do 18:00",
 ]
 JESZCZE_TRWA = [
     "submisja 28.12 23:59", "do jutra 23:59", "krok 24.12 17:00, submisja 27.12 23:59", "do piątku 16:00",
-    "submission by 11:59 PM PST", "until Friday 4pm", "due tomorrow by 11:59 PM", "cena 24.12 USD",
+    "until Friday 4pm", "due tomorrow by 11:59 PM", "cena 24.12 USD",
     "do 18:00, 29 grudnia", "do 18:00 29.12", "by 5pm, Dec 29", "29 grudnia (do 18:00)",
     "do końca dnia 29 grudnia", "do wt 18:00", "do 18:00 w pt.", "zamykamy śr 18:00", "by Mon 5pm",
     "due Tue 11:59 PM", "until Thurs 4pm",
 ]
+
+
+@pytest.mark.parametrize("termin, koniec_utc", [
+    ("submisja 23:59 CET", "2026-12-24 22:59"),
+    ("submission by 5pm PT", "2026-12-25 01:00"),
+    ("submission by 11:59 PM PST", "2026-12-25 07:59"),
+])
+def test_pytanie_znika_po_terminie_w_podanej_strefie(termin, koniec_utc):
+    w = wpis("", ts=dt.datetime(2026, 12, 24, 8, 47).timestamp())
+    pytanie = f"OOBE ({termin}): fundujemy portfel agenta Steve Capital czy odpuszczamy?"
+    koniec = dt.datetime.fromisoformat(koniec_utc).replace(tzinfo=dt.timezone.utc).timestamp()
+    assert red.moze_wazne(w, [pytanie], [], [], [], koniec)
+    assert not red.moze_wazne(w, [pytanie], [], [], [], koniec + 1)
 
 
 def test_pytanie_z_minionym_terminem_schodzi_a_z_przyszlym_zostaje():
@@ -630,13 +643,14 @@ def test_odpowiedz_na_kilka_pytan_rozlicza_kazde_osobno():
     w = ("FrontierOR: the form is filled in, but Turnstile blocked it. Registration closes Dec 29, 11:59 PM EST.\n\n"
          "AI4Life: submitted, the confirmation is in the mailbox.\n\nHugging Face Wild Card: everything is ready, it needs your "
          "click by Dec 31.\n\nZoo Winter: we are building it, I'll finish in the next run.\n\nSarvam: the application has not been sent yet.")
-    for pytanie, stan, termin in (("Should Hacker register for FrontierOR?", "nie_wyszlo", "30.12.2026 05:59"),
+    koniec_est = dt.datetime(2026, 12, 30, 4, 59, tzinfo=dt.timezone.utc).timestamp()
+    for pytanie, stan, termin in (("Should Hacker register for FrontierOR?", "nie_wyszlo", koniec_est),
                                   ("Should Hacker submit the AI4Life plan?", "zamkniete", None),
-                                  ("Should Hacker send the Hugging Face form?", "wlasciciel", "31.12.2026 23:59"),
+                                  ("Should Hacker send the Hugging Face form?", "wlasciciel", dt.datetime(2026, 12, 31, 23, 59).timestamp()),
                                   ("Should we build Zoo Winter over the holidays?", "robi_dalej", None),
                                   ("Should Hacker apply to Sarvam?", "nie_wyszlo", None)):
         x = los(w, jedyne=False, pytanie=pytanie)
-        assert (x["stan"], kiedy(x["termin"])) == (stan, termin), pytanie
+        assert (x["stan"], x["termin"]) == (stan, termin), pytanie
     for opis, oczekiwany in STREFY:
         assert los(f"Turnstile: {opis}", pytanie="", ts=TS + 4 * 3600)["termin"] == oczekiwany, opis
 
