@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import json
 import subprocess
+import sys
 import time
 
 import pytest
@@ -109,7 +110,7 @@ def test_podglad_pomocnika_zlecenie_log_i_odpowiedz(c, tmp_path):
     praca = c.home.parent / "op" / "skrzynka" / "w-tle"
     praca.mkdir(parents=True, exist_ok=True)
     # Czujnik rozpoznaje agentów w całym drzewie pracy. PID pytest obejmował też obce procesy omp.
-    with subprocess.Popen(["cat"], stdin=subprocess.PIPE) as proces:
+    with subprocess.Popen([sys.executable, "-I", "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE) as proces:
         wpis = praca / f"{proces.pid}.json"
         wpis.write_text(json.dumps({"pid": proces.pid, "opis": "Budowa paczki", "od": time.time(), "log": str(log)}))
         (w,) = czekaj(lambda: c.rozmowcy()["s:op"].get("podagenci"), opis="praca na liście")
