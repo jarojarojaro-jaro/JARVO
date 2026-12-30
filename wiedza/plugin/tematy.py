@@ -13,8 +13,12 @@ SEKCJE = {
     'plan': ('Plan', 'Plan'), 'lekcja': ('Lekcje', 'Lessons'), 'otwarte': ('Otwarte pytania', 'Open questions'),
     'linki': ('Powiązane', 'Related'), 'dziennik': ('Dziennik', 'History'),
 }
-COFNIECIE = re.compile(r"\b(cofam|wycofuję|wycofuje|odwołuję|odwoluje|anuluję|anuluje|jednak nie(?=\s*[,!.;]|\s*$)|"
-                       r"revoke|retract|withdraw|cancel that|take (?:it|that) back|undo that|on second thought,? no(?=\s*[,!.;]|\s*$))\b", re.I)
+_COFAM = r"(?:cofam|wycofuj[ęe]|odwołuję|odwoluje|anuluj[ęe])"
+_COFAM_EN = r"(?:revoke|retract|withdraw|take\s+(?:it|that)\s+back)"
+COFNIECIE = re.compile(rf"\b({_COFAM}|{_COFAM_EN}|(?:cancel|undo)\s+that|"
+                       r"(?:jednak nie|on second thought,? no)(?=\s*[,!.;]|\s*$))\b", re.I)
+_ZAPRZECZENIE_COFNIECIA = re.compile(
+    rf"\b(?:nie\s+{_COFAM}|(?:not|never|cannot|dont|\w+n['’]t)\s+(?:(?:want|going)\s+to\s+)?(?:{_COFAM_EN}|cancel|undo))\b", re.I)
 ZGODA = re.compile(r"(?:tak|zgadzam si[ęe]|rób tak|działaj|ok(?:ej|ay)?|jasne|yes|agreed|let['’]s do it|go ahead|ok go)[.! ]*", re.I)
 KOREKTA = re.compile(r'^(?:jednak|zmieniam|od teraz|make it|instead|change of plan|from now on)\b|^\d+\b.{0,60}\b(?:nie|not)\s+\d+\b', re.I)
 PROPOZYCJA = re.compile(r"\b(proponuję|proponuje|zgoda|może ustalimy|i (?:suggest|propose)|shall we|how about|agreed)\b", re.I)
@@ -74,7 +78,7 @@ def czesci(tekst):
 def stwierdzenie(tekst):
     return bool(tekst and '?' not in tekst and not PROSBA.match(tekst)
                 and not re.match(r'^(?:[„“"«>/]|(?:agent|assistant|jarvo|operator)\s*:)', tekst, re.I)
-                and not re.search(r"\b(?:nie (?:cofam|wycofuję|odwołuję|anuluję)|(?:do not|don['’]t) (?:cancel|withdraw|revoke|retract|undo))\b", tekst, re.I))
+                and not _ZAPRZECZENIE_COFNIECIA.search(tekst))
 
 
 def rdzenie(lib, tekst):
@@ -139,7 +143,8 @@ def temat_powrotu(lib, tekst, poprzednie):
             return ''
         tytul = ('Project ' if 'project' in projekt[0].lower() else 'Projekt ') + projekt[1]
     klucz = rdzenie(lib, tytul)
-    if not klucz or len(klucz) < 2 and not re.search(r'[A-Z].*[A-Z]', tytul):
+    # Rodzajnik nie jest drugim rdzeniem ani źródłem wielkiej litery w „The Warehouse”.
+    if not klucz or len(klucz) < 2 and not re.search(r'[A-Z].*[A-Z]', re.sub(r'^the\s+', '', tytul, flags=re.I)):
         return ''
     return tytul if any(w != tekst and klucz <= rdzenie(lib, w) for w in poprzednie(tytul)) else ''
 

@@ -701,6 +701,51 @@ def test_niezalezne_decyzje_korekta_cofniecie_rownolegla_sesja(srodowisko, tytul
     assert korekta not in c.prefetch(pytanie)
 
 
+@pytest.mark.parametrize('tytul,zaprzeczenie,cofniecie', [
+    ('Magazyn', 'nie odwoluje wysylki', 'odwoluje wysylke'),
+    ('Magazyn', 'nie wycofuje wysylki', 'wycofuje wysylke'),
+    ('Magazyn', 'nie anuluje wysylki', 'anuluje wysylke'),
+    ('Magazyn', 'NIE  odwołuję wysyłki', 'odwołuję wysyłkę'),
+    ('Warehouse', "I don't take that back.", 'I take that back.'),
+    ('Warehouse', 'As for shipping, I don’t take it back.', 'I take it back.'),
+    ('Warehouse', 'Do not take that back for shipping.', 'Withdraw shipping.'),
+    ('Warehouse', 'I won’t revoke shipping.', 'Revoke shipping.'),
+])
+def test_zaprzeczenie_cofniecia_zachowuje_decyzje(srodowisko, tytul, zaprzeczenie, cofniecie):
+    _, home, sk, p = srodowisko
+    if tytul == 'Warehouse':
+        sk.zapisz_plik('user/USER', '# USER\n\n- Language: English\n')
+        decyzja, pytanie, etykieta = 'Create a main topic Warehouse. Shipping: 3 days.', 'Warehouse shipping?', 'Withdrawn'
+    else:
+        decyzja, pytanie, etykieta = 'Załóż temat Magazyn. Wysyłka: 3 dni.', 'Magazyn wysyłka?', 'Wycofano'
+    rel = 'tematy/' + tytul.lower()
+    p.sync_turn(decyzja, '')
+    zrodlo = sk.wczytaj(rel).fm['zrodlo']
+    p.sync_turn(f'{tytul}: {zaprzeczenie}', '')
+    n = sk.wczytaj(rel)
+    assert n.fm['zrodlo'] == zrodlo and not n.fm['wycofana']
+    assert decyzja in n.tresc and zaprzeczenie not in n.tresc
+    blok = _dostawca(home, 'po-zaprzeczeniu').prefetch(pytanie)
+    assert decyzja in blok and etykieta not in blok
+
+    p.sync_turn(f'{tytul}: {cofniecie}', '')
+    assert sk.wczytaj(rel).fm['wycofana']
+    blok = _dostawca(home, 'po-odwolaniu').prefetch(pytanie)
+    assert etykieta in blok and cofniecie in blok and decyzja not in blok
+
+
+def test_rodzajnik_nie_wystarcza_do_utworzenia_tematu_i_nie_jest_wymagany_w_pytaniu(srodowisko):
+    _, home, sk, p = srodowisko
+    p.sync_turn('The Warehouse?', '')
+    p.sync_turn('The Warehouse: Loading complete.', '')
+    assert not sk.istnieje('tematy/the warehouse')
+
+    decyzja = 'Create a main topic The Warehouse. Shipping: 3 days.'
+    p.sync_turn(decyzja, '')
+    assert decyzja in sk.wczytaj('tematy/the warehouse').tresc
+    assert decyzja in _dostawca(home, 'druga').prefetch('Warehouse shipping?')
+
+
 def test_cofniecie_dotyczy_wlasciwej_decyzji_takze_przy_dawnym_kluczu(srodowisko):
     _, home, sk, p = srodowisko
     p.sync_turn('Załóż temat Magazyn. Wysyłka krajowa: 3 dni.', '')
