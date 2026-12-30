@@ -586,8 +586,7 @@ def test_reset_i_odnowa_widoczne_po_minucie_bez_stukniecia(monkeypatch, tmp_path
     stan = [("5h", 0, T0 + 18100), ("7d", 85, T0 + 90000)]
     for minuta in (2, 3):                                   # odnowa była w 100. sekundzie, raport omp jest sprzed niej
         omp.czas = T0 + 60 * minuta
-        wynik = l.pobierz()
-    assert _pasek(wynik) == [("anthropic", "wl…@x.pl", [0.0, 85.0], None)]
+        assert _pasek(l.pobierz()) == [("anthropic", "wl…@x.pl", [0.0, 85.0], None)]
     stan = [("5h", 0, None), ("7d", 0, None)]               # 85% tygodnia i właściciel użył resetu
     omp.czas = T0 + 240
     (k,) = l.pobierz()["paski"]["omp"]
@@ -857,6 +856,30 @@ def test_reset_trwa_do_konca_nowego_okna_a_godzina_jest_dokladna(tmp_path, monke
     (r,) = limity.wczytaj_resety(plik)
     assert r["do"] == koniec7
     assert limity.biezace_resety(plik, T0 + 1600) and not limity.biezace_resety(plik, koniec7 + 1)
+
+
+def test_spozniony_odczyt_z_poprzedniego_okna_nie_wygasza_resetu(tmp_path, monkeypatch):
+    omp = Omp(monkeypatch)
+    plik = limity.plik_resetow(tmp_path)
+
+    def raport(ile, koniec):
+        return {"reports": [omp.konto("konto@x.pl", ("5h", ile, koniec))], "accountsWithoutUsage": []}
+
+    def zapisz(dane):
+        limity.zapisz_resety(plik, dane, lambda: {"entries": []})
+
+    zapisz(raport(94, T0 + 900))
+    omp.czas += 10
+    spozniony = raport(96, T0 + 900)
+    omp.czas += 60
+    zapisz(raport(0, None))
+    zapisz(spozniony)
+    omp.czas += 120
+    koniec = omp.czas + 5 * 3600
+    zapisz(raport(1, koniec))
+    [(dostawca, _, reset)] = limity.biezace_resety(plik, T0 + 901)
+    assert dostawca == "anthropic" and reset["kiedy"] == T0 + 70 and reset["do"] == koniec
+    assert not limity.biezace_resety(plik, koniec)
 
 
 def test_nieudana_historia_wraca_po_godzinie(tmp_path, monkeypatch):

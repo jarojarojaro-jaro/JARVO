@@ -231,12 +231,6 @@ def _porownaj_odczyt(ostatnie: dict, resety: list[dict], o: dict) -> None:
     od, spadki = 0.0, []
     ostatni = max((r for r in resety if (r["dostawca"], r["konto"]) == (o["dostawca"], o["konto"])),
                   key=lambda r: r["kiedy"], default=None)
-    if ostatni is not None:         # okno bez godziny odnowy rusza dopiero z pierwszą wiadomością po resecie
-        for s in ostatni["okna"]:
-            reset = next((x[2] for x in o["okna"] if x[0] == s["id"]), 0.0)
-            if not s.get("do") and reset:
-                s["do"] = reset
-        ostatni["do"] = _koniec_resetu(ostatni)
     for oid, procent, reset in o["okna"]:
         klucz = f"{o['dostawca']}/{o['konto']}/{oid}"
         p = ostatnie.get(klucz)
@@ -246,6 +240,13 @@ def _porownaj_odczyt(ostatnie: dict, resety: list[dict], o: dict) -> None:
             if o["t"] < p["reset"] - RESET_LUZ_S and p["procent"] - procent >= RESET_SPADEK:
                 od = max(od, p["t"])
                 spadki.append({"id": oid, "przed": round(p["procent"]), "po": round(procent), "do": reset or None})
+        # Po resecie bez terminu nowe okno potwierdza dopiero późniejszy raport.
+        # Spóźniona odpowiedź ze starego okresu nie może skrócić ważności resetu.
+        if ostatni and reset > o["t"] > ostatni["kiedy"]:
+            for s in ostatni["okna"]:
+                if s["id"] == oid and not s.get("do"):
+                    s["do"] = reset
+                    ostatni["do"] = _koniec_resetu(ostatni)
         ostatnie[klucz] = {"t": o["t"], "procent": procent, "reset": reset}
     if not spadki or (ostatni is not None and o["t"] - ostatni["kiedy"] < RESET_TEN_SAM_S):
         return
@@ -1027,8 +1028,14 @@ class Limity:
             nieudane = odczyt < pytane - 5
             if konto["okna"] and (nieudane or teraz - odczyt >= RAPORT_OMP_S):
                 konto.update({"stan_z": odczyt} if teraz - odczyt < ZNANE_S else {"okna": []})
-            if any((_procent(ile) or 0) >= PILNE_PROCENT or (reset and reset <= teraz) for _o, ile, reset in _okna_konta(r)):
-                pilne[konto["id"]] = max(pilne.get(konto["id"], 0.0), pytane + PILNE_PRZERWA_S if nieudane else 0.0)
+            # Zaplanuj odczyt na pierwsze odświeżenie po odnowie. W przeciwnym
+            # razie dopiero wygasły raport z pamięci uruchomiłby kolejne pytanie.
+            for _, ile, reset in _okna_konta(r):
+                od = 0.0 if (_procent(ile) or 0) >= PILNE_PROCENT else reset
+                if od is not None:
+                    if nieudane:
+                        od = max(od, pytane + PILNE_PRZERWA_S)
+                    pilne[konto["id"]] = min(pilne.get(konto["id"], od), od)
         self._pilne = pilne
 
     def _konta_floty(self) -> list[dict]:
