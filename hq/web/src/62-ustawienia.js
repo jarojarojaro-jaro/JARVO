@@ -265,7 +265,7 @@ function Aktualizacja() {
   };
   const odwolaj = async () => { setTrwa(true); await akcje.aktualizuj("cancel"); setTrwa(false); };
   const aktualizuje = a.state === "updating" || (a.pending && !["done", "stalled", "failed"].includes(a.state));
-  const zrobiona = a.state === "done" && (a.finished_at || 0) > ZALADOWANO_S;
+  const zrobiona = !a.error && a.state === "done" && (a.finished_at || 0) > ZALADOWANO_S;
   const brakWyniku = a.error && a.behind === null;
   const sprawdz = async () => { setTrwa(true); await akcje.aktualizuj("check"); setTrwa(false); };
   let stan, akcjeSekcji = null;

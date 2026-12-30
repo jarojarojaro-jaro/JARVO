@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Instalator odracza restart przy nowej pracy, nieczytelnym stanie bramy lub trwającej odpowiedzi, także po długiej ciszy.
+
 - Gdy nie da się potwierdzić wersji stabilnej lub kolejności wydań, Jarvo nie zmienia kanału ani programu, a przycisk w ustawieniach ponawia tylko sprawdzenie.
 
 - Aktualizacja narzędzi zachowuje poprzednią kompilację o tym samym numerze, a przy braku programu naprawia instalację pomimo zapisanego potwierdzenia pobrania.

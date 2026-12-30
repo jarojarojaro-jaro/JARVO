@@ -804,8 +804,7 @@ def test_pelna_instalacja_z_flota_i_restart_uslug_przez_nadzorce(tmp_path, stano
 
 def test_restart_bramy_czeka_na_odpowiedzi_w_toku(tmp_path, stanowisko, monkeypatch):
     """19.11: `jarvo instaluj` i `jarvo telegram tematy` restartowały bramę w trakcie odpowiedzi Jarva na Telegramie
-    („Operation interrupted” u właściciela). Restart czeka, aż brama nie ma aktywnych tur; własna tura agenta,
-    który woła instalację (HERMES_HOME w środowisku), się nie liczy; po CZAS_TUR restart i tak, z uwagą."""
+    („Operation interrupted” u właściciela). Po czasie oczekiwania odraczamy restart, również z HERMES_HOME."""
     s = stanowisko
     app = tc._aplikacja(tmp_path, s["adres"], s["www"])
     assert tc._instaluj(s, app) == 0, "\n".join(s["log"])
@@ -819,17 +818,53 @@ def test_restart_bramy_czeka_na_odpowiedzi_w_toku(tmp_path, stanowisko, monkeypa
         < log.index("flota się zmieniła: restart")
     assert s["nadzorca"].restarty[-2:] == ["brama", "panel"]
 
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "h"))               # sama tura agenta, który instaluje
     monkeypatch.setattr(instalator, "aktywne_tury", lambda u: 1)
-    s["flota"].zmiany = ["profil jarvo-web"]
-    assert tc._instaluj(s, app) == 0 and "czekam na jej koniec" not in "\n".join(s["log"])
+    przed = list(s["nadzorca"].restarty)
+    for dom in ("", str(tmp_path / "h")):
+        monkeypatch.setenv("HERMES_HOME", dom)
+        s["flota"].zmiany = ["profil jarvo-web"]
+        assert tc._instaluj(s, app) != 0
+        assert s["nadzorca"].restarty == przed and s["nadzorca"].dziala
+        assert any("Odkładam restart bramy" in x for x in s["log"])
 
-    monkeypatch.delenv("HERMES_HOME")
-    s["flota"].zmiany = ["profil jarvo-web"]
-    przed = len(s["nadzorca"].restarty)
-    assert tc._instaluj(s, app) == 0
-    assert len(s["nadzorca"].restarty) == przed + 2                         # po 30 min restart i tak
-    assert any("przerwał 1 odpowiedź w toku po 30 min" in x for x in s["log"])
+
+@pytest.mark.parametrize("powod", ["tura", "karta", "nieczytelne", "brak_stanu", "nieczytelna_tablica"])
+def test_restart_po_budowie_sprawdza_nowa_prace_przed_zatrzymaniem(tmp_path, stanowisko, powod):
+    import sqlite3
+    s, u = stanowisko, stanowisko["u"]
+    stara = tc._aplikacja(tmp_path, s["adres"], s["www"])
+    assert tc._instaluj(s, stara) == 0
+    nowa = tc._aplikacja(tmp_path, s["adres"], s["www"], nazwa="app2", sha="a" * 40)
+    # Wpis usuwany przez nowy manifest: odmowa nie może podmienić spisu pod działającym procesem.
+    spis = u.stan / "narzedzia.json"
+    spis.write_text(json.dumps({**srodowisko.narzedzia(u), "dawne": {"wersja": "1"}}), encoding="utf-8")
+    przed = spis.read_bytes(), srodowisko.biezace(u)
+    brama, karta = u.dane / "gateway_state.json", u.dane / "kanban.db"
+    def po_budowie():
+        if powod == "tura":
+            brama.write_text(json.dumps({"gateway_state": "running", "active_agents": 1}), encoding="utf-8")
+        elif powod == "karta":
+            with contextlib.closing(sqlite3.connect(karta)) as db:
+                db.execute("CREATE TABLE tasks(id,assignee,title,status)")
+                db.execute("INSERT INTO tasks VALUES ('t_nowa','jarvo','Test','running')")
+                db.commit()
+        elif powod == "nieczytelne":
+            brama.write_text("{", encoding="utf-8")
+        elif powod == "brak_stanu":
+            (u.dane / "gateway.pid").write_text("314", encoding="utf-8")
+        else:
+            karta.write_bytes(b"not a database")
+    def log(wiersz):
+        if wiersz.endswith("  Przełączenie wersji"):
+            po_budowie()
+    assert instalator.instaluj(u, nowa, otoczenie=s["otoczenie"](), log=log) != 0
+    assert s["nadzorca"].dziala and s["nadzorca"].zatrzymania == 0
+    assert not (u.stan / "zatrzymany.json").exists()
+    assert (spis.read_bytes(), srodowisko.biezace(u)) == przed
+    for p in (brama, karta, u.dane / "gateway.pid"):
+        p.unlink(missing_ok=True)
+    assert tc._instaluj(s, nowa) == 0 and srodowisko.biezace(u)["app"] == os.path.abspath(nowa)
+    assert s["nadzorca"].dziala and s["nadzorca"].zatrzymania == 1
 
 
 def test_aktywne_tury_z_pliku_bramy(stanowisko):
@@ -842,8 +877,10 @@ def test_aktywne_tury_z_pliku_bramy(stanowisko):
     assert instalator.aktywne_tury(u) == 2
     plik.write_text(json.dumps({"gateway_state": "stopped", "active_agents": 2}), encoding="utf-8")
     assert instalator.aktywne_tury(u) == 0
-    plik.write_text("{zły", encoding="utf-8")
-    assert instalator.aktywne_tury(u) == 0
+    for zly in ("{zły", "[]", '{"gateway_state":"running"}', '{"active_agents":true}', '{"active_agents":-1}'):
+        plik.write_text(zly, encoding="utf-8")
+        with pytest.raises(instalator.BladInstalacji):
+            instalator.aktywne_tury(u)
 
 
 def test_restart_bramy_poza_instalatorem_czeka_na_odpowiedzi(stanowisko, monkeypatch):
@@ -854,12 +891,12 @@ def test_restart_bramy_poza_instalatorem_czeka_na_odpowiedzi(stanowisko, monkeyp
     stany, czasy, log = iter([2, 1, 0]), iter([0.0, 0.0, 5.0, 10.0]), []
     monkeypatch.setattr(instalator, "aktywne_tury", lambda _u: next(stany, 0))
     assert instalator.czekaj_na_tury(u, log.append, limit=60, czekaj=lambda s: None, zegar=lambda: next(czasy)) == 0
-    assert len(log) == 1 and "czekam na jej koniec" in log[0]
+    assert "czekam na jej koniec" in log[0] and "odpowiedzi skończone" in log[-1]
     monkeypatch.setattr(instalator, "aktywne_tury", lambda _u: 1)
     zegar = iter([0.0, 0.0, 30.0, 61.0])
     assert instalator.czekaj_na_tury(u, log.append, limit=60, czekaj=lambda s: None, zegar=lambda: next(zegar)) == 1
-    monkeypatch.setenv("HERMES_HOME", "/x")                                 # własna tura agenta się nie liczy
-    assert instalator.czekaj_na_tury(u, log.append, limit=60, czekaj=lambda s: 1 / 0) == 0
+    monkeypatch.setenv("HERMES_HOME", "/x")
+    assert instalator.czekaj_na_tury(u, log.append, limit=0, czekaj=lambda s: 1 / 0) == 1
 
 
 def test_instalacja_bez_venvu_narzedzi_pomija_programy_floty(tmp_path, stanowisko):

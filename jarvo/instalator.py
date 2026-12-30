@@ -136,7 +136,8 @@ OPISY = {"uv": "uv", "python313": "Python 3.13", "python312": "Python 3.12", "gi
          "node": "Node.js i npm"}
 CZAS_PANELU = 180.0             # pierwszy start panelu (import Hermesa, bazy) trwa kilkanaście–kilkadziesiąt sekund
 PADNIEC_PANELU = 4               # tyle padnięć panelu z rzędu (nadzorca ponawia po 5, 10 i 20 s) = już nie wstanie
-CZAS_TUR = 1800.0               # restart bramy czeka na koniec odpowiedzi agentów najwyżej 30 min (_czekaj_na_tury)
+CZAS_TUR = 1800.0               # po tym czasie odraczamy restart, nie przerywamy odpowiedzi
+PRZERWIJ_PRACE = "JARVO_UPDATE_PRZERWIJ_PRACE"  # klucze z jawnego --mimo-kart, tylko dla instalatora
 CZAS_NADZORCY = 30.0            # tyle czekamy, aż nadzorca otworzy kanał (start przez autostart, czekanie na panel)
 CZAS_STOPU = 120.0              # drenaż bramy i zatrzymanie panelu; dłużej, gdy nadzorca poda CZAS_ZATRZYMANIA
 PATH_RC = ('case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac  '
@@ -951,31 +952,40 @@ def usluga_nadzorcy(stan: dict | None, nazwa: str) -> dict:
 
 def aktywne_tury(u: Uklad) -> int:
     """Odpowiedzi agentów w toku według bramy (`active_agents` w `<dane>/gateway_state.json`, Hermes zapisuje go przy
-    każdej zmianie). Brak pliku, zły plik albo brama nie w stanie `running` = 0 (nie ma na co czekać)."""
+    każdej zmianie). Nieczytelnego stanu nie można pomylić z brakiem pracy."""
     try:
         d = json.loads((u.dane / "gateway_state.json").read_text(encoding="utf-8"))
-        return int(d.get("active_agents") or 0) if d.get("gateway_state") == "running" else 0
-    except (OSError, ValueError, TypeError, AttributeError):
-        return 0
+        if d.get("gateway_state") in ("stopped", "startup_failed"):
+            return 0
+        n = d.get("active_agents")
+        if type(n) is not int or n < 0:
+            raise ValueError("active_agents")
+        return n
+    except FileNotFoundError:
+        try:
+            (u.dane / "gateway.pid").stat()
+        except FileNotFoundError:
+            return 0
+    except (OSError, ValueError, AttributeError) as e:
+        raise BladInstalacji("Nie można sprawdzić pracy agentów: gateway_state.json.") from e
+    raise BladInstalacji("Nie można sprawdzić pracy agentów: brak gateway_state.json.")
 
 
 def czekaj_na_tury(u: Uklad, log: Callable[[str], None] = print, limit: float = CZAS_TUR,
                    czekaj: Callable[[float], None] = time.sleep, zegar: Callable[[], float] = time.monotonic) -> int:
-    """Przed każdym restartem bramy poza instalatorem (`jarvo telefon`):
-    czeka, aż brama nie ma odpowiedzi w toku, najdłużej `limit` s. 20.11 `jarvo telefon przydziel` zrestartował bramę
-    w trakcie testu Jarva („Operation interrupted”), bo czekanie było tylko w instalatorze. Zwraca liczbę odpowiedzi,
-    które restart i tak przerwie (0 = wolne); własna tura wołającego agenta (HERMES_HOME) się nie liczy."""
-    wlasna = 1 if os.environ.get("HERMES_HOME") else 0
+    """Zwraca liczbę tur, z powodu których trzeba odłożyć restart. HERMES_HOME nie identyfikuje autora tury."""
     koniec, zglosil = zegar() + limit, False
-    while (n := aktywne_tury(u) - wlasna) > 0:
+    while (n := aktywne_tury(u)) > 0:
         if zegar() >= koniec:
-            log(f"Restart bramy przerwie {n} odpowiedź w toku po {int(limit // 60)} min czekania (brama wznowi ją).")
+            log(f"Odkładam restart bramy: {n} odpowiedź w toku.")
             return n
         if not zglosil:
             log(f"Brama ma {n} odpowiedź agenta w toku: czekam na jej koniec przed restartem "
                 f"(najdłużej {int(limit // 60)} min).")
             zglosil = True
         czekaj(5.0)
+    if zglosil:
+        log("odpowiedzi skończone: restartuję")
     return 0
 
 
@@ -1886,6 +1896,10 @@ class _Instalacja:
     def __init__(self, u: Uklad, app: Path, ot: Otoczenie, log: Callable[[str], None], *, autostart: bool,
                  web_lokalnie: bool, start: bool, bez_path: bool, platforma: str | None):
         self.u, self.app, self.ot, self._log = u, Path(os.path.abspath(app)), ot, log
+        # Nie przekazuj zgody na przerwanie pracy nowej usłudze ani programom floty.
+        self.przerwij = ot.env.get(PRZERWIJ_PRACE)
+        if self.przerwij is not None:
+            self.ot = dataclasses.replace(ot, env={k: v for k, v in ot.env.items() if k != PRZERWIJ_PRACE})
         self.autostart, self.web_lokalnie, self.start, self.bez_path = autostart, web_lokalnie, start, bez_path
         self.platforma = platforma
         self.narz: dict = {}
@@ -2025,6 +2039,7 @@ class _Instalacja:
     def _zatrzymaj(self, powod: str) -> None:
         """Działający serwis zatrzymany na czas tego przebiegu: znacznik (zapasowe wyzwalacze autostartu nie podniosą
         starej wersji w trakcie) i stop kanałem. Znacznik zdejmuje krok „Serwis”, koniec przebiegu albo błąd."""
+        self._przed_restartem()
         self.oznaczone = True
         oznacz_zatrzymanie(self.u, self.ot, powod)
         zatrzymaj_serwis(self.u, self.ot, powod)
@@ -2319,10 +2334,9 @@ class _Instalacja:
         chrome-headless-shell i chrome-komputer po przejściu na Google Chrome z systemu, jarvo/chrome.py), wypada,
         więc sprzątanie aktualizacji usuwa jego katalogi (aktualizacja.do_sprzatniecia)."""
         znane = manifest.wczytaj(self.app)
-        spis = {k: v for k, v in {**srodowisko.narzedzia(self.u), **self.narz}.items()
-                if k in znane or k.startswith(("venv-", "model-")) or k in ("tesseract", "node-floty")}
-        if _zapisz_jesli_inne(self.u.stan / "narzedzia.json", _json(spis)):
-            self.zmiany.append("narzedzia.json")
+        # Przygotowanie może trwać długo. Stary serwis do przełączenia używa starego spisu.
+        self.narz = {k: v for k, v in {**srodowisko.narzedzia(self.u), **self.narz}.items()
+                     if k in znane or k.startswith(("venv-", "model-")) or k in ("tesseract", "node-floty")}
 
     def wersja_jarva(self) -> None:
         if not (self.app / "jarvo" / "start.py").is_file():
@@ -2402,14 +2416,10 @@ class _Instalacja:
             (checkout / znacznik).unlink(missing_ok=True)          # --web-lokalnie: budowa od nowa
         self.nowe["web_dist"] = str(h.web_dist(self.u, checkout, log=self.podlog))
 
-    def _narz(self) -> dict:
-        """narzedzia.json z dysku i wpisy z tego przebiegu (spis zapisuje krok „Spis narzędzi”)."""
-        return {**srodowisko.narzedzia(self.u), **self.narz}
-
     def _env(self) -> dict[str, str]:
         """Środowisko procesu Jarva dla NOWEJ wersji (current.json przełączamy dopiero później)."""
         return srodowisko.srodowisko(self.u, self.ot.env, biez={**srodowisko.biezace(self.u), **self.nowe},
-                                     narz=self._narz())
+                                     narz=self.narz)
 
     def konfiguracja(self) -> None:
         self.ot.modul("hermes").konfiguracja_bezpieczna(self.u, self._checkout(), self._env(), log=self.podlog)
@@ -2448,13 +2458,15 @@ class _Instalacja:
     def przelaczenie(self) -> None:
         biez = srodowisko.biezace(self.u)
         nowe = {**biez, **self.nowe}
+        if nowe != biez and stan_serwisu(self.u, self.ot)[0] is not None:
+            self.podlog("zatrzymuję serwis poprzedniej wersji (brama kończy trwające tury)…")
+            self._zatrzymaj("aktualizacja Jarva")
+        if _zapisz_jesli_inne(self.u.stan / "narzedzia.json", _json(self.narz)):
+            self.zmiany.append("narzedzia.json")
         if nowe == biez:
             self.podlog(f"bez zmian (wersja {nowe.get('wersja') or '?'})")
             self._stale_sciezki(nowe)            # venv narzędzi mógł się zmienić bez zmiany current.json
             return
-        if stan_serwisu(self.u, self.ot)[0] is not None:
-            self.podlog("zatrzymuję serwis poprzedniej wersji (brama kończy trwające tury)…")
-            self._zatrzymaj("aktualizacja Jarva")
         if biez:
             # poprzednia wersja obok: `jarvo update` wraca do niej, gdy nowa nie wstanie (c4, pkt 5)
             przenosne.zapisz_atomowo(self.u.program / "current.poprzedni.json", _json(biez))
@@ -2468,7 +2480,7 @@ class _Instalacja:
         """`<program>/app/current` i `<program>/venvs/narzedzia` na wersję z current.json i narzedzia.json (M5):
         przed krokiem „Flota”, której prompty i skille je podają. Błąd to uwaga: flota dostaje wtedy ścieżki
         z wersją."""
-        zmienione, bledy = srodowisko.uzgodnij_stale(self.u, biez=biez, narz=self._narz())
+        zmienione, bledy = srodowisko.uzgodnij_stale(self.u, biez=biez, narz=self.narz)
         for opis in zmienione:
             self.podlog(f"stała ścieżka {opis}")
         for blad in bledy:
@@ -2486,7 +2498,7 @@ class _Instalacja:
         # ze zmiennymi narzędzi i bramy z buildu floty (krok „Flota” był przed tym)
         cel = self.u.stan / "srodowisko.json"
         przed = cel.read_bytes() if cel.is_file() else b""
-        narz = self._narz()
+        narz = self.narz
         srodowisko.zapisz(self.u, srodowisko.srodowisko(self.u, dict(ust), narz=narz), narz=narz)
         if cel.read_bytes() != przed:
             self.zmiany.append("srodowisko.json")
@@ -2496,7 +2508,7 @@ class _Instalacja:
         """bin-floty: python3, jarvo-tts, jarvo-stt, jarvo-klucz i tesseract (jarvo/bin_floty.py, S01, F12). Lekka
         instalacja bez venvu narzędzi dostaje je na POSIX z Pythonem 3.13 Jarva: jarvo-klucz działa, a jarvo-tts
         i jarvo-stt mówią, który dodatek doinstalować (jarvo/programy_floty.py). `manimgx` zawsze."""
-        narz = self._narz()
+        narz = self.narz
         venv = narz.get("venv-narzedzia")
         python = Path(venv["python"]) if isinstance(venv, dict) and venv.get("python") else None
         if python is None and self.profil.lekka and not WINDOWS and "python313" in self.narz:
@@ -2537,7 +2549,7 @@ class _Instalacja:
         instalacja buduje flotę bez źródeł skilli niewybranych dodatków (Profil.bez_zrodel)."""
         fl = self.ot.modul("flota")
         bez = {"bez_zrodel": list(self.profil.bez_zrodel)} if self.profil.bez_zrodel else {}
-        wynik = wywolaj(fl.zainstaluj_flote, self.u, srodowisko.srodowisko(self.u, self.ot.env, narz=self._narz()),
+        wynik = wywolaj(fl.zainstaluj_flote, self.u, srodowisko.srodowisko(self.u, self.ot.env, narz=self.narz),
                         log=self.podlog, **bez)
         self.wynik_floty = wynik if isinstance(wynik, dict) else {}
         agenci = self.wynik_floty.get("agenci") or []
@@ -2696,7 +2708,7 @@ class _Instalacja:
         nadzorca = self.ot.modul("nadzorca")
         przed = {n: usluga_nadzorcy(stan, n).get("pid") for n in uslugi}
         if "brama" in uslugi:
-            self._czekaj_na_tury()
+            self._przed_restartem()
         self.podlog(f"flota się zmieniła: restart {' i '.join(uslugi)} przez nadzorcę")
         for nazwa in uslugi:
             wywolaj(nadzorca.polacz(self.u).restart, nazwa)
@@ -2715,25 +2727,15 @@ class _Instalacja:
         self.panel_po_flocie = "panel" in uslugi
         self.podlog(f"po restarcie gotowe: {', '.join(uslugi)}")
 
-    def _czekaj_na_tury(self) -> None:
-        """Brama przerywa tury rozmów od razu (restart_drain_timeout 0, wznawia je po starcie), więc restart w trakcie
-        odpowiedzi agenta = „Operation interrupted” u właściciela. Czekamy, aż brama nie ma aktywnych
-        tur (najdłużej CZAS_TUR s), potem restart i tak (przerwane tury brama wznowi sama)."""
-        koniec, zglosil = self.ot.zegar() + CZAS_TUR, False
-        # wołany z narzędzia agenta (np. Jarvo na prośbę „zaktualizuj się”): jego własna tura też jest aktywna
-        wlasna = 1 if self.ot.env.get("HERMES_HOME") else 0
-        while (n := aktywne_tury(self.u) - wlasna) > 0:
-            if not zglosil:
-                self.podlog(f"brama ma {n} odpowiedź w toku: czekam na jej koniec przed restartem "
-                            f"(najdłużej {int(CZAS_TUR // 60)} min)")
-                zglosil = True
-            if self.ot.zegar() >= koniec:
-                self.uwagi.append(f"restart bramy przerwał {n} odpowiedź w toku po {int(CZAS_TUR // 60)} min czekania "
-                                  "(brama wznowi ją po starcie)")
-                return
-            self.ot.czekaj(5.0)
-        if zglosil:
-            self.podlog("odpowiedzi skończone: restartuję")
+    def _przed_restartem(self) -> None:
+        """Ostatni odczyt po budowie, również przed pełnym zatrzymaniem i restartem autostartu."""
+        from . import aktualizacja
+        if czekaj_na_tury(self.u, self.podlog, CZAS_TUR, self.ot.czekaj, self.ot.zegar):
+            raise BladInstalacji("Odpowiedź nadal trwa. Ponów po jej zakończeniu.")
+        dozwolone = set(json.loads(self.przerwij)) if self.przerwij else set()
+        prace = aktualizacja.karty_w_toku(self.u)
+        if any(aktualizacja._klucz_pracy(k) not in dozwolone for k in prace):
+            raise BladInstalacji("Po sprawdzeniu ruszyła nowa praca. Ponów aktualizację po jej zakończeniu.")
 
     def panel(self) -> None:
         self.podlog(f"panel Jarva odpowiada: {czekaj_na_panel(self.u, self.ot, self.log)}")

@@ -45,6 +45,12 @@ def test_zrestartuj_brame_przez_nadzorce(monkeypatch, tmp_path):
     monkeypatch.setattr(instalator, "stan_serwisu", lambda _u: ({"uslugi": {"brama": {"stan": "dziala", "pid": 7}}},
                                                                  ""))
     assert nadzorca.zrestartuj_brame(u) == "zrestartowana" and zlecone == ["brama"]
+    u.dane.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("HERMES_HOME", str(u.dane))
+    (u.dane / "gateway_state.json").write_text('{"gateway_state":"running","active_agents":1}', encoding="utf-8")
+    assert nadzorca.zrestartuj_brame(u).startswith("blad:") and zlecone == ["brama"]
+    (u.dane / "gateway_state.json").write_text("{", encoding="utf-8")
+    assert nadzorca.zrestartuj_brame(u).startswith("blad:") and zlecone == ["brama"]
     monkeypatch.setattr(instalator, "stan_serwisu", lambda _u: ({"uslugi": {"brama": {"stan": "zatrzymana"}}}, ""))
     assert nadzorca.zrestartuj_brame(u) == "nie_dziala" and zlecone == ["brama"]
     monkeypatch.setattr(instalator, "stan_serwisu", lambda _u: (None, "nie działa"))

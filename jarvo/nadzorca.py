@@ -2332,9 +2332,10 @@ def zrestartuj_brame(u: Uklad) -> str:
         if brama.get("stan") in (None, "zatrzymana") and not brama.get("pid"):
             return "nie_dziala"
         try:
-            instalator.czekaj_na_tury(u)
+            if instalator.czekaj_na_tury(u, limit=0 if os.environ.get("HERMES_HOME") else instalator.CZAS_TUR):
+                return "blad: Odpowiedź nadal trwa. Ponów po jej zakończeniu."
             polacz(u).restart("brama")
-        except BladNadzorcy as e:
+        except (BladNadzorcy, instalator.BladInstalacji) as e:
             return f"blad: {e}"
         return "zrestartowana"
     return "bez_nadzorcy" if brama_gotowa(u.dane) else "nie_dziala"

@@ -459,7 +459,7 @@ def zainstaluj(nazwa: str, wersja: str, plik: dict, katalog_narzedzi: Path, pobr
         rozpakuj(archiwum, nowy, plik.get("format") or "zip", int(plik.get("usun_poziom") or 0), nazwa=nazwa_pliku)
         po_rozpakowaniu(nowy, plik.get("usun"), plik.get("zmien_nazwe"))
         if not _kompletne(nowy, nazwa, plik):
-            raise BladPobierania(f"{nazwa}: brak programu po rozpakowaniu / missing program after extraction")
+            raise BladPobierania(f"{nazwa}: brak programu po rozpakowaniu")
         (nowy / ".jarvo-suma").write_text(plik["sha256"] + "\n", encoding="utf-8")
         # Inny instalator mógł skończyć w czasie pobierania. Nie odsuwaj jego poprawnej wersji.
         docelowy, gotowy = miejsce_narzedzia(nazwa, wersja, plik, katalog_narzedzi)

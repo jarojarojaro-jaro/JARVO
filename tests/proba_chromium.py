@@ -136,12 +136,13 @@ def test_nieznana_wersja_ponawia_tylko_sprawdzenie(panel, jezyk, szer):
                 akcje.append(route.request.post_data_json)
                 route.fulfill(json={"ok": True, "action": "check"})
             else:
-                route.fulfill(json={"online": True, "state": "idle", "behind": 0 if akcje else None,
-                                    "error": None if akcje else "HTTP 404"})
+                route.fulfill(json={"online": True, "state": "idle" if akcje else "done", "finished_at": 4102444800,
+                                    "behind": 0 if akcje else None, "error": None if akcje else "Nieznana wersja (HTTP 404)",
+                                    "error_en": None if akcje else "Unknown version (HTTP 404)"})
         s.route("**/jarvo-hq/update", aktualizacja)
         s.goto(f"{panel.adres}/jarvo#/ustawienia/system")
         karta = s.locator(".j-karta.j-akt")
-        expect(karta).to_contain_text("HTTP 404")
+        expect(karta).to_contain_text("Nieznana wersja (HTTP 404)" if jezyk == "pl" else "Unknown version (HTTP 404)")
         expect(karta.locator(".is-ok")).to_have_count(0)
         expect(karta.locator('[data-akcja="aktualizuj"]')).to_have_count(0)
         s.wait_for_function("""() => {

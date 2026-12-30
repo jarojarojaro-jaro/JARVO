@@ -362,7 +362,7 @@ def zdalna_wersja(ref: str, klucz: str | None, env: dict) -> str:
     except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
         if ref == REF_DOMYSLNY and isinstance(e, urllib.error.HTTPError) and e.code in (404, 422):
             raise BladAktualizacji(f"Nie można potwierdzić wersji stabilnej (HTTP {e.code}). "
-                                    "Nie zmieniono kanału / Stable release unavailable. Update channel unchanged.") from None
+                                    "Nie zmieniono kanału.") from None
         raise _blad_http(e, f"sprawdzenie wersji {ref}", klucz) from None
     if not _SHA.fullmatch(sha):
         raise BladAktualizacji(f"API GitHuba nie podało SHA dla {ref!r}.")
@@ -374,16 +374,18 @@ def wyprzedza(obecna: str | None, cel: str, klucz: str | None, env: dict) -> boo
     if env.get(FAKE) or obecna == cel:
         return False
     if not obecna:
-        raise BladAktualizacji("Nieznana wersja instalacji / Installed version unknown.")
+        raise BladAktualizacji("Nieznana wersja instalacji.")
     try:
         with _otworz(f"{API}/repos/{REPO_GH}/compare/{cel}...{obecna}", klucz=klucz) as odp:
             dane = json.loads(odp.read(8 << 20))
     except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
-        raise BladAktualizacji("Nie można porównać wersji / Cannot compare versions. "
-                                + str(_blad_http(e, "porównanie wersji", klucz))) from None
+        opis = (f"Porównanie niedostępne (HTTP {e.code})."
+                if isinstance(e, urllib.error.HTTPError) and e.code in (404, 422)
+                else str(_blad_http(e, "porównanie wersji", klucz)))
+        raise BladAktualizacji(f"Nie można porównać wersji. {opis}") from None
     status = dane.get("status") if isinstance(dane, dict) else None
     if status not in ("ahead", "behind"):
-        raise BladAktualizacji("Nie potwierdzono kolejności wersji / Could not verify release order.")
+        raise BladAktualizacji("Nie potwierdzono kolejności wersji.")
     return status == "ahead"
 
 
@@ -517,6 +519,8 @@ def zapisz_panel(u: Uklad, **pola) -> None:
     """`<dane>/jarvo/state/update.json` dla panelu (pola jak w scripts/updater.py, czasy jako sekundy epoki)."""
     if not u.jarvo_dane.is_dir():
         return
+    if "error" in pola:
+        pola["error_en"] = angielski.opis(pola["error"], "aktualizacja") if pola["error"] else None
     with contextlib.suppress(OSError), przenosne.Zamek(plik_panelu(u).with_suffix(".lock")):
         # odczyt i zapis razem: pomocnik (sprawdzanie wersji) i `jarvo update` to osobne procesy
         dane = {**stan_panelu(u), **pola, "mode": "natywny", "auto": False}
@@ -981,12 +985,20 @@ _spij = time.sleep              # testy podmieniają (bez prawdziwego czekania)
 
 
 PRZEBIEGI_W_TOKU = ("kolejka", "wysylanie", "przyjety", "pracuje", "czeka_na_ture", "zatrzymywanie", "dopisany")
-PRZEBIEG_SWIEZY_S = 1800      # przebieg bez zdarzenia dłużej = zawieszony, nie blokuje aktualizacji
+
+
+def _start_bramy(u: Uklad) -> float:
+    try:
+        return (u.dane / "gateway.pid").stat().st_mtime
+    except FileNotFoundError:
+        return 0.0
+    except OSError as e:
+        raise BladAktualizacji("Nie można sprawdzić pracy agentów: gateway.pid.") from e
 
 
 def karty_w_toku(u: Uklad) -> list[str]:
     """Praca, którą restart bramy by przerwał: karty kanbana w toku (status `running`), tury rozmów panelu u agentów
-    Hermesa (przebiegi ze zdarzeniem w ostatnich 30 min; 24.11 wgranie przerwało turę Jarva z odpowiedzią dla
+    Hermesa (cisza nie oznacza zakończenia; 24.11 wgranie przerwało turę Jarva z odpowiedzią dla
     właściciela) i podagenci w tle `delegate_task` (24.11 13:22 wgranie zabiło trzech podagentów zakładających konta,
     bo tura Jarva już się skończyła). Tury sesji omp (Kernel, operator) nie blokują: biegną we własnych usługach
     systemd i restart bramy ich nie dotyka (24.11 wgranie czekało na 100-minutową turę Kernela). „<id> <agent>:
@@ -1002,8 +1014,8 @@ def karty_w_toku(u: Uklad) -> list[str]:
             *((b, pytanie, ()) for b in tablice),
             (u.dane / "jarvo" / "state" / "rozmowy.db",
              f"SELECT id, agent, 'tura rozmowy w panelu' FROM przebiegi WHERE zaplecze = 'hermes' AND stan IN "
-             f"({','.join('?' * len(PRZEBIEGI_W_TOKU))}) AND COALESCE(ostatnie_zdarzenie_at, utworzony_at) > ? "
-             "ORDER BY id", (*PRZEBIEGI_W_TOKU, time.time() - PRZEBIEG_SWIEZY_S))):
+             f"({','.join('?' * len(PRZEBIEGI_W_TOKU))}) AND (stan IN ('kolejka','czeka_na_ture','dopisany') "
+             "OR COALESCE(ostatnie_zdarzenie_at, utworzony_at) >= ?) ORDER BY id", (*PRZEBIEGI_W_TOKU, _start_bramy(u)))):
         try:
             db.stat()
         except FileNotFoundError:
@@ -1063,18 +1075,15 @@ KONIEC_PODAGENTA = re.compile(r"^\S+ final\s*\|\s*(?:end )?status=\w+", re.M)
 
 def podagenci_w_toku(u: Uklad) -> list[str]:
     """Delegacje Hermesa (`<dane>/profiles/<agent>/cache/delegation/live/<id>`) z zadaniem bez końca w manifeście
-    i w dzienniku, zapisane w ostatnich 30 min i po starcie bramy (starsze zabił już restart)."""
-    try:
-        start_bramy = (u.dane / "gateway.pid").stat().st_mtime
-    except OSError:
-        start_bramy = 0.0
+    i w dzienniku, zapisane po starcie bramy. Sam brak zdarzeń nie jest dowodem zakończenia."""
+    start_bramy = _start_bramy(u)
     wynik = []
     for manifest in sorted(u.dane.glob("profiles/*/cache/delegation/live/*/manifest.json")):
         for proba in (1, 2):                  # druga próba: manifest akurat zapisywany przez Hermesa
             try:
                 ostatni = max([manifest.stat().st_mtime]
                               + [p.stat().st_mtime for p in manifest.parent.glob("task-*.log")])
-                if ostatni < max(start_bramy, time.time() - PRZEBIEG_SWIEZY_S):
+                if ostatni < start_bramy:
                     zadania = None
                     break
                 zadania = json.loads(manifest.read_text(encoding="utf-8"))["tasks"]
@@ -1092,12 +1101,15 @@ def podagenci_w_toku(u: Uklad) -> list[str]:
             continue
         trwa = 0
         for i, t in enumerate(zadania):
-            if not isinstance(t, dict) or t.get("status") in ("completed", "failed", "error", "interrupted",
-                                                              "cancelled", "timeout", "stopped"):
+            if not isinstance(t, dict):
+                raise BladAktualizacji(f"Nie można sprawdzić delegacji {manifest.parent.name}.")
+            if t.get("status") in ("completed", "failed", "error", "interrupted", "cancelled", "timeout", "stopped"):
                 continue
             dziennik = manifest.parent / f"task-{t.get('index', i)}.log"
             try:
-                koniec = KONIEC_PODAGENTA.search(dziennik.read_bytes()[-8192:].decode("utf-8", "replace"))
+                with dziennik.open("rb") as plik:
+                    plik.seek(max(0, os.fstat(plik.fileno()).st_size - 8192))
+                    koniec = KONIEC_PODAGENTA.search(plik.read(8192).decode("utf-8", "replace"))
             except OSError:
                 koniec = None
             trwa += koniec is None
@@ -1133,6 +1145,7 @@ class _Aktualizacja:
                  po_kartach: bool = False):
         self.u, self.ot, self.z, self._log = u, ot, z, log
         self.ref_jawny, self.tylko_sprawdz, self.magazyn, self.mimo_kart = ref, tylko_sprawdz, magazyn, mimo_kart
+        self._dopuszczone: set[str] = set()
         self.po_kartach = po_kartach
         self.wynik: dict = {"root": str(u.root), "wynik": None, "ref": None, "wersja_przed": None, "wersja_po": None,
                             "zdalna": None, "behind": 0, "zmiany": [], "regresje": [], "nowe_bledy": [],
@@ -1351,7 +1364,11 @@ class _Aktualizacja:
     def _instalator(self, app: Path, opcje: list[str]) -> int:
         czas = float(self.ot.env.get("JARVO_UPDATE_TIMEOUT") or CZAS_INSTALATORA)
         try:
-            kod = self.z.strumien(self._argv(app, "instaluj", *opcje), env=self._env(), cwd=app, log=self.podlog,
+            env = self._env()
+            env.pop(instalator.PRZERWIJ_PRACE, None)
+            if self._dopuszczone:
+                env[instalator.PRZERWIJ_PRACE] = json.dumps(sorted(self._dopuszczone))
+            kod = self.z.strumien(self._argv(app, "instaluj", *opcje), env=env, cwd=app, log=self.podlog,
                                   czas=czas)
         except OSError as e:
             self.podlog(f"BŁĄD: instalator się nie uruchomił ({e})")

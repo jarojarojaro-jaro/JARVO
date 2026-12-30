@@ -472,6 +472,8 @@ def test_niepotwierdzona_aktualizacja_nie_zmienia_kanalu_i_nie_uruchamia_instala
     aktualizacja.zapisz_panel(u, behind=4, latest="stare", commits=[{"subject": "dawne"}])
     panel = aktualizacja.sprawdz_dla_panelu(u, ot, magazyn=lambda _u: None)
     assert panel.get("error") and panel["behind"] is None and not panel["commits"] and not panel["latest"]
+    assert panel["error_en"].startswith({"brak_galezi": "Cannot verify the stable release",
+                                         "brak_porownania": "Cannot compare versions"}.get(awaria, "Could not verify release order"))
     inst = Instalator(u)
     kod, raport, _ = _aktualizuj(u, ot, _zaplecze(strumien=inst, przechwyc=Doctor()))
     assert kod and raport["wynik"] == "blad" and not inst.wywolania
@@ -480,7 +482,8 @@ def test_niepotwierdzona_aktualizacja_nie_zmienia_kanalu_i_nie_uruchamia_instala
     github.refy["stabilna"] = SHA_NOWA
     github.porownania = {(SHA_NOWA, SHA_STARA): "behind"}
     panel = aktualizacja.sprawdz_dla_panelu(u, ot, magazyn=lambda _u: None)
-    assert panel["error"] is None and panel["behind"] > 0 and panel["latest"] == SHA_NOWA[:7]
+    assert panel["error"] is None and panel["error_en"] is None
+    assert panel["behind"] > 0 and panel["latest"] == SHA_NOWA[:7]
 
 
 def test_zdalna_wersja_bledy_po_polsku_bez_klucza(github):
@@ -891,8 +894,7 @@ def test_nieczytelny_stan_pracy_blokuje_instalator_nawet_przy_wymuszeniu(tmp_pat
 
 def test_tura_rozmowy_w_panelu_to_praca_w_toku(tmp_path):
     """24.11: wgranie po kartach zrestartowało bramę w trakcie tury Jarva z odpowiedzią dla właściciela („Operation
-    interrupted”). Świeży przebieg agenta Hermesa czeka jak karta; zawieszony od 30 min, skończony i tura sesji omp
-    (Kernel biegnie we własnej usłudze, restart bramy go nie dotyka) nie blokują."""
+    interrupted”). Cisza w trwającej turze nie oznacza zakończenia. Sesja omp ma własną usługę."""
     import sqlite3
     import time as czas
     u, _ = _instalacja(tmp_path)
@@ -909,7 +911,11 @@ def test_tura_rozmowy_w_panelu_to_praca_w_toku(tmp_path):
         ("p_5", "s:gpu", "omp", "pracuje", teraz - 60, teraz - 5)])
     c.commit()
     c.close()
-    assert aktualizacja.karty_w_toku(u) == ["p_1 jarvo: tura rozmowy w panelu", "p_4 jarvo-web: tura rozmowy w panelu"]
+    assert [k.split()[0] for k in aktualizacja.karty_w_toku(u)] == ["p_1", "p_2", "p_4"]
+    pid = u.dane / "gateway.pid"
+    pid.write_text("1", encoding="utf-8")
+    os.utime(pid, (teraz - 100,) * 2)
+    assert [k.split()[0] for k in aktualizacja.karty_w_toku(u)] == ["p_1", "p_4"]
 
 
 def test_tura_spoza_panelu_z_praca_json_czeka(tmp_path):
@@ -931,7 +937,7 @@ def test_tura_spoza_panelu_z_praca_json_czeka(tmp_path):
 def test_podagenci_w_tle_to_praca_w_toku(tmp_path):
     """24.11 13:22: wgranie po kartach zabiło trzech podagentów `delegate_task` (tura Jarva już się skończyła, więc
     ani karta, ani przebieg nie blokowały). Delegacja z zadaniem bez końca czeka; skończona, zabita przez wcześniejszy
-    restart bramy i cicha od 30 min nie blokują."""
+    restart bramy nie blokuje, ale długa cisza w czasie pracy nadal blokuje."""
     import os
     import time as czas
     u, _ = _instalacja(tmp_path)
@@ -954,6 +960,9 @@ def test_podagenci_w_tle_to_praca_w_toku(tmp_path):
     delegacja("deleg_c3", ["running"], ["13:22 tool | -> x\n"], 900)       # przed restartem bramy: już martwa
     delegacja("deleg_d4", ["completed"], ["…\n"], 5)
     assert aktualizacja.karty_w_toku(u) == ["deleg_a1 jarvo: podagenci w tle (1 pracuje)"]
+    os.utime(u.dane / "gateway.pid", (czas.time() - 7200,) * 2)
+    delegacja("deleg_e5", ["running"], ["13:25 praca"], 3600)
+    assert [k.split()[0] for k in aktualizacja.karty_w_toku(u)] == ["deleg_a1", "deleg_c3", "deleg_e5"]
 
 
 def test_nowa_praca_w_czasie_pobierania_blokuje_restart(tmp_path, monkeypatch):
