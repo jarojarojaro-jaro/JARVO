@@ -32,6 +32,11 @@ def os_(tmp_path, monkeypatch, request):
     t = time.time()
     monkeypatch.setattr(F, "T", t - 5000)
     s.sesja_omp("claude-opus-5-6")
+    plik = s.jarvo / "konfig" / "sesje.json"
+    sesje = json.loads(plik.read_text(encoding="utf-8"))
+    sesje["kernel"] = {"nazwa": "Kernel", "skrzynka": str(tmp_path / "kernel" / "skrzynka"),
+                       "panel": {"zaplecze": "omp", "sesje": str(tmp_path / "kernel" / "sesje"), "sesja": "abcdef123456"}}
+    plik.write_text(json.dumps(sesje), encoding="utf-8")
     (s.jarvo / "konfig" / "flota-maszyny.json").write_text(json.dumps({"maszyny": [
         {"id": f"f{i}", "nazwa": f"flota-0{i}", "ciezka": True, "rdzenie": 4} for i in range(1, 5)]
         + [{"id": "gpu", "nazwa": "GPU 7900 XTX"}]}), encoding="utf-8")
@@ -53,20 +58,19 @@ def os_(tmp_path, monkeypatch, request):
 
     def z(cpu, *zdalne, polecenie="render.py"):
         return Zuz.Zuzycie(cpu, 200 << 20, set(zdalne), [{"pid": 1, "polecenie": polecenie, "cpu": cpu, "pamiec": 200 << 20}])
-    stan = types.SimpleNamespace(s=s, prace=[
+    stan = types.SimpleNamespace(s=s, z=z, prace={"op": [
         {"nazwa": "Neon", "opis": "przegląd panelu", "stan": "pracuje", "od": t - 1500, "model": "claude-opus-5-6",
          "poziom": "high", "faza": "model", "krok_at": t - 1200, "kroki": 4},
         {"nazwa": "Testy", "opis": "egzamin floty", "stan": "pracuje", "od": t - 700, "model": "gpt-6.3-astra", "faza": "narzedzie"},
         {"id": "p:77:1:10", "rodzaj": "program", "nazwa": "tunel", "stan": "pracuje", "od": t - 900},
         {"id": "p:88:1:10", "rodzaj": "praca", "nazwa": "Recenzent", "opis": "ocena zmian", "stan": "pracuje", "od": t - 600,
-         "model": "gpt-6.3-astra", "rodzic": "s:op/Testy"}],
+         "model": "gpt-6.3-astra", "rodzic": "s:op/Testy"}]},
         pomiar=Zuz.Obraz(rdzenie=4, zajete=3.1, pamiec_razem=32 * GB, pamiec_zajeta=8 * GB, jarvo_czeka=0.02, prace={
             "sesja:x": z(0.6), "s:op/Testy": z(1.9, "f2", polecenie="pytest -q"), "w:op/77": z(0.0), "silnik": z(0.2),
             "system": z(0.2), "s:op": z(0.0), "profil:jarvo-web": z(0.1), "w:op/99": Zuz.Zuzycie(0.1)}))
     stan.pomiar.prace["profil:jarvo-web"].pamiec = 900 << 20
-    obraz = F._teraz(s, None, stan.pomiar)
+    obraz = F._teraz(s, stan.prace, stan.pomiar)
     obraz.zegar = s.z.zegar = time.time
-    s.z.zrodlo_prac = lambda _k: stan.prace
 
     def runda():
         s.z._runda_at = 0
@@ -93,10 +97,11 @@ def os_(tmp_path, monkeypatch, request):
                                                            node / "react-dom/umd/react-dom.production.min.js"))
     js += "\n;window.__HERMES_PLUGIN_SDK__ = {React:window.React,hooks:window.React}; (function(){\n"
     js += "\n".join((web / "src" / f"{n}.js").read_text(encoding="utf-8") for n in ZRODLA)
+    rozmowcy = [{"klucz": f"s:{k}", "zaplecze": "omp", "nazwa": w.nazwa} for k, w in s.z._wpisy_omp().items()]
+    js += f"\n;akcje.ustawRozmowcow({json.dumps(rozmowcy)});\n"
     js += """
-sklep.ustaw((s) => ({ ...s, wlasciciel: { imie: "Ola" }, rozmowcy: [{ klucz: "s:op", nazwa: "Operator" }],
-  agenci: { jarvo: { name: "jarvo", nazwa: "Jarvo", nazwa_en: "Jarvo" }, "jarvo-web": { name: "jarvo-web", nazwa: "Web", nazwa_en: "Web" },
-    "s:op": { name: "s:op", nazwa: "Operator", nazwa_en: "Operator" } } }));
+sklep.ustaw({ wlasciciel: { imie: "Ola" } });
+akcje.ustawAgentow([{ name: "jarvo", nazwa: "Jarvo", nazwa_en: "Jarvo" }, { name: "jarvo-web", nazwa: "Web", nazwa_en: "Web" }]);
 window.__sklep = sklep;
 function Widok() { return React.createElement(OsFloty, {trasa: useTrasa()}); }
 ReactDOM.createRoot(document.querySelector('main')).render(React.createElement(Widok));
@@ -236,6 +241,98 @@ def test_os_teraz(os_, jezyk, szerokosc):
         assert ("PRACUJĄ 4" if pl else "4 WORKING") in st.inner_text(".j-ost").upper()
         assert bledy == []
         b.close()
+
+
+@pytest.fixture(params=[("pl", 390), ("en", 1280)], ids=["pl-390", "en-1280"])
+def teraz(os_, request):
+    jezyk, szerokosc = request.param
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=shutil.which("chromium") or "/usr/bin/chromium")
+        try:
+            st = b.new_page(viewport={"width": szerokosc, "height": 900}, locale="pl-PL" if jezyk == "pl" else "en-GB")
+            st.add_init_script(f"localStorage.setItem('hermes-locale', '{jezyk}')")
+            st.goto(os_.adres + "#/os")
+            st.wait_for_selector(".j-ost-serwer")
+
+            def odswiez():
+                os_.runda()
+                st.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+
+            yield st, jezyk == "pl", odswiez
+        finally:
+            b.close()
+
+
+def test_kto_zajmuje_cpu_i_co_widac_bez_pomiaru(os_, teraz):
+    st, pl, odswiez = teraz
+    t, o, z = time.time(), os_.pomiar, os_.z
+    o.jarvo_czeka = 0.3
+    for klucz, nazwa in (("system", "System"), ("silnik", "Panel i silnik Jarva" if pl else "Jarvo panel and engine"),
+                         ("zabrane", "Dostawca serwera" if pl else "Server provider")):
+        o.prace = {"sesja:x": z(0.15)}
+        o.zabrane = 3 if klucz == "zabrane" else 0
+        o.zajete = 3.15 - o.zabrane
+        if not o.zabrane:
+            o.prace[klucz] = z(3)
+        odswiez()
+        zdanie = st.locator(".j-ost-zdanie")
+        expect(zdanie).to_contain_text(f"{nazwa} (75%)")
+        expect(zdanie).to_contain_text("Jarvo czeka na procesor" if pl else "Jarvo is waiting for the CPU")
+
+    # Dwa biegi, wspólny licznik, usługa oraz program Kernela wliczony do jego podagenta tylko raz.
+    os_.prace["op"] = [{"nazwa": "Explore", "stan": "pracuje", "opis": opis, "od": t - od}
+                       for opis, od in (("kod", 200), ("testy", 100))]
+    os_.prace["kernel"] = [{"nazwa": "Build", "stan": "pracuje", "od": t - 1050, "model": "gpt-6.3-astra"},
+                           {"id": "p:42:1:10", "nazwa": "kompilacja", "stan": "pracuje", "od": t - 930, "rodzic": "s:kernel/Build"},
+                           {"id": "p:41:1:10", "nazwa": "tunel", "stan": "pracuje", "od": t - 600}]
+    o.zabrane, o.zajete = 0, 3.3
+    o.prace = {"s:op/Explore": z(1.2), "s:kernel/Build": z(0.7), "w:kernel/42": z(0.9), "j:jarvo-sesja@op.service": z(0.5)}
+    odswiez()
+    expect(zdanie).to_contain_text("Build (Kernel)")
+    expect(zdanie).to_contain_text("40%")
+    expect(st.locator('[data-praca="s:op/Explore"]')).to_contain_text("Explore ×2")
+    expect(st.locator('[data-praca="j:jarvo-sesja@op.service"] .j-ost-kto')).to_have_text("Operator")
+    expect(st.locator(".j-ost h2")).to_have_text("Pracuje 5" if pl else "5 working")
+    build = st.locator('[data-praca="s:kernel/Build"]')
+    build.locator(".j-ost-l").click()
+    expect(build.locator(".j-osf-pelny")).to_contain_text("400 MB")
+    expect(build.locator(".j-ost-proc").first).to_contain_text("kompilacja")
+
+    os_.s.z.obraz.pomiar = None
+    odswiez()
+    expect(zdanie).to_contain_text("nie ma pomiaru" if pl else "not measured")
+    expect(build.locator(".j-ost-meta")).to_contain_text("17 min")
+    expect(build.locator(".j-osf-pelny")).to_contain_text("kompilacja")
+    expect(build.locator(".j-ost-proc")).to_contain_text("15 min")
+    expect(build.locator(".j-osf-dane")).to_contain_text("Od" if pl else "Since")
+    expect(build).not_to_contain_text("%")
+    expect(build).not_to_contain_text("MB")
+    expect(st.locator('[data-praca="w:kernel/41"]')).to_contain_text("tunel")
+    expect(st.locator('[data-praca="sesja:x"]')).to_contain_text("Mikołajem")
+
+
+def test_kolejnosc_po_zamknieciu_i_zniknieciu_pracy(os_, teraz):
+    st, _, odswiez = teraz
+    wiersze = st.locator(".j-ost-w")
+    testy = st.locator('[data-praca="s:op/Testy"] .j-ost-l')
+    testy.click()
+    o = os_.pomiar
+    o.prace["s:op/Neon"], o.prace["s:op/Testy"] = os_.z(1.7), os_.z(0.2)
+    odswiez()
+    expect(st.locator(".j-ost-zdanie")).to_contain_text("Neon (Operator)")
+    expect(wiersze.nth(1)).to_have_attribute("data-praca", "s:op/Testy")
+    testy.click()
+    expect(wiersze.nth(1)).to_have_attribute("data-praca", "s:op/Neon", timeout=1500)
+
+    st.locator('[data-praca="s:op/Neon"] .j-ost-l').click()
+    neon = os_.prace["op"].pop(0)
+    o.prace["s:op"] = o.prace.pop("s:op/Neon")
+    odswiez()
+    expect(st.locator('[data-praca="s:op/Neon"]')).to_have_count(0)
+    expect(wiersze.nth(1)).to_have_attribute("data-praca", "s:op")
+    os_.prace["op"].append(neon)
+    odswiez()
+    expect(st.locator('[data-praca="s:op/Neon"] .j-ost-l')).to_have_attribute("aria-expanded", "false")
 
 
 @pytest.mark.parametrize("os_,szerokosc", [("pl", 390), ("en", 1280)], indirect=["os_"])

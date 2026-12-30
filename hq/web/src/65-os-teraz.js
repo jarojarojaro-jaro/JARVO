@@ -9,9 +9,11 @@ Object.assign(SLOWNIK.pl, {
   "ost.pracuja": { one: "Pracuje {n}", few: "Pracują {n}", many: "Pracuje {n}", other: "Pracuje {n}" },
   "ost.nikt": "Nikt teraz nie pracuje.", "ost.serwer": "Serwer",
   "ost.m_przeciazona": "przeciążony", "ost.m_pelna": "pracuje pełną parą", "ost.m_zajeta": "zajęty", "ost.m_wolna": "wolny",
-  "ost.z_przeciazona": "Jarvo czeka na procesor. Najwięcej bierze {kto}: {ile}.",
-  "ost.z_pelna": "Jarvo ma pierwszeństwo i nie czeka. Najwięcej bierze {kto}: {ile}.",
-  "ost.z_zajeta": "Serwer jest zajęty. Najwięcej bierze {kto}: {ile}.",
+  "ost.z_przeciazona": "Jarvo czeka na procesor.",
+  "ost.z_pelna": "Jarvo ma pierwszeństwo i nie czeka.",
+  "ost.z_zajeta": "Serwer jest zajęty.",
+  "ost.najwiecej": "Najwięcej bierze {kto}: {ile}.", "ost.udzial": "Największy udział: {kto} ({ile}).",
+  "ost.dostawca": "Dostawca serwera",
   "ost.z_wolna": "Serwer ma wolne miejsce.", "ost.z_bez_kogo": "Serwer pracuje, ale nie dla floty.",
   "ost.n_pelna": "pełna", "ost.n_zajeta": "zajęta", "ost.n_wolna": "wolna", "ost.n_spi": "śpi", "ost.n_niedostepna": "niedostępna", "ost.n_nieznana": "bez świeżego pomiaru",
   "ost.rezerwacja": "zarezerwowana",
@@ -31,9 +33,11 @@ Object.assign(SLOWNIK.en, {
   "ost.pracuja": { one: "{n} working", other: "{n} working" },
   "ost.nikt": "Nobody is working right now.", "ost.serwer": "Server",
   "ost.m_przeciazona": "overloaded", "ost.m_pelna": "running at full speed", "ost.m_zajeta": "busy", "ost.m_wolna": "free",
-  "ost.z_przeciazona": "Jarvo is waiting for the CPU. {kto} takes the most: {ile}.",
-  "ost.z_pelna": "Jarvo has priority and is not waiting. {kto} takes the most: {ile}.",
-  "ost.z_zajeta": "The server is busy. {kto} takes the most: {ile}.",
+  "ost.z_przeciazona": "Jarvo is waiting for the CPU.",
+  "ost.z_pelna": "Jarvo has priority and is not waiting.",
+  "ost.z_zajeta": "The server is busy.",
+  "ost.najwiecej": "{kto} takes the most: {ile}.", "ost.udzial": "Largest share: {kto} ({ile}).",
+  "ost.dostawca": "Server provider",
   "ost.z_wolna": "The server has free capacity.", "ost.z_bez_kogo": "The server is busy, but not for the fleet.",
   "ost.n_pelna": "full", "ost.n_zajeta": "busy", "ost.n_wolna": "free", "ost.n_spi": "asleep", "ost.n_niedostepna": "unavailable", "ost.n_nieznana": "no recent reading",
   "ost.rezerwacja": "reserved",
@@ -69,7 +73,7 @@ function ostPorzadek(prace) {
 }
 // Otwarty wiersz nie ucieka spod palca: kolejność stoi, nowe prace dochodzą na końcu.
 function ostTrzymaj(prace, poprzednie) {
-  const nr = new Map(poprzednie.map((id, i) => [id, i]));
+  const nr = new Map(poprzednie.map((p, i) => [p.id, i]));
   return prace.slice().sort((a, b) => (nr.has(a.id) ? nr.get(a.id) : 1e6) - (nr.has(b.id) ? nr.get(b.id) : 1e6));
 }
 
@@ -107,18 +111,19 @@ function ostZasoby(d, prace) {
 // Obraz z serwera → { serwer, maszyny, prace, wTle, stoi, reszta }: praca w tle, która prawie nic nie bierze (tunel, most,
 // podgląd), idzie do jednej zwiniętej linii, ale agent z modelem pracuje, choć myśli u dostawcy, a nie na procesorze.
 // Rozmowa po turze, która tylko zajmuje pamięć, nie pracuje (`stoi`); panel, usługi i system to reszta serwera.
+const ostZyje = (p) => p.stan === "pracuje" || p.stan === "pytanie";
 function ostPodzial(d) {
   const wszystkie = (d && d.prace) || [], tlo = (p) => p.rodzaj === "tlo" || p.rodzaj === "system";
-  const drobna = (p) => p.rodzaj === "praca" && !p.model && (p.cpu || 0) < OST_DROBNA && !(p.gdzie || []).some((g) => g !== "serwer");
-  const stoi = (p) => p.rodzaj === "rozmowa" && p.stan === "po_pracy" && (p.cpu || 0) < OST_STOI;
-  const zyje = (p) => p.stan === "pracuje" || p.stan === "pytanie";
+  const serwer = ((d && d.maszyny) || []).find((m) => m.id === "serwer") || null;
+  const drobna = (p) => serwer && p.rodzaj === "praca" && !p.model && (p.cpu || 0) < OST_DROBNA && !(p.gdzie || []).some((g) => g !== "serwer");
+  const stoi = (p) => serwer && p.rodzaj === "rozmowa" && p.stan === "po_pracy" && (p.cpu || 0) < OST_STOI;
   const prace = ostZlacz(wszystkie.filter((p) => !tlo(p) && !stoi(p)));
   return {
-    serwer: ((d && d.maszyny) || []).find((m) => m.id === "serwer") || null,
+    serwer,
     maszyny: ((d && d.maszyny) || []).filter((m) => m.id !== "serwer"),
     prace: ostPorzadek(prace.filter((p) => !drobna(p))),
     wTle: prace.filter(drobna),
-    stoi: wszystkie.filter(stoi).map((p) => ({ ...p, czeka: wszystkie.some((x) => zyje(x) && String(x.rodzic || "").split("/")[0] === p.id) })),
+    stoi: wszystkie.filter(stoi).map((p) => ({ ...p, czeka: wszystkie.some((x) => ostZyje(x) && String(x.rodzic || "").split("/")[0] === p.id) })),
     reszta: wszystkie.filter(tlo),
   };
 }
@@ -141,9 +146,17 @@ const ostGdzie = (g, maszyny) => {
 };
 const ostTrwa = (s) => osfTrwanie(s);
 
-// najcięższa praca serwera, poza tłem: winny przeciążenia
 const ostKtoWinny = (p) => (ostCzyja(p) && p.rodzaj !== "usluga" ? `${ostNazwa(p)} (${ostCzyja(p)})` : ostNazwa(p));
-const ostWinny = (prace) => prace.reduce((n, p) => ((p.cpu || 0) > (n ? n.cpu : OST_DROBNA) ? p : n), null);
+// Porównujemy osobne pozycje, nie sumę szarego odcinka paska. Programy podagenta są już w jego wierszu.
+function ostZdanie(s, prace, reszta) {
+  if (s.stan === "wolna") return T("ost.z_wolna");
+  const wiekszy = (n, p) => p.cpu > (n ? n.cpu : OST_DROBNA) ? p : n;
+  const praca = prace.reduce(wiekszy, null);
+  const winny = wiekszy(reszta.reduce(wiekszy, praca), { id: "dostawca", rodzaj: "tlo", cpu: s.zabrane });
+  if (!winny) return T("ost.z_bez_kogo");
+  const kto = ostKtoWinny(winny), ile = ostProcent(winny.cpu, s.rdzenie);
+  return `${T(`ost.z_${s.stan}`)} ${T(winny === praca ? "ost.najwiecej" : "ost.udzial", { kto, ile })}`;
+}
 
 // ------------------------------------------------------------------------------------------------- widok
 // stały kolor pracy: pierwszy wolny odcień, trzymany, dopóki praca jest na liście (nie skacze przy zmianie kolejności)
@@ -163,11 +176,9 @@ function useKolory(prace) {
 
 function OstSerwer({ s, prace, reszta, kolor }) {
   // rdzenie, których gospodarz maszyny teraz nie daje, nie są wolne, choć nikt z floty ich nie używa
-  const r = s.rdzenie, winny = ostWinny(prace), ile = ostProcent((s.zajete || 0) + (s.zabrane || 0), r);
+  const r = s.rdzenie, ile = ostProcent((s.zajete || 0) + (s.zabrane || 0), r);
   const czesci = prace.filter((p) => (p.cpu || 0) >= 0.05).sort((a, b) => b.cpu - a.cpu);
   const tlo = reszta.concat(prace.filter((p) => (p.cpu || 0) < 0.05)).reduce((n, p) => n + (p.cpu || 0), s.zabrane || 0);
-  const zdanie = s.stan === "wolna" ? T("ost.z_wolna")
-    : winny ? T(`ost.z_${s.stan}`, { kto: ostKtoWinny(winny), ile: ostProcent(winny.cpu, r) }) : T("ost.z_bez_kogo");
   return html`<div class=${cx("j-ost-serwer", `is-${s.stan}`)}>
     <p class="j-ost-s-g"><b>${T("ost.serwer")}</b><em>${T(`ost.m_${s.stan}`)}</em><strong>${ile}</strong></p>
     <div class="j-ost-pasek" role="img" aria-label=${`${T("ost.serwer")}: ${ile}`}>
@@ -175,7 +186,7 @@ function OstSerwer({ s, prace, reszta, kolor }) {
       <i class="is-tlo" title=${`${T("ost.reszta")}: ${ostProcent(tlo, r)}`} style=${{ width: `${tlo / r * 100}%` }}></i>
       <span class="j-ost-limit" style=${{ left: `${(s.limit || 0.8) * 100}%` }}></span>
     </div>
-    <p class="j-ost-zdanie" role="status">${zdanie}</p>
+    <p class="j-ost-zdanie" role="status">${ostZdanie(s, prace, reszta)}</p>
   </div>`;
 }
 
@@ -217,15 +228,15 @@ function OstWolne({ wolne }) {
     ${otwarte && html`<ul class="j-ost-wolne">${wolne.map((m) => html`<li key=${m.id}><b>${m.nazwa}</b><span>${m.opis || T(`ost.n_${m.stan || "brak"}`)}</span></li>`)}</ul>`}`;
 }
 
-function OstPelny({ p, r, maszyny, zadanie, id }) {
+function OstPelny({ p, r, maszyny, zadanie, id, teraz }) {
   const wiersz = (k, v) => v && html`<dt>${T(k)}</dt><dd>${v}</dd>`;
   const model = p.model ? [krotkiModel(p.model), p.poziom].filter(Boolean).join(" · ") : "";
   const rozmowa = p.watek_id ? Trasa.zbuduj({ widok: "watek", watek: p.watek_id }) : "";
   return html`<div class="j-osf-pelny" id=${id}>
     ${p.opis && html`<p class="j-ost-caly">${p.opis}</p>`}
     <dl class="j-osf-dane">
-      ${wiersz("ost.procesor", `${ostProcent(p.cpu, r)}, ${T("ost.rdzenie", { ile: ostLiczba(p.cpu || 0), z: r })}`)}
-      ${wiersz("ost.pamiec", ostPamiec(p.pamiec))}
+      ${r && wiersz("ost.procesor", `${ostProcent(p.cpu, r)}, ${T("ost.rdzenie", { ile: ostLiczba(p.cpu || 0), z: r })}`)}
+      ${r && wiersz("ost.pamiec", ostPamiec(p.pamiec))}
       ${wiersz("ost.gdzie", (p.gdzie || []).map((g) => ostGdzie(g, maszyny)).join(", "))}
       ${wiersz("ost.model", model)}
       ${wiersz("ost.zlecil", p.zlecil ? osfKto(p.zlecil) : ostCzyja(p))}
@@ -233,9 +244,9 @@ function OstPelny({ p, r, maszyny, zadanie, id }) {
     </dl>
     ${p.prace && html`<h4 class="j-osf-h">${T("osf.podagenci_prace")}</h4>
       <ul class="j-ost-proc">${p.prace.map((x) => html`<li key=${x.id}><b>${[x.nazwa !== p.nazwa && x.nazwa, x.opis].filter(Boolean).join(": ")}</b>
-        <span>${ostProcent(x.cpu, r)} · ${ostPamiec(x.pamiec)}</span></li>`)}</ul>`}
+        <span>${r ? `${ostProcent(x.cpu, r)} · ${ostPamiec(x.pamiec)}` : x.od && ostTrwa(teraz - x.od)}</span></li>`)}</ul>`}
     ${p.procesy && p.procesy.length > 0 && html`<h4 class="j-osf-h">${T("ost.programy")}</h4>
-      <ul class="j-ost-proc">${p.procesy.map((x, i) => html`<li key=${i}><code>${x.polecenie}</code><span>${ostProcent(x.cpu, r)} · ${ostPamiec(x.pamiec)}</span></li>`)}</ul>`}
+      <ul class="j-ost-proc">${p.procesy.map((x, i) => html`<li key=${i}><code>${x.polecenie}</code>${r && html`<span>${ostProcent(x.cpu, r)} · ${ostPamiec(x.pamiec)}</span>`}</li>`)}</ul>`}
     ${rozmowa && html`<p class="j-osf-akcje"><a class="j-link" href=${rozmowa}>${T("osf.otworz")} →</a></p>`}
     ${zadanie && html`<${OsfOdwolaj} w=${zadanie}/>`}
   </div>`;
@@ -251,7 +262,7 @@ function OstWiersz({ p, r, maszyny, kolor, teraz, otwarty, przelacz, zadanie }) 
   const zastoj = zastojPodagenta(p, teraz);
   const opis = ostJednorazowa(p) ? ((p.procesy || [])[0] || {}).polecenie
     : p.stan === "po_pracy" && p.rodzaj !== "usluga" ? T("ost.po_pracy") : p.opis || p.teraz;
-  const ile = (p.cpu || 0) / Math.max(1, r) >= 0.01 ? T("ost.cpu", { ile: ostProcent(p.cpu, r) }) : "";
+  const ile = r && (p.cpu || 0) / r >= 0.01 ? T("ost.cpu", { ile: ostProcent(p.cpu, r) }) : "";
   return html`<li class=${cx("j-ost-w", p.wlasciciel && "is-wlasciciel", p.stan === "pytanie" && "is-pytanie", otwarty && "is-otwarty")} data-praca=${p.id}>
     <button type="button" class="j-ost-l" aria-expanded=${String(otwarty)} aria-controls=${id} onClick=${() => przelacz(p.id)}>
       <i style=${{ background: (p.cpu || 0) >= 0.05 ? kolor(p.id) : undefined }} aria-hidden="true"></i>
@@ -260,13 +271,28 @@ function OstWiersz({ p, r, maszyny, kolor, teraz, otwarty, przelacz, zadanie }) 
       ${opis && html`<span class="j-ost-op">${opis}</span>`}
       <span class="j-ost-meta">${model && html`<b title=${p.model}>${model}</b>`}${model && meta && " · "}${meta}</span>
     </button>
-    ${otwarty && html`<${OstPelny} p=${p} r=${r} maszyny=${maszyny} zadanie=${zadanie} id=${id}/>`}</li>`;
+    ${otwarty && html`<${OstPelny} p=${p} r=${r} maszyny=${maszyny} zadanie=${zadanie} id=${id} teraz=${teraz}/>`}</li>`;
+}
+
+// Lista główna i rozwinięte tło trzymają kolejność niezależnie, tylko na czas czytania widocznych szczegółów.
+function OstLista({ prace, wiersz }) {
+  const [otwarte, setOtwarte] = useState(() => new Set());
+  const poprzednie = useRef([]);
+  const czyta = otwarte.size > 0 && prace.some((p) => otwarte.has(p.id));
+  const lista = useMemo(() => czyta ? ostTrzymaj(prace, poprzednie.current) : prace, [prace, czyta]);
+  useEffect(() => {
+    poprzednie.current = lista;
+    if (!otwarte.size) return;
+    const widoczne = new Set(lista.filter((p) => otwarte.has(p.id)).map((p) => p.id));
+    if (widoczne.size !== otwarte.size) setOtwarte(widoczne);
+  }, [lista, otwarte]);
+  const przelacz = useCallback((id) => setOtwarte((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }), []);
+  return html`<ul class="j-osf-ul">${lista.map((p) => wiersz(p, otwarte.has(p.id), przelacz))}</ul>`;
 }
 
 // Obraz „teraz”; `dziala(true)`, gdy ma dane (widok nie powtarza wtedy prac w toku w liście dnia)
 function OsfTeraz({ zadania, dziala }) {
   const [d, setD] = useState(null);
-  const [otwarte, setOtwarte] = useState(() => new Set());
   const [wTle, setWTle] = useState(false);
   const teraz = useTeraz(OST_CO_MS, !!d);
   useEffect(() => {
@@ -289,30 +315,23 @@ function OsfTeraz({ zadania, dziala }) {
   // inaczej niż serwera
   const wiek = d ? d.teraz - d.at + Math.max(0, teraz - d.odebrany) : 0, swiezy = !!d && wiek <= OST_STARY_S;
   useEffect(() => { dziala(swiezy); }, [swiezy]);
-  const kolejnosc = useRef([]);
-  const o = useMemo(() => {
-    const n = ostPodzial(d);
-    if (otwarte.size) n.prace = ostTrzymaj(n.prace, kolejnosc.current);
-    kolejnosc.current = n.prace.map((p) => p.id);
-    return n;
-  }, [d]);
+  const o = useMemo(() => ostPodzial(d), [d]);
   const kolor = useKolory(o.prace.filter((p) => (p.cpu || 0) >= 0.05));
-  const przelacz = useCallback((id) => setOtwarte((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }), []);
   if (!d) return null;
-  const r = o.serwer ? o.serwer.rdzenie : 1;
-  const wiersz = (p) => html`<${OstWiersz} key=${p.id} p=${p} r=${r} maszyny=${o.maszyny} kolor=${kolor} teraz=${teraz}
-    otwarty=${otwarte.has(p.id)} przelacz=${przelacz} zadanie=${p.zadanie && zadania.find((w) => w.id === p.zadanie)}/>`;
-  const wszystkie = o.prace.concat(o.wTle), zasoby = ostZasoby(d, wszystkie), pracuje = o.prace.filter((p) => p.stan !== "po_pracy").length;
+  const r = o.serwer && o.serwer.rdzenie;
+  const wiersz = (p, otwarty, przelacz) => html`<${OstWiersz} key=${p.id} p=${p} r=${r} maszyny=${o.maszyny} kolor=${kolor} teraz=${teraz}
+    otwarty=${otwarty} przelacz=${przelacz} zadanie=${p.zadanie && zadania.find((w) => w.id === p.zadanie)}/>`;
+  const wszystkie = o.prace.concat(o.wTle), zasoby = ostZasoby(d, wszystkie), pracuje = o.prace.filter(ostZyje).length;
   return html`<section class="j-ost" aria-label=${T("osf.teraz")}>
     ${!swiezy && html`<p class="j-ost-stare" role="alert">${T("ost.stare", { ile: ostTrwa(wiek) })}</p>`}
     ${o.serwer ? html`<${OstSerwer} s=${o.serwer} prace=${wszystkie} reszta=${o.reszta.concat(o.stoi)} kolor=${kolor}/>`
       : html`<p class="j-ost-zdanie">${T("ost.bez_pomiaru")}</p>`}
     ${zasoby.zajete.length > 0 && html`<ul class="j-ost-maszyny">${zasoby.zajete.map((z) => html`<${OstZasob} key=${z.id} z=${z} teraz=${teraz}/>`)}</ul>`}
     <h2 class="j-osf-sekcja">${pracuje ? T("ost.pracuja", { n: pracuje }) : T("ost.nikt")}</h2>
-    <ul class="j-osf-ul">${o.prace.map(wiersz)}</ul>
+    <${OstLista} prace=${o.prace} wiersz=${wiersz}/>
     ${o.wTle.length > 0 && html`<button type="button" class="j-ost-zwin" aria-expanded=${String(wTle)} onClick=${() => setWTle(!wTle)}>
       <${Ikona} n="right" r=${12}/>${T("ost.w_tle", { n: o.wTle.length })}</button>
-      ${wTle && html`<ul class="j-osf-ul">${o.wTle.map(wiersz)}</ul>`}`}
+      ${wTle && html`<${OstLista} prace=${o.wTle} wiersz=${wiersz}/>`}`}
     <${OstWolne} wolne=${o.stoi.map(ostStoi).concat(zasoby.wolne)}/>
     ${o.serwer && html`<dl class="j-ost-reszta"><dt>${T("ost.reszta")}</dt>
       ${o.reszta.map((p) => html`<dd key=${p.id}>${ostNazwa(p)} <b>${ostProcent(p.cpu, r)}</b></dd>`)}
