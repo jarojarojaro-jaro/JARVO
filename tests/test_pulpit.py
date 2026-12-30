@@ -215,7 +215,7 @@ def _wpisz_do_spoznionego(tekst, mapa, kmin=8):
             ekran.append(chr(ks - 0x01000000 if ks > 0x01000000 else ks) if ks else z)
         czekaja.clear()
 
-    def zmien(przypisz, pisane):
+    def zmien(przypisz, pisane, koniec):
         if pisane:
             odczytaj()
         for kod, ks in przypisz:
@@ -287,6 +287,14 @@ def test_pisanie_po_czasie_mowi_ile_weszlo():
     with pytest.raises(silnik.Przerwane, match="zabrakło czasu"):
         plan.znak("ż", lambda *_: pytest.fail("zmiana mapy po czasie"))
     assert plan.ile() == "wpisane 0 z 1 znaków"
+
+
+def test_za_malo_czasu_na_przelaczenie_mapy_nie_zmienia_klawiszy(monkeypatch):
+    monkeypatch.setattr(silnik.time, "monotonic", lambda: 10.0)
+    plan = silnik.Pisanie("ż", _klawiatura(2), 8, 10.1, lambda z: (1, False))
+    with pytest.raises(silnik.Przerwane, match="zabrakło czasu"):
+        plan.znak("ż", lambda *_: pytest.fail("nie wolno zmieniać mapy, gdy zabraknie czasu na wysłanie znaku"))
+    assert plan.wyszlo == 0
 
 
 @pytest.mark.parametrize("po", range(1, 9))
@@ -387,6 +395,18 @@ def test_zamek_po_cofnieciu_zegara_i_po_martwym_procesie(wtyczka):
     assert wtyczka.zajmij("b", teraz=2001.0) is None                           # agent, który już nie działa, nie trzyma
     assert wtyczka.zajmij(f"{os.getpid()}:s", teraz=3000.0) is None
     assert "pulpit zajęty" in wtyczka.zajmij("b", teraz=3001.0)
+
+
+@pytest.mark.posix_only
+def test_po_cofnieciu_zegara_nie_ginie_aktywna_akcja_w_podgladzie(wtyczka):
+    klucz = f"{os.getpid()}:sesja"
+    assert wtyczka.zajmij(klucz, teraz=9000.0, na=300) is None
+    assert "pulpit zajęty" in wtyczka.zajmij("inne", teraz=1000.0)
+    plik = wtyczka.katalog_stanu() / "zamek.json"
+    wpis = json.loads(plik.read_text(encoding="utf-8"))
+    assert wpis["klucz"] == klucz and wpis["trwa"] == 1000 + 300 + wtyczka.ZAPAS_S
+    assert "pulpit zajęty" in wtyczka.zajmij("inne", teraz=1250.0)
+    assert wtyczka.zajmij("inne", teraz=wpis["trwa"] + 1) is None
 
 
 @pytest.mark.posix_only

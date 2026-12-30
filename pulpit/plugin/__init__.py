@@ -243,11 +243,12 @@ def _czytaj_zamek(plik: Path, teraz: float) -> dict:
     najdluzej = NAJDLUZSZA_S
     try:
         stan = json.loads(plik.read_text(encoding="utf-8"))
-        klucz, czas, do = stan["klucz"], stan["czas"], stan.get("do", 0)
-        if not (isinstance(klucz, str) and klucz and all(type(x) in (int, float) and math.isfinite(x) for x in (czas, do))):
+        klucz, czas, do, trwa = stan["klucz"], stan["czas"], stan.get("do", 0), stan.get("trwa", 0)
+        if not (isinstance(klucz, str) and klucz and
+                all(type(x) in (int, float) and math.isfinite(x) for x in (czas, do, trwa))):
             raise ValueError
         stan = {"klucz": klucz, "kto": str(stan.get("kto") or "inny agent"), "czas": czas,
-                "do": min(max(czas + ZAJETE_S, do), czas + najdluzej)}
+                "do": min(max(czas + ZAJETE_S, do, trwa), czas + najdluzej), "trwa": min(trwa, czas + najdluzej)}
     except FileNotFoundError:
         return {}
     except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
@@ -257,7 +258,9 @@ def _czytaj_zamek(plik: Path, teraz: float) -> dict:
     if not _proces_zyje(stan["klucz"]):
         return {}
     if stan["czas"] > teraz:
-        stan.update(czas=teraz, do=teraz + stan["do"] - stan["czas"])
+        if stan.get("trwa"):
+            stan["trwa"] = teraz + (stan["trwa"] - stan["czas"])
+        stan.update(czas=teraz, do=teraz + (stan["do"] - stan["czas"]))
         _zapisz_zamek(plik, stan)
     return stan
 

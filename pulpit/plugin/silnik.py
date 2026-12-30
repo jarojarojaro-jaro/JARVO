@@ -205,6 +205,10 @@ def plan_pisania(znaki: Sequence[int], mapa: Sequence[Sequence[int]], kmin: int
     return porcje
 
 
+ODCZYT_MAPY_S = 1.0
+ZMIANA_MAPY_S = 0.3
+
+
 class Pisanie:
     """Pisanie całego tekstu jednym planem, choć `pisz_czesciami` podaje go kawałkami: klawisz litery z pierwszego
     wiersza nie zmienia znaczenia przy drugim, zanim program go odczyta. Liczy, ile znaków już wyszło, i staje o
@@ -219,14 +223,17 @@ class Pisanie:
         self._zostalo, self._kody = 0, {}
         self.wyszlo, self.razem, self.koniec = 0, len(tekst), koniec
 
-    def znak(self, z: str, zmien: Callable[[List[Tuple[int, int]], bool], None]) -> Tuple[int, bool]:
+    def znak(self, z: str, zmien: Callable[[List[Tuple[int, int]], bool, float], None]) -> Tuple[int, bool]:
         """(kod klawisza, czy z Shiftem) następnego znaku; `zmien` dostaje nowe znaczenia klawiszy i to, czy coś już
-        wyszło."""
+        wyszło oraz termin zakończenia."""
         self._czas()
         if not self._zostalo:
             self._zostalo, przypisz, self._kody = next(self._dalsze)
             if przypisz:
-                zmien(przypisz, self.wyszlo > 0)
+                koszt = ZMIANA_MAPY_S + (ODCZYT_MAPY_S if self.wyszlo else 0)
+                if time.monotonic() + koszt >= self.koniec:
+                    raise Przerwane("zabrakło czasu")
+                zmien(przypisz, self.wyszlo > 0, self.koniec)
         self._zostalo -= 1
         kod = self._kody.get(_keysym(z))
         return (kod, False) if kod else self.uklad[z]
@@ -470,17 +477,19 @@ class X:
             yield Pisanie(tekst, mapy, self.kmin, koniec, self._kod)
         finally:
             if any(ostatni) and not _dopisany(ostatni) and self._mapy(self.kmax, 1)[0] != ostatni:
-                time.sleep(1.0)
+                time.sleep(ODCZYT_MAPY_S)
                 self._znaczenie(self.kmax, ostatni)
                 self.sync()
 
-    def _zmien_znaczenia(self, przypisz: List[Tuple[int, int]], pisane: bool) -> None:
+    def _zmien_znaczenia(self, przypisz: List[Tuple[int, int]], pisane: bool, koniec: float) -> None:
         if pisane:                           # programy kończą poprzednią porcję, zanim jej kody zmienią znaczenie
-            time.sleep(1.0)
+            time.sleep(ODCZYT_MAPY_S)
+            if time.monotonic() + ZMIANA_MAPY_S >= koniec:
+                raise Przerwane("zabrakło czasu")
         for kod, ks in przypisz:
             self._znaczenie(kod, (ks, ks))
         self.sync()
-        time.sleep(0.3)
+        time.sleep(ZMIANA_MAPY_S)
 
     def pisz(self, kawalek: str, plan: Pisanie, cel: int, pilnuj_pola: Callable[[], None]) -> None:
         """Pisze kawałek tekstu, dla którego powstał `plan`."""

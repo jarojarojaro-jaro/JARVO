@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Podgląd pulpitu zachowuje informację o trwającej pracy po cofnięciu zegara, a pisanie nie zmienia klawiatury, jeśli brakuje czasu na kolejny znak.
+
 - Jarvo potwierdza wersję prywatnych profili po instalacji, a przy wycofaniu odtwarza poprzednie pliki z lokalnej historii bez cofania pracy właściciela.
 
 - Instalator odracza restart przy nowej pracy, nieczytelnym stanie bramy lub trwającej odpowiedzi, także po długiej ciszy.

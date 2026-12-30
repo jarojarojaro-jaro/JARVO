@@ -434,6 +434,18 @@ def test_pulpit_z_otoczenia_zamek_i_srodowisko_bez_sekretow(tmp_path, monkeypatc
     assert p.zajety(teraz) == "jarvo (zadanie t_1)" and p.zajety(teraz + 60) is None
 
 
+@pytest.mark.linux_only
+def test_podglad_pokazuje_dluga_akcje_ale_nie_zepsuta_rezerwacje(tmp_path):
+    plik = tmp_path / "zamek.json"
+    p = pz.Pulpit(python=sys.executable, ekran=":5", xauthority=None, zamek=plik, biblioteki=tmp_path)
+    stan = {"klucz": f"{os.getpid()}:s", "kto": "Studio", "czas": 100, "trwa": 440, "do": 440}
+    plik.write_text(json.dumps(stan), encoding="utf-8")
+    assert p.zajety(400) == "Studio" and p.zajety(441) is None
+    for pola in ({"trwa": float("inf")}, {"trwa": 10**400}, {"do": float("nan")}, {"klucz": ["s"]}):
+        plik.write_text(json.dumps({**stan, **pola}), encoding="utf-8")
+        assert p.zajety(110) is None
+
+
 @pytest.mark.skipif(not (sys.platform.startswith("linux") and os.path.exists("/tmp/.X11-unix/X0")
                          and os.path.exists(os.path.expanduser("~/.Xauthority"))), reason="potrzebny pulpit X11 :0")
 def test_pulpit_na_zywo_zrzut_ekranu_x11():

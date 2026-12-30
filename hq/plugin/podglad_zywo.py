@@ -60,6 +60,7 @@ import asyncio
 import base64
 import importlib.util
 import json
+import math
 import os
 import random
 import re
@@ -839,13 +840,16 @@ class Pulpit:
             return None
         try:
             z = json.loads(self.zamek.read_text(encoding="utf-8"))
-            czas, trwa, klucz = float(z.get("czas") or 0), float(z.get("trwa") or 0), str(z.get("klucz") or "")
-        except (OSError, ValueError, TypeError, AttributeError):
+            czas, trwa, klucz = z.get("czas"), z.get("trwa", 0), z.get("klucz")
+            if not isinstance(klucz, str) or not klucz or not all(
+                    type(x) in (int, float) and math.isfinite(x) for x in (czas, trwa, z.get("do", 0))):
+                return None
+        except (OSError, ValueError, OverflowError, AttributeError):
             return None
         teraz = time.time() if teraz is None else teraz
         pid = klucz.partition(":")[0]
         w_toku = 0 <= teraz - czas and teraz < trwa and pid.isdigit() and Path(f"/proc/{pid}").exists()
-        return str(z.get("kto") or "agent")[:80] if klucz and (w_toku or 0 <= teraz - czas <= OKNO_AGENTA) else None
+        return str(z.get("kto") or "agent")[:80] if w_toku or 0 <= teraz - czas <= OKNO_AGENTA else None
 
 
 async def zrodlo_pulpitu(pulpit: Pulpit, *, klatki: float = KLATKI_PULPITU, maks: int = MAKS_PULPITU,
