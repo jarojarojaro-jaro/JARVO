@@ -199,7 +199,7 @@ def test_redteam_dopisuje_ataki_nakladki(nakladka, tmp_path):
     assert len(testy) == 2 and testy[-1]["vars"]["profil"] == AGENT
 
 
-def test_instalacja_bierze_nakladke_i_robi_pull_najlepiej_jak_sie_da(tmp_path):
+def test_nakladka_bez_pierwszego_commitu_nie_daje_potwierdzenia_wersji(tmp_path):
     u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "root")})
     assert sciezki.nakladka(u, {}) is None
     assert sciezki.nakladka(u, {"JARVO_NAKLADKA": str(tmp_path / "inna")}) == tmp_path / "inna"
@@ -207,9 +207,8 @@ def test_instalacja_bierze_nakladke_i_robi_pull_najlepiej_jak_sie_da(tmp_path):
     n.mkdir(parents=True)
     assert sciezki.nakladka(u, {}) == n
     subprocess.run(["git", "init", "-q", str(n)], check=True)
-    log: list[str] = []
-    assert flota.nakladka_floty(u, dict(os.environ), log.append) == n            # pull bez remote: błąd w logu
-    assert log[0] == f"Nakładka prywatna: {n}" and "git pull nakładki" in log[1]
+    with pytest.raises(flota.BladFloty):
+        flota.plan_nakladki(u, dict(os.environ), 5)
 
 
 def test_status_pokazuje_nakladke_z_buildu(tmp_path):

@@ -942,11 +942,13 @@ def regresje(przed: dict | None, po: dict | None) -> tuple[list[str], list[str]]
     return sorted(brak | (bledy - (stare - krytyczne) - nowe)), sorted(nowe)
 
 
-def zmiany_nakladki(u: Uklad, env: dict) -> list[dict]:
-    """Commity prywatnej nakładki spoza ostatniej budowy (flota.zmiany_nakladki), w kształcie zmian z GitHuba."""
-    if sciezki.nakladka(u, env) is None:
-        return []
-    return flota.zmiany_nakladki(u, srodowisko.srodowisko(u, env))[:ZMIANY_NAJWYZEJ]
+def _plan_nakladki(u: Uklad, env: dict) -> flota.PlanNakladki | None:
+    try:
+        if sciezki.nakladka(u, env) is None and not flota.zbudowana_nakladka(u):
+            return None
+        return flota.plan_nakladki(u, srodowisko.srodowisko(u, env), ZMIANY_NAJWYZEJ)
+    except flota.BladFloty as e:
+        raise BladAktualizacji(str(e)) from e
 
 
 # ---------------------------------------------------------------- przebieg aktualizacji
@@ -1146,6 +1148,7 @@ class _Aktualizacja:
         self.u, self.ot, self.z, self._log = u, ot, z, log
         self.ref_jawny, self.tylko_sprawdz, self.magazyn, self.mimo_kart = ref, tylko_sprawdz, magazyn, mimo_kart
         self._dopuszczone: set[str] = set()
+        self.nakladka: flota.PlanNakladki | None = None
         self.po_kartach = po_kartach
         self.wynik: dict = {"root": str(u.root), "wynik": None, "ref": None, "wersja_przed": None, "wersja_po": None,
                             "zdalna": None, "behind": 0, "zmiany": [], "regresje": [], "nowe_bledy": [],
@@ -1203,6 +1206,7 @@ class _Aktualizacja:
             self.podlog(f"wersja {self.wynik['wersja_przed']} (ref {ref})" + (", klucz do prywatnej kopii: jest"
                                                                              if self.klucz else ""))
             zdalna, aktualne, nowsza = _sprawdz_cel(ref, przed, str(self.biez.get("wersja") or ""), self.klucz, self.ot.env)
+            self.nakladka = _plan_nakladki(u, self.ot.env)
         except BladAktualizacji as e:
             zapisz_panel(u, error=str(e)[:300], checked_at=time.time(), state=_stan_po_sprawdzeniu(u),
                          behind=None, latest=None, commits=[])
@@ -1211,7 +1215,7 @@ class _Aktualizacja:
             zapamietaj_ref(u, ref)
         self.wynik["zdalna"] = zdalna[:12]
         # ta sama wersja kodu, ale nowa prywatna nakładka: instalacja od nowa z kodem, który działa
-        nakladka = zmiany_nakladki(u, self.ot.env) if aktualne else []
+        nakladka = self.nakladka.zmiany if aktualne and self.nakladka else []
         aktualne = aktualne and not nakladka
         if nakladka:
             behind, zmiany, pelna = len(nakladka), nakladka, True
@@ -1331,6 +1335,8 @@ class _Aktualizacja:
         if not instalator.ten_sam_katalog(str(self.biez.get("app") or ""), nowa):
             return self._nieudana(f"instalator nie przełączył wersji (current.json: {self.biez.get('app')})", stara,
                                   opcje, migawka)
+        if self.nakladka and not self._zainstalowano_nakladke(self.nakladka.cel):
+            return self._nieudana("Nie potwierdzono wersji prywatnej nakładki.", stara, opcje, migawka)
         self.zainstalowana = zdalna[:12]
         self.log("[Diagnoza nowej wersji]")
         po, reg, nowe = self._doctor_po(nowa, przed_doctor)
@@ -1361,11 +1367,21 @@ class _Aktualizacja:
     def _opcje(self) -> tuple[list[str], bool]:
         return opcje_instalacji(self.u, self.ot)
 
-    def _instalator(self, app: Path, opcje: list[str]) -> int:
+    def _zainstalowano_nakladke(self, cel: str) -> bool:
+        return (flota.zbudowana_nakladka(self.u) == cel and
+                srodowisko.wczytaj_json(self.u.stan / "flota.json").get("nakladka_commit") == cel)
+
+    def _instalator(self, app: Path, opcje: list[str], *, powrot: bool = False) -> int:
         czas = float(self.ot.env.get("JARVO_UPDATE_TIMEOUT") or CZAS_INSTALATORA)
         try:
             env = self._env()
             env.pop(instalator.PRZERWIJ_PRACE, None)
+            env.pop(instalator.WERSJA_NAKLADKI, None)
+            if self.nakladka:
+                if powrot and not self.nakladka.poprzednia:
+                    self.podlog("Nieznana poprzednia wersja prywatnej nakładki.")
+                    return 1
+                env[instalator.WERSJA_NAKLADKI] = ("powrot:" + self.nakladka.poprzednia if powrot else self.nakladka.cel)
             if self._dopuszczone:
                 env[instalator.PRZERWIJ_PRACE] = json.dumps(sorted(self._dopuszczone))
             kod = self.z.strumien(self._argv(app, "instaluj", *opcje), env=env, cwd=app, log=self.podlog,
@@ -1459,17 +1475,20 @@ class _Aktualizacja:
             zmienione = any((p.read_bytes() if p.is_file() else None) != tresc for p, tresc in migawka.items())
         except OSError:
             zmienione = True  # nie potrafimy potwierdzić, że stan pozostał nietknięty
+        if self.nakladka and flota.zbudowana_nakladka(self.u) != self.nakladka.poprzednia:
+            zmienione = True
         if not zmienione:
             stan = f"Pozostała wersja {wersja} (nic się nie przełączyło)."
             return False, stan + self._wznow_serwis()
 
         self.log(f"[Powrót do wersji {wersja}]")
         try:
-            kod = self._instalator(stara, opcje)
+            kod = self._instalator(stara, opcje, powrot=True)
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
             self.podlog(f"BŁĄD: instalator poprzedniej wersji: {type(exc).__name__}")
             kod = 130 if isinstance(exc, KeyboardInterrupt) else 1
-        if kod == 0 and instalator.ten_sam_katalog(str(srodowisko.biezace(self.u).get("app") or ""), stara):
+        if (kod == 0 and instalator.ten_sam_katalog(str(srodowisko.biezace(self.u).get("app") or ""), stara)
+                and (not self.nakladka or self._zainstalowano_nakladke(self.nakladka.poprzednia))):
             sciezki_ok = self._stale_sciezki()
             serwis = self._wznow_serwis()
             if sciezki_ok and not serwis:
@@ -1656,11 +1675,12 @@ def sprawdz_dla_panelu(u: Uklad, ot: Otoczenie, magazyn: Callable[[Uklad], str |
         ref = ustal_ref(u, ot.env)
         klucz = klucz_github(u, ot.env, magazyn)
         zdalna, aktualne, _ = _sprawdz_cel(ref, przed, str(biez.get("wersja") or ""), klucz, ot.env)
+        plan = _plan_nakladki(u, ot.env)
     except BladAktualizacji as e:
         zapisz_panel(u, error=str(e)[:300], checked_at=time.time(), state=_stan_po_sprawdzeniu(u),
                      behind=None, latest=None, commits=[], updater_pid=os.getpid())
         return stan_panelu(u)
-    nakladka = zmiany_nakladki(u, ot.env) if aktualne else []
+    nakladka = plan.zmiany if aktualne and plan else []
     aktualne = aktualne and not nakladka
     if nakladka:
         behind, zmiany = len(nakladka), nakladka

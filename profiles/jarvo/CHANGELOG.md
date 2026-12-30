@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Jarvo potwierdza wersję prywatnych profili po instalacji, a przy wycofaniu odtwarza poprzednie pliki z lokalnej historii bez cofania pracy właściciela.
+
 - Instalator odracza restart przy nowej pracy, nieczytelnym stanie bramy lub trwającej odpowiedzi, także po długiej ciszy.
 
 - Gdy nie da się potwierdzić wersji stabilnej lub kolejności wydań, Jarvo nie zmienia kanału ani programu, a przycisk w ustawieniach ponawia tylko sprawdzenie.

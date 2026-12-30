@@ -48,7 +48,7 @@ from conftest import REPO, WINDOWS, uruchom_bash
 
 sys.path.insert(0, str(REPO))
 from jarvo import aktualizacja, cli, hermes, instalator, odinstalowanie, przenosne, sciezki, srodowisko  # noqa: E402
-from jarvo import venvy, zmiany_hosta  # noqa: E402
+from jarvo import flota, venvy, zmiany_hosta  # noqa: E402
 from jarvo.odinstalowanie import Proces, Zaplecze  # noqa: E402
 
 PORTY = range(19220, 19230)                  # porty prób obszaru update-uninstall
@@ -2479,6 +2479,7 @@ def _nakladka_zdalna(u: sciezki.Uklad, tmp_path: Path) -> tuple[Path, Path]:
     subprocess.run(["git", "clone", "-q", str(zdalna), str(n)], check=True, capture_output=True)
     u.build.mkdir(parents=True, exist_ok=True)
     (u.build / "BUILD.json").write_text(json.dumps({"nakladka": {"commit": _git(n, "rev-parse", "HEAD")}}), encoding="utf-8")
+    (u.stan / "flota.json").write_text(json.dumps({"nakladka_commit": _git(n, "rev-parse", "HEAD")}), encoding="utf-8")
     return zdalna, n
 
 
@@ -2501,9 +2502,66 @@ def test_zmiana_samej_nakladki_to_aktualizacja(tmp_path):
     kod, raport, log = _aktualizuj(u, ot, z, tylko_sprawdz=True)
     assert raport["wynik"] == "dostepna" and "prywatnej nakładce" in log and not inst.wywolania
     assert _git(n, "rev-parse", "HEAD") == przed
+    # Sam kod 0 instalatora i ta sama ścieżka aplikacji nie potwierdzają nowej nakładki.
     kod, raport, log = _aktualizuj(u, ot, z)
-    assert kod == 0 and raport["wynik"] == "zaktualizowano" and inst.aplikacje() == [stara.name], log
-    assert "nową prywatną nakładką" in log
+    assert kod != 0 and raport["wynik"] == "blad" and inst.aplikacje() == [stara.name], log
+    assert "nową prywatną nakładką" not in log and "Nie potwierdzono wersji" in log
+    assert aktualizacja.sprawdz_dla_panelu(u, ot, lambda _u: None)["behind"] == 1
+
+
+@pytest.mark.parametrize("awaria", ["sieć", "rozbieżne", "zmiany", "zniknęła"])
+def test_niepotwierdzona_nakladka_zatrzymuje_takze_aktualizacje_programu(tmp_path, awaria):
+    u, _ = _instalacja(tmp_path)
+    zdalna, n = _nakladka_zdalna(u, tmp_path)
+    glowa = _git(n, "rev-parse", "HEAD")
+    (zdalna / "opis").write_text("B", encoding="utf-8")
+    _git(zdalna, "add", "opis")
+    _git(zdalna, "commit", "-qm", "zmiana")
+    if awaria == "sieć":
+        zdalna.rename(tmp_path / "offline")
+    elif awaria == "zniknęła":
+        n.rename(tmp_path / "warsztat")
+    else:
+        (n / "wlasna").write_text("tylko u mnie", encoding="utf-8")
+        if awaria == "rozbieżne":
+            _git(n, "add", "wlasna")
+            _git(n, "commit", "-qm", "lokalna")
+            glowa = _git(n, "rev-parse", "HEAD")
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},
+             moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
+    inst = Instalator(u)
+    panel = aktualizacja.sprawdz_dla_panelu(u, ot, lambda _u: None)
+    assert panel.get("error") and panel["behind"] is None and not panel["latest"]
+    kod, raport, _ = _aktualizuj(u, ot, _zaplecze(strumien=inst, przechwyc=Doctor()))
+    assert kod != 0 and raport["wynik"] == "blad" and not inst.wywolania
+    if n.exists():
+        assert _git(n, "rev-parse", "HEAD") == glowa
+    if awaria in ("zmiany", "rozbieżne"):
+        assert (n / "wlasna").read_text(encoding="utf-8") == "tylko u mnie"
+
+
+def test_nakladka_po_sprawdzeniu_bez_sieci_i_bez_cofania_pracy_uzytkownika(tmp_path):
+    u, _ = _instalacja(tmp_path)
+    zdalna, n = _nakladka_zdalna(u, tmp_path)
+    przed = _git(n, "rev-parse", "HEAD")
+    (zdalna / "opis").write_text("B", encoding="utf-8")
+    _git(zdalna, "add", "opis")
+    _git(zdalna, "commit", "-qm", "wybrana")
+    wybrana = _git(zdalna, "rev-parse", "HEAD")
+    env = dict(os.environ)
+    plan = flota.plan_nakladki(u, env, 5)
+    assert (plan.poprzednia, plan.cel) == (przed, wybrana)
+    (zdalna / "opis").write_text("C", encoding="utf-8")
+    _git(zdalna, "commit", "-aqm", "jeszcze nowsza")
+    with flota._nakladka_budowy(u, env, print, plan.cel, False) as (k, rewizja):
+        assert (k / "opis").read_text(encoding="utf-8") == "B" and rewizja == wybrana
+    zdalna.rename(tmp_path / "offline")
+    (n / "opis").write_text("moja praca", encoding="utf-8")
+    with flota._nakladka_budowy(u, env, print, plan.poprzednia, True) as (k, rewizja):
+        assert _git(k, "rev-parse", "HEAD") == przed and not (k / "opis").exists()
+        assert (k / "fleet.yaml").read_text(encoding="utf-8") == "agents: []\n"
+    assert not k.exists() and _git(n, "rev-parse", "HEAD") == wybrana
+    assert (n / "opis").read_text(encoding="utf-8") == "moja praca"
 
 
 def test_ctrl_c_w_instalatorze_zostawia_stara_wersje_i_serwis(tmp_path):

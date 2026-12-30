@@ -35,14 +35,16 @@ standardowej (Python Jarva), YAML czytają dopiero skrypty w Pythonie Hermesa.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from collections import deque
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 
 from . import proces, przenosne, sciezki, srodowisko
 from .sciezki import WINDOWS, Uklad
@@ -251,12 +253,12 @@ def system() -> str:
 
 
 def argv_instalacji(u: Uklad, app: Path, python: Path, *, pierwsza: bool, wznow_rutyny: bool,
-                    ustawienia: Path | None = None) -> list[str]:
+                    ustawienia: Path | None = None, podsumowanie: Path | None = None) -> list[str]:
     konfig = u.jarvo_dane / "konfig"                   # źródłowe sekrety (D02), gdy właściciel je tam trzyma
     sekrety = ["--sekrety", str(konfig)] if (konfig / "host.env").is_file() else ["--bez-sekretow"]
     return [str(python), "-P", str(Path(app) / "scripts" / "install_fleet.py"), "--dane", str(u.dane),
             "--build", str(u.build), "--repo", str(app), "--narzedzia", str(u.program / "narzedzia-floty"),
-            "--hermes-python", str(python), "--podsumowanie", str(u.stan / "flota.json"), *sekrety,
+            "--hermes-python", str(python), "--podsumowanie", str(podsumowanie or u.stan / "flota.json"), *sekrety,
             *(["--ustawienia-profili", str(ustawienia)] if ustawienia else []),
             *(["--first-run"] if pierwsza else []), *(["--resume-cron"] if wznow_rutyny else [])]
 
@@ -307,7 +309,7 @@ def przygotuj_powloki(u: Uklad, agenci: list[str]) -> None:
 NAKLADKA_ENV = "JARVO_NAKLADKA"                      # jak scripts/fleetlib.py
 WYBOR_MOZGU = Path("state") / "dostawca-modeli.json"   # w <dane>/jarvo
 AGENCI_ENV = "JARVO_AGENCI"                          # jak scripts/fleetlib.py (agenci właściciela, jarvo/agenci.py)
-CZAS_PULL = 120.0                                    # git pull nakładki: dłużej nie czekamy, aktualizacja idzie dalej
+CZAS_PULL = 120.0
 
 
 def _git_nakladki(git: str, n: Path, env: dict, *argumenty: str) -> subprocess.CompletedProcess:
@@ -317,54 +319,109 @@ def _git_nakladki(git: str, n: Path, env: dict, *argumenty: str) -> subprocess.C
                                  "SSH_ASKPASS_REQUIRE": "never"})
 
 
-def nakladka_floty(u: Uklad, env: dict, log: Callable[[str], None] = print) -> Path | None:
-    """Nakładka prywatna tej instalacji (sciezki.nakladka: JARVO_NAKLADKA albo `<root>/nakladka`). Gdy jest repo git,
-    najpierw `git pull --ff-only`, najlepiej jak się da: błąd idzie do logu i nie zatrzymuje instalacji."""
-    n = sciezki.nakladka(u, env)
-    if n is None:
-        return None
-    log(f"Nakładka prywatna: {n}")
-    if (n / ".git").exists():
-        git = shutil.which("git", path=env.get("PATH"))
-        if git is None:
-            log("  ! bez gita: nakładka bez git pull")
-            return n
-        try:
-            w = _git_nakladki(git, n, env, "pull", "--ff-only", "--quiet")
-            if w.returncode:
-                log(f"  ! git pull nakładki (kod {w.returncode}): {(w.stderr or w.stdout).strip()[-300:]}; buduję to, co jest")
-        except OSError as ex:                              # także proces.LimitCzasu
-            log(f"  ! git pull nakładki: {ex}; buduję to, co jest")
-    return n
+class PlanNakladki(NamedTuple):
+    poprzednia: str
+    cel: str
+    zmiany: list[dict]
 
 
-def zmiany_nakladki(u: Uklad, env: dict) -> list[dict]:
-    """Commity prywatnej nakładki, których nie ma w ostatniej budowie ([{sha, subject}], najnowszy pierwszy): z sieci
-    (`git fetch`, tylko gdy gałąź zdalna jest dalszym ciągiem tej na dysku, bo instalacja robi `pull --ff-only`) albo
-    z dysku. Bez nakładki, gita albo budowy pusto. Pliki nakładki się nie zmieniają: pull robi dopiero instalacja."""
-    n = sciezki.nakladka(u, env)
-    budowa = srodowisko.wczytaj_json(u.build / "BUILD.json")
+def _git(n: Path, env: dict, *args: str) -> str:
     git = shutil.which("git", path=env.get("PATH"))
-    if n is None or not budowa or git is None or not (n / ".git").exists():
-        return []
+    if not git:
+        raise BladFloty("Do sprawdzenia prywatnej nakładki potrzebny jest Git.")
+    try:
+        w = _git_nakladki(git, n, env, *args)
+    except OSError as e:
+        raise BladFloty(f"Nie można sprawdzić prywatnej nakładki: git {args[0]}.") from e
+    if w.returncode:
+        # Git może umieścić dane logowania w opisie zdalnego adresu. Nie kopiuj wyjścia do panelu.
+        raise BladFloty(f"Nie można sprawdzić prywatnej nakładki: git {args[0]}.")
+    return w.stdout.strip()
 
-    def g(*argumenty: str) -> str | None:
-        try:
-            w = _git_nakladki(git, n, env, *argumenty)
-        except OSError:
-            return None
-        return w.stdout.strip() if w.returncode == 0 else None
 
-    g("fetch", "--quiet")
-    z_sieci = g("merge-base", "--is-ancestor", "HEAD", "@{upstream}") is not None
-    nowy = g("rev-parse", "@{upstream}" if z_sieci else "HEAD")
-    zbudowany = str((budowa.get("nakladka") or {}).get("commit") or "")
-    if not nowy or nowy == zbudowany:
-        return []
-    zmiany = g("log", "--format=%h %s", f"{zbudowany}..{nowy}") if zbudowany else None
-    # pierwsza budowa z nakładką, cofnięta albo przepisana historia: sam commit, który wejdzie
-    zmiany = zmiany or g("log", "-1", "--format=%h %s", nowy) or ""
-    return [{"sha": sha, "subject": temat} for sha, _, temat in (x.partition(" ") for x in zmiany.splitlines())]
+def zbudowana_nakladka(u: Uklad) -> str:
+    dane = srodowisko.wczytaj_json(u.build / "BUILD.json").get("nakladka")
+    return str(dane.get("commit") or "") if isinstance(dane, dict) else ""
+
+
+def _czysta_wersja(n: Path, env: dict) -> str:
+    if _git(n, env, "status", "--porcelain"):
+        raise BladFloty("Prywatna nakładka ma lokalne zmiany. Zapisz je przed aktualizacją.")
+    return _git(n, env, "rev-parse", "--verify", "HEAD")
+
+
+def _cel_nakladki(n: Path, env: dict) -> str:
+    glowa = _czysta_wersja(n, env)
+    if not _git(n, env, "remote"):
+        return glowa
+    galaz = _git(n, env, "symbolic-ref", "HEAD")
+    zrodlo = _git(n, env, "for-each-ref", "--format=%(upstream:remotename) %(upstream:remoteref)", galaz).split()
+    if len(zrodlo) != 2:
+        raise BladFloty("Nie ustalono zdalnej gałęzi prywatnej nakładki.")
+    # Pytamy o tę gałąź wprost. Dawny wpis @{upstream} może zostać po usunięciu gałęzi na serwerze.
+    _git(n, env, "fetch", "--quiet", "--no-tags", "--", *zrodlo)
+    cel = _git(n, env, "rev-parse", "--verify", "FETCH_HEAD")
+    if glowa == cel:
+        return cel
+    wspolny = _git(n, env, "merge-base", glowa, cel)
+    if wspolny == cel:
+        return glowa
+    if wspolny != glowa:
+        raise BladFloty("Historie prywatnej nakładki rozeszły się. Nie zmieniono plików.")
+    return cel
+
+
+def plan_nakladki(u: Uklad, env: dict, limit: int) -> PlanNakladki | None:
+    """Ustal obie rewizje przed instalacją. Sprawdzenie nie zmienia plików roboczych."""
+    n = sciezki.nakladka(u, env)
+    budowa = zbudowana_nakladka(u)
+    odebrana = srodowisko.wczytaj_json(u.stan / "flota.json").get("nakladka_commit")
+    stara = odebrana if odebrana is not None else budowa
+    if n is None or not (n / ".git").exists():
+        if stara or (n is not None and not n.is_dir()):
+            raise BladFloty("Nie znaleziono źródła prywatnej nakładki.")
+        return None
+    if not isinstance(stara, str) or (stara and not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", stara)):
+        raise BladFloty("Nieznana poprzednia wersja prywatnej nakładki.")
+    cel = _cel_nakladki(n, env)
+    if cel == stara:
+        zmiany = [] if cel == odebrana == budowa else [{"sha": cel[:7], "subject": ""}]
+        return PlanNakladki(stara, cel, zmiany)
+    if stara:
+        _git(n, env, "merge-base", "--is-ancestor", stara, cel)
+    zakres = [f"{stara}..{cel}"] if stara else ["-1", cel]
+    wpisy = _git(n, env, "log", "-n", str(limit), "--format=%h %s", *zakres)
+    zmiany = [{"sha": sha, "subject": temat} for sha, _, temat in (x.partition(" ") for x in wpisy.splitlines())]
+    return PlanNakladki(stara, cel, zmiany)
+
+
+@contextlib.contextmanager
+def _nakladka_budowy(u: Uklad, env: dict, log: Callable[[str], None], cel: str | None, powrot: bool):
+    n = sciezki.nakladka(u, env)
+    if n is None or not (n / ".git").exists():
+        if cel:
+            raise BladFloty("Nie znaleziono źródła prywatnej nakładki.")
+        yield n, ""
+        return
+    log(f"Nakładka prywatna: {n}")
+    cel = cel or _cel_nakladki(n, env)
+    if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", cel):
+        raise BladFloty("Nieznana wersja prywatnej nakładki.")
+    if powrot:
+        # Nigdy nie cofamy gałęzi ani niezapisanej pracy właściciela. Powrót nie wymaga sieci.
+        with tempfile.TemporaryDirectory(dir=u.cache, prefix="powrot-nakladki-") as tmp:
+            kopia = Path(tmp) / "wersja"
+            _git(n, env, "worktree", "add", "--quiet", "--detach", str(kopia), cel)
+            try:
+                yield kopia, cel
+            finally:
+                _git(n, env, "worktree", "remove", str(kopia))
+        return
+    if _czysta_wersja(n, env) != cel:
+        _git(n, env, "merge", "--ff-only", "--quiet", cel)
+        if _czysta_wersja(n, env) != cel:
+            raise BladFloty("Nie potwierdzono wersji prywatnej nakładki.")
+    yield n, cel
 
 
 def _wybor_mozgu(u: Uklad) -> bytes | None:
@@ -376,7 +433,8 @@ def _wybor_mozgu(u: Uklad) -> bytes | None:
 
 
 def zainstaluj_flote(u: Uklad, env: dict, *, log: Callable[[str], None] = print, pierwsza: bool | None = None,
-                     wznow_rutyny: bool = False, bez_zrodel: list[str] | tuple[str, ...] = ()) -> dict:
+                     wznow_rutyny: bool = False, bez_zrodel: list[str] | tuple[str, ...] = (),
+                     wersja_nakladki: str | None = None, powrot: bool = False) -> dict:
     """Build profili do `<root>/build` i instalacja floty w `<dane>` (opis w docstringu modułu). Zwraca podsumowanie
     install_fleet.py z polem `build`; BladFloty, gdy któryś krok się nie uda. `bez_zrodel`: źródła skilli, których
     lekka instalacja nie pobiera (`build.py --bez-zrodla`, jarvo/instalator.py Profil.bez_zrodel)."""
@@ -385,9 +443,14 @@ def zainstaluj_flote(u: Uklad, env: dict, *, log: Callable[[str], None] = print,
     for k in (u.build, u.cache, u.stan, u.dane):
         k.mkdir(parents=True, exist_ok=True)
     e = _env(u, env, python)
-    n = nakladka_floty(u, e, log)
-    if n is not None:
-        e[NAKLADKA_ENV] = str(n)                  # build.py i install_fleet.py (fleetlib) biorą agentów nakładki
+    with _nakladka_budowy(u, e, log, wersja_nakladki, powrot) as (n, cel):
+        if n is not None:
+            e[NAKLADKA_ENV] = str(n)
+        return _buduj_i_instaluj(u, app, checkout, python, e, log, pierwsza, wznow_rutyny, bez_zrodel, cel)
+
+
+def _buduj_i_instaluj(u: Uklad, app: Path, checkout: Path, python: Path, e: dict, log: Callable[[str], None],
+                      pierwsza: bool | None, wznow_rutyny: bool, bez_zrodel: list[str] | tuple[str, ...], cel: str) -> dict:
     if (u.jarvo_dane / "agenci" / "fleet.yaml").is_file():   # agenci właściciela (jarvo/agenci.py, fleetlib.wlasni_agenci)
         e[AGENCI_ENV] = str(u.jarvo_dane / "agenci")
     py_floty = python_floty(u, python)
@@ -413,20 +476,23 @@ def zainstaluj_flote(u: Uklad, env: dict, *, log: Callable[[str], None] = print,
     if kod or not (u.build / "BUILD.json").is_file():
         raise BladFloty(f"build floty nie przeszedł (kod {kod}):\n" + "\n".join(f"    {x}" for x in ogon[-6:]))
 
+    if cel and (zbudowana_nakladka(u) != cel or _czysta_wersja(Path(e[NAKLADKA_ENV]), e) != cel):
+        raise BladFloty("Nie potwierdzono wersji prywatnej nakładki.")
     pierwsza = pierwsza_instalacja(u) if pierwsza is None else pierwsza
     log("Instalacja floty" + (" (pierwsza)" if pierwsza else ""))
-    podsumowanie = u.stan / "flota.json"
-    podsumowanie.unlink(missing_ok=True)
     agenci = agenci_buildu(u)
     ustawienia = u.stan / USTAWIENIA_PROFILI
     tresc = json.dumps(ustawienia_profili(u, agenci), ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     if not ustawienia.is_file() or ustawienia.read_text(encoding="utf-8") != tresc:
         przenosne.zapisz_atomowo(ustawienia, tresc)
     start = time.monotonic()
-    kod, ogon = _strumien(argv_instalacji(u, app, python, pierwsza=pierwsza, wznow_rutyny=wznow_rutyny,
-                                          ustawienia=ustawienia),
-                          cwd=u.dane, env=e, log=log, czas=CZAS_INSTALACJI, co="instalacja floty", wciecie="  ")
-    wynik = srodowisko.wczytaj_json(podsumowanie)
+    # Stary dowód pozostaje ważny do zakończenia całej instalacji, również po przerwaniu procesu.
+    with tempfile.TemporaryDirectory(dir=u.stan, prefix="flota-") as tmp:
+        podsumowanie = Path(tmp) / "flota.json"
+        argv = argv_instalacji(u, app, python, pierwsza=pierwsza, wznow_rutyny=wznow_rutyny,
+                               ustawienia=ustawienia, podsumowanie=podsumowanie)
+        kod, ogon = _strumien(argv, cwd=u.dane, env=e, log=log, czas=CZAS_INSTALACJI, co="instalacja floty", wciecie="  ")
+        wynik = srodowisko.wczytaj_json(podsumowanie)
     if kod or not wynik:
         raise BladFloty(f"instalacja floty nie przeszła (kod {kod}):\n" + "\n".join(f"    {x}" for x in ogon[-6:]))
     if _wybor_mozgu(u) != mozg_budowy:
@@ -439,6 +505,11 @@ def zainstaluj_flote(u: Uklad, env: dict, *, log: Callable[[str], None] = print,
     lekki = lekki_profil.zapewnij(u)
     if lekki.get("zmieniony"):
         log(f"  + profil lekki: {lekki['profil']}")
+    if cel:
+        if zbudowana_nakladka(u) != cel or _czysta_wersja(Path(e[NAKLADKA_ENV]), e) != cel:
+            raise BladFloty("Nie potwierdzono wersji prywatnej nakładki.")
+        wynik["nakladka_commit"] = cel
+    przenosne.zapisz_atomowo(u.stan / "flota.json", json.dumps(wynik, ensure_ascii=False) + "\n")
     wynik["build"] = {"katalog": u.build.as_posix(), "opcje": uzyte, "bez_opcji": brak, "czas_s": czas_buildu,
                       "tokeny": wartosci_tokenow(u, app, py_floty)}
     wynik["czas_instalacji_s"] = round(time.monotonic() - start, 1)

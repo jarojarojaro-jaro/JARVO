@@ -138,6 +138,7 @@ CZAS_PANELU = 180.0             # pierwszy start panelu (import Hermesa, bazy) t
 PADNIEC_PANELU = 4               # tyle padnięć panelu z rzędu (nadzorca ponawia po 5, 10 i 20 s) = już nie wstanie
 CZAS_TUR = 1800.0               # po tym czasie odraczamy restart, nie przerywamy odpowiedzi
 PRZERWIJ_PRACE = "JARVO_UPDATE_PRZERWIJ_PRACE"  # klucze z jawnego --mimo-kart, tylko dla instalatora
+WERSJA_NAKLADKI = "JARVO_UPDATE_NAKLADKA"  # tylko do budowy profili, nie do uruchamianych usług
 CZAS_NADZORCY = 30.0            # tyle czekamy, aż nadzorca otworzy kanał (start przez autostart, czekanie na panel)
 CZAS_STOPU = 120.0              # drenaż bramy i zatrzymanie panelu; dłużej, gdy nadzorca poda CZAS_ZATRZYMANIA
 PATH_RC = ('case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac  '
@@ -1898,8 +1899,9 @@ class _Instalacja:
         self.u, self.app, self.ot, self._log = u, Path(os.path.abspath(app)), ot, log
         # Nie przekazuj zgody na przerwanie pracy nowej usłudze ani programom floty.
         self.przerwij = ot.env.get(PRZERWIJ_PRACE)
-        if self.przerwij is not None:
-            self.ot = dataclasses.replace(ot, env={k: v for k, v in ot.env.items() if k != PRZERWIJ_PRACE})
+        self.nakladka = ot.env.get(WERSJA_NAKLADKI)
+        if self.przerwij is not None or self.nakladka is not None:
+            self.ot = dataclasses.replace(ot, env={k: v for k, v in ot.env.items() if k not in (PRZERWIJ_PRACE, WERSJA_NAKLADKI)})
         self.autostart, self.web_lokalnie, self.start, self.bez_path = autostart, web_lokalnie, start, bez_path
         self.platforma = platforma
         self.narz: dict = {}
@@ -2549,6 +2551,8 @@ class _Instalacja:
         instalacja buduje flotę bez źródeł skilli niewybranych dodatków (Profil.bez_zrodel)."""
         fl = self.ot.modul("flota")
         bez = {"bez_zrodel": list(self.profil.bez_zrodel)} if self.profil.bez_zrodel else {}
+        if self.nakladka:
+            bez.update(wersja_nakladki=self.nakladka.removeprefix("powrot:"), powrot=self.nakladka.startswith("powrot:"))
         wynik = wywolaj(fl.zainstaluj_flote, self.u, srodowisko.srodowisko(self.u, self.ot.env, narz=self.narz),
                         log=self.podlog, **bez)
         self.wynik_floty = wynik if isinstance(wynik, dict) else {}

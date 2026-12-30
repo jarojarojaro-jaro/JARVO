@@ -677,7 +677,13 @@ out.mkdir(parents=True, exist_ok=True)
 print("Build gotowy")
 kod = int(os.environ.get("ATRAPA_KOD_BUILDU", "0"))
 if not kod:
-    (out / "BUILD.json").write_text(json.dumps({"agents": [{"agent": "jarvo"}]}), encoding="utf-8")
+    opis = {"agents": [{"agent": "jarvo"}]}
+    if n := os.environ.get("JARVO_NAKLADKA"):
+        import subprocess
+        sha = subprocess.check_output(["git", "-C", n, "rev-parse", "HEAD"], text=True).strip()
+        opis["nakladka"] = {"commit": sha}
+        (out / "profil").write_bytes((Path(n) / "fleet.yaml").read_bytes())
+    (out / "BUILD.json").write_text(json.dumps(opis), encoding="utf-8")
 sys.exit(kod)
 '''
 
@@ -705,6 +711,46 @@ def instalacja(tmp_path, monkeypatch):
     monkeypatch.setattr(flota, "python_hermesa", lambda _u: (checkout, Path(sys.executable)))
     env = {**os.environ, "PYTHONPATH": str(tmp_path / "obcy"), "HERMES_YOLO_MODE": "1", "HERMES_HOME": "zly"}
     return u, app, checkout, env
+
+
+@pytest.mark.parametrize("awaria", [False, True])
+def test_aktualizacja_samej_nakladki_sprawdza_profil_i_odtwarza_bez_sieci(tmp_path, instalacja, awaria):
+    import test_natywne_update as tu
+    from jarvo import aktualizacja, instalator
+    u, pierwotna, checkout, _ = instalacja
+    for katalog in u.katalogi():
+        katalog.mkdir(parents=True, exist_ok=True)
+    app = u.program / "app" / tu.SHA_STARA[:12]
+    app.parent.mkdir(parents=True, exist_ok=True)
+    pierwotna.rename(app)
+    tu._kod(app, tu.SHA_STARA)
+    _pisz(u.program / "current.json", json.dumps({"app": str(app), "hermes": str(checkout), "wersja": app.name}))
+    zdalna, n = tu._nakladka_zdalna(u, tmp_path)
+    stare = (n / "fleet.yaml").read_bytes()
+    stary_sha = tu._git(n, "rev-parse", "HEAD")
+    nowe = b"agents: []\n# druga wersja\n"
+    (zdalna / "fleet.yaml").write_bytes(nowe)
+    tu._git(zdalna, "commit", "-aqm", "nowa nakladka")
+    nowy_sha = tu._git(zdalna, "rev-parse", "HEAD")
+    ot = tu._ot(tmp_path, env={"JARVO_ROOT": str(u.root), aktualizacja.FAKE: str(app)},
+                moduly={"nadzorca": tu.Nadzorca(), "autostart": tu.Autostart()})
+    profile = []
+    def instaluj(argv, *, env, cwd, log, czas):
+        wersja = env[instalator.WERSJA_NAKLADKI]
+        flota.zainstaluj_flote(u, env, log=log, wersja_nakladki=wersja.removeprefix("powrot:"),
+                               powrot=wersja.startswith("powrot:"))
+        profile.append((u.build / "profil").read_bytes())
+        if awaria and len(profile) == 1:
+            zdalna.rename(tmp_path / "offline")
+            return 1
+        return 0
+    kod, raport, log = tu._aktualizuj(u, ot, tu._zaplecze(strumien=instaluj, przechwyc=tu.Doctor()))
+    assert [p.replace(b"\r\n", b"\n") for p in profile] == ([nowe, stare.replace(b"\r\n", b"\n")] if awaria else [nowe]), log
+    assert (kod, raport["wynik"]) == ((1, "wycofano") if awaria else (0, "zaktualizowano")), log
+    assert ("nową prywatną nakładką" in log) == (not awaria)
+    assert tu._git(n, "rev-parse", "HEAD") == nowy_sha
+    potwierdzenie = json.loads((u.stan / "flota.json").read_text(encoding="utf-8"))
+    assert potwierdzenie["nakladka_commit"] == (stary_sha if awaria else nowy_sha)
 
 
 def test_zainstaluj_flote_build_z_kontraktu_i_instalacja(instalacja):
