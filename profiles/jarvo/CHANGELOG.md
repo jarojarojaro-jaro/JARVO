@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Jarvo przypomina konkretną odpowiedź także z krótkiej notatki, gdy jej streszczenie powtarza tylko tytuł.
+
 - Poranny brief sprawdza skalę kwot, terminy i autora pytania, a aktualizacja jednej sprawy nie chowa pozostałych decyzji.
 - Przy zmianie modelu lokalnego licznik profili uwzględnia też tryb lekki.
 

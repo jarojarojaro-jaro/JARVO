@@ -124,6 +124,29 @@ def test_archiwalna_linia_nie_wygrywa_przypomnienia_ani_wyszukiwania(srodowisko,
     assert dawniej in sk.wczytaj("pojecia/polna").tresc
 
 
+@pytest.mark.parametrize("pytanie, tresc, dawne", [
+    ("Kto kieruje logistyką magazynu Iris?", "Magazyn projektu Iris przenosimy do Opola. Logistyką kieruje Nowak.",
+     "Dawniej: logistyką magazynu Iris kierował Kowalski."),
+    ("Who handles logistics for the Iris warehouse?", "The Iris warehouse moves to Opole. Nowak handles logistics.",
+     "Previously: Kowalski handled logistics for the Iris warehouse."),
+])
+@pytest.mark.parametrize("dluga", [False, True])
+def test_przypomnienie_daje_odpowiedz_z_akapitu_nie_sam_tytul(srodowisko, pytanie, tresc, dawne, dluga):
+    _, home, sk, _ = srodowisko
+    rel = "rozmowy/ustalenia zespołu"
+    dodatkowe = "Opis spotkania. " * 24 if dluga else ""
+    sk.zapisz_plik(rel, w.sklej({"typ": "rozmowa", "status": "aktualna", "zrodlo": "rozmowa"},
+                                f"# Ustalenia zespołu\n\n**Ustalenia zespołu.**\n\n{dodatkowe}{tresc} {dawne}"))
+    nowa = pl.SkarbiecProvider()
+    nowa.initialize("po-zmianie", hermes_home=str(home), platform="api_server", agent_context="primary")
+    try:
+        blok = nowa.prefetch(pytanie)
+        wiersz = next(x for x in blok.splitlines() if rel in x)
+        assert tresc in wiersz and "Kowalski" not in blok
+    finally:
+        nowa.shutdown()
+
+
 def test_przypomnienie_zmienia_jezyk_przed_odbudowa_promptu(srodowisko):
     _, _, sk, p = srodowisko
     p.sync_turn("Załóż temat Magazyn. Wysyłka trwa 3 dni.", "")

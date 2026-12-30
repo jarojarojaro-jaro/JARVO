@@ -68,7 +68,6 @@ PRZERWA_PO_BLEDZIE_S = 300            # model nie odpowiedział (sieć, limit ko
 PRZERWA_PO_BLEDZIE_MAX_S = 3600       # sekundach, a przy kolejnych błędach dwa razy dłużej, najwyżej tyle
 MAX_ZNAKOW_ROZMOWY = 24_000           # jedna część zapisu na wywołanie modelu wyciągu; dłuższy zapis idzie w kilku częściach
 MAX_PRZYPOMNIENIA = 1_900             # do pięciu opisów i pięciu dalszych ścieżek
-MAX_STRESZCZENIA = 140                # streszczenie jednej notatki w przypomnieniu
 MAX_ORZECZEN = 60                     # z pliku agenta i z `wszyscy` (każdy osobno; to samo co wiedza.MAX_ORZECZEN)
 MAX_ORZECZEN_MARKI = 30               # z każdego pliku orzeczenia/marki/<marka>
 MAX_ZNAKOW_ORZECZENIA = 600           # jedna linia orzeczenia (bez dopisku „(źródło: …)”); 400 ucinało orzeczenie z 13.11
@@ -1548,7 +1547,7 @@ class SkarbiecProvider(MemoryProvider):
                     pozostalo = MAX_PRZYPOMNIENIA - len("\n".join(notatki_linie)) - len(linia) - 3
                     linia += ": " + _przytnij(s, max(0, pozostalo))
                 elif s.strip():
-                    linia += f": {_przytnij(s, MAX_STRESZCZENIA)}"
+                    linia += f": {_przytnij(s, _tematy().MAX_STRESZCZENIA)}"
                 if (termin := terminy.get(rel)) and termin < lib.dzis():
                     linia += (f" (expired {termin}: verify before use)" if en else
                               f" (po terminie ważności {termin}: sprawdź, zanim użyjesz)")

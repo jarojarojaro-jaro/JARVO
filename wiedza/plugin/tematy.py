@@ -32,7 +32,8 @@ PROJEKT_TEKSTU = re.compile(r'^(?:(?:proszę|czy możesz|możesz|please|can you|
                             r'(?:przygotuj|wyślij|wysłać|przygotować|send|prepare)\s+(?:(?:mi|me|an?|the)\s+)?(?:e-?mail\w*|mail\w*|wiadomość|sms|post|message|text))\b', re.I)
 _POLA = ('czas_decyzji', 'cytat_wlasciciela', 'propozycja', 'wycofana', 'zrodlo', 'przedmiot')
 _ZRODLO = re.compile(r'zrodla/decyzje/\d{4}-\d\d-\d\d-[\da-f]{20}')
-_DAWNIEJ = re.compile(r'(?:^|[;.!?]\s)[\s*•-]*(?:Dawniej|Wcześniej|Previously)\b', re.I)
+MAX_STRESZCZENIA = 140  # znaki dostępne na treść jednej zwykłej notatki w przypomnieniu
+_DAWNIEJ = re.compile(r'(?:^|;\s|(?<=[.!?])\s)[\s*•-]*(?:Dawniej|Wcześniej|Previously)\b', re.I)
 
 
 def angielski(sk):
@@ -495,7 +496,7 @@ def _wg_pytania(lib, n, pytanie):
 
 
 def opis(lib, n, pytanie, *, en=None):
-    """Data źródła, nie edycji. Przy długiej notatce wybieramy zdanie z największą liczbą słów pytania."""
+    """Data źródła i opis najlepiej odpowiadający na pytanie, niezależnie od długości notatki."""
     daty = re.findall(r'\b\d{4}-\d{2}-\d{2}\b', str(n.fm.get('zrodlo') or ''))
     data = max(daty, default=str(n.fm.get('utworzono') or '')[:10])
     if n.typ == 'temat':
@@ -518,20 +519,31 @@ def opis(lib, n, pytanie, *, en=None):
     archiwalne = _DAWNIEJ.search(streszczenie)
     if archiwalne:
         streszczenie = streszczenie[:archiwalne.start()].rstrip()
-    if len(n.tresc) > 300 or archiwalne:
-        slowa = rdzenie(lib, pytanie)
-        ocena = len(slowa & rdzenie(lib, streszczenie)) if streszczenie else -1
-        for linia in n.tresc.splitlines():
-            linia = linia.strip()
-            if not linia or linia.startswith(('#', '- [[', '- hub:', '<!--', '```')):
-                continue
-            # Cały dawny opis może mieć kilka zdań. Usuń go przed podziałem na zdania.
-            if m := _DAWNIEJ.search(linia):
-                linia = linia[:m.start()]
-            if not linia or (linia.startswith('**') and not archiwalne):
-                continue
-            for zdanie in re.split(r'(?<=[.!?])\s+', linia):
-                wynik = len(slowa & rdzenie(lib, zdanie))
-                if wynik > ocena:
-                    ocena, streszczenie = wynik, zdanie.strip(' -*')
+    slowa = rdzenie(lib, pytanie)
+    ocena = len(slowa & rdzenie(lib, streszczenie)) if streszczenie else -1
+    if not slowa or ocena == len(slowa):
+        return data, streszczenie
+    for linia in n.tresc.splitlines():
+        linia = linia.strip()
+        if not linia or linia.startswith(('#', '- [[', '- hub:', '<!--', '```')):
+            continue
+        # Po znaczniku może być kilka zdań dawnego opisu.
+        if m := _DAWNIEJ.search(linia):
+            linia = linia[:m.start()]
+        if not linia or (linia.startswith('**') and not archiwalne):
+            continue
+        # W sąsiednich zdaniach mogą być osobno nazwa sprawy i odpowiedź. Wybierz najtrafniejsze
+        # zdanie lub parę mieszczącą się w przypomnieniu, również w dłuższym akapicie.
+        poprzednie, rdzenie_poprzedniego = '', set()
+        for fragment in re.split(r'(?<=[.!?])\s+', linia):
+            trafienia = slowa & rdzenie(lib, fragment)
+            if len(trafienia) > ocena:
+                ocena, streszczenie = len(trafienia), fragment.strip(' -*')
+            if poprzednie and len(poprzednie) + 1 + len(fragment) <= MAX_STRESZCZENIA:
+                razem = len(rdzenie_poprzedniego | trafienia)
+                if razem > ocena:
+                    ocena, streszczenie = razem, f'{poprzednie} {fragment}'.strip(' -*')
+            if ocena == len(slowa):
+                return data, streszczenie
+            poprzednie, rdzenie_poprzedniego = fragment, trafienia
     return data, streszczenie
