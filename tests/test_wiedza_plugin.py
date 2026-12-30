@@ -2291,6 +2291,135 @@ def test_teraz_we_flocie_hakiem(tmp_path, monkeypatch):
     assert "telefon:first · used by another task" in blok
 
 
+@pytest.mark.parametrize("awaria", ["odczyt", "stat", "zapis", "uszkodzony"])
+def test_tury_podczas_awarii_wraca_po_restarcie_bez_nadpisania(srodowisko, monkeypatch, awaria):
+    _, home, _, p = srodowisko
+    sid = "sesja-123"
+    slowa = ["Pierwszy wykaz zawiera wszystkie paczki dla magazynu na południu kraju.",
+             "The second manifest includes all shipments to the northern warehouse.",
+             "Trzeci wykaz zawiera poprawki dla wszystkich punktów odbioru na zachodzie."]
+    p.sync_turn(slowa[0], "OK")
+    plik = p._plik_bufora(sid)
+    przed = plik.read_bytes()
+    p.shutdown()
+    if awaria == "uszkodzony":
+        plik.write_bytes(przed[:-7])
+    wywolania = []
+    monkeypatch.setattr(pl.SkarbiecProvider, "_model", staticmethod(lambda s, u: wywolania.append(u) or
+                        "## Fakty\n- Wykazy zawierają szczegóły wszystkich dostaw dla magazynu.\nTytuł: Wykazy"))
+    with monkeypatch.context() as mp:
+        if awaria in ("odczyt", "stat"):
+            metoda = "read_text" if awaria == "odczyt" else "stat"
+            oryginal = getattr(Path, metoda)
+            def odmowa(self, *args, **kwargs):
+                if self == plik:
+                    raise PermissionError("zajęty bufor")
+                return oryginal(self, *args, **kwargs)
+            mp.setattr(Path, metoda, odmowa)
+        elif awaria == "zapis":
+            zamien = pl._zamien
+            def zapis(tmp, cel):
+                if cel == plik:
+                    raise PermissionError("odmowa zapisu")
+                zamien(tmp, cel)
+            mp.setattr(pl, "_zamien", zapis)
+        q = _dostawca(home, sid)
+        for tekst in slowa[1:]:
+            q.sync_turn(tekst, "OK")
+        if awaria != "zapis":
+            q.on_pre_compress([{"role": "user", "content": slowa[-1]}])
+        q.shutdown()
+    assert plik.read_bytes() == (przed[:-7] if awaria == "uszkodzony" else przed)
+    assert not wywolania
+    if awaria == "uszkodzony":
+        plik.write_bytes(przed)
+    po = _dostawca(home, "nowa-rozmowa")
+    po._obieg_ciszy(time.time() + pl.CISZA_S + 1)
+    po.shutdown()
+    _dostawca(home, sid)._obieg_ciszy(time.time() + pl.CISZA_S + 2)
+    assert len(wywolania) == 1 and all(wywolania[0].count(t) == 1 for t in slowa)
+    assert [wywolania[0].index(t) for t in slowa] == sorted(wywolania[0].index(t) for t in slowa)
+    assert json.loads(plik.read_text(encoding="utf-8"))["wyciagnieto"] == 3
+
+
+def test_osierocona_sesja_wznawia_odczyt_bez_zmiany_pliku(srodowisko, monkeypatch):
+    _, home, _, p = srodowisko
+    tekst = "Dostawa paczek do magazynu zawsze odbywa się w poniedziałek rano. " * 4
+    p.sync_turn(tekst, "OK")
+    p.shutdown()
+    plik = p._plik_bufora("sesja-123")
+    q = _dostawca(home, "inna")
+    pytania = []
+    monkeypatch.setattr(q, "_model", lambda s, u: pytania.append(u) or "## Fakty\n- " + tekst)
+    oryginal = Path.read_text
+    def odmowa(self, *args, **kwargs):
+        if self == plik:
+            raise PermissionError("chwilowa odmowa")
+        return oryginal(self, *args, **kwargs)
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "read_text", odmowa)
+        q._obieg_ciszy(time.time() + pl.CISZA_S + 1)
+    assert pytania == []
+    q._obieg_ciszy(time.time() + pl.CISZA_S + 2)
+    assert len(pytania) == 1 and tekst.strip() in pytania[0]
+
+
+def test_zapis_przed_sprzataniem_odlozonej_tury_nie_powtarza_jej(srodowisko, monkeypatch):
+    _, home, _, p = srodowisko
+    p.sync_turn("Raport przeznaczamy na poranne spotkanie.", "OK")
+    plik = p._plik_bufora("sesja-123")
+    zamien, usun = pl._zamien, Path.unlink
+    def zajety(tmp, cel):
+        if cel == plik:
+            raise PermissionError("chwilowo zajęty")
+        zamien(tmp, cel)
+    def zatrzymany(self, *a, **k):
+        if self.suffix == ".tura":
+            raise PermissionError("plik trzymany przez system")
+        return usun(self, *a, **k)
+    nowa = "The complete schedule will be delivered separately tomorrow morning."
+    with monkeypatch.context() as mp:
+        mp.setattr(pl, "_zamien", zajety)
+        p.sync_turn(nowa, "OK")
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "unlink", zatrzymany)
+        p.sync_turn("Sekretariat dostanie też wersję papierową.", "OK")
+    p.shutdown()
+    q = _dostawca(home, "sesja-123")
+    q.sync_turn("Zmianę godziny trzeba uwzględnić w raporcie.", "OK")
+    tury = json.loads(plik.read_text(encoding="utf-8"))["tury"]
+    assert len(tury) == 4 and [t[0] for t in tury].count(nowa) == 1
+
+
+@pytest.mark.parametrize("zrodlo", ["karta", "rozmowa"])
+def test_zrodlo_marki_nie_trafia_do_podpowiedzi_ogolnych(srodowisko, monkeypatch, zrodlo):
+    root, home, sk, p = srodowisko
+    fakt = "Magazyn Zephironia przechowuje rezerwowe stojaki w osobnej hali."
+    meta = {"jarvo-web": {"marka": "acme"}}
+    if zrodlo == "karta":
+        ws = root / "zadanie"
+        (ws / "out").mkdir(parents=True)
+        (ws / "out" / "wynik.md").write_text("---\nmarka: inna\n---\n# Wynik\n\n" + fakt, encoding="utf-8")
+        with sqlite3.connect(root / "kanban.db") as db:
+            db.execute("CREATE TABLE tasks(id TEXT PRIMARY KEY, title TEXT, workspace_path TEXT, assignee TEXT)")
+            db.execute("INSERT INTO tasks VALUES ('t_15', 'Stan', ?, 'jarvo-web')", (str(ws),))
+        monkeypatch.setattr(pl._lib(), "meta_agentow", lambda stan: meta)
+        pl.karta_zamknieta(task_id="t_15", profile_name="jarvo")
+    else:
+        p._meta = meta
+        monkeypatch.setattr(p, "_model", lambda s, u: "## Fakty\n- " + fakt + "\nTytuł: Zaplecze")
+        p.sync_turn(fakt, "Przyjąłem.")
+        p.sync_turn("Jaka jest dzisiaj dostępność stojaków w każdej hali magazynu?", "Sprawdzam.")
+        p._obieg_ciszy(time.time() + pl.CISZA_S + 1)
+    material, = [f for f in (sk.root / "zrodla").rglob("*.md") if fakt in f.read_text(encoding="utf-8")]
+    fm, _ = w.podziel(material.read_text(encoding="utf-8"))
+    assert fm.get("marka") == "acme"
+    ogolny = _dostawca(home, "ogolna")
+    ogolny._meta = {}
+    wynik = ogolny._szukaj(sk, {"zapytanie": "Zephironia"})
+    assert "stojaki" not in str(wynik)
+
+
 def test_bufor_tur_przezywa_restart_bramy_i_kompresje(srodowisko, monkeypatch):
     """9.12: bufor tur czekających na wyciąg żył tylko w pamięci procesu, więc każde wgranie (restart bramy) gubiło
     ustalenia z ostatnich minut rozmowy; po kompresji licznik wyciągniętych tur brał liczbę z historii i wyciąg po

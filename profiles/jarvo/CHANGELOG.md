@@ -2,6 +2,12 @@
 
 ## Niewydane
 
+- Wyciągi z rozmów i raporty zadań przypisane do marki nie trafiają do ogólnych podpowiedzi ze źródeł.
+
+- Po odmowie odczytu historii Jarvo przechowuje kolejne wypowiedzi osobno i dołącza je po odzyskaniu historii bez powtórzeń.
+
+- Po wyborze modelu wysłanie wiadomości czeka na potwierdzenie, a po odmowie zostają szkic i załączniki.
+
 - Odpowiedź na kartę Aktualizacji nie zleca tej samej pracy dwa razy po odświeżeniu lub zmianie urządzenia i nie nadpisuje nowszej decyzji z drugiego ekranu.
 
 - Po użyciu Stop Jarvo nie wysyła ponownie zlecenia i ostrzega, gdy brama nie potwierdzi zatrzymania pracy.

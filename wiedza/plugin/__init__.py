@@ -439,16 +439,18 @@ def _czeka_na_wyciag(b: Dict[str, Any]) -> bool:
 
 
 def _bufor_z_pliku(plik: Path) -> Optional[tuple]:
-    """(sesja, agent, bufor) z pliku bufora tur; None, gdy to nie bufor albo jest za stary (BUFOR_DNI, a z ustaleniami bez
+    """(sesja, agent, bufor) z pliku bufora tur; None, gdy jest za stary (BUFOR_DNI, a z ustaleniami bez
     wyciągu BUFOR_CZEKA_DNI). OSError i ValueError przy pliku, którego nie da się przeczytać."""
     d = json.loads(plik.read_text(encoding="utf-8"))
     if not isinstance(d, dict) or not d.get("sesja") or not isinstance(d["sesja"], str):
-        return None
+        raise ValueError("brak sesji w buforze")
     try:
-        tury = [(str(t[0]), str(t[1]), bool(t[2]), t[3] if len(t) == 4 else "")
-                for t in d.get("tury") or [] if isinstance(t, list) and len(t) in (3, 4)]
+        if not isinstance(d.get("tury"), list) or any(not isinstance(t, list) or len(t) not in (3, 4) for t in d["tury"]):
+            raise ValueError("niepełna tura w buforze")
+        tury = [(str(t[0]), str(t[1]), bool(t[2]), t[3] if len(t) == 4 else "") for t in d["tury"]]
         b: Dict[str, Any] = {"tury": tury, "ts": float(d.get("ts") or 0.0),
                              "wyciagnieto": min(len(tury), max(0, int(d.get("wyciagnieto") or 0)))}
+        b["odebrane"] = set(d.get("odebrane", ()))
         b["temat"] = str(d.get("temat") or "")
         b["regula"] = str(d.get("regula") or "")
         b["propozycja"] = str(d.get("propozycja") or "")
@@ -458,7 +460,7 @@ def _bufor_z_pliku(plik: Path) -> Optional[tuple]:
         for klucz in ("proby_do", "odroczone", "awarie"):
             if d.get(klucz):
                 b[klucz] = float(d[klucz])
-    except (TypeError, IndexError, AttributeError) as e:
+    except (TypeError, IndexError, AttributeError, OverflowError) as e:
         raise ValueError(f"zły kształt bufora: {type(e).__name__}") from e
     wiek = time.time() - b["ts"]
     if wiek >= BUFOR_DNI * 86400 and (wiek >= BUFOR_CZEKA_DNI * 86400 or not _czeka_na_wyciag(b)):
@@ -481,7 +483,7 @@ def _sprzatnij_bufory(stan: Any) -> None:
                 if f.suffix == ".json" and _bufor_z_pliku(f):
                     continue
             except ValueError:
-                pass                                  # nieczytelny od tygodnia: nic z niego nie będzie
+                continue                              # uszkodzenie pliku nie jest dowodem, że wyciąg się udał
             f.unlink(missing_ok=True)
         except OSError:
             continue
@@ -1150,6 +1152,7 @@ class SkarbiecProvider(MemoryProvider):
         self._meta: Dict[str, Any] = {}
         self._bufor: Dict[str, Dict[str, Any]] = {}        # sesja → tury (właściciel, agent, ekran, czas), ts, wyciagnieto, proby
         self._wersje: Dict[str, int] = {}                   # sesja → mtime_ns pliku bufora z ostatniego odczytu albo zapisu
+        self._nieczytelne: set[str] = set()
         self._osierocone: set[str] = set()                  # sesje innych instancji, po których wyciąg robi ta (po ciszy)
         self._obejrzane: Dict[str, int] = {}                # plik bufora → mtime_ns, przy którym nie było co wyciągać
         self._biezaca: Dict[str, str] = {}                  # sesja → bieżąca wiadomość użytkownika (strażnik orzeczeń)
@@ -1209,14 +1212,15 @@ class SkarbiecProvider(MemoryProvider):
         self._session_id = new_session_id or ""
         self._probna = _proba(self._session_id, self._stan, parent_session_id or stara) or self._probna
         if stara and parent_session_id == stara and self._session_id and not (self._probna or reset or rewound):
-            with self._lock:
+            with self._lock, self._pisarz(self._session_id) as moja:
                 poprzedni = self._bufor_sesji(stara)
-                if poprzedni and not self._bufor_sesji(self._session_id):
+                if moja and poprzedni and self._bufor_sesji(self._session_id) is None:
                     nowy = self._bufor_sesji(self._session_id, zaloz=True)
-                    for klucz in ('temat', 'regula', 'propozycja', 'nawiazania', 'ts'):
-                        if klucz in poprzedni:
-                            nowy[klucz] = poprzedni[klucz]
-                    self._zapisz_bufor(self._session_id)
+                    if nowy is not None and not nowy["tury"]:
+                        for klucz in ('temat', 'regula', 'propozycja', 'nawiazania', 'ts'):
+                            if klucz in poprzedni:
+                                nowy[klucz] = poprzedni[klucz]
+                        self._zapisz_bufor(self._session_id)
         self._biezaca.clear()
         self._od_bota.clear()
         self._zapisane.clear()
@@ -1717,11 +1721,12 @@ class SkarbiecProvider(MemoryProvider):
         czas = czas or self._czas_startu.get(sid) or f"{lib.dzis()} {dt.datetime.now():%H:%M:%S.%f}"
         wynik = tematy.zapisz(lib, sk, marka, self._agent, sid, czas, tytul, slowa, sekcja=sekcja,
                               propozycja=propozycja, powiazane=linki, ostatnia=regula if ostatni == tytul else "")
-        with self._lock:
-            b = self._bufor_sesji(sid, zaloz=True)
-            b["temat"], b["ts"] = tytul, time.time()
-            b["regula"] = wynik["zrodlo"] if sekcja == "decyzja" else ""
-            self._zapisz_bufor(sid)
+        with self._lock, self._pisarz(sid) as moja:
+            b = self._bufor_sesji(sid, zaloz=True) if moja else None
+            if b is not None:
+                b["temat"], b["ts"] = tytul, time.time()
+                b["regula"] = wynik["zrodlo"] if sekcja == "decyzja" else ""
+                self._zapisz_bufor(sid)
         if args:
             self._zapisane[sid] = slowa
         return wynik
@@ -1859,19 +1864,20 @@ class SkarbiecProvider(MemoryProvider):
                 logger.warning("jarvo-wiedza: temat czeka na wyciąg (%s)", type(e).__name__)
         self._biezaca.pop(sid, None)
         self._czas_startu.pop(sid, None)
-        with self._lock:
-            b = self._bufor_sesji(sid, zaloz=True)
-            if powiazany:
-                b["temat"], b["regula"] = powiazany.rsplit("/", 1)[-1], ""
-            tekst = '' if od_bota else str(assistant_content or '').strip()
-            b['propozycja'] = (tekst if slowa and not ekran and len(tekst) <= 500 and _tematy().PROPOZYCJA.search(tekst)
-                               and tekst.count('?') <= 1 and not _poufne(tekst) else '')
-            u = '[Automat]' if od_bota else str(user_content or '')
-            if _przywolanie().zapytanie(_lib(), slowa):
-                b['nawiazania'] = [slowa[:200], *b.get('nawiazania', [])[:1]]
-            b["tury"].append(("" if _poufne(u) else u[:4000], "" if ekran or _poufne(tekst) else tekst[:4000], ekran, czas))
-            b["ts"] = time.time()
-            self._zapisz_bufor(sid)
+        tekst = '' if od_bota else str(assistant_content or '').strip()
+        u = '[Automat]' if od_bota else str(user_content or '')
+        propozycja = (tekst if slowa and not ekran and len(tekst) <= 500 and _tematy().PROPOZYCJA.search(tekst)
+                      and tekst.count('?') <= 1 and not _poufne(tekst) else '')
+        tura = {"ts": time.time(), "temat": powiazany.rsplit("/", 1)[-1], "propozycja": propozycja,
+                "nawiazanie": slowa[:200] if not _poufne(slowa) and _przywolanie().zapytanie(_lib(), slowa) else "",
+                "tura": ("" if _poufne(u) else u[:4000], "" if ekran or _poufne(tekst) else tekst[:4000], ekran, czas)}
+        with self._lock, self._pisarz(sid) as moja:
+            b = self._bufor_sesji(sid, zaloz=True) if moja else None
+            if b is not None:
+                self._dopisz_ture(b, tura)
+                if self._zapisz_bufor(sid):
+                    return
+            self._odloz_ture(sid, tura)
 
     # ---- bufor tur na dysku
     # Tury czekające na wyciąg leżą w `state/wiedza-bufor/<agent>-<skrót sesji>.json`, nie tylko w pamięci procesu:
@@ -1882,30 +1888,85 @@ class SkarbiecProvider(MemoryProvider):
             return None
         return Path(self._stan) / "wiedza-bufor" / f"{self._agent or 'agent'}-{hashlib.sha256(sid.encode('utf-8')).hexdigest()[:16]}.json"
 
-    def _bufor_sesji(self, sid: str, zaloz: bool = False) -> Optional[Dict[str, Any]]:
-        """Bufor sesji z pamięci albo z dysku (wołać pod `self._lock`); `zaloz` tworzy pusty, gdy nie ma żadnego. Plik
-        zmieniony przez inną instancję albo proces (nowa tura, dokończony wyciąg) zastępuje stan z pamięci."""
-        b = self._bufor.get(sid)
+    def _pisarz(self, sid: str):
+        # Osobno od długiej rezerwacji modelu: podczas wyciągu wolno dopisać nową turę.
         plik = self._plik_bufora(sid)
+        return _zamek(plik.with_suffix(".zapis")) if plik else contextlib.nullcontext(True)
+
+    @staticmethod
+    def _dopisz_ture(b: dict, tura: dict) -> None:
+        if tura["temat"]:
+            b["temat"], b["regula"] = tura["temat"], ""
+        b["propozycja"] = tura["propozycja"]
+        if tura["nawiazanie"]:
+            b["nawiazania"] = [tura["nawiazanie"], *b.get("nawiazania", [])[:1]]
+        b["tury"].append(tuple(tura["tura"]))
+        b["ts"] = max(b["ts"], tura["ts"])
+
+    def _odloz_ture(self, sid: str, tura: dict) -> None:
+        """Nie nadpisuj nieczytelnej historii. Osobna, już odfiltrowana tura przetrwa restart bramy."""
+        plik = self._plik_bufora(sid)
+        if not plik:
+            return
+        kat = plik.with_suffix(".czeka")
         try:
-            wersja = plik.stat().st_mtime_ns if plik else None
-        except OSError:
-            wersja = None
-        if wersja is None:
-            if self._wersje.pop(sid, None) is not None:            # wyciąg skończyła inna instancja i plik zniknął
-                self._bufor.pop(sid, None)
-                b = None
-        elif wersja != self._wersje.get(sid):
-            self._wersje[sid] = wersja
+            kat.mkdir(exist_ok=True, parents=True)
+            tmp = kat / f"{time.time_ns()}-{os.getpid()}-{threading.get_ident()}.tmp"
+            tmp.write_text(json.dumps({"sesja": sid, **tura}, ensure_ascii=False), encoding="utf-8")
+            _zamien(tmp, tmp.with_suffix(".tura"))
+        except OSError as e:
+            logger.error("jarvo-wiedza: nie można odłożyć tury %s: %s", plik.name, type(e).__name__)
+
+    def _bufor_sesji(self, sid: str, zaloz: bool = False) -> Optional[Dict[str, Any]]:
+        """Pod self._lock. Tylko brak pliku pozwala założyć nowy bufor. Błąd nie potwierdza wersji."""
+        plik = self._plik_bufora(sid)
+        b = self._bufor.get(sid)
+        try:
             try:
-                wczytany = _bufor_z_pliku(plik)
-                if wczytany and wczytany[0] == sid:
-                    b = self._bufor[sid] = wczytany[2]
-            except (OSError, ValueError) as e:
-                logger.warning("jarvo-wiedza: bufor tur sesji %s nieczytelny: %s", sid, type(e).__name__)
-        if b is None and zaloz:
-            b = self._bufor[sid] = {"tury": [], "ts": 0.0, "wyciagnieto": 0}
-        return b
+                wersja = plik.stat().st_mtime_ns if plik else None
+            except FileNotFoundError:
+                wersja = None
+            if wersja is None:
+                if self._wersje.pop(sid, None) is not None:
+                    b = None
+            elif wersja != self._wersje.get(sid):
+                dane = _bufor_z_pliku(plik)
+                if dane and (dane[0] != sid or dane[1] != self._agent):
+                    raise ValueError("obcy bufor")
+                b = dane[2] if dane else None
+            kat = plik.with_suffix(".czeka") if plik else None
+            if kat:
+                try:
+                    pliki = sorted(p for p in kat.iterdir() if p.suffix == ".tura")
+                except FileNotFoundError:
+                    pliki = []
+            else:
+                pliki = []
+            if b is None and (zaloz or pliki):
+                b = {"tury": [], "ts": 0.0, "wyciagnieto": 0}
+            if b is not None:
+                odebrane = b.setdefault("odebrane", set())
+                odebrane.intersection_update(p.name for p in pliki)
+                for p in pliki:
+                    if p.name not in odebrane:
+                        tura = json.loads(p.read_text(encoding="utf-8"))
+                        if tura["sesja"] != sid or len(tura["tura"]) != 4:
+                            raise ValueError("obca lub niepełna tura")
+                        self._dopisz_ture(b, tura)
+                        odebrane.add(p.name)
+                self._bufor[sid] = b
+                if wersja is not None:
+                    self._wersje[sid] = wersja
+            else:
+                self._bufor.pop(sid, None)
+            self._nieczytelne.discard(sid)
+            return b
+        except (OSError, ValueError, TypeError, KeyError) as e:
+            logger.warning("jarvo-wiedza: bufor tur sesji %s nieczytelny: %s", sid, type(e).__name__)
+            self._nieczytelne.add(sid)
+            self._bufor.pop(sid, None)
+            self._wersje.pop(sid, None)
+            return None
 
     def _wczytaj_osierocone(self) -> None:
         """Bufory tego agenta, których ta instancja nie zna, a czekają na wyciąg (wołać pod `self._lock`): rozmowa
@@ -1914,6 +1975,19 @@ class SkarbiecProvider(MemoryProvider):
         if not self._stan:
             return
         agent = self._agent or "agent"
+        for kat in (Path(self._stan) / "wiedza-bufor").glob(f"{agent}-*.czeka"):
+            try:
+                plik = next(kat.glob("*.tura"), None)
+                if not plik:
+                    continue
+                sid = json.loads(plik.read_text(encoding="utf-8"))["sesja"]
+                if not isinstance(sid, str) or not sid or self._plik_bufora(sid).with_suffix(".czeka") != kat:
+                    continue
+                nowa = sid not in self._bufor and sid != self._session_id
+                if self._bufor_sesji(sid) and nowa:
+                    self._osierocone.add(sid)
+            except (OSError, ValueError, TypeError, KeyError) as e:
+                logger.warning("jarvo-wiedza: tura %s nieczytelna: %s", kat.name, type(e).__name__)
         znane = {self._plik_bufora(s).name for s in self._bufor if s}
         for plik in (Path(self._stan) / "wiedza-bufor").glob("*.json"):
             if plik.name in znane or not re.fullmatch(re.escape(agent) + r"-[0-9a-f]{16}\.json", plik.name):
@@ -1922,8 +1996,8 @@ class SkarbiecProvider(MemoryProvider):
                 wersja = plik.stat().st_mtime_ns
                 if self._obejrzane.get(plik.name) == wersja:
                     continue
-                self._obejrzane[plik.name] = wersja
                 wczytany = _bufor_z_pliku(plik)
+                self._obejrzane[plik.name] = wersja
             except (OSError, ValueError) as e:
                 logger.warning("jarvo-wiedza: bufor tur %s nieczytelny: %s", plik.name, type(e).__name__)
                 continue
@@ -1942,18 +2016,20 @@ class SkarbiecProvider(MemoryProvider):
         with _lib().zamek_pliku(plik.with_suffix(".zamek"), 0) as moja:
             yield moja
 
-    def _zapisz_bufor(self, sid: str) -> None:
+    def _zapisz_bufor(self, sid: str) -> bool:
         """Stan bufora sesji na dysk (wołać pod `self._lock`); sesja bez bufora = plik znika. Tury już wyciągnięte
         zostają puste (liczy się tylko ich liczba), więc plik i pamięć nie rosną z długością rozmowy."""
         plik = self._plik_bufora(sid)
         if plik is None:
-            return
+            return True
+        if sid in self._nieczytelne:
+            return False
         b = self._bufor.get(sid)
         try:
             if b is None:
                 plik.unlink(missing_ok=True)
                 self._wersje.pop(sid, None)
-                return
+                return True
             w = b["wyciagnieto"] = min(len(b["tury"]), b["wyciagnieto"])
             b["tury"][:w] = [("", "", False, "")] * w
             plik.parent.mkdir(parents=True, exist_ok=True)
@@ -1962,13 +2038,32 @@ class SkarbiecProvider(MemoryProvider):
                                        "temat": b.get("temat", ""), "regula": b.get("regula", ""),
                                        "propozycja": b.get("propozycja", ""),
                                        'nawiazania': b.get('nawiazania', []),
+                                       'odebrane': sorted(b.get('odebrane', ())),
                                        "proby": list(b["proby"]) if b.get("proby") else None,
                                        **{k: b[k] for k in ("proby_do", "odroczone", "awarie") if b.get(k)},
                                        "tury": [list(t) for t in b["tury"]]}, ensure_ascii=False), encoding="utf-8")
             _zamien(tmp, plik)
-            self._wersje[sid] = plik.stat().st_mtime_ns
         except OSError as e:
+            self._bufor.pop(sid, None)
+            self._wersje.pop(sid, None)
             logger.warning("jarvo-wiedza: bufor tur sesji %s niezapisany: %s", sid, e)
+            return False
+        try:
+            self._wersje[sid] = plik.stat().st_mtime_ns
+        except OSError:
+            self._wersje.pop(sid, None)  # podmiana się udała; ponownie odczytaj plik przy następnym dostępie
+        if b.get("odebrane"):
+            kat = plik.with_suffix(".czeka")
+            for nazwa in tuple(b["odebrane"]):
+                if re.fullmatch(r"[0-9]+-[0-9]+-[0-9]+\.tura", nazwa):
+                    try:
+                        (kat / nazwa).unlink(missing_ok=True)
+                        b["odebrane"].discard(nazwa)
+                    except OSError:
+                        pass  # identyfikator w zapisanym buforze zapobiega powtórzeniu
+            with contextlib.suppress(OSError):
+                kat.rmdir()
+        return True
 
     def _od_tury(self, sid: str, messages: List[Dict[str, Any]]) -> tuple:
         """(od której wypowiedzi użytkownika w historii brać wyciąg przy kompresji albo na koniec sesji, ile tur ma teraz
@@ -1977,7 +2072,7 @@ class SkarbiecProvider(MemoryProvider):
         with self._lock:
             b = self._bufor_sesji(sid)
             if b is None:
-                return 0, 0
+                return (None, 0) if sid in self._nieczytelne else (0, 0)
             tur = len(b["tury"])
             nowe = tur - b["wyciagnieto"]
         if nowe <= 0:
@@ -1993,14 +2088,16 @@ class SkarbiecProvider(MemoryProvider):
                 return None
             od, tur = self._od_tury(sid, messages)
             n = self._wyciag(messages, sid, od_tury=od, powod=powod) if od is not None else None
-            with self._lock:
+            with self._lock, self._pisarz(sid) as pisarz:
+                if not pisarz:
+                    return n
                 if n and n["wyciagnieto"] > od:
                     self._oznacz_wyciag(sid, n, od, tur)
                 if n and n["blad"] == "model":
                     self._odroc(sid)
                 b = self._bufor_sesji(sid)
                 # koniec sesji: bufor znika, gdy nic w nim nie czeka (tura dopisana w czasie pracy modelu czeka)
-                if powod == "koniec sesji" and (od is None or n) and b and b["wyciagnieto"] >= len(b["tury"]):
+                if powod == "koniec sesji" and (od is None or n) and b and not b.get("odebrane") and b["wyciagnieto"] >= len(b["tury"]):
                     self._bufor.pop(sid, None)
                     self._zapisz_bufor(sid)
         return n
@@ -2021,6 +2118,8 @@ class SkarbiecProvider(MemoryProvider):
         """Po wyciągu (wołać pod `self._lock`): tury udanych części są w buforze wyciągnięte, a po nieudanej części jej
         tury i dalsze czekają na następną próbę. `tur`: ile tur miał bufor, gdy wyciąg ruszał; późniejsze czekają."""
         b = self._bufor_sesji(sid, zaloz=True)
+        if b is None:
+            return
         gotowe = tur if n["wyciagnieto"] == n["tury"] else b["wyciagnieto"] + n["wyciagnieto"] - od
         b["wyciagnieto"] = min(len(b["tury"]), max(b["wyciagnieto"], gotowe))
         for klucz in ("proby", "proby_do", "odroczone", "awarie"):
@@ -2063,8 +2162,9 @@ class SkarbiecProvider(MemoryProvider):
                         self._wyciag_po_ciszy(sid, teraz)
             except Exception as e:                        # jedna rozmowa nie zatrzymuje wyciągów z pozostałych
                 logger.warning("jarvo-wiedza: wyciąg po ciszy z sesji %s: %s", sid, type(e).__name__)
-                with self._lock:
-                    self._odroc(sid)
+                with self._lock, self._pisarz(sid) as pisarz:
+                    if pisarz:
+                        self._odroc(sid)
             with self._lock:
                 b = self._bufor.get(sid)
                 if sid in self._osierocone and (b is None or not _czeka_na_wyciag(b)):
@@ -2084,7 +2184,9 @@ class SkarbiecProvider(MemoryProvider):
         for u, a, ekran, czas in b["tury"]:
             msgs += [{"role": "user", "content": u, "timestamp": czas}, {"role": "assistant", "content": a, "ekran": ekran}]
         n = self._wyciag(msgs, sid, od_tury=od, powod="cisza")
-        with self._lock:
+        with self._lock, self._pisarz(sid) as pisarz:
+            if not pisarz:
+                return
             biezacy = self._bufor_sesji(sid)
             if biezacy is None:
                 return
@@ -2147,11 +2249,12 @@ class SkarbiecProvider(MemoryProvider):
         wynik: Dict[str, Any] = {"zrodla": [], "wyciagi": [], "tury": tury, "wyciagnieto": od_tury, "blad": ""}
         en = _tematy().angielski(sk)
         system = WYCIAG_SYSTEM + (wy.PO_ANGIELSKU if en else "")
+        marka = self._moja_marka()
         for c in czesci:
             data = c["data"] or lib.dzis()
             odcisk = hashlib.sha256(c["zapis"].encode("utf-8")).hexdigest()[:16]
             poczatek = f"{data}-{self._agent}-s{skrot}-t{c['od']}-"
-            gotowy = self._gotowe_zrodlo(sk, poczatek, odcisk)
+            gotowy = self._gotowe_zrodlo(sk, poczatek, odcisk, marka)
             if gotowy:
                 rel_zrodlo, tytul, tresc = gotowy
             else:
@@ -2188,11 +2291,13 @@ class SkarbiecProvider(MemoryProvider):
             fm = {"typ": "zrodlo", "tagi": ["rozmowa", self._agent], "utworzono": lib.dzis(), "zmieniono": lib.dzis(), "status": "aktualna",
                   "zrodlo": f"{skad} ({self._platforma or 'czat'}, {powod}, tury {c['od']}–{c['do']})", "agent": self._agent,
                   "odcisk": odcisk}
+            if marka:
+                fm["marka"] = marka
             try:
                 if not gotowy:
                     sk.zapisz_plik(rel_zrodlo, lib.sklej(fm, f"# {wy.NAGLOWEK[en]}: {tytul}\n\n{tresc}\n"))
                 lib.zapisz_szkic(sk, "rozmowa", tytul, tresc, rel_zrodlo, self._agent, ["rozmowa"], skad=f"{skad} ({powod})",
-                                 marka=self._moja_marka())
+                                 marka=marka)
             except ValueError as e:
                 logger.info("jarvo-wiedza: szkic odrzucony: %s", e)
                 wynik["blad"] = "tresc"
@@ -2207,7 +2312,7 @@ class SkarbiecProvider(MemoryProvider):
         return wynik
 
     @staticmethod
-    def _gotowe_zrodlo(sk, poczatek: str, odcisk: str) -> Optional[tuple]:
+    def _gotowe_zrodlo(sk, poczatek: str, odcisk: str, marka: str) -> Optional[tuple]:
         """(ścieżka, tytuł, treść) wyciągu z dokładnie tej części rozmowy, który zdążył się zapisać, zanim przerwany
         proces oznaczył jej tury w buforze; None, gdy go nie ma."""
         for plik in sorted((sk.root / "zrodla/rozmowy").glob(f"{poczatek}*.md")):
@@ -2215,7 +2320,7 @@ class SkarbiecProvider(MemoryProvider):
                 n = sk.wczytaj(sk.rel(plik))
             except (OSError, ValueError):
                 continue
-            if n.fm.get("odcisk") == odcisk:
+            if n.fm.get("odcisk") == odcisk and (n.fm.get("marka") or "") == marka:
                 return n.sciezka, n.tytul.partition(": ")[2] or n.tytul, re.sub(r"\A\s*# [^\n]*\n+", "", n.tresc).strip()
         return None
 
@@ -2313,7 +2418,8 @@ def karta_zamknieta(task_id: str = "", profile_name: str = "", board: str = "", 
         karta = _karta_z_bazy(root / "kanban.db", task_id)
         if _proba(karta.get("session_id"), stan):
             return
-        agent = assignee or profile_name or "agent"
+        agent = karta.get("assignee") or assignee or profile_name or "agent"
+        marka = _marka(lib.meta_agentow(stan), agent)
         tytul = (karta.get("title") or f"karta {task_id}").strip()
         if lib.sekret_pamieci(tytul):
             tytul = f"karta {task_id}"
@@ -2336,7 +2442,10 @@ def karta_zamknieta(task_id: str = "", profile_name: str = "", board: str = "", 
                 cel = f"zrodla/karty/{lib.dzis()}-{task_id}-{lib.slug_ascii(p.stem, 30)}"
                 if cel in pliki:                          # ta sama nazwa w dwóch katalogach
                     cel += f"-{len(pliki) + 1}"
-                sk.zapisz_plik(cel, raport)               # dokładnie ta treść, którą sprawdziliśmy
+                if marka:
+                    fm, tekst = lib.podziel(raport)
+                    raport = lib.sklej({**fm, "typ": "zrodlo", "agent": agent, "marka": marka}, tekst)
+                sk.zapisz_plik(cel, raport)
                 pliki.append(cel)
         zdania = [f"{nazwa}: {' '.join(str(t).split())}" for nazwa, t in
                   (("Podsumowanie", summary), ("Wynik", karta.get("result"))) if t]
@@ -2349,7 +2458,7 @@ def karta_zamknieta(task_id: str = "", profile_name: str = "", board: str = "", 
             f"Pominięte, bo są w nich dane logowania (zostają w karcie): {tajne}." if tajne else "",
         ) if x)
         lib.zapisz_szkic(sk, "projekt", f"Karta: {tytul[:60]}", tresc, f"karta {task_id}", agent, ["karta"], skad=f"kanban {board or ''} {run_id or ''}".strip(),
-                         marka=_marka(lib.meta_agentow(stan), agent))
+                         marka=marka)
     except Exception as e:
         logger.warning("jarvo-wiedza: szkic karty %s niezapisany: %s: %s", task_id, type(e).__name__, e)
 
