@@ -143,10 +143,10 @@ ROBI_AGENT = re.compile(
     r"odpis|odpowie|kontyn|po[łl][ąa]cz|instal|zainstal|wgra|ustaw|sign(?:ing)? (?:\w+ )?up|register|appl(?:y|ies)|"
     r"submit|enter|build|send|publish|post|write|draft|fix|repair|test|try|retry|run|start|launch|finish|complete|"
     r"search|find|check|use|skip|drop|wait|pause|resume|continue|translat|repl(?:y|ies)|answer|install|update|change|"
-    r"add|move|prepare|record|download|creat|set up)\w*", re.I)
+    r"add|move|prepare|record|download|creat|set up|fill (?:out|in)|assign|delegate|play|compete|click)\w*", re.I)
 O_TERMINIE = re.compile(
-    r"\b(?:do|termin\w*|mija|zamyka\w*|kończy|przyjm\w*|zgłosze\w*|oddan\w*|oddać|start\w*|rozstrzyg\w*|czeka\w*)\b", re.I)
-GODZINA_PO_DACIE = re.compile(r"^(?: roku)?,?(?: o| do| godz\.?)? (\d{1,2}):(\d{2})")
+    r"\b(?:do|termin\w*|mija|zamyka\w*|kończy|przyjm\w*|zgłosze\w*|oddan\w*|oddać|start\w*|rozstrzyg\w*|czeka\w*|"
+    r"deadline|closes?|ends?|due|until|before|by|till)\b", re.I)
 BEZ_PYTANIA = re.compile(
     r"bez pytania wszystko|robi\w* bez pytania|\b(?:everything|(?:do(?:es)?|handles?|decides?) (?:it|things|the work|"
     r"your work|the job))\b[^.,;]{0,30}\bwithout asking|\bwithout asking\b[^.,;]{0,20}\beverything", re.I)
@@ -156,7 +156,9 @@ PRACA_AGENTA = re.compile(
     r"(?:z)?budowa\w*|budujemy|zgłosi\w*|zgłaszamy|wysła[ćc]\w*|wysyła\w*|opublikowa\w*|publikowa\w*|publikujemy|"
     r"klikną\w*|wypełni[ćc]|dokończy\w*|szuka[ćc]|gra[ćc]|gramy|wracamy|robimy|strzel\w*|startujemy|uruchomi\w*|"
     r"odda[ćc]|zostawi\w*|zostawiamy|wchodzimy|zleci[ćc]|przydzieli[ćc]|zrobi[ćc]|rzuci[ćc]|przejść|użyć|sprawdzi[ćc]|"
-    r"(?:na)?pisa[ćc] (?:komentarz|wiadomoś|mail)\w*|hackerowi\w*)\b", re.I)
+    r"(?:na)?pisa[ćc] (?:komentarz|wiadomoś|mail)\w*)\b|"
+    r"^(?:should|can|shall) (?:I|we|the agent|\w+) (?:fill (?:out|in)|assign|delegate|register|submit|send|apply|"
+    r"build|check|publish|click|play|compete)\b", re.I)
 # Pierwsze wyjście biznesu do ludzi jest decyzją właściciela, choć samo pisanie robi agent.
 START_BIZNESU = re.compile(r"pierwsz\w* (?:ofert|klient|próbk|kontakt|wiadomo|maile)|biznes|"
                            r"\bfirst (?:offer|client|customer|sample|contact|message|email)|\bbusiness\b", re.I)
@@ -205,7 +207,8 @@ PRAWDZIWY_ADRES = re.compile(r"^https?://(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[
 # Prośba agenta o coś, do czego trzeba ręki albo tożsamości właściciela.
 PROSBA_O_REKE = re.compile(
     r"h?captch|kod\w* (?:sms|z maila|logowania|weryf)|\bkyc\b|weryfikacj\w+ tożsam|konta? pi\b|podłącz\w* (?:telefon|"
-    r"do)|naładuj", re.I)
+    r"do)|naładuj|\b(?:sms (?:verification )?code|verification code|one.time (?:password|code)|identity verification|"
+    r"verify your identity|(?:plug in|charge|connect) (?:the |your )?phone)\b", re.I)
 # Wiersz z decyzją dla właściciela: ponumerowany albo z pytaniem.
 WIERSZ_DECYZJI = re.compile(r"^\s*\d+[.)] |\?")
 GUST = re.compile(r"podoba|wygląd|styl|kolor|logo|nazw|wersj|projekt|krój|grafik|film|muzyk|zdjęci|"
@@ -226,7 +229,7 @@ PODAJ = re.compile(r"^(?:podaj|ile|jak[iaą]|gdzie|kiedy|któr|czy podasz)", re.
 DATA_WPISU = re.compile(r"^\d{4}-\d\d-\d\d \d{1,2}\.\d\d \d\d:\d\d$")
 # Godzina zaraz za datą: „ 23:59”, „, 11:59 PM”, „ do 16:00”, „ at 5pm”.
 GODZINA_ZA_DATA = re.compile(
-    r"^(?: roku)?,?(?: o| do| at| by)? ?(?:(\d{1,2}):(\d\d)(?: ?([ap])m)?|(\d{1,2})() ?([ap])m)\b", re.I)
+    r"^(?: roku)?,?(?: o| do| godz\.?| at| by)? ?(?:(\d{1,2}):(\d\d)(?: ?([ap])m)?|(\d{1,2})() ?([ap])m)\b", re.I)
 KONIEC_DNIA = re.compile(
     r"\bdo (?:północy|polnocy|końca dnia|konca dnia)|\b(?:by|until|before) (?:midnight|(?:the )?end of (?:the )?day)", re.I)
 JUTRO = re.compile(r"\bjutr\w*|\btomorrow\b", re.I)
@@ -251,9 +254,10 @@ RUCH_REKA = re.compile(
     r"ładowa|podłącz|naładuj|prąd|włącz|weryfikac|tożsamoś|dokument|dowód|paszport|robotem|obrazkow|\btest\b|captch|"
     r"kod\w*\b|sms|odblokuj|\b(?:unlock|connect|charge|passport|verification|identity|one.time code)\b", re.I)
 O_INSTRUKCJACH = re.compile(
-    r"zatwierdz\w*.*(?:regu|zasad|umiejętno|skill|propozycj|wymóg|instrukcj|wpis)|dopisa\w*.*(?:instrukcj|zasad|regu)", re.I)
+    r"zatwierdz\w*.*(?:regu|zasad|umiejętno|skill|propozycj|wymóg|instrukcj|wpis)|dopisa\w*.*(?:instrukcj|zasad|regu)|"
+    r"\b(?:approve|add|update) (?:the |a )?(?:new )?(?:agent )?(?:skill|rule|instruction)s?\b", re.I)
 TOZSAMOSC = re.compile(r"weryfikac|tożsamoś|dowód|dowod|paszport|kyc|deklaracj|oświadcz|"
-                       r"\b(?:identity|passport|photo id|id card|verification code|legal declaration)\b", re.I)
+                       r"\b(?:identity|passport|photo id|id card|verification code|sms code|one.time code|legal declaration)\b", re.I)
 NAZWA_PLIKU = re.compile(r"\w[\w-]*\.(?:mp4|mov|md|csv|py|html|json|png|jpe?g|pdf|txt|docx|gguf)\b|" + SCIEZKA_DOMOWA.pattern, re.I)
 # Jego pieniądze i prawo: tylko takie „warto wiedzieć” wchodzi na listę.
 O_PIENIADZACH = re.compile(
@@ -278,7 +282,6 @@ INNE_FAKTY = re.compile(r"doswiadcz|miast|linkedin|stawk|narodow|wiz[ye]|technol
 NIEDOKONANE = re.compile(r"^czy \w+(?:ujesz|ywasz|dzasz|czasz|syłasz)\b", re.I)
 NA_NIBY = re.compile(r"papierow|na niby|na papierze|\bpaper (?:trading|mode)\b", re.I)
 TYSIACE = re.compile(r"^\d{1,3}(?:[ \xa0\u202f.,]\d{3})+$")
-TYSIAC = re.compile(r"\d\s?(?:k\b|tys)")
 LICZBA_SLOWNIE = re.compile(
     r"\b(?:(cztery|czterech)|(pięć|pięciu)|(sześć|sześciu)|(siedem|siedmiu)|(osiem|ośmiu)|(dziewięć|dziewięciu)|"
     r"(dziesięć|dziesięciu))\b", re.I)
@@ -771,6 +774,12 @@ def termin_ze_zrodla(pytanie_: str, zrodlo: str, *, z_modelu: float | None = Non
             t = chwila_lokalna(cel)
         if TERMIN_PRZED_DATA.search(linia[:od]) or (z_modelu is None and t > chwila_lokalna(wpis)):
             return t
+    if (not DATA.search(linia) and not ZOSTALO_GODZIN.search(linia)
+            and (TERMIN_GODZINA.search(linia) or KONIEC_DNIA.search(linia)) and len(GODZINA.findall(linia)) <= 1):
+        # Tylko jeden jawny termin w dopasowanym wierszu. Nie zgaduj dnia przy kilku datach lub godzinach.
+        t = termin_wiersza(linia, chwila_lokalna(wpis))
+        if t is not None:
+            return t
     if z_modelu is None and not terminy and (m := ZOSTALO_GODZIN.search(linia)):
         return chwila_lokalna(wpis) + int(m[1]) * 3600
     return z_modelu
@@ -840,13 +849,37 @@ def nowe_linie(tekst: str, poprzednie: list[str]) -> str | None:
     if not poprzednie:
         return tekst
     pelne_linie = [x for x in linie(tekst) if x.strip()]
-    # Najpierw usuń wyłącznie identyczne wiersze z ostatniego raportu. Zostaw nagłówki potrzebne do odczytania pytań.
-    # Dopiero gdy zmiany nadal się nie mieszczą, wybierz fragment.
-    if za_dlugi_wpis(tekst):
+    dlugi = za_dlugi_wpis(tekst)
+    if dlugi:
         znane = set(linie(poprzednie[0]))
+        if all(x in znane for x in pelne_linie):
+            return None
+
+    # kwoty porównuje `kwoty_i_terminy`, więc „1200 PLN” i „1200 zł” nie mogą różnić się słowem „PLN”
+    def bez_kwot(x: str):
+        return rdzenie(kwoty(x)[1])
+
+    znane_linie = [[(x, bez_kwot(x)) for x in dict.fromkeys(linie(p))] for p in poprzednie]
+
+    def powtorzona(linia: str) -> bool:
+        slowa = bez_kwot(linia)
+
+        def podobna(x, z):       # pytanie bez dłuższych słów („20 zł?”) poznaje się tylko po całej treści
+            return podobienstwo(slowa, z) >= TA_SAMA_LINIA or (not slowa and x.strip() == linia.strip())
+
+        ostatnio = next((p for p in znane_linie if any(podobna(*x) for x in p)), None)
+        if ostatnio is None:
+            return False
+        if "?" not in linia and not dlugi:
+            return True
+        nowe = kwoty_i_terminy(linia)
+        return any(podobna(*x) and nowe <= kwoty_i_terminy(x[0]) for x in ostatnio)
+
+    if dlugi:
+        # Zostaw kontekst nowych wierszy. Pomijaj zmienne liczniki, nie kwoty i terminy (także w zdaniach).
         wiersze, naglowek, sedno = [], None, None
         for x in pelne_linie:
-            if x not in znane:
+            if x not in znane and not powtorzona(x):
                 wiersze += [y for y in (sedno, naglowek) if y is not None]
                 sedno = naglowek = None
                 wiersze.append(x)
@@ -859,26 +892,7 @@ def nowe_linie(tekst: str, poprzednie: list[str]) -> str | None:
         zmiany = "\n".join(wiersze)
         if not za_dlugi_wpis(zmiany):
             return zmiany
-
-    # kwoty porównuje `kwoty_i_terminy`, więc „1200 PLN” i „1200 zł” nie mogą różnić się słowem „PLN”
-    def bez_kwot(x: str):
-        return rdzenie(kwoty(x)[1])
-
-    znane_linie = [[(x, bez_kwot(x)) for x in linie(p)] for p in poprzednie]
-
-    def powtorzona(linia: str) -> bool:
-        slowa = bez_kwot(linia)
-
-        def podobna(x, z):       # pytanie bez dłuższych słów („20 zł?”) poznaje się tylko po całej treści
-            return podobienstwo(slowa, z) >= TA_SAMA_LINIA or (not slowa and x.strip() == linia.strip())
-
-        ostatnio = next((p for p in znane_linie if any(podobna(*x) for x in p)), None)
-        if ostatnio is None:
-            return False
-        if "?" not in linia:
-            return True
-        nowe = kwoty_i_terminy(linia)
-        return any(podobna(*x) and nowe <= kwoty_i_terminy(x[0]) for x in ostatnio)
+        pelne_linie = wiersze
 
     out, naglowek, nowych = [], None, 0
     for linia in pelne_linie:
@@ -990,11 +1004,24 @@ def odpuszcza(d: dict, nazwy_) -> bool:
     return bool(SAMA_REZYGNACJA.search(_do_wzoru(tekst, nazwy_) if len(tekst) <= 120 else zdania[i]))
 
 
+# Tylko jawne wznowienie nazwanej sprawy. Pytanie, cytat i wzmianka nie cofają decyzji.
+WZNOWIENIE = re.compile(
+    r"^(?:(?:jednak |teraz )?(?:robimy|wznawiamy|wznow|wracamy do) |(?:actually,? )?(?:resume|reopen|go ahead with|"
+    r"let's do) )@(?: @)*(?:[.!]|, [^?]+)?$")
+
+
+def _nadal_odpuszczone(nazwy_, dopiski):
+    if not nazwy_:
+        return False
+    ostatnia = max((d["ts"] for d in dopiski if odpuszcza(d, nazwy_)), default=None)
+    if ostatnia is None:
+        return False
+    return not any(d["ts"] > ostatnia and WZNOWIENIE.fullmatch(_do_wzoru(d["tekst"], nazwy_)) for d in dopiski)
+
+
 def odpuszczone(tekst: str, dopiski: list[dict]) -> bool:
-    """Właściciel odpuścił albo odłożył sprawę po imieniu („jebać ten hałas”). Obowiązuje, dopóki pamiętamy sprawy, także
-    gdy agent zapyta znowu, i nie zależy od tego, czy model to zauważy."""
-    n = pelne_nazwy(tekst)
-    return bool(n) and any(odpuszcza(d, n) for d in dopiski)
+    """Właściciel odłożył sprawę po imieniu i później jej nie wznowił."""
+    return _nadal_odpuszczone(pelne_nazwy(tekst), dopiski)
 
 
 def _temat(tekst: str, zrodla: list[str]) -> str | None:
@@ -1067,7 +1094,7 @@ def bez_odpuszczonych(k: dict, dopiski: list[dict], zrodla: list[str]) -> dict |
                     if p["odp"] is not None or not (odpuscil(p["pl"]) or _odpowiedziane(p, dopiski))]
     # tytuł kilku spraw („Fireworks i Higgsfield”) nie zamyka tych, o które dalej pyta
     if odpuscil(k["tytul"]["pl"]):
-        if bylo == 1 or not k["pytania"]:
+        if not k["pytania"] or (bylo == 1 and not pelne_nazwy(k["pytania"][0]["pl"])):
             return None
         k["tytul"] = dict(KILKA)
     if znane(k["tytul"]["pl"]):
@@ -1276,9 +1303,19 @@ class Podstawa:
 
     def __init__(self, teksty):
         teksty = list(teksty)
-        self.male = "".join(t.lower() + "\n" for t in teksty)
+        self.tekst = "".join(t + "\n" for t in teksty)
+        self.male = self.tekst.lower()
         self.cyfry = {same_cyfry(m) for t in teksty for m in LICZBA.findall(t)}
         self.cyfry |= {m for t in teksty for m in CYFRY.findall(t)}
+        # Rozwiń wyłącznie kwotę obok mnożnika. „2 tys.” nie uzasadnia „200 000” ani mnożenia innych liczb.
+        for m in KWOTY[-1].finditer(self.tekst):
+            for liczba in (m["od"], m["do"]):
+                if liczba and (n := wartosc(liczba)) is not None:
+                    pelna = round(n * mnoznik(m["razy"]), 8)
+                    if pelna.is_integer():
+                        self.cyfry.add(str(int(pelna)))
+
+    autorzy: frozenset[str] = frozenset()
 
     def obca_liczba_slownie(self, tekst: str) -> str | None:
         """„Pięć formularzy”, gdy źródło wymienia cztery. Dwa i trzy model liczy dobrze."""
@@ -1298,10 +1335,7 @@ class Podstawa:
             razem = same_cyfry(m)
             if self._ma(razem):
                 continue
-            if TYSIACE.search(m):
-                if not (TYSIAC.search(self.male) and razem.endswith("00") and self._ma(razem.rstrip("0"))):
-                    return m
-            elif not all(self._ma(c) for c in CYFRY.findall(m)):
+            if TYSIACE.fullmatch(m) or not all(self._ma(c) for c in CYFRY.findall(m)):
                 return m
         return None
 
@@ -1312,7 +1346,8 @@ class Podstawa:
             if len(t) < 4 or not t[0].isupper() or not _w_srodku_zdania(tekst, m.start()):
                 continue
             rdzen = t.lower()[:4 if len(t) <= 6 else max(5, len(t) - 4)]
-            if rdzen not in self.male and not any(rdzen.startswith(z) or z.startswith(rdzen) for z in ZNANE):
+            if (rdzen not in self.male and t.lower() not in self.autorzy
+                    and not any(rdzen.startswith(z) or z.startswith(rdzen) for z in ZNANE)):
                 return t
         return None
 
@@ -1380,7 +1415,10 @@ class _Sprawdzanie:
 
     def podstawa(self, zrodla: list[str]) -> Podstawa:
         stare = self.sprawa["karta"]["zrodla"] if self.sprawa else []
-        return Podstawa(self.pelne[i] for i in [*zrodla, *stare] if i in self.pelne)
+        p = Podstawa(self.pelne[i] for i in [*zrodla, *stare] if i in self.pelne)
+        # Nazwa autora jest wiarygodna dla jego wpisu, nie dla obcej karty ani jako źródło liczb.
+        p.autorzy = frozenset(s.lower() for w in self.wpisy if w["id"] in zrodla for s in SLOWO.findall(w.get("nazwa", "")))
+        return p
 
     def tekst(self, v, zrodla: list[str], maks: int) -> dict | None:
         t = {"pl": _bez_myslnikow(pole(v, "pl")), "en": _bez_myslnikow(pole(v, "en"))}
@@ -1451,10 +1489,9 @@ def _pytania_modelu(v, karta: dict, sp: _Sprawdzanie, wynik, ogolna: int | None,
         if t is None:
             continue
         podstawa = sp.podstawa(zrodla)
-        termin = _termin_modelu(p, podstawa)
+        termin = termin_ze_zrodla(tresc, podstawa.tekst, z_modelu=_termin_modelu(p, podstawa))
         if termin is None and pole(p, "termin"):
             sp.odrzucone.append(f"termin {pole(p, 'termin')} bez pokrycia: {tresc}")
-        termin = termin_ze_zrodla(tresc, podstawa.male, z_modelu=termin)
         radzi = pole(p, "radzi").lower()
         karta["pytania"].append(nowe_pytanie(
             t, termin=termin, z=zrodla, od=teraz, powod=powod,
@@ -1533,8 +1570,11 @@ def przyjmij(odpowiedz: str, teraz: float, wpisy: list[dict], pelne: dict[str, s
             continue
         dodaj_karte(wynik, karta, sprawa, sprawy, teraz)
     for karta in obce:
-        id_ = next((s["id"] for s in sprawy if s["stan"] == "otwarta" and _jedna_na_agenta(s["karta"], karta)), None)
-        _dolacz(wynik.karty, id_, karta, sprawy, teraz)
+        _doprecyzuj_terminy(karta, teraz)
+        if not otwarte(karta, teraz):
+            wynik.odrzucone.append(f"po terminie: {karta['tytul']['pl']}")
+            continue
+        dodaj_karte(wynik, karta, None, sprawy, teraz)
     for v in lista(dane, "zlecenia"):
         w = _z_listy(wpisy, next((n for z in lista(v, "z") if (n := numer(z, "W")) is not None), None))
         zasada = numer(v.get("zasada"), "Z") if isinstance(v, dict) else None
@@ -1574,29 +1614,29 @@ def przyjmij(odpowiedz: str, teraz: float, wpisy: list[dict], pelne: dict[str, s
 
 
 def _chwile(tekst: str, teraz: float) -> list[tuple[float, bool]]:
-    """Chwile zapisane słownie w tekście („24 grudnia 16:59”); druga wartość: czy była godzina."""
-    out, dzis = [], lokalnie(teraz).date()
-    for c in DATA_SLOWNIE.finditer(tekst):
-        d = data_z_tekstu(c[1], MIESIACE.index(c[2]) + 1, c[3], dzis)
-        if d is None:
-            continue
-        g = GODZINA_PO_DACIE.search(tekst[c.end():])
-        try:
-            godz = dt.time(int(g[1]), int(g[2])) if g else None
-        except ValueError:
-            godz = None
-        out.append((chwila_lokalna(dt.datetime.combine(d, godz or KONIEC_DNIA_G)), godz is not None))
+    """Daty PL i EN według tych samych reguł co w raporcie źródłowym; druga wartość oznacza jawną godzinę."""
+    out = []
+    for _, d, g, koniec in _daty_z_koncem(tekst, lokalnie(teraz).date()):
+        cel = dt.datetime.combine(d, g or KONIEC_DNIA_G)
+        t = chwila_w_strefie(cel, tekst, koniec)
+        out.append((chwila_lokalna(cel) if t is None else t, g is not None))
     return out
 
 
 def _doprecyzuj_terminy(k: dict, teraz: float) -> None:
     """Pytanie z terminem bez godziny bierze ją ze zdania karty o tym samym dniu: „do 14 grudnia 08:59” to nie cały
     dzień."""
-    dokladne = [t for z in k["zdania"] for t, z_godzina in _chwile(z["pl"], teraz) if z_godzina]
+    dokladne = [(z, t) for z in k["zdania"] if O_TERMINIE.search(z["pl"])
+                for t, z_godzina in _chwile(z["pl"], teraz) if z_godzina]
     for p in k["pytania"]:
         t = p["termin"]
-        if t is not None:
-            p["termin"] = next((d for d in dokladne if 0 <= t - d < DZIEN_S and lokalnie(t).day == lokalnie(d).day), t)
+        if t is None or lokalnie(t).time() != KONIEC_DNIA_G:
+            continue
+        pasuja = {d for z, d in dokladne if lokalnie(t).date() == lokalnie(d).date()
+                  and (not p["z"] or not z["z"] or not set(p["z"]).isdisjoint(z["z"]))
+                  and (len(k["pytania"]) == 1 or _o_sprawie(p["pl"])(z["pl"]))}
+        if len(pasuja) == 1:
+            p["termin"] = pasuja.pop()
 
 
 def po_terminie(tekst: str, teraz: float) -> bool:
@@ -1784,7 +1824,7 @@ def moze_wazne(w: dict, pytania: list[str], dawne: list[str], znane: list[str], 
         n, fakty, slowa = naglowka(x) or pelne_nazwy(x), fakty_w(x), slowa_od(x, 4)
         # jedno wspólne słowo („Program”) w innej rozmowie nie znaczy, że sprawę odpuścił
         if (len(slowa) < 3 or any(z.mowi_o(n, slowa, fakty) for z in znane_)
-                or (n and all(any(odpuszcza(d, (y,)) for d in dopiski) for y in n))):
+                or _nadal_odpuszczone(n, dopiski) or (len(n) > 1 and all(_nadal_odpuszczone((y,), dopiski) for y in n))):
             continue
         znane_.append(Znany(x))
         out.append(skroc(x, 220))
@@ -1900,9 +1940,10 @@ def dodaj_karte(wynik, karta: dict, sprawa: dict | None, sprawy: list[dict], ter
 
     def zgodna(s):
         b = _numer_zadania(s["karta"])
-        return id_ is None or b is None or id_ == b
+        profil = s["karta"]["profil"]
+        return (not profil or not karta["profil"] or profil == karta["profil"]) and (id_ is None or b is None or id_ == b)
 
-    cel = next((s for s in sprawy if id_ is not None and _numer_zadania(s["karta"]) == id_), None)
+    cel = next((s for s in sprawy if id_ is not None and zgodna(s) and _numer_zadania(s["karta"]) == id_), None)
     if cel is None and sprawa and zgodna(sprawa):
         cel = sprawa
     if cel is None:
@@ -1911,21 +1952,20 @@ def dodaj_karte(wynik, karta: dict, sprawa: dict | None, sprawy: list[dict], ter
         cel = next((s for s in sprawy if s["stan"] == "otwarta" and _jedna_na_agenta(s["karta"], karta)), None)
     if cel:
         _polacz(karta, cel["karta"], sprawa is None and id_ is None and karta["rodzaj"] == "decyzja", teraz)
-    _dolacz(wynik.karty, cel["id"] if cel else None, karta, [], teraz)
+    _dolacz(wynik.karty, cel["id"] if cel else None, karta, teraz)
 
 
-def _dolacz(karty: list, id_: int | None, karta: dict, sprawy: list[dict], teraz: float) -> None:
-    """Karta do wyniku: łączy się z tą samą sprawą albo z drugą kartą pytań tego samego agenta. `sprawy`: gdy karta ma
-    jeszcze przejąć otwarte pytania swojej sprawy."""
+def _dolacz(karty: list, id_: int | None, karta: dict, teraz: float) -> None:
+    """Połącz z tą samą sprawą albo z drugą kartą pytań tego samego agenta."""
     zad = _numer_zadania(karta)
     for para in karty:
         n, k = para
+        if k["profil"] != karta["profil"]:
+            continue
         if (n == id_ if id_ is not None else (zad is not None and _numer_zadania(k) == zad) or _jedna_na_agenta(k, karta)):
             _polacz(karta, k, karta["rodzaj"] == "decyzja" and zad is None, teraz)
             para[1] = karta
             return
-    if s := next((s for s in sprawy if s["id"] == id_), None):
-        _polacz(karta, s["karta"], True, teraz)
     karty.append([id_, karta])
 
 
@@ -2075,6 +2115,7 @@ def _polacz(nowa: dict, stara: dict, dokladaj: bool, teraz: float) -> None:
         elif chronione(s["powod"], s["pl"]) or (dokladaj and len(nowa["pytania"]) < PYTAN_RAZEM):
             nowa["pytania"].append(copy.deepcopy(s))
     if len(nowa["pytania"]) > len(swoje):
+        nowa["rodzaj"] = "decyzja"
         # tytuł jednej ze spraw nie opisuje już całej karty; z każdej zostaje jej pierwsze zdanie
         nowa["tytul"] = dict(KILKA)
         nowa["zdania"] = nowa["zdania"][:1] + copy.deepcopy(stara["zdania"][:1])

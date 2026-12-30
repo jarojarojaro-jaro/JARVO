@@ -44,7 +44,7 @@ ODPUSCIC = re.compile(r"\b(?:czy (?:odpu[sś]|rezygn|zostawia|nie\b)|or (?:drop|
 # Pytanie o fakt: odpowiedź się pisze, a nie klika.
 O_FAKT = re.compile(
     r"^(?:z |na |w |od |do )?(?:kto|kogo|komu|co|czego|jak\w*|któr\w+|ile|kiedy|gdzie|dokąd|podaj|wskaż|who|what|"
-    r"which|when|where|how)\b", re.I)
+    r"which|when|where|how|(?:(?:please|could you|can you|would you) )?(?:provide|share|enter) (?:your|the))\b", re.I)
 KONIEC_PYTANIA = re.compile(r"[.!?](?:\s+|$)")
 # „1 mln słów”: model tłumaczył tak tokeny, a to inna wielkość.
 SLOWA_Z_LICZBA = re.compile(

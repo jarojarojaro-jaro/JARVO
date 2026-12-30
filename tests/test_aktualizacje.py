@@ -417,6 +417,42 @@ def test_powtorzony_raport_nie_budzi_modelu_a_nowa_kwota_tak(p):
     assert [x["pl"] for x in p.lista()["wierzch"][0]["pytania"]] == ["Zapłacić fakturę hostingu 49 EUR?"]
 
 
+@pytest.mark.parametrize("tekst", ["Czy wypełnić formularz zgłoszenia Orion?", "Should I fill out the Orion form?"])
+@pytest.mark.parametrize("zgodni", [True, False])
+def test_brief_dopiero_spojne_oceny_przekazuja_pytanie_agenta(p, tekst, zgodni):
+    p.zasada("Nie pytaj o wypełnianie formularzy zgłoszeniowych.")
+    p.raport("Do decyzji:\n1. " + tekst)
+    oceny = []
+
+    def ocen():
+        oceny.append(tekst)
+        do_agenta = zgodni or len(oceny) == 1
+        return {"karty": [{"k": "K1", "zostaje": True, "pytania": [
+            {"p": "P1", "werdykt": "agent" if do_agenta else "jego", "z": ["Z1"]}]}]}
+
+    p.redaguj(decyzja(tekst, powod="cel"), sedzia=ocen)
+    prace = p.a.do_wyslania()
+    widac = [q["pl"] for k in p.lista()["wierzch"] for q in k["pytania"]]
+    assert len(oceny) == 2
+    if zgodni:
+        assert not widac and len(prace) == 1 and prace[0]["agent"] == "jarvo-hacker" and tekst in prace[0]["tekst"]
+    else:
+        assert widac == [tekst] and not prace
+
+
+@pytest.mark.parametrize("tekst, godzina", [("Orion: submit today by 5pm?", 17), ("Orion: submit by midnight?", 23),
+                                          ("Orion: zapłacić do północy?", 23), ("Orion: zapłacić do 17:00?", 17)])
+def test_brief_termin_na_karcie_modelu_bez_daty(p, tekst, godzina):
+    p.teraz = czas(8)
+    p.raport("Do decyzji:\n1. " + tekst, ts=czas(7))
+    p.redaguj(decyzja(tekst, powod="cel"))
+    termin = czas(godzina) + (59 * 60 if godzina == 23 else 0)
+    k, = p.lista()["wierzch"]
+    assert k["pytania"][0]["termin"] == termin
+    p.teraz = termin + 1
+    assert not p.lista()["wierzch"]
+
+
 def test_pytanie_o_zaplate_czeka_choc_model_i_sedzia_chca_je_zdjac(p):
     k = z_faktura(p)
     for i in range(3):
@@ -619,6 +655,7 @@ def test_spoznione_obejrzane_nie_wycisza_nowego_pytania(p):
 # ------------------------------------------------------------------------------------------------- polecenia dla agentów
 def polecenie(p, *pytania, profil="jarvo-hacker"):
     """Zlecone agentowi według zasady i wysłane do jego rozmowy; zwraca klucz."""
+    ile = len(p.wpisy(profil))
     p.zasada("Robisz bez pytania wszystko oprócz płatności.")
     p.raport("Do decyzji:\n" + "\n".join(f"{i}. {t}" for i, t in enumerate(pytania, 1)), profil)
     p.redaguj({"karty": [], "zlecenia": [{"pytanie": t, "z": ["W1"], "zasada": "Z1"} for t in pytania]})
@@ -627,7 +664,7 @@ def polecenie(p, *pytania, profil="jarvo-hacker"):
     for _ in range(2):                                               # ponowione po awarii przed zapisem „wysłane”
         p.na_petli(lambda: akt.przekaz(sil, None, x["tekst"], x["klucz"], agent=x["agent"]))
     p.a.wyslane(x)
-    assert not p.a.do_wyslania() and len(p.wpisy(profil)) == 1
+    assert not p.a.do_wyslania() and len(p.wpisy(profil)) == ile + 1
     return x["klucz"]
 
 
@@ -646,14 +683,8 @@ def test_niedokonczona_sprawa_wraca_z_terminem_i_schodzi_po_udanej_probie(p):
         s["karta"]["pytania"].append(red.nowe_pytanie({"pl": HOSTING, "en": HOSTING}, powod="platnosc", od=p.teraz + 5))
         bd.zapisz_sprawe(db, s)
     p.teraz += GODZ
-    p.raport("Do decyzji:\n1. Czy wypełnić formularz AI4Life jeszcze raz?")
-    p.redaguj({"karty": [], "zlecenia": [{"pytanie": "Czy ponowić zgłoszenie AI4Life?", "z": ["W1"], "zasada": "Z1"}]})
-    with p.a._baza() as db:                                          # druga próba poszła i się udała
-        db.execute("INSERT INTO zlecenia (profil, pytanie, zasada, at, klucz, wyslane) VALUES "
-                   "('jarvo-hacker', 'Czy ponowić zgłoszenie AI4Life?', 'z', ?, 'akt-drugi', ?)", (p.teraz, p.teraz))
-        db.execute("INSERT INTO prace (klucz, stan) VALUES ('akt-drugi', ?)", (json.dumps(
-            {"stan": "gotowe", "kto": "jarvo-hacker", "od": p.teraz, "do": p.teraz, "wynik": "WYNIK 1: zrobione"}),))
-    assert p.a.karty_z_wynikow()
+    polecenie(p, "Czy ponowić zgłoszenie AI4Life?")
+    p.skoncz("WYNIK 1: zrobione")
     k, = p.lista()["wierzch"]
     assert [x["pl"] for x in k["pytania"]] == [HOSTING]
     assert [z["los"]["stan"] for z in p.lista()["zlecone"]][:1] == ["zamkniete"]
@@ -990,7 +1021,8 @@ def test_jedna_decyzja_gdy_termin_jest_obok_pytania(p, raport, pytanie):
     assert [(q["pl"], q["termin"]) for q in k["pytania"]] == [(pytanie, koniec)]
 
 
-def test_pytania_wygasaja_w_strefie_terminu(p):
+@pytest.mark.parametrize("z_modelu", [False, True])
+def test_pytania_wygasaja_w_strefie_terminu(p, z_modelu):
     p.teraz = czas(8.5)
     pt = "Orion: submit by 8pm PT?"
     # O 8:30 w Los Angeles w Singapurze jest już następny dzień.
@@ -998,13 +1030,23 @@ def test_pytania_wygasaja_w_strefie_terminu(p):
     singapur = dt.datetime.fromtimestamp(termin_sgt, dt.timezone(dt.timedelta(hours=8)))
     sgt = f"Alpha: wysłać zgłoszenie do {singapur:%d.%m %H:%M} SGT?"
     p.raport(f"Do decyzji:\n1. {pt}\n2. {sgt}", ts=czas(7))
-    p.redaguj(PUSTO)
+    if z_modelu:
+        o = decyzja(pt, tytul="Zgłoszenia", powod="cel", termin="2026-12-24 20:00")
+        o["karty"][0]["pytania"].extend(decyzja(sgt, powod="cel")["karty"][0]["pytania"])
+        p.redaguj(o)
+    else:
+        p.redaguj(PUSTO)
     p.a.zapisz_brief()
     def pytania():
-        return {q["pl"]: q["termin"] for k in p.lista()["wierzch"] for q in k["pytania"]}
+        # API zachowuje numery na karcie łączonej, nawet gdy część pytań nie przyjmuje już odpowiedzi.
+        return {q["pl"]: q["termin"] for k in p.lista()["wierzch"]
+                for q in (red.otwarte(k, p.teraz) if z_modelu else k["pytania"])}
     koniec = dt.datetime(2026, 12, 25, 4, tzinfo=dt.timezone.utc).timestamp()
     assert pytania() == {pt: koniec, sgt: termin_sgt}
+    widziana = next(k for k in p.lista()["wierzch"] if any(q["pl"] == sgt for q in k["pytania"]))
     p.teraz = termin_sgt + 1
+    assert p.odpowiedz(widziana, pytania=[sgt]).status_code == 409
+    assert not p.wpisy() and not p.przebiegi()
     assert pytania() == {pt: koniec}
     p.teraz = koniec - 1
     assert pytania() == {pt: koniec}

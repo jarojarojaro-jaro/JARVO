@@ -80,8 +80,10 @@ def pytanie(teraz: float, karty: list[tuple[dict, bool]], wpisy: list[dict], dop
 
 def niezgodne(pierwszy: list[dict], drugi: list[dict]) -> set[tuple[int, int]]:
     """Zdjęcia, których drugi sędzia nie powtórzył. Zdjęta cała karta zgadza się z każdym zdjętym na niej pytaniem."""
+    # Zdjęcie całej karty nie jest zgodą na zlecenie pracy ani na wysłanie czyjejś odpowiedzi.
     return {(i, p) for i, (a, b) in enumerate(zip(pierwszy, drugi), 1) for p in a["zdjete"]
-            if b["karta"] is not None and p not in b["zdjete"]}
+            if (b["karta"] is not None and p not in b["zdjete"])
+            or a["przekazania"].get(p) != b["przekazania"].get(p)}
 
 
 def zastosuj(odpowiedz: str, karty: list[tuple[dict, bool]], wpisy: list[dict], dopiski: list[dict], tlo: dict,
@@ -133,7 +135,7 @@ def zastosuj(odpowiedz: str, karty: list[tuple[dict, bool]], wpisy: list[dict], 
         return werdykt == "bez_pokrycia"
 
     def ocen(i: int, karta: dict, przypomnienie: bool) -> dict:
-        o = {"karta": karta, "zlecenia": [], "powody": [], "zdjete": []}
+        o = {"karta": karta, "zlecenia": [], "powody": [], "zdjete": [], "przekazania": {}}
         v = werdykty.get(i)
         if v is None or (i, 0) in utrzymane:
             return o
@@ -155,12 +157,15 @@ def zastosuj(odpowiedz: str, karty: list[tuple[dict, bool]], wpisy: list[dict], 
         zdjete, zostaja = [], []
         for nr, p in enumerate(k["pytania"], 1):
             w = next((w for w in red.lista(v, "pytania") if isinstance(w, dict) and red.numer(w.get("p"), "P") == nr), None)
+            ile_zlecen = len(o["zlecenia"])
             if (w is None or p["odp"] is not None or (i, nr) in utrzymane or nr in chronione
                     or not zdejmuje(p, w, karta, o)):
                 zostaja.append(p)
                 continue
-            if red.pole(w, "werdykt") != "agent":
-                o["zdjete"].append(nr)
+            o["zdjete"].append(nr)
+            if len(o["zlecenia"]) != ile_zlecen:
+                zlecenie = o["zlecenia"][-1]
+                o["przekazania"][nr] = (zlecenie["zasada"], zlecenie["slowa"])
             o["powody"].append(f"{red.pole(w, 'werdykt')}: {p['pl']}")
             zdjete.append(p["pl"])
         k["pytania"] = zostaja

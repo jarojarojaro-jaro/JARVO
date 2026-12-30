@@ -137,6 +137,118 @@ def odpowiedz(zdanie, pytanie="Wysłać maila do ALBERT?", **pola):
     return {"karty": [k], "zamknij": []}
 
 
+@pytest.mark.parametrize("zrodlo, kwota, dopusc", [
+    ("Pula 100 tys. USD", "100,000 USD", True), ("Grant: 10 thousand EUR", "10 000 EUR", True),
+    ("Pula 1,5 tys. zł", "1 500 zł", True), ("Pula 1,5 tys. zł", "15 000 zł", False),
+    ("Wpisowe 2 tys. zł", "200 000 zł", False), ("Fee: 2k USD", "2000000 USD", False),
+    ("12 osób, pula 2 tys. zł", "12 000 zł", False), ("Pula 2 tys. zł", "2 000 000 zł", False),
+])
+def test_brief_kwota_jest_zwiazana_z_wlasnym_mnoznikiem(zrodlo, kwota, dopusc):
+    assert (red.Podstawa([zrodlo]).obca_liczba(kwota) is None) is dopusc
+
+
+def test_brief_nazwa_autora_dotyczy_tylko_jego_wpisu():
+    tekst = "Czy zapłacić 200 zł za reklamę?"
+    autor = wpis(tekst, nazwa="Marta", profil="jarvo-sales")
+    ktos = wpis(tekst, "b", "jarvo-support", nazwa="Natalia")
+    def sprawdz(imie):
+        q = f"Czy {imie} ma zapłacić 200 zł za reklamę?"
+        o = {"karty": [{"rodzaj": "decyzja", "tytul": t("Reklama"), "pytania": [dict(t(q), z=["W1"], powod="platnosc")]}]}
+        return przyjmij(o, [autor, ktos]).karty
+    assert sprawdz("Marta")[0][1]["profil"] == "jarvo-sales"
+    assert not sprawdz("Natalia") and not sprawdz("Kamil")
+
+
+@pytest.mark.parametrize("rodzaj", ["gotowe", "zepsute", "wiedz"])
+def test_brief_aktualizacja_z_wynikiem_nie_chowa_platnosci(rodzaj):
+    pytanie = pyt("Zapłacić fakturę 49 zł?", powod="platnosc", od=TERAZ)
+    k = polacz(karta(rodzaj=rodzaj), karta(pytanie), dokladaj=False)
+    s = sprawa(k)
+    assert red.miejsce(s, TERAZ + 2 * DZIEN) in ("dawno", "wierzch")
+    assert red.otwarte(k, TERAZ) == [pytanie] and red._porzadek(s, TERAZ)[0] == 0
+
+
+@pytest.mark.parametrize("minelo", [True, False])
+def test_brief_rozdzielone_pytanie_ma_ten_sam_termin_i_odpowiedz(minelo):
+    a, b = "Czy opłacić hosting za 70 zł?", "Zapłacić fakturę za reklamę 49 zł?"
+    pytania = [dict(t(s), z=[f"W{i}"], powod="platnosc") for i, s in enumerate((a, b), 1)]
+    o = {"karty": [{"rodzaj": "decyzja", "tytul": t("Opłaty"), "pytania": pytania}]}
+    if minelo:
+        pytania[1]["termin"] = "2026-12-24 08:15"
+    w = [wpis(a), wpis(b + (" Termin 24.12 08:15" if minelo else ""), "b", "jarvo-web")]
+    obca = sprawa(karta(pyt(b, odp="tak"), profil="jarvo-ads"), 12, "zalatwiona")
+    stara = sprawa(karta(pyt(b, odp="nie", z=["c"]), profil="jarvo-web"), 11, "zalatwiona")
+    wynik = przyjmij(o, w, [obca, stara])
+    nr, k = wynik.karty[0]
+    assert nr is None and k["profil"] == "jarvo-hacker" and len(red.otwarte(k, TERAZ)) == 1
+    if minelo:
+        assert len(wynik.karty) == 1
+    else:
+        nr, k = wynik.karty[1]
+        assert nr == 11 and k["pytania"][0]["odp"] == "nie" and red.stan_po_karcie(stara, k) == "zalatwiona"
+
+
+@pytest.mark.parametrize("tekst, godzina", [
+    ("Termin: do 24.12 09:59.", dt.datetime(2026, 12, 24, 9, 59)),
+    ("Deadline: 2026-12-24 16:59.", dt.datetime(2026, 12, 24, 16, 59)),
+    ("Submission closes Dec 24, 11:59 PM.", dt.datetime(2026, 12, 24, 23, 59)),
+    ("Applications close by 24 December at 8pm PT.", dt.datetime(2026, 12, 25, 4, tzinfo=dt.timezone.utc)),
+])
+def test_brief_data_z_wyniku_wygasa_razem_z_godzina(tekst, godzina):
+    termin = godzina.timestamp()
+    assert not red.po_terminie(tekst, termin) and red.po_terminie(tekst, termin + 1)
+    assert not red.po_terminie("Received 29.12.2026 at 10:00.", TERAZ + 6 * DZIEN)
+
+
+@pytest.mark.parametrize("tekst, powod, dane", [
+    ("Please provide your city and LinkedIn address.", "dane", True),
+    ("Podaj miasto i adres LinkedIn.", "dane", True),
+    ("Please plug in phone third to the charger?", "reka", False),
+    ("Podłącz telefon do ładowarki?", "reka", False),
+    ("Please provide the SMS verification code sent to your number?", "reka", False),
+])
+def test_brief_rodzaj_pytania_bez_redaktora(tekst, powod, dane):
+    p, = wyn.karta_z_pytania(wpis(tekst), tekst, TERAZ)["pytania"]
+    assert (p["powod"], p["dane"]) == (powod, dane)
+    if powod == "reka":
+        assert red.nie_do_pominiecia(red.nowy_wynik(), [], [wpis("1. " + tekst)])
+
+
+@pytest.mark.parametrize("tekst, oddaj", [
+    ("Should Hacker fill out the AI4Life form?", True), ("Should I assign the phone to Trader?", True),
+    ("Should I approve the new agent skill rule?", True), ("Should I click confirm on the agent phone?", True),
+    ("Should I click to pay for hosting?", False), ("Should I approve the contract?", False),
+    ("Should I fill in your address?", False), ("Should I enter the SMS verification code?", False),
+    ("Czy kliknąć i zapłacić za hosting?", False), ("Czy wypełnić formularz AI4Life?", True),
+])
+def test_brief_oddaje_zwykla_prace_nie_chronione_decyzje(tekst, oddaj):
+    wynik = przyjmij({"karty": [], "zlecenia": [{"pytanie": tekst, "z": ["W1"], "zasada": "Z1"}]}, [wpis(tekst)])
+    assert [z["pytanie"] for z in wynik.zlecenia] == ([tekst] if oddaj else [])
+
+
+def test_brief_rezygnacja_jest_dla_sprawy_do_jawnego_wznowienia():
+    q = "Czy wpłacić 20 USDC do OOBE?"
+    odloz = dopisek("Odpuszczamy OOBE.", TERAZ - 60)
+    for t2 in ("Jednak robimy OOBE, zasil portfel", "Resume OOBE."):
+        assert not red.odpuszczone(q, [dopisek(t2), odloz])
+        assert red.odpuszczone(q, [odloz, dopisek(t2, TERAZ - 90)])
+    for t2 in ("Czy wznawiamy OOBE?", "Resume Fireworks", "Let's not resume OOBE"):
+        assert red.odpuszczone(q, [odloz, dopisek(t2)])
+    k = karta(pyt(q), tytul="Konkursy OOBE i Fireworks")
+    assert red.bez_odpuszczonych(k, [dopisek("Drop Fireworks")], [])["pytania"] == k["pytania"]
+    tekst = "Horizon Bridge: fundujemy portfel na 20 USDC?"
+    assert red.moze_wazne(wpis(""), [tekst], [], [], [], TERAZ)
+    assert not red.moze_wazne(wpis(""), [tekst], [], [], [dopisek("Drop Horizon Bridge")], TERAZ)
+
+
+def test_brief_dlugi_raport_nie_budzi_modelu_dla_licznika_ale_nowa_kwota_zostaje():
+    stary = "SEDNO: 276 okazji do wzięcia, najlepsza: Nebius.\n" + "Wyniki audytu:\n" * 250 + "Sprzedaż: 500 zł"
+    nowy = stary.replace("276 okazji", "274 okazje")
+    assert red.nowe_linie(nowy, [stary]) is None
+    assert "Sprzedaż: 0 zł" in red.nowe_linie(nowy.replace("500 zł", "0 zł"), [stary])
+    assert red.nowe_linie(nowy, ["Zupełnie inny wpis", stary]) is None
+
+
 def test_zmyslona_liczba_nazwa_i_adres_nie_wchodza_na_karte():
     w = [wpis("List do ALBERT gotowy, stawka 19 320 PLN. Wysłać?", profil="jarvo-stevejobs")]
     [[_, k]] = przyjmij(odpowiedz("Bez Twoich danych mail do ALBERT stoi, stawka 19320 PLN w notatkach Jarva."), w).karty
@@ -800,6 +912,9 @@ def test_sedzia_potrzebuje_istniejacego_dowodu_i_zgody_drugiego():
     assert osad({"zostaje": False, "z": ["J1"]}, logo)["karta"] is None and osad({"zostaje": False, "z": ["J7"]}, logo)["karta"]
     p1, p2, cala = osad(zdejmij("P1"), logo), osad(zdejmij("P2"), logo), osad({"zostaje": False, "z": ["J1"]}, logo)
     assert sad.niezgodne([p1], [p2]) == {(1, 1)} and not sad.niezgodne([p1], [p1]) and not sad.niezgodne([p1], [cala])
+    oddaj = osad(zdejmij("P1", "agent", "Z1"), logo)
+    assert oddaj["zlecenia"] and not sad.niezgodne([oddaj], [oddaj])
+    assert sad.niezgodne([oddaj], [cala]) == sad.niezgodne([oddaj], [p1]) == {(1, 1)}
     assert sad.niezgodne([cala], [p1]) == {(1, 0)} and osad({"zostaje": False, "z": ["J1"]}, logo, utrzymane=[(1, 0)])["karta"]
     for zla in ("nie wiem", '{"karty": []}', '{"karty": [{"k": "X"}]}'):
         with pytest.raises(ValueError):

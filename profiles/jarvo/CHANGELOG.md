@@ -2,6 +2,9 @@
 
 ## Niewydane
 
+- Poranny brief sprawdza skalę kwot, terminy i autora pytania, a aktualizacja jednej sprawy nie chowa pozostałych decyzji.
+- Przy zmianie modelu lokalnego licznik profili uwzględnia też tryb lekki.
+
 - Ustawienia od razu pokazują treść sekcji bez stopniowego rozjaśniania.
 - Po podmianie pliku modelu na inny tej samej długości instalator ponownie sprawdza jego zawartość.
 - Przy zwężeniu terminala pasek pobierania w instalatorze nie zasłania już nazwy bieżącego kroku.
