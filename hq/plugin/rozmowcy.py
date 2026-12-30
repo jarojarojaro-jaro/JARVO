@@ -123,8 +123,9 @@ class Serwis:
         return lista
 
     def synchronizuj(self) -> dict:
-        self._lista = self.konfiguracja()
-        wynik = self.db.zsynchronizuj_rozmowcow(self._lista)
+        lista = self.konfiguracja()
+        wynik = self.db.zsynchronizuj_rozmowcow(lista)
+        self._lista = lista
         self._sync_at = self.zegar()
         if wynik["nowe"] or wynik["usuniete"]:
             self.log(f"jarvo-hq: rozmówcy: nowi {len(wynik['nowe'])}, usunięci {len(wynik['usuniete'])}")

@@ -155,7 +155,7 @@ def _przygotuj(args: Dict[str, Any], platforma: str, cfg: dict) -> Dict[str, Any
         return nowe
     kanal = str((zadanie.get("origin") or {}).get("platform") or platforma)
     # stare zadanie z celem, który z panelu donikąd nie trafia; jawny adres („telegram:123”) zostaje
-    zly_cel = kanal in BEZ_WYSYLKI and str(zadanie.get("deliver") or "") in ("all", "origin")
+    zly_cel = kanal in BEZ_WYSYLKI and zadanie.get("deliver") != "local"
     if zalozenie or args.get("deliver") is not None or zly_cel:
         nowe["deliver"] = "local" if kanal in BEZ_WYSYLKI else "origin"
     # jednorazowe bez nadrabiania Hermes po przestoju usuwa z listy bez śladu dla właściciela
@@ -183,9 +183,15 @@ def _przypisz(jid: str, zalozenie: bool, platforma: str, session_id: str) -> tup
     zadanie = None
     try:
         zadanie = get_job(jid)
-        if not dotyczy or zadanie and not zalozenie and (zadanie.get("origin") or zadanie.get("deliver") != "local"):
+        if not dotyczy:
             return zadanie, {}
-        zadanie = update_job(jid, {"origin": cel})
+        if zadanie and not zalozenie:
+            zrodlo = zadanie.get("origin") or {}
+            if (zadanie.get("deliver") != "local" or zrodlo.get("platform") not in (None, "", "api_server")
+                    or zrodlo.get("chat_id")):
+                return zadanie, {}
+        if zadanie:
+            zadanie = update_job(jid, {"origin": cel})
     except Exception as e:  # noqa: BLE001 - rutyna już jest zapisana; o skutku decyduje odczyt niżej
         _awaria("przypisanie rutyny do rozmowy przerwane", e)
         try:
@@ -195,7 +201,7 @@ def _przypisz(jid: str, zalozenie: bool, platforma: str, session_id: str) -> tup
             zadanie = None
     if not dotyczy:
         return zadanie, {}
-    if zadanie and cel.items() <= (zadanie.get("origin") or {}).items():
+    if zadanie and zadanie.get("deliver") == "local" and cel.items() <= (zadanie.get("origin") or {}).items():
         raz = (zadanie.get("schedule") or {}).get("kind") == "once"
         return zadanie, {"wynik": (
             "Panel wpisze wynik do tej rozmowy, także gdy nic nowego nie będzie albo się nie uda." if raz
@@ -226,6 +232,11 @@ def _dopisz(wynik: Any, args: Dict[str, Any], platforma: str, cfg: dict, session
     zadanie, pola = _przypisz(jid, args["action"] == "create", platforma, session_id)
     dane.update(pola)
     if "uwaga" in pola:
+        # Sukces samego cronjob_manage nie potwierdza dostarczenia do rozmowy.
+        dane.pop("message", None)
+        dane.update(success=False, error=(
+            "Nie potwierdzono przypisania do rozmowy. Nie twórz drugiego przypomnienia. "
+            "Conversation delivery not confirmed. Do not create another reminder."))
         return json.dumps(dane, ensure_ascii=False, indent=2)
     zadanie = zadanie or {}
     try:
@@ -256,6 +267,10 @@ def rutyna_z_rozmowy(tool_name: str = "", args: Any = None, next_call: Any = Non
     try:
         from gateway.session_context import get_session_env
         platforma = str(get_session_env("HERMES_SESSION_PLATFORM", "") or "cli").strip().lower()
+        if platforma == "api_server" and not str(session_id or "").strip():
+            return json.dumps({"success": False, "error": (
+                "Nic nie zapisano: brak identyfikatora rozmowy. "
+                "Nothing was saved: the conversation ID is missing.")}, ensure_ascii=False)
         cfg = _konfiguracja()
         args = _przygotuj(args, platforma, cfg)
     except Exception as e:  # noqa: BLE001 - przepuszczony wyjątek Hermes pomija i zapisuje rutynę bez rozmowy i narzędzi

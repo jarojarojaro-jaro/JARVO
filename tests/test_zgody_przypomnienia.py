@@ -188,17 +188,35 @@ def test_jednorazowe_zawsze_nadrabia_a_cykliczne_wedlug_prosby(hermes):
     assert hermes.zadania[ID]["catch_up"] is False
 
 
+@pytest.mark.parametrize("prompt", ["Sprawdź kalendarz", "Check my calendar"])
+def test_zmiana_po_nazwie_naprawia_brak_celu_i_niepelny_origin(hermes, prompt):
+    hermes.zadania[ID] = {"name": "DM", "origin": {"platform": "api_server"}}
+    w = wywolaj(hermes, action="update", job_id="DM", prompt=prompt)
+    assert w["success"] and "wynik" in w
+    assert hermes.zadania[ID]["origin"] == {"platform": "api_server", "chat_id": "s-1"}
+    assert hermes.zadania[ID]["deliver"] == "local"
+
+
+@pytest.mark.parametrize("prompt", ["Sprawdź kalendarz", "Check my calendar"])
+def test_panel_bez_id_rozmowy_nie_zaklada_przypomnienia(hermes, prompt):
+    args = {"action": "create", "prompt": prompt, "schedule": "in 1h"}
+    w = json.loads(p.rutyna_z_rozmowy("cronjob_manage", args, lambda _: pytest.fail("cronjob_manage")))
+    assert w["success"] is False and "Nic nie zapisano" in w["error"] and "Nothing was saved" in w["error"]
+
+
 def test_usuniete_podczas_zapisu_nie_obiecuje_dostarczenia(hermes, monkeypatch):
     monkeypatch.setattr(sys.modules['cron.jobs'], 'update_job', lambda *_: None)
     w = wywolaj(hermes, action='create', schedule='in 1h', prompt='Check the calendar')
     assert 'wynik' not in w and 'Nie potwierdzono' in w['uwaga'] and 'not confirmed' in w['uwaga']
+    assert w["success"] is False and "error" in w
 
 
 TAJNE = "Zadzwoń do Anny, PIN 4321"
 
 
 @pytest.mark.parametrize("zapisalo", [False, True])
-def test_awaria_przypisania_mowi_prawde_i_nie_kaze_zakladac_drugi_raz(hermes, monkeypatch, caplog, zapisalo):
+@pytest.mark.parametrize("akcja,prompt", [("create", TAJNE), ("update", "Check the calendar")])
+def test_awaria_przypisania_mowi_prawde_i_nie_kaze_zakladac_drugi_raz(hermes, monkeypatch, caplog, zapisalo, akcja, prompt):
     """Wyjątek po zapisaniu rutyny był czystym sukcesem; zapis, który doszedł mimo błędu, sukcesem zostaje."""
     jobs = sys.modules["cron.jobs"]
     prawdziwe = jobs.update_job
@@ -208,15 +226,19 @@ def test_awaria_przypisania_mowi_prawde_i_nie_kaze_zakladac_drugi_raz(hermes, mo
             prawdziwe(jid, zmiany)
         raise OSError(28, f"No space left: {TAJNE}")
     monkeypatch.setattr(jobs, "update_job", pada)
-    w = wywolaj(hermes, action="create", schedule="in 1h", prompt=TAJNE)
-    assert w["success"] is True and list(hermes.zadania) == [ID]
+    if akcja == "update":
+        hermes.zadania[ID] = {"deliver": "all"}
+    w = wywolaj(hermes, action=akcja, job_id=ID if akcja == "update" else None, schedule="in 1h", prompt=prompt)
+    assert w["success"] is zapisalo and list(hermes.zadania) == [ID]
     if zapisalo:
         assert "tej rozmowy" in w["wynik"] and "uwaga" not in w
     else:
         assert "wynik" not in w and f"job_id={ID}" in w["uwaga"]
+        assert "Nie potwierdzono" in w["error"] and "not confirmed" in w["error"]
         assert "nie zakładaj go drugi raz" in w["uwaga"] and "do not create it again" in w["uwaga"]
         monkeypatch.setattr(jobs, "update_job", prawdziwe)       # rada z uwagi naprawia to samo zadanie
-        w = wywolaj(hermes, action="update", job_id=ID, prompt=TAJNE)
+        w = wywolaj(hermes, action="update", job_id=ID, prompt=prompt)
+        assert w["success"] is True
         assert "wynik" in w and hermes.zadania[ID]["origin"]["chat_id"] == "s-1" and list(hermes.zadania) == [ID]
     assert "OSError" in caplog.text and "PIN" not in caplog.text and "Traceback" not in caplog.text
 
@@ -228,6 +250,7 @@ def test_nieczytelna_lista_po_zapisie_nie_twierdzi_ze_zapisano(hermes, monkeypat
     w = wywolaj(hermes, action="create", schedule="in 1h", prompt=TAJNE)
     assert "wynik" not in w and "Nie potwierdzono" in w["uwaga"] and "not confirmed" in w["uwaga"]
     assert "jest zapisane" not in w["uwaga"] and "is saved" not in w["uwaga"] and "PIN" not in caplog.text
+    assert w["success"] is False and "error" in w
 
 
 def test_awaria_kontroli_narzedzi_zostawia_potwierdzona_rozmowe(hermes, monkeypatch, caplog):
@@ -459,7 +482,7 @@ def bez_miejsca(*a):
     finally:
         cj.mkstemp_beside = plik
 cj.update_job = bez_miejsca
-awaria = nowe(name="Lek", prompt="Weź lek.", schedule="in 5h")
+awaria = wolaj(action="create", name="Lek", prompt="Weź lek.", schedule="in 5h")
 cj.update_job = zapis
 po_awarii = get_job(awaria["job_id"])
 naprawa = wolaj(action="update", job_id=awaria["job_id"], prompt="Weź lek.")
@@ -526,6 +549,7 @@ print("koniec", pid)
         assert w["naprawione"]["deliver"] == "local" and w["naprawione"]["origin"] == z["origin"] and w["obietnica"]
         assert "pulpitu" in w["pulpit"] and w["zmiana"] and w["po_zmianie"] is None
         assert "wynik" not in w["awaria"] and w["po_awarii"] is None and "do not create it again" in w["awaria"]["uwaga"]
+        assert w["awaria"]["success"] is False and w["naprawa"]["success"] is True
         assert "wynik" in w["naprawa"] and [j["origin"] for j in w["leki"]] == [z["origin"]]
         rozmowa, rutyna = json.loads(uruchom(brak))
         assert p.JEDNO_ZDANIE in rutyna and p.JEDNO_ZDANIE not in rozmowa

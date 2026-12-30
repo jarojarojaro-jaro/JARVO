@@ -260,6 +260,9 @@ def test_nieudany_start_ma_nazwe_przypomnienia_a_nie_identyfikator():
 @pytest.mark.parametrize("tresc,powod", [
     ("# Cron Job: DM\n\n**Job ID:** abc\n**Run Time:** 2026-12-23\n\nError: script timed out\n", "script timed out"),
     ("# Cron Job: abc (FAILED)\n\n**Job ID:** abc\n\nworker exited early\n", "worker exited early"),
+    ("# Cron Job: abc (FAILED)\n\nworker exited early\n## Response\n[SILENT]\n",
+     "worker exited early\n## Response\n[SILENT]"),
+    ("# Cron Job: DM\n\nError: invalid log\n## Response\n[SILENT]\n", "invalid log"),
     ("# Cron Job: DM\n\n**Job ID:** abc\n\n**Status:** BLOCKED\n\n**Reason:** no key\n", "no key"),
     ("# Cron Job: DM\n\n**Job ID:** abc\n\n## Prompt\n\nCheck wakeAgent=false\n**Status:** silent\n", None),
     ("# Cron Job: DM\n\n**Job ID:** abc\n\n## Prompt\n\nx\n\nError: to cytat z polecenia\n", None),
@@ -348,6 +351,23 @@ def test_blad_synchronizacji_przy_starcie_nie_gubi_wyniku(s, monkeypatch):
     assert sorted(s.teksty(s.glowna)) == ["Andre odpisał.", "Raport dnia."]
 
 
+@pytest.mark.parametrize("wynik", ["Przelew dotarł.", "Payment received."])
+def test_awaria_kolejnej_synchronizacji_nie_podmienia_adresata(s, monkeypatch, wynik):
+    s.zadania(zadanie("abcdef012345"))
+    s.odpowiedz("abcdef012345", wynik)
+    s.db.usun(s.boczna)
+    with monkeypatch.context() as m:
+        m.setattr(s.rozmowcy.agenci, "rozmowcy", lambda wpisy: ag.rozmowcy_floty(
+            [{"name": "szef", "nazwa": "Szef", "rodzaj": "orchestrator"}]))
+        m.setattr(s.db, "zsynchronizuj_rozmowcow", lambda lista: (_ for _ in ()).throw(sqlite3.OperationalError("locked")))
+        with pytest.raises(sqlite3.OperationalError):
+            s.rozmowcy.synchronizuj()
+        s.runda()
+    s.restart()
+    s.runda()
+    assert s.teksty(s.glowna) == [wynik]
+
+
 def test_cudze_przypomnienie_nie_pokazuje_sie_w_panelu(s):
     """Ktoś z komunikatora albo obcy klient bramy: jego wynik i jego błąd nie wchodzą do rozmów właściciela."""
     obcy = {"platform": "telegram", "chat_id": "123"}
@@ -433,16 +453,17 @@ def test_ostatnie_wykonanie_przy_zmianie_czasu(s):
     assert pr.przepadle(s.profil, pr.zadania(s.profil), termin + 4000) == []
 
 
-@pytest.mark.parametrize("tresc", ["", " \n"])
-def test_pusty_zapis_przerwanej_pracy_nie_milczy(s, tresc):
-    s.zadania(zadanie("abcdef012345", nazwa="DM"))
+@pytest.mark.parametrize("tresc", ["", " \n", "\u00a0\n", " \t\n" * 400], ids=["zero", "spacje", "nbsp", "dlugi"])
+@pytest.mark.parametrize("prompt,jezyk", [("Sprawdź DM", "pl"), ("Check DM", "en")])
+def test_pusty_zapis_przerwanej_pracy_nie_milczy(s, tresc, prompt, jezyk):
+    s.zadania(zadanie("abcdef012345", nazwa="DM", prompt=prompt))
     s.zapis("abcdef012345", tresc)
     s.wykonanie("e1", "abcdef012345", "failed", koniec=T + 30)
     s.runda()
     assert s.teksty(s.boczna) == []
     s.runda(600)
     s.runda()
-    assert s.teksty(s.boczna) == ["DM: praca przerwała się w trakcie, więc nie mam wyniku."]
+    assert s.teksty(s.boczna) == [pr.zdanie("przerwane", jezyk, nazwa="DM")]
 
 
 def test_zapis_z_zegarem_tuz_przed_terminem_to_wynik(s):

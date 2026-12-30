@@ -177,18 +177,19 @@ def nic_nowego(tresc: str, nazwa: str, jezyk: str = "pl") -> dict | None:
         powod = _POWOD.search(glowa)
         reszta = glowa[st.end():].strip()
         return {"nazwa": nazwa, "tekst": powod[1].strip() if powod else reszta or st[1].strip(), "blad": True}
-    if "\n## Response\n" in tresc or tresc.startswith("## Response\n"):
-        odpowiedz = (tresc.removeprefix("## Response\n") if tresc.startswith("## Response\n")
-                     else tresc.partition("\n## Response\n")[2]).strip()
-        if not odpowiedz or odpowiedz == BEZ_ODPOWIEDZI:
-            return {"nazwa": nazwa, "tekst": BEZ_ODPOWIEDZI, "blad": True}
-        return {"nazwa": nazwa, "tekst": zdanie("nic", jezyk), "blad": False}
+    # Także opis awarii może cytować „## Response”. Najpierw rozstrzyga nagłówek.
     if m and m[0].endswith("(FAILED)"):
         reszta = re.sub(rf"\A{_METADANE}", "", tresc[m.end():] + "\n").strip()
         return {"nazwa": nazwa, "tekst": reszta or BEZ_ODPOWIEDZI, "blad": True}
     blad = _BLAD.match(glowa, m.end()) if m else None
     if blad:
         return {"nazwa": nazwa, "tekst": blad[1].strip(), "blad": True}
+    if "\n## Response\n" in tresc or tresc.startswith("## Response\n"):
+        odpowiedz = (tresc.removeprefix("## Response\n") if tresc.startswith("## Response\n")
+                     else tresc.partition("\n## Response\n")[2]).strip()
+        if not odpowiedz or odpowiedz == BEZ_ODPOWIEDZI:
+            return {"nazwa": nazwa, "tekst": BEZ_ODPOWIEDZI, "blad": True}
+        return {"nazwa": nazwa, "tekst": zdanie("nic", jezyk), "blad": False}
     if "wakeAgent=false" in glowa:
         return {"nazwa": nazwa, "tekst": zdanie("nic", jezyk), "blad": False}
     return {"nazwa": nazwa, "tekst": zdanie("puste", jezyk, nazwa=nazwa), "blad": True, "gotowe_zdanie": True}
@@ -201,8 +202,11 @@ def _brak_raportu(profil: Path, zadanie: str, od: float) -> bool:
             if p.suffix != ".md":
                 continue
             st = p.stat()
-            if st.st_mtime >= od and (st.st_size > 1024 or p.read_bytes().strip()):
-                return False
+            if st.st_mtime >= od and st.st_size:
+                with p.open(encoding="utf-8", errors="replace") as f:
+                    while fragment := f.read(1024):
+                        if not fragment.isspace():
+                            return False
     except FileNotFoundError:
         return True
     except OSError:
