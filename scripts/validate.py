@@ -1070,7 +1070,7 @@ def check_wolania(r: Report) -> None:
     """Wołania nazw, których nie ma w repo ani w bibliotekach (scripts/wolania.py): 8.12 commit z metodą, której nikt
     nie napisał, przeszedł testy na atrapach."""
     import wolania
-    for blad in wolania.sprawdz():
+    for blad in wolania.sprawdz(fl.REPO_ROOT):
         r.err(f"wołanie: {blad}")
 
 

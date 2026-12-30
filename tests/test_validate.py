@@ -17,6 +17,13 @@ def test_repo_is_valid():
     assert report.errors == [], "\n".join(report.errors)
 
 
+def test_wolania_w_sprawdzanym_drzewie(repo_copy):
+    (repo_copy / "przyklad.py").write_text("profil.nieistniejace_wdrozenie_agenta()\n", encoding="utf-8")
+    raport = validate.Report()
+    validate.check_wolania(raport)
+    assert errors_matching(raport, r"^wołanie: przyklad\.py:1: .*`nieistniejace_wdrozenie_agenta`")
+
+
 def test_fleet_matches_profiles():
     fleet = fl.load_fleet()
     active = {a.name for a in fleet.active()}
