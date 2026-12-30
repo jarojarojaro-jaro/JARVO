@@ -264,6 +264,21 @@ def _media_entry(p: Path) -> dict:
             "mtime": p.stat().st_mtime, **{k: info.get(k) for k in ("duration", "w", "h", "fps", "audio", "vcodec", "hdr")}}
 
 
+def _otworz_projekt(pp: Path) -> tuple[dict | None, float]:
+    """Treść i czas z tego samego pliku, nawet jeśli w trakcie odczytu ktoś zastąpił go innym."""
+    try:
+        with pp.open(encoding="utf-8") as f:
+            projekt = json.load(f)
+            if not isinstance(projekt, dict):
+                raise ValueError
+            return projekt, os.fstat(f.fileno()).st_mtime
+    except FileNotFoundError:
+        return None, 0.0
+    except (OSError, ValueError) as exc:
+        raise HTTPException(503, "Nie udało się odczytać projektu. Plik pozostał bez zmian. / "
+                                 "Could not read the project. The file was left unchanged.") from exc
+
+
 @router.get("/edit/info")
 async def edit_info(path: str):
     """Film do edycji: jego parametry, zapisany projekt (jeśli jest) i media z tego samego katalogu."""
@@ -291,14 +306,7 @@ async def edit_info(path: str):
                 media.append(_media_entry(x))
             except OSError:
                 continue
-        proj = None
-        pp = ed.project_path(p)
-        mtime = pp.stat().st_mtime if pp.is_file() else 0.0
-        if pp.is_file():
-            try:
-                proj = json.loads(pp.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                proj = None
+        proj, mtime = _otworz_projekt(ed.project_path(p))
         subs = sorted((x.as_posix() for x in p.parent.glob("*.srt") if x.is_file()), key=lambda x: x.lower())[:30]
         # zmiany Wideografa bez fragmentów przed i po: te przychodzą dla jednej zmiany z GET /edit/zmiana
         return {"file": _media_entry(p), "media": media, "project": proj, "ffmpeg": bool(t["ffmpeg"]),
@@ -1079,10 +1087,12 @@ def _zapisz_projekt(body: dict) -> dict:
     # ta sama blokada co decyzja o zmianie agenta (recenzja_decyzja): między sprawdzeniem wersji a zapisem projekt się
     # nie zmieni; zmieniony w międzyczasie przez kogoś innego (Wideograf: projekt.py) nie jest nadpisywany po cichu
     with ed.zamek_zmian(p):
-        if base is not None and not body.get("force") and target.is_file() and target.stat().st_mtime > float(base) + 1e-3:
-            raise HTTPException(409, "Projekt zmienił się poza edytorem / The project changed outside the editor")
-        ed.zapisz_atomowo(target, raw)
-        mtime = target.stat().st_mtime
+        obecny, mtime = _otworz_projekt(target)
+        if obecny != proj:
+            if base is not None and not body.get("force") and mtime != float(base):
+                raise HTTPException(409, "Projekt zmienił się poza edytorem / The project changed outside the editor")
+            ed.zapisz_atomowo(target, raw)
+            mtime = target.stat().st_mtime
     return {"ok": True, "path": target.as_posix(), "ts": time.time(), "mtime": mtime}
 
 

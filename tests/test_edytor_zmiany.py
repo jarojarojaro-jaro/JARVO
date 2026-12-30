@@ -281,6 +281,41 @@ def test_bez_wiedzy_o_pracy_agenta_zapis_stoi(api):
     assert json.loads(api.ed.project_path(film).read_text(encoding="utf-8")) == {"clips": []}
 
 
+@pytest.mark.parametrize("dane", [b'{"clips": [', b'null', b'[]', b'\xff'])
+def test_nieczytelny_projekt_nie_staje_sie_nowym_filmem(api, dane, monkeypatch):
+    monkeypatch.setattr(api.ed, "tools", lambda: {"ffprobe": "ffprobe", "ffmpeg": "ffmpeg", "stt": None})
+    monkeypatch.setattr(api, "_media_entry", lambda p: {"path": p.as_posix(), "duration": 1})
+    film = api.HOME / "jarvo/workspaces/film.mp4"
+    film.write_bytes(b"x")
+    pp = api.ed.project_path(film)
+    pp.write_bytes(dane)
+    with pytest.raises(api.HTTPException) as blad:
+        asyncio.run(api.edit_info(str(film)))
+    assert blad.value.status_code == 503 and "bez zmian" in blad.value.detail and "unchanged" in blad.value.detail
+    with pytest.raises(api.HTTPException) as blad:
+        asyncio.run(api.edit_save(Prosba({"path": str(film), "force": True, "project": {"clips": []}})))
+    assert blad.value.status_code == 503 and pp.read_bytes() == dane
+
+
+@pytest.mark.parametrize("zmiana", ["usuniecie", "starszy", "ulamek"])
+def test_zapis_nie_zastepuje_innej_wersji_po_przywroceniu_lub_usunieciu(api, zmiana):
+    film = api.HOME / "jarvo/workspaces/film.mp4"
+    film.write_bytes(b"x")
+    pp = api.ed.project_path(film)
+    pp.write_text('{"rev": 1}', encoding="utf-8")
+    baza = pp.stat().st_mtime
+    if zmiana == "usuniecie":
+        pp.unlink()
+    else:
+        pp.write_text('{"rev": 2}', encoding="utf-8")
+        t = baza - 5 if zmiana == "starszy" else baza + .0005
+        os.utime(pp, (t, t))
+    with pytest.raises(api.HTTPException) as blad:
+        asyncio.run(api.edit_save(Prosba({"path": str(film), "base": baza, "project": {"rev": 3}})))
+    assert blad.value.status_code == 409
+    assert not pp.exists() if zmiana == "usuniecie" else json.loads(pp.read_text(encoding="utf-8")) == {"rev": 2}
+
+
 def test_zapis_czeka_na_decyzje_o_zmianie_agenta(api):
     film = api.HOME / "jarvo/workspaces/film.mp4"
     film.write_bytes(b"x")

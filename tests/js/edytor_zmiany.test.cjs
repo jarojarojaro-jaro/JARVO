@@ -170,6 +170,21 @@ const edytorZapisu = () => {
   return w;
 };
 
+test("Edytor: podczas odczytu innej wersji nie ginie dopisany w tym czasie tekst", async () => {
+  const w = edytorZapisu();
+  await w.rysuj();
+  let zwolnij;
+  w.dysk = new Promise((ok) => { zwolnij = ok; });
+  const pobieranie = w.reloadProject("jarvo-wideo");
+  await w.edytuj("lokalny napis");
+  zwolnij({ project: { v: "obcy napis" }, project_mtime: 5 });
+  await pobieranie; await w.rysuj();
+  assert.strictEqual(w.H.p.v, "lokalny napis");
+  assert.strictEqual(w.conflict.mtime, 5);
+  await w.czas();
+  assert.deepStrictEqual(w.zapisy, []);
+});
+
 test("Edytor: jedna zmiana to jeden zapis, wczytanie i powrót do zapisanej wersji to nie zmiana, a zmiana w trakcie zapisu nie ginie", async () => {
   const w = edytorZapisu();
   const ile = (n, opis) => assert.strictEqual(w.zapisy.length, n, `${opis}: ${JSON.stringify(w.zapisy)}`);

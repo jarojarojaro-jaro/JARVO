@@ -975,28 +975,34 @@ function VideoEditor({ path, onClose }) {
     api.editInfo(path).then(async (d) => {
       if (!alive) return;
       const proj = await prepare(d);
+      if (!alive) return;
       zapis.wczytany(proj, d.project_mtime || 0);
       H.reset(proj);
       setInfo(d);
-    }).catch((e) => alive && setErr(e.message || String(e)));
+    }).catch((e) => alive && setErr(edBlad(e.message || String(e))));
     return () => { alive = false; };
   }, [path]);
 
-  // projekt z serwera → gotowy do edycji (id elementów, brakujące pliki odrzucone)
+  // Projekt można zapisać tylko po wczytaniu wszystkich jego źródeł, także spoza ostatnich 60 plików.
   async function prepare(d) {
-      addMeta([d.file, ...d.media]);
-      let proj = d.project && Array.isArray(d.project.clips) && d.project.clips.length ? d.project : initialProject(d.file);
-      // pliki z zapisanego projektu, których nie ma w katalogu: dopytujemy, brakujące odrzucamy
+      let proj = d.project ?? initialProject(d.file);
+      if (!Array.isArray(proj.clips) || !proj.clips.length || !Array.isArray(proj.audio ?? []) ||
+          !Array.isArray(proj.notes ?? []) || (proj.notes || []).some((n) => !n || !Number.isFinite(+n.t))) {
+        throw new Error(L("Projekt jest niekompletny. Plik pozostał bez zmian.", "The project is incomplete. The file was left unchanged."));
+      }
       const known = new Set([d.file.path, ...d.media.map((x) => x.path)]);
       const need = [...new Set([...proj.clips, ...(proj.audio || [])].map((c) => c.src).filter((s) => !known.has(s)))];
-      const extra = await Promise.all(need.map((s) => api.editMedia(s).catch(() => null)));
-      addMeta(extra.filter(Boolean));
-      const ok = new Set([...known, ...extra.filter(Boolean).map((x) => x.path)]);
+      const extra = await Promise.all(need.map(async (src) => {
+        const m = src && await api.editMedia(src).catch(() => null);
+        if (!m || m.path !== src) throw new Error(L("Nie można wczytać wszystkich materiałów. Projekt pozostał bez zmian.",
+                                                   "Not all media could be loaded. The project was left unchanged."));
+        return m;
+      }));
+      addMeta([d.file, ...d.media, ...extra]);
       proj = { ...proj, texts: (proj.texts || []).map((x) => ({ ...x, id: x.id || edId("t") })),
-        notes: (proj.notes || []).filter((n) => n && Number.isFinite(+n.t)).map((n) => ({ ...n, t: +n.t, id: n.id || edId("n") })),
-        clips: proj.clips.filter((c) => ok.has(c.src)).map((c) => ({ ...c, id: c.id || edId("c") })),
-        audio: (proj.audio || []).filter((c) => ok.has(c.src)).map((c) => ({ ...c, id: c.id || edId("a") })) };
-      if (!proj.clips.length) proj = initialProject(d.file);
+        notes: (proj.notes || []).map((n) => ({ ...n, t: +n.t, id: n.id || edId("n") })),
+        clips: proj.clips.map((c) => ({ ...c, id: c.id || edId("c") })),
+        audio: (proj.audio || []).map((c) => ({ ...c, id: c.id || edId("a") })) };
       const [cw, ch] = edKadr(even(+(proj.canvas || {}).w || 1920), even(+(proj.canvas || {}).h || 1080));   // stary projekt 4K → 1080p
       return { ...proj, canvas: { ...(proj.canvas || {}), w: cw, h: ch } };
   }
@@ -1012,8 +1018,15 @@ function VideoEditor({ path, onClose }) {
     return () => clearTimeout(timer);
   }, [cutHint]);
   async function reloadProject(who, msg) {
+    const before = projRef.current, base = baseRef.current;
     const d = await api.editInfo(path);
+    if (!d.project) throw new Error(L("Zapisany projekt nie jest dostępny.", "The saved project is unavailable."));
     const proj = await prepare(d);
+    if (!zywyRef.current || baseRef.current !== base) return;
+    if (projRef.current !== before) {
+      setConflict({ kto: who, mtime: d.project_mtime });
+      return;
+    }
     zapis.wczytany(proj, d.project_mtime || 0);
     speechTried.current = new Set();
     H.apply(() => proj);
@@ -1031,7 +1044,7 @@ function VideoEditor({ path, onClose }) {
       if (conflict || document.hidden || ujecieRun.current) return;   // ukryta karta: zmiany agenta wczytamy po powrocie
       try {
         const st = await api.editStamp(path);
-        if (!alive || !(st.mtime > baseRef.current + 1e-3)) return;
+        if (!alive || st.mtime === baseRef.current) return;
         if (dirtyRef.current) setConflict({ kto: st.kto, mtime: st.mtime });
         else await reloadProject(st.kto);
       } catch (_) { /* sieć: następnym razem */ }
@@ -1423,11 +1436,12 @@ function VideoEditor({ path, onClose }) {
   const zapis = useMemo(() => edZapis((tresc, baza, force) => api.editSave(path, tresc, baza, force), projRef, baseRef, dirtyRef), [path]);
   async function saveNow(force) {
     await zapis.teraz(force);
+    if (dirtyRef.current) throw new Error(L("Projekt zmienił się w czasie zapisu. Spróbuj ponownie.",
+                                           "The project changed while saving. Try again."));
     poZapisie();
   }
   async function keepMine() {
-    await saveNow(true);
-    setConflict(null);
+    try { await saveNow(true); setConflict(null); } catch (e) { bladZapisu(e); }
   }
   // schowana karta i odmontowany edytor nie czekają na autozapis; zamykana karta z niezapisaną zmianą najpierw pyta
   useEffect(() => {
@@ -1759,6 +1773,7 @@ function VideoEditor({ path, onClose }) {
 
   // ---------------------------------------------------------------- klawiatura
   useEffect(() => {
+    if (!p || !info || err) return undefined;
     const onKey = (e) => {
       if (MODAL_STACK[MODAL_STACK.length - 1] !== me.current) return;
       const tag = (e.target && e.target.tagName) || "";
@@ -2907,7 +2922,7 @@ function VideoEditor({ path, onClose }) {
     : conflict ? html`<div class="thq-ed-banner" role="alert">
       <span>${conflict.kto === "jarvo-wideo" ? L("Wideograf zmienił ten projekt, a Ty masz niezapisane zmiany.", "The video agent changed this project while you have unsaved changes.")
         : L("Projekt zmienił się poza edytorem.", "The project changed outside the editor.")}</span>
-      <button type="button" class="thq-ed-btn is-main" onClick=${() => reloadProject(conflict.kto)}>${L("Wczytaj jego wersję", "Load theirs")}</button>
+      <button type="button" class="thq-ed-btn is-main" onClick=${() => reloadProject(conflict.kto).catch(bladZapisu)}>${L("Wczytaj jego wersję", "Load theirs")}</button>
       <button type="button" class="thq-ed-btn" onClick=${keepMine}>${L("Zostaw moją", "Keep mine")}</button></div>`
     : cutHint ? html`<div class="thq-ed-banner" role="status"><span>${L("Przesuń wskaźnik do środka elementu, który chcesz przeciąć.", "Move the playhead inside the item you want to split.")}</span></div>`
     : toast ? html`<div class="thq-ed-banner is-ok" role="status">${ED_ICON.check}<span>${toast}</span></div>` : null;
@@ -3225,14 +3240,21 @@ function AskAgent({ ask, setAsk, path, saveNow, time, sel, onOpen, notes, addNot
     const { message, attachments, images } = askMessage({ path, cursor: time, where, text, shot: ask.shot, notes, urls: (x) => urls.current.get(x) });
     setAsk((a) => ({ ...a, busy: true, reply: "", error: null }));
     try {
-      await saveNow().catch(() => {});
+      await saveNow();
+      let completed = false;
       const extra = attachments.length ? { attachments, images } : undefined;
       for await (const { event, data } of api.send(ED_AGENT, message, extra)) {
         if (event === "assistant.delta") setAsk((a) => a && { ...a, reply: (a.reply || "") + (data.delta || "") });
-        else if (event === "assistant.completed" && typeof data.content === "string") setAsk((a) => a && { ...a, reply: data.content });
-        else if (event === "run.failed" || event === "error") setAsk((a) => a && { ...a, error: data.message || data.error || "błąd" });
+        else if (event === "assistant.completed" || event === "run.completed") {
+          completed = true;
+          if (typeof data.content === "string") setAsk((a) => a && { ...a, reply: data.content });
+        } else if (event === "run.failed" || event === "error") {
+          throw new Error(data.message || data.error || L("Agent nie wykonał zadania.", "The agent did not complete the task."));
+        }
       }
-      setAsk((a) => a && { ...a, text: "", shot: null });
+      if (!completed) throw new Error(L("Brak potwierdzenia. Sprawdź rozmowę przed ponowieniem.",
+                                        "No confirmation. Check the conversation before retrying."));
+      setAsk((a) => a && { ...a, text: a.text === ask.text ? "" : a.text, shot: a.shot === ask.shot ? null : a.shot });
     } catch (e) { setAsk((a) => a && { ...a, error: e.message || String(e) }); }
     setAsk((a) => a && { ...a, busy: false });
   };

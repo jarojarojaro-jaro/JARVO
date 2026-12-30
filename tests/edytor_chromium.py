@@ -150,6 +150,64 @@ def test_pobierz_daje_lzejsza_wersje_a_oryginal_jest_w_menu(panel, filmy, karta)
 
 
 @pytest.mark.parametrize("karta", EKRANY, indirect=True)
+def test_brak_dzwieku_nie_kasuje_sciezki_i_wracamy_do_pelnego_projektu(panel, filmy, karta):  # noqa: F811
+    s, film = karta, filmy.maly
+    pp = panel.api.ed.project_path(film)
+    audio = film.parent / "nagrania" / f"glos-{s.jezyk}.wav"
+    audio.parent.mkdir(exist_ok=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=1", str(audio)], check=True)
+    glos = {"id": "glos", "src": audio.as_posix(), "start": 0, "in": 0, "out": 1, "volume": 0.6}
+    projekt = {"version": 1, "format": "orig", "canvas": {"w": 640, "h": 360, "fps": 25}, "texts": [], "audio": [glos],
+               "clips": [{"id": "c", "src": film.as_posix(), "kind": "video", "in": 0, "out": 6, "speed": 1, "volume": 1}]}
+    pp.write_text(json.dumps(projekt), encoding="utf-8")
+    przed = pp.read_bytes()
+    adres = f"{panel.adres}/jarvo#/nowa?n=edytor&p={quote(str(film), safe='')}"
+    schowane = audio.with_suffix(".offline")
+    audio.rename(schowane)
+    try:
+        s.goto(adres)
+        komunikat = "Projekt pozostał bez zmian" if s.jezyk == "pl" else "The project was left unchanged"
+        expect(s.locator(".thq-ed-msg")).to_contain_text(komunikat, timeout=10000)
+        s.keyboard.press("t")
+        assert pp.read_bytes() == przed and not any("/edit/save" in u for u in s.adresy)
+        zrzut(s, "zatrzymanie")
+    finally:
+        schowane.rename(audio)
+    s.reload()
+    s.wait_for_function("document.querySelector('.thq-ed video')?.readyState >= 2", timeout=20000)
+    with s.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/edit/save")) as zapis:
+        s.keyboard.press("t")
+    assert zapis.value.ok
+    po = json.loads(pp.read_text(encoding="utf-8"))
+    assert len(po["texts"]) == 1 and po["audio"] == [glos] and po["clips"] == projekt["clips"]
+    zrzut(s, "wznowienie")
+    assert not s.bledy
+
+
+@pytest.mark.parametrize("karta", EKRANY, indirect=True)
+def test_prosba_do_agenta_po_bledzie_zapisu_zostaje_na_ekranie(panel, filmy, karta):  # noqa: F811
+    s, film = karta, filmy.maly
+    pp = panel.api.ed.project_path(film)
+    pp.unlink(missing_ok=True)
+    s.goto(f"{panel.adres}/jarvo#/nowa?n=edytor&p={quote(str(film), safe='')}")
+    s.wait_for_function("document.querySelector('.thq-ed video')?.readyState >= 2", timeout=20000)
+    s.get_by_role("button", name="Poproś agenta" if s.jezyk == "pl" else "Ask the agent", exact=True).click()
+    pole = s.locator(".thq-ed-ask textarea")
+    pole.fill("Zmień napis w 2 sekundzie.")
+    # Faktyczny błąd serwera podczas zapisu. Nawet wadliwy klient nie może wysłać zadania poza stanowisko.
+    pp.write_bytes(b'{"clips":')
+    s.route("**/chat/*/send", lambda route: route.abort())
+    with s.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/edit/save")) as zapis:
+        pole.press("Enter")
+    expect(s.locator(".thq-ed-ask .thq-ed-bad")).to_be_visible(timeout=5000)
+    assert zapis.value.status == 503 and not any("/chat/" in u and u.endswith("/send") for u in s.adresy)
+    expect(pole).to_have_value("Zmień napis w 2 sekundzie.")
+    assert pp.read_bytes() == b'{"clips":'
+    zrzut(s, "prosba")
+    assert not s.bledy
+
+
+@pytest.mark.parametrize("karta", EKRANY, indirect=True)
 def test_edytor_zapisuje_przy_wyjsciu_bez_internetu(panel, filmy, karta):  # noqa: F811
     s, t, film = karta, TEKSTY[karta.jezyk], filmy.maly
     pp = panel.api.ed.project_path(film)

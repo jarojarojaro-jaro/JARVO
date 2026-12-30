@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Edytor filmu chroni projekt przy niedostępnym nagraniu i podczas zmian w innej karcie, a prośba do Wideografa czeka na udany zapis.
+
 - Komputer przed zatwierdzeniem wpisu sprawdza pole i jego pełną wartość, także przy kwotach ze spacjami, adresach poczty i kodach z zerami na początku.
 
 - Konwerter zachowuje dosłowne klamry i ukośniki w napisach, odrzuca błędne dane szkieletu i opisuje właściwości dokumentu w aktualnym języku właściciela.
