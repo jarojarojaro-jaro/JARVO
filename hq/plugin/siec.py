@@ -107,6 +107,8 @@ PUBLICZNE_PRZEDROSTKI = ("/assets/", "/fonts/", "/fonts-terminal/", "/ds-assets/
 GZIP_TYPY = frozenset({b"text/html", b"text/css", b"text/plain", b"text/javascript", b"application/javascript",
                        b"application/json", b"image/svg+xml", b"application/manifest+json"})
 GZIP_MIN, GZIP_MAKS = 1024, 8 * 2 ** 20
+_PAKIET = re.compile(r"/dashboard-plugins/jarvo-hq/dist/zasoby/(?:app(?:-[a-z]+)?|narzedzia|mozg)-([0-9a-f]{12})\.(js|css)")
+_REACT = re.compile(r"/assets/react-vendor-[\w-]+\.js")
 _GZIP_PAMIEC: dict = {}
 NAGLOWKI_POSREDNIKA = frozenset({b"x-forwarded-for", b"x-forwarded-host", b"x-forwarded-proto",
                                  b"x-forwarded-prefix", b"x-forwarded-port", b"forwarded", b"x-real-ip"})
@@ -523,6 +525,11 @@ class TokenLokalnie:
                 or (scope.get("client") or ("",))[0] not in ("127.0.0.1", "::1")):
             await self.app(scope, receive, send)
             return
+        # W trybie lokalnym znaczniki script i link korzystają ze statycznej kopii Hermesa,
+        # nie z trasy API Jarva. Nie zmieniamy sposobu dostępu do plików ani danych sesji.
+        sciezka = scope.get("path", "")
+        if _PAKIET.fullmatch(sciezka) or _REACT.fullmatch(sciezka):
+            send = Bramka._gzip(scope, send)
         await self.app(scope, receive, przerob_html(send, lambda html: z_kluczem_sesji(html, self.klucz())))
 
 
@@ -782,11 +789,24 @@ class Bramka:
         bez kompresji, Hermes nie kompresuje). Tylko GET z Accept-Encoding gzip i tylko pełne odpowiedzi 200 z
         Content-Length (pliki, JSON, HTML); strumienie (SSE, odpowiedzi bez długości) idą bez zmian i bez
         buforowania. Skompresowane pliki /assets/ (niezmienne, nazwa z hashem) zostają w pamięci."""
-        akceptuje = b""
+        if scope.get("method") != "GET":
+            return send
+        sciezka = scope.get("path", "")
+        pakiet = _PAKIET.fullmatch(sciezka)
+        react = _REACT.fullmatch(sciezka)
+        typy = GZIP_TYPY
+        if pakiet or react:
+            typy = (b"text/css",) if pakiet and pakiet[2] == "css" else (b"text/javascript", b"application/javascript")
+        kompresja = False
         for k, v in scope.get("headers") or ():
+            if k == b"range":
+                return send
             if k == b"accept-encoding":
-                akceptuje = v.lower()
-        if scope.get("method") != "GET" or b"gzip" not in akceptuje:
+                for wpis in v.lower().split(b","):
+                    kod, _, parametr = wpis.strip().partition(b";")
+                    if kod.strip() == b"gzip":
+                        kompresja = not re.fullmatch(rb"\s*q\s*=\s*0(?:\.0*)?\s*", parametr)
+        if not kompresja and not pakiet:
             return send
         start: dict = {}
         czesci: list[bytes] = []
@@ -796,9 +816,11 @@ class Bramka:
             if typ == "http.response.start":
                 h = {k.lower(): v for k, v in wiadomosc.get("headers") or ()}
                 dlugosc = h.get(b"content-length", b"")
+                rodzaj = h.get(b"content-type", b"").split(b";")[0].strip()
                 if (wiadomosc.get("status") == 200 and dlugosc.isdigit()
                         and GZIP_MIN <= int(dlugosc) <= GZIP_MAKS and b"content-encoding" not in h
-                        and h.get(b"content-type", b"").split(b";")[0].strip() in GZIP_TYPY):
+                        and rodzaj in typy and b"content-range" not in h
+                        and (not (pakiet or react) or b"set-cookie" not in h)):
                     start.update(wiadomosc)
                     start["_klucz"] = (scope.get("path"), dlugosc, h.get(b"etag", b""))
                     return
@@ -812,6 +834,23 @@ class Bramka:
                 return
             klucz = start.pop("_klucz")
             tresc = b"".join(czesci)
+            if pakiet:
+                # Tylko kompletny plik z nazwą wynikającą z treści (hqbuild.zasob).
+                # Odpowiedź błędu, inna wersja i fallback HTML nie są zasobami buildu.
+                if len(tresc) != int(klucz[1]) or hashlib.sha256(tresc).hexdigest()[:12] != pakiet[1]:
+                    await send(start)
+                    await send({"type": "http.response.body", "body": tresc})
+                    return
+                start["headers"] = [(k, v) for k, v in start.get("headers") or () if k.lower() not in
+                                    (b"cache-control", b"expires", b"pragma")]
+                start["headers"].append((b"cache-control", b"private, max-age=31536000, immutable"))
+            naglowki = start.get("headers") or ()
+            if not any(k.lower() == b"vary" and b"accept-encoding" in v.lower() for k, v in naglowki):
+                start["headers"] = naglowki = [*naglowki, (b"vary", b"Accept-Encoding")]
+            if not kompresja:
+                await send(start)
+                await send({"type": "http.response.body", "body": tresc})
+                return
             spakowane = _GZIP_PAMIEC.get(klucz)
             if spakowane is None:
                 spakowane = (await asyncio.to_thread(gzip.compress, tresc, 6) if len(tresc) > 256 * 1024
@@ -824,8 +863,8 @@ class Bramka:
                 await send(start)
                 await send({"type": "http.response.body", "body": tresc})
                 return
-            naglowki = [(k, v) for k, v in start.get("headers") or () if k.lower() not in (b"content-length", b"vary")]
-            naglowki += [(b"content-encoding", b"gzip"), (b"vary", b"Accept-Encoding"),
+            naglowki = [(k, v) for k, v in naglowki if k.lower() != b"content-length"]
+            naglowki += [(b"content-encoding", b"gzip"),
                          (b"content-length", str(len(spakowane)).encode())]
             await send({**start, "headers": naglowki})
             await send({"type": "http.response.body", "body": spakowane})

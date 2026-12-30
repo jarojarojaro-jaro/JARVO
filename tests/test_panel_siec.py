@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import gzip
+import hashlib
 import importlib.util
 import json
 import os
@@ -460,6 +461,56 @@ def test_bez_sesji_zadna_strona_spa_z_tokenem(sc):
         status, _, tresc = wolaj(b, sciezka)
         assert status == 404 and b"__HERMES_SESSION_TOKEN__" not in tresc, sciezka
     assert wolaj(b, "/assets/app.js")[0] == 200
+
+
+def _pakiet_lokalny(plik, dane, typ, kod=200, dodatkowe=(), akceptuje="gzip, br"):
+    async def plik_hermesa(scope, receive, send):
+        naglowki = [(b"content-type", typ), (b"content-length", str(len(dane)).encode()),
+                    (b"cache-control", b"no-store, no-cache, must-revalidate"), (b"vary", b"Origin"), *dodatkowe]
+        await send({"type": "http.response.start", "status": kod, "headers": naglowki})
+        await send({"type": "http.response.body", "body": dane[:80], "more_body": True})
+        await send({"type": "http.response.body", "body": dane[80:]})
+
+    async def lokalnie(scope, receive, send):
+        scope["client"] = ("127.0.0.1", 49152)
+        await s.TokenLokalnie(plik_hermesa, klucz=lambda: None)(scope, receive, send)
+    return wolaj(lokalnie, plik, naglowki=[("accept-encoding", akceptuje)])
+
+
+@pytest.mark.parametrize("typ,rozszerzenie", [(b"application/javascript", "js"), (b"text/css; charset=utf-8", "css")])
+def test_lokalny_pakiet_panelu_jest_prywatny_i_nie_wymaga_ponownego_pobrania(typ, rozszerzenie):
+    dane = DUZY_JS if rozszerzenie == "js" else b".j-komp { display: flex; }\n" * 100
+    skrot = hashlib.sha256(dane).hexdigest()[:12]
+    url = f"/dashboard-plugins/jarvo-hq/dist/zasoby/app-rdzen-{skrot}.{rozszerzenie}"
+    _, h, wynik = _pakiet_lokalny(url, dane, typ)
+    assert naglowek(h, b"content-encoding") == [b"gzip"] and gzip.decompress(wynik) == dane
+    assert len(wynik) < len(dane) and naglowek(h, b"content-length") == [str(len(wynik)).encode()]
+    assert set(naglowek(h, b"vary")) == {b"Origin", b"Accept-Encoding"}
+    assert naglowek(h, b"cache-control") == [b"private, max-age=31536000, immutable"]
+    _, h, wynik = _pakiet_lokalny(url, dane, typ, akceptuje="br, gzip; q=0.0")
+    assert wynik == dane and not naglowek(h, b"content-encoding")
+    assert b"immutable" in naglowek(h, b"cache-control")[0]
+
+
+def test_lokalny_react_kompresja_bez_zmiany_regul_pamieci():
+    url = "/assets/react-vendor-Przyklad.js"
+    _, h, dane = _pakiet_lokalny(url, DUZY_JS, b"text/javascript")
+    assert naglowek(h, b"content-encoding") == [b"gzip"] and gzip.decompress(dane) == DUZY_JS
+    assert naglowek(h, b"cache-control") == [b"no-store, no-cache, must-revalidate"]
+
+
+def test_bez_utrwalania_bledow_i_danych_pod_adresem_pakietu():
+    skrot = hashlib.sha256(DUZY_JS).hexdigest()[:12]
+    url = f"/dashboard-plugins/jarvo-hq/dist/zasoby/app-rdzen-{skrot}.js"
+    js = b"text/javascript"
+    for cel, dane, typ, kod, extra in [(url, DUZY_JS, js, 403, []), (url, DUZY_JS, js, 206, []),
+                                       (url, DUZY_JS, js, 200, [(b"set-cookie", b"language=pl")]),
+                                       (url, DUZY_JS, b"text/html", 200, []), (url, DUZY_JS[::-1], js, 200, []),
+                                       ("/dashboard-plugins/jarvo-hq/dist/start.js", DUZY_JS, js, 200, []),
+                                       ("/api/plugins/jarvo-hq/rozmowy", DUZY_JS, b"application/json", 200, [])]:
+        status, h, odebrane = _pakiet_lokalny(cel, dane, typ, kod, extra)
+        assert status == kod and dane == odebrane
+        assert naglowek(h, b"cache-control") == [b"no-store, no-cache, must-revalidate"]
 
 
 def test_gzip_dla_plikow_a_strumien_bez_zmian(sc):

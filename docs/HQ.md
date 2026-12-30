@@ -608,6 +608,7 @@ Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatka
   127.0.0.1; Jarvo zawsze wdraża go z logowaniem) wpuszcza `/api/` tylko z tokenem w nagłówku, którego `<script>` nie
   wyśle: tam loader bierze tę samą kopię ze statycznego `/dashboard-plugins/jarvo-hq/dist/zasoby/`, a panel dokłada
   token (`X-Hermes-Session-Token`) do swoich zapytań.
+  Przeglądarka zachowuje prywatną kopię skryptów i stylów oznaczonych skrótem ich treści do następnej zmiany. Strona startowa, rozmowy i dane sesji nie podlegają tej regule.
 - **Lekki start.** Pakiet dashboardu Hermesa to ponad 1 MB skryptów i kroje z sieci, a aplikacja bierze z niego tylko
   Reacta. `patch_dashboard.py` (`patch_lekki`) przenosi więc znaczniki tego pakietu z `<head>` do skryptu
   `jarvo-lekki`. Na `/jarvo` skrypt wczytuje `dist/start.js` wtyczki (źródło `hq/web/start.js`, nazwy zasobów wstawia
