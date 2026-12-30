@@ -743,6 +743,18 @@ def test_nowa_obok_prawie_tej_samej_notatki(sk):
     assert kp.bliska_notatka("pojecia/audyt kampanii") is None and kp.bliska_notatka("rozmowy/audyt strony") is None
 
 
+def test_wlasny_szkic_nie_wypiera_firmy_z_kandydatow(sk):
+    cel = "podmioty/kalina"
+    notatka(sk, cel, "Kalina", "Piekarnia Kalina w soboty zamyka się o 17:00.", typ="podmiot")
+    szkic(sk, "fakt", "Kalina", "Updated opening hours. Starting October 4, 2026, the Kalina bakery closes at 15:00 on Saturdays, not at 17:00.")
+    m = model_z([{"wyniki": [{"decyzja": "aktualizacja", "sciezka": cel, "typ": "podmiot", "koryguje": True,
+                              "tytul": "Kalina", "streszczenie": "Piekarnia Kalina zamyka się w soboty o 15:00.",
+                              "tresc": "Od 4 października w soboty do 15:00."}]}])
+    r = k.Kompilacja(sk, m).uruchom()
+    assert f"[{cel}]" in m.prompty[0] and "Piekarnia Kalina w soboty" in m.prompty[0]
+    assert r["aktualizacje"] == 1 and "15:00" in sk.wczytaj(cel).streszczenie
+
+
 def test_lustro_pamieci_kandydaci_dla_kazdego_wpisu(sk):
     """Szkic z lustra pamięci: kandydaci szukani osobno dla każdego wpisu, a prompt mówi „tylko fakty, których nie ma”."""
     rel = "skrzynka/pamiec-jarvo-web"

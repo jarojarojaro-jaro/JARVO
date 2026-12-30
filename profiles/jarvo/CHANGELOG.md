@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- W dłuższym pytaniu i przy uzupełnianiu notatki o firmie słowa z niewidocznych szkiców i cudzych marek nie wypierają już właściwej nazwy.
 - Przy otwieraniu rozmowy panel pobiera skompresowane skrypty i style, a przy kolejnym wejściu ponownie wykorzystuje niezmienione pliki.
 - Podczas pisania długiej wiadomości na telefonie widać rozmowę i przycisk wysyłania nad klawiaturą, a po przewinięciu historii nie znika koniec wpisywanego tekstu.
 - Audyt strony podaje przyczynę nieprawidłowego adresu także wtedy, gdy nie można utworzyć żądania.

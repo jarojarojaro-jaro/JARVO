@@ -997,6 +997,29 @@ def test_dlugie_pytanie_zostawia_najrzadsze_slowa(skarbiec):
         ix.zamknij()
 
 
+@pytest.mark.parametrize("poza,filtry", [
+    ("skrzynka/szkic", {}), ("zrodla/artykul", {}), ("archiwum/dawne", {"zrodla": True}),
+    ("brands/druga/notatka", {"zakres": ("brands/pierwsza/",)}),
+    ("podmioty/inne", {"folder": "brands/pierwsza"}),
+    ("agenci/jarvo-web/obca", {"agent": "jarvo-ads"}),
+])
+def test_obce_slowa_nie_wypieraja_trafienia_w_dlugim_pytaniu(skarbiec, poza, filtry):
+    dlugie = "Updated opening hours from October until December bakery closes later every Saturday afternoon"
+    cel = "brands/pierwsza/kalina"
+    notatka(skarbiec, cel, "Kalina", "W soboty zakład jest czynny do piętnastej.")
+    notatka(skarbiec, poza, "Inne", dlugie, agent="jarvo-web")
+    ix = w.Indeks(skarbiec)
+    try:
+        ix.odswiez()
+        assert ix.szukaj(dlugie + " Kalina", **filtry)[0]["sciezka"] == cel
+        if poza.startswith("archiwum/"):
+            assert ix.szukaj(dlugie, folder="archiwum")[0]["sciezka"] == poza
+        if poza.startswith("zrodla/"):
+            assert ix.szukaj(dlugie, zrodla=True)[0]["sciezka"] == poza
+    finally:
+        ix.zamknij()
+
+
 def test_bm25_remisy_jak_w_zlaczeniu_z_wpisami(tmp_path):
     """Ranking BM25 liczony na samym FTS5 (metadane z widoku `wpisy` dopiero dla wybranych, 14.12) daje kolejność
     dawnego złączenia z `wpisy` przed LIMIT także przy remisach, częstych przy krótkich wpisach z jednym trafionym

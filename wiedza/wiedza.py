@@ -1800,17 +1800,43 @@ class Indeks:
         slowa = q if isinstance(q, list) else Indeks.slowa(q)[:MAX_SLOW_ZAPYTANIA]
         return " OR ".join(f'"{w}"*' + (f' OR "{w[:max(4, len(w) - 3)]}"*' if len(w) >= 5 else "") for w in slowa)
 
-    def slowa_informacyjne(self, q: str, n: int = MAX_SLOW_ZAPYTANIA) -> list[str]:
-        """Do `n` słów zapytania. Dłuższe pytanie (zlecenie karty, prompt rutyny) zostawia słowa najrzadsze w skarbcu
-        (liczba notatek z tym prefiksem w FTS5), w kolejności z pytania, zamiast pierwszych `n`; słowa bez żadnej
-        notatki odpadają, bo nic nie znajdą. Liczby jednym zapytaniem (podzapytanie na słowo)."""
+    def slowa_informacyjne(self, q: str, n: int = MAX_SLOW_ZAPYTANIA, *, zakres=(), folder=None, agent=None,
+                           zrodla=False) -> list[str]:
+        """Do `n` słów zapytania, w pierwotnej kolejności. Liczymy rzadkość wśród widocznych notatek:
+        np. słowa, które są tylko w kompilowanym szkicu, nie mogą wyprzeć nazwy firmy z zapytania."""
         slowa = self.slowa(q)
         if len(slowa) <= n:
             return slowa
         ocenione = slowa[:MAX_SLOW_OCENIANYCH]
-        df = dict(zip(ocenione, self.db.execute(
+        # Do progu mieszczą się wszystkie trafienia, więc nie czytaj ich metadanych.
+        surowe = self.db.execute(
             "SELECT " + ", ".join(["(SELECT count(*) FROM fts WHERE fts MATCH ?)"] * len(ocenione)),
-            [f'"{w}"*' for w in ocenione]).fetchone()))
+            [f'"{w}"*' for w in ocenione]).fetchone()
+        trafne = [w for w, ile in zip(ocenione, surowe) if ile]
+        if len(trafne) <= n:
+            return trafne or slowa[:n]
+        warunki = []
+        arg = []
+        if zakres:
+            warunek, arg = _warunek_zakresu(zakres)
+            warunki.append(warunek)
+        archiwum = bool(folder) and folder.strip("/").split("/", 1)[0] == ARCHIWUM
+        if not archiwum:
+            ukryte = (ARCHIWUM + "/",) if zrodla else POZA_WYSZUKIWANIEM
+            warunek, parametry = _warunek_zakresu(ukryte)
+            warunki.append("NOT " + warunek)
+            arg.extend(parametry)
+        meta = []
+        if not folder:
+            meta.append("p.typ != 'skill'")
+        if agent:
+            meta.append("(p.agent IS NULL OR p.agent = '' OR p.agent = ?)")
+            arg.append(agent)
+        if meta:
+            warunki.append("EXISTS (SELECT 1 FROM wpisy p WHERE p.sciezka = fts.sciezka AND " + " AND ".join(meta) + ")")
+        filtr = "".join(" AND " + w for w in warunki)
+        licz = f"SELECT count(*) FROM fts WHERE fts MATCH ?{filtr}"
+        df = {w: self.db.execute(licz, (f'"{w}"*', *arg)).fetchone()[0] for w in trafne}
         trafne = [w for w in df if df[w]]
         if not trafne:
             return slowa[:n]
@@ -1925,7 +1951,8 @@ class Indeks:
             return not (agent and r["agent"] and r["agent"] != agent)
 
         bm = []                                          # (wpis, bm25) w kolejności BM25
-        zap = self.zapytanie(self.slowa_informacyjne(self.rozszerz(q, zakres)))
+        zap = self.zapytanie(self.slowa_informacyjne(self.rozszerz(q, zakres), zakres=zakres, folder=folder,
+                                                     agent=agent, zrodla=zrodla))
         ile = limit * 6
         while zap:
             wiersze = self._bm25(zap, ile, zakres, kolumny)
