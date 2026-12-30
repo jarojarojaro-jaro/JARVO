@@ -85,6 +85,7 @@ def test_tydzien_bez_zwyklych_rozmow_panelu(tmp_path, monkeypatch):
     db = rz.Rozmowy(tmp_path / "jarvo" / "state" / "rozmowy.db")
     db.migruj()
     db.ustaw_sesje(db.utworz_watek(czat=True)["id"], "jarvo", "czat", powod="start")
+    db.ustaw_sesje(db.utworz_watek()["id"], "jarvo", "praca", powod="start")
     db.zamknij()
     assert p.wiadomosci_tygodnia(tmp_path, now) == ["Strona gotowa."]
 

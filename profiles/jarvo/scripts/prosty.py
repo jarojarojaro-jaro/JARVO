@@ -125,8 +125,8 @@ def wiadomosci_tygodnia(dane: Path, now: float, dni: int = 7) -> list[str]:
             "SELECT s.source, m.content, s.id FROM messages m JOIN sessions s ON s.id = m.session_id "
             "WHERE m.role = 'assistant' AND m.timestamp >= ? AND m.content IS NOT NULL AND m.content != '' "
             "AND (m.tool_calls IS NULL OR m.tool_calls IN ('', '[]'))", (now - dni * 86400,)).fetchall()
-        czat = _sciezki.sesje_zwyklej_rozmowy(dane, conn)
-    except sqlite3.Error:
+        czat = _sciezki.sesje_zwyklej_rozmowy(dane, conn) if rows else set()
+    except (sqlite3.Error, OSError):
         return []
     finally:
         conn.close()

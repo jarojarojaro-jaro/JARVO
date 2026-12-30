@@ -6,6 +6,7 @@ import datetime as dt
 import os
 import sqlite3
 
+import pytest
 from conftest import load_script
 
 kopalnia = load_script("profiles/jarvo/scripts/kopalnia.py")
@@ -68,6 +69,46 @@ def test_bez_zwyklych_rozmow_panelu(tmp_path, monkeypatch):
     db.zamknij()
     w = kopalnia.wiadomosci_wlasciciela(tmp_path, TERAZ.timestamp() - 48 * 3600)
     assert [x["tekst"] for x in w] == ["zrób stronę dla piekarni"]
+
+
+@pytest.mark.parametrize("stan", ["ok", "bez_mapy", "uszkodzona", "bez_watku", "blad_rodowodu"])
+def test_raporty_nie_przejmuja_prob_i_czatu_po_awarii(tmp_path, monkeypatch, stan):
+    monkeypatch.delenv("JARVO_STATE_DIR", raising=False)
+    prosty = load_script("profiles/jarvo/scripts/prosty.py", "jarvo_test_raport_prosty")
+    _baza(tmp_path, [("api_server", "user", x, 1) for x in ("prywatny", "jawny", "dziecko", "wnuk", "proba", "po probie")])
+    proba = "jarvo_wp_" + "a" * 21 + "_jarvo"
+    with sqlite3.connect(tmp_path / "profiles" / "jarvo" / "state.db") as conn:
+        conn.execute("ALTER TABLE sessions ADD COLUMN parent_session_id TEXT")
+        conn.execute("UPDATE sessions SET id=? WHERE id='s4'", (proba,))
+        conn.execute("UPDATE messages SET session_id=? WHERE session_id='s4'", (proba,))
+        conn.executemany("UPDATE sessions SET parent_session_id=? WHERE id=?", [("s0", "s2"), ("s2", "s3"), (proba, "s5")])
+        conn.execute("INSERT INTO messages SELECT session_id, 'assistant', content, timestamp, NULL FROM messages")
+    mapa = tmp_path / "jarvo/state/rozmowy.db"
+    mapa.parent.mkdir(parents=True)
+    if stan == "uszkodzona":
+        mapa.write_bytes(b"not a database")
+    elif stan != "bez_mapy":
+        rz = load_script("hq/plugin/rozmowy.py", "jarvo_test_raport_mapy")
+        db = rz.Rozmowy(mapa)
+        db.migruj()
+        if stan != "bez_watku":
+            db.ustaw_sesje(db.utworz_watek(czat=True)["id"], "jarvo", "s0", powod="start")
+        db.ustaw_sesje(db.utworz_watek()["id"], "jarvo", "s1", powod="start")
+        db.zamknij()
+    if stan == "blad_rodowodu":
+        polacz = sqlite3.connect
+        def awaria(adres, *args, **kwargs):
+            c = polacz(adres, *args, **kwargs)
+            def prawo(akcja, tabela, kolumna, *_):
+                if akcja == sqlite3.SQLITE_READ and tabela == "sessions" and kolumna == "parent_session_id":
+                    return sqlite3.SQLITE_DENY
+                return sqlite3.SQLITE_OK
+            c.set_authorizer(prawo)
+            return c
+        monkeypatch.setattr(sqlite3, "connect", awaria)
+    oczekiwane = ["jawny"] if stan in ("ok", "bez_watku") else []
+    assert [w["tekst"] for w in kopalnia.wiadomosci_wlasciciela(tmp_path, TERAZ.timestamp() - 86400)] == oczekiwane
+    assert prosty.wiadomosci_tygodnia(tmp_path, TERAZ.timestamp()) == oczekiwane
 
 
 def test_wczesniejsze_pomysly_z_odpowiedzia(tmp_path):

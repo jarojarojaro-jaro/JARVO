@@ -745,6 +745,7 @@ serve_forever
 server_close
 setFormatter
 setLevel
+set_authorizer
 set_content
 set_data_path
 set_default_timeout

@@ -26,35 +26,55 @@ def _domyslne_dane() -> Path:
 
 
 def sesje_zwyklej_rozmowy(dane_: Path, conn: sqlite3.Connection | None = None) -> set[str]:
-    """Sesje z wątków `czat` i rozmów próbnych (`wp_…`) panelu: rodowód `sesje` i sesje przebiegów w `<stan>/rozmowy.db`
-    (tylko odczyt), a z `conn` (state.db profilu) także ich dzieci kompresji (`sessions.parent_session_id`). Bez bazy
-    albo w bazie sprzed zwykłej rozmowy (bez kolumny `czat`) pusty zbiór."""
+    """Sesje wykluczone z raportów: czaty, próby i ich potomkowie. Sesja panelu bez widocznego
+    wątku pracy nie jest źródłem. Błąd mapy lub rodowodu przerywa odczyt, nie zwraca części listy."""
     baza = Path(os.environ.get("JARVO_STATE_DIR") or Path(dane_) / "jarvo" / "state") / "rozmowy.db"
-    if not baza.is_file():
-        return set()
+    ukryte, praca = set(), set()
     try:
+        baza.stat()
+    except FileNotFoundError:
+        pass  # starszy profil może mieć tylko wiadomości spoza panelu
+    else:
         r = sqlite3.connect(baza.absolute().as_uri() + "?mode=ro", uri=True, timeout=5)
         try:
-            sesje = {x for (x,) in r.execute(
-                "SELECT s.sesja_id FROM sesje s JOIN watki w ON w.id = s.watek_id "
-                "WHERE w.czat = 1 OR substr(w.id, 1, 3) = 'wp_' "
-                "UNION SELECT p.sesja_id FROM przebiegi p JOIN watki w ON w.id = p.watek_id "
-                "WHERE (w.czat = 1 OR substr(w.id, 1, 3) = 'wp_') AND p.sesja_id IS NOT NULL")}
+            for sid, prywatna in r.execute(
+                "SELECT s.sesja_id, w.czat=1 OR w.rodzaj='test' OR substr(w.id,1,3)='wp_' "
+                "FROM (SELECT sesja_id, watek_id FROM sesje UNION ALL SELECT sesja_id, watek_id FROM przebiegi) s "
+                "JOIN watki w ON w.id=s.watek_id WHERE s.sesja_id IS NOT NULL"):
+                (ukryte if prywatna or sid.startswith("jarvo_wp_") else praca).add(sid)
         finally:
             r.close()
-    except sqlite3.Error:
-        return set()
-    if conn is not None and sesje:
-        try:
-            nowe = set(sesje)
-            while nowe:                                 # dzieci kompresji, wnuki…
-                znak = ",".join("?" * len(nowe))
-                nowe = {x for (x,) in conn.execute(f"SELECT id FROM sessions WHERE parent_session_id IN ({znak})",
-                                                   tuple(nowe))} - sesje
-                sesje |= nowe
-        except sqlite3.Error:
-            pass
-    return sesje
+    if conn is None:
+        return ukryte
+
+    ma_rodzica = any(c[1] == "parent_session_id" for c in conn.execute("PRAGMA table_info(sessions)"))
+    dzieci: dict[str, list[str]] = {}
+    panel = set()
+    for sid, zrodlo, rodzic in conn.execute("SELECT id, source, " + ("parent_session_id" if ma_rodzica else "NULL") + " FROM sessions"):
+        if not sid:
+            continue
+        if sid.startswith("jarvo_wp_"):
+            ukryte.add(sid)  # próba pozostaje próbą po usunięciu jej wątku
+        if zrodlo == "api_server" or sid.startswith("jarvo_w_"):
+            panel.add(sid)
+        if rodzic:
+            dzieci.setdefault(rodzic, []).append(sid)
+            if rodzic.startswith("jarvo_wp_"):
+                ukryte.add(rodzic)
+
+    def dolacz_dzieci(sesje: set[str]) -> None:
+        kolejka = [sid for sid in sesje if sid in dzieci]
+        while kolejka:
+            for dziecko in dzieci.get(kolejka.pop(), ()):
+                if dziecko not in sesje:
+                    sesje.add(dziecko)
+                    kolejka.append(dziecko)
+
+    dolacz_dzieci(praca)
+    panel.difference_update(praca)
+    ukryte.update(panel)
+    dolacz_dzieci(ukryte)
+    return ukryte
 
 
 def dane() -> Path:

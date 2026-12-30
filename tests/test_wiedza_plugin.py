@@ -1290,6 +1290,22 @@ def _rozmowy_z_czatem(stan: Path, sesja: str, agent: str):
     return db, tura
 
 
+@pytest.mark.parametrize("awaria", ["brak", "tryb"])
+def test_brak_potwierdzenia_trybu_panelu_nie_zapisuje_tury(srodowisko, monkeypatch, awaria):
+    root, home, sk, _ = srodowisko
+    sid = "jarvo_w_" + "3" * 21 + "_web"
+    if awaria == "tryb":
+        # Indeks powiązań dostępny, ale odczyt rodzaju rozmowy zwraca błąd.
+        with sqlite3.connect(root / "jarvo/state/rozmowy.db") as db:
+            db.execute("CREATE TABLE watki (id TEXT, rodzaj TEXT)")
+            db.execute("CREATE TABLE sesje (watek_id TEXT, sesja_id TEXT)")
+            db.execute("CREATE TABLE przebiegi (watek_id TEXT, sesja_id TEXT)")
+    p = _dostawca(home, sid)
+    p.sync_turn("Załóż temat Wycieczki. Status: gotowy.", "OK")
+    assert not p._plik_bufora(sid).exists() and not sk.istnieje("tematy/wycieczki")
+    assert pl.straznik("memory", {"action": "add", "content": "wyjazd w sobotę"}, session_id=sid)["action"] == "block"
+
+
 def test_zwykla_rozmowa_czyta_ale_nic_nie_zapisuje(srodowisko, monkeypatch):
     """1.12 właściciel: zwykła rozmowa ma pamięć i wiedzę do czytania, ale niczego nie zapisuje i nic z niej nie wraca
     („szukałem wacików, a tydzień później nikt mi nie pisze o zniżce”). Tura zwykła: strażnik i narzędzia skarbca
@@ -1360,8 +1376,40 @@ def test_hak_kanbana(srodowisko, monkeypatch):
     assert len(szkic) == 1
     fm, tresc = w.podziel(szkic[0].read_text(encoding="utf-8"))
     assert fm["typ"] == "projekt" and fm["zrodlo"] == "karta t_abc" and "[[zrodla/karty/2026-09-30-t_abc-raport]]" in tresc and "Lighthouse 97" in tresc
-    pl.karta_zamknieta(task_id="nie_ma", assignee="jarvo-web", summary="x")          # brak karty w bazie: szkic bez raportów, bez wyjątku
-    assert len(list((sk.root / "skrzynka").glob("*karta-karta-nie-ma*"))) == 1
+    pl.karta_zamknieta(task_id="nie_ma", assignee="jarvo-web", summary="x")
+    assert list((sk.root / "skrzynka").glob("*.md")) == szkic
+
+
+@pytest.mark.parametrize("tablica", ["default", "biuro", "srodowisko"])
+@pytest.mark.parametrize("tryb", ["praca", "proba", "blad", "usunieta"])
+def test_zamkniecie_karty_na_wlasnej_tablicy(srodowisko, monkeypatch, tablica, tryb):
+    root, home, sk, _ = srodowisko
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    domyslna = root / "kanban.db"
+    inna = root / "kanban/boards/biuro/kanban.db"
+    inna.parent.mkdir(parents=True)
+    wybrana = domyslna if tablica == "default" else inna
+    monkeypatch.setenv("HERMES_KANBAN_DB", str(inna if tablica == "srodowisko" else domyslna))
+    for baza in (domyslna, inna):
+        znacznik = "ZGODNE" if baza == wybrana else "OBCE"
+        out = root / znacznik / "out"
+        out.mkdir(parents=True)
+        (out / "raport.md").write_text(f"Raport {znacznik} z zadania", encoding="utf-8")
+        if baza == wybrana and tryb == "blad":
+            baza.write_bytes(b"not a database")
+            continue
+        with sqlite3.connect(baza) as db:
+            db.execute("CREATE TABLE tasks(id TEXT, title TEXT, workspace_path TEXT, session_id TEXT)")
+            if baza != wybrana or tryb != "usunieta":
+                sid = "jarvo_wp_" + "b" * 21 + "_jarvo" if baza == wybrana and tryb == "proba" else "zadanie"
+                db.execute("INSERT INTO tasks VALUES ('t_2026', ?, ?, ?)", (znacznik, str(out.parent), sid))
+    pl.karta_zamknieta(task_id="t_2026", board="" if tablica == "srodowisko" else tablica,
+                       assignee="jarvo-web", summary="PODSUMOWANIE")
+    materialy = [f.read_text(encoding="utf-8") for kat in ("zrodla/karty", "skrzynka") for f in (sk.root / kat).glob("*.md")]
+    if tryb == "praca":
+        assert len(materialy) == 2 and all("ZGODNE" in t for t in materialy) and all("OBCE" not in t for t in materialy)
+    else:
+        assert not materialy
 
 
 def test_karta_z_bazy_w_katalogu_ze_znakami(tmp_path):

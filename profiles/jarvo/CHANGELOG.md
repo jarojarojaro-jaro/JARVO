@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Raporty pomijają próby i prywatne rozmowy także po awarii mapy sesji, a zapis po zadaniu sprawdza jego właściwą tablicę.
+
 - Uszkodzone ustawienia nie wyłączają pytania o zgodę ani ochrony numeru telefonu, a panel chroni dane przeglądarki niezależnie od pisowni ich nazw.
 
 - Pierwsza rozmowa nawiązuje do celu z tablicy bez zgadywania, czy masz stronę i w jakim mieście działasz.

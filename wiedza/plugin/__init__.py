@@ -552,8 +552,12 @@ _SQL_CZATU = (
 
 def _rozmowy_db(stan: Optional[Path] = None) -> Optional[sqlite3.Connection]:
     baza = (stan or _sciezki(_hermes_home())[1]) / "rozmowy.db"
-    if not baza.is_file():
+    try:
+        baza.stat()
+    except FileNotFoundError:
         return None
+    except OSError as e:
+        raise sqlite3.OperationalError("brak dostępu do mapy rozmów") from e
     return sqlite3.connect(baza.absolute().as_uri() + "?mode=ro", uri=True, timeout=2)
 
 
@@ -569,16 +573,18 @@ def _watek_panelu(sid, stan=None):
     return ("wp_test" if r[1] == "test" else r[0]) if r else ""
 
 
-def _sesja_karty(numer, board=""):
-    korzen = _korzen(_hermes_home())
+def _baza_tablicy(korzen: Path, board: str) -> Path:
     if not board:
-        baza = Path(os.environ.get("HERMES_KANBAN_DB") or korzen / "kanban.db")
-    elif board == "default":
-        baza = korzen / "kanban.db"
-    elif re.fullmatch(r"[\w-]+", board):
-        baza = korzen / "kanban" / "boards" / board / "kanban.db"
-    else:
-        return ""
+        return Path(os.environ.get("HERMES_KANBAN_DB") or korzen / "kanban.db")
+    if board == "default":
+        return korzen / "kanban.db"
+    if not re.fullmatch(r"[\w-]+", board):
+        raise ValueError("niepoprawna nazwa tablicy")
+    return korzen / "kanban" / "boards" / board / "kanban.db"
+
+
+def _sesja_karty(numer, board=""):
+    baza = _baza_tablicy(_korzen(_hermes_home()), board)
     return _karta_z_bazy(baza, numer).get("session_id") or ""
 
 
@@ -605,13 +611,14 @@ def _czat_sesji(sid: str, stan: Optional[Path] = None) -> tuple:
     try:
         conn = _rozmowy_db(stan)
         if conn is None:
-            return False, False
+            return (True, True) if sid.startswith("jarvo_w_") else (False, False)
         try:
             row = conn.execute(_SQL_CZATU, (sid, sid)).fetchone()
         finally:
             conn.close()
     except sqlite3.Error:
-        return False, False
+        logger.warning("jarvo-wiedza: brak pewnego odczytu trybu czatu, zapis wstrzymany")
+        return True, True
     if row is None:
         return False, False
 
@@ -2415,9 +2422,17 @@ def karta_zamknieta(task_id: str = "", profile_name: str = "", board: str = "", 
         lib = _lib()
         sk = lib.Skarbiec(skarbiec, stan)
         root = _korzen(home)
-        karta = _karta_z_bazy(root / "kanban.db", task_id)
-        if _proba(karta.get("session_id"), stan):
+        baza = _baza_tablicy(root, board)
+        karta = _karta_z_bazy(baza, task_id)
+        if not karta:
+            logger.warning("jarvo-wiedza: brak potwierdzonego pochodzenia karty %s, pomijam zapis", task_id)
             return
+        sid = karta.get("session_id") or ""
+        if _proba(sid, stan) or _czat_sesji(sid, stan)[0]:
+            return
+        # Numer jest unikatowy tylko w obrębie jednej tablicy.
+        tablica = baza.parent.name if baza.parent.parent == root / "kanban" / "boards" else ""
+        ident = f"{tablica}-{task_id}" if tablica else task_id
         agent = karta.get("assignee") or assignee or profile_name or "agent"
         marka = _marka(lib.meta_agentow(stan), agent)
         tytul = (karta.get("title") or f"karta {task_id}").strip()
@@ -2427,7 +2442,7 @@ def karta_zamknieta(task_id: str = "", profile_name: str = "", board: str = "", 
         ws = karta.get("workspace_path")
         if ws and Path(ws).is_dir():
             out = Path(ws) / "out"
-            raporty = [p for p in sorted(out.rglob("*.md")) if not p.is_symlink()] if out.is_dir() else []
+            raporty = [p for p in sorted(out.rglob("*.md")) if not p.is_symlink()] if not out.is_symlink() and out.is_dir() else []
             for p in raporty[:5]:
                 try:
                     if p.stat().st_size > 200_000:
@@ -2439,7 +2454,7 @@ def karta_zamknieta(task_id: str = "", profile_name: str = "", board: str = "", 
                 if lib.sekret_pamieci(raport):
                     tajne += 1
                     continue
-                cel = f"zrodla/karty/{lib.dzis()}-{task_id}-{lib.slug_ascii(p.stem, 30)}"
+                cel = f"zrodla/karty/{lib.dzis()}-{ident}-{lib.slug_ascii(p.stem, 30)}"
                 if cel in pliki:                          # ta sama nazwa w dwóch katalogach
                     cel += f"-{len(pliki) + 1}"
                 if marka:
@@ -2457,7 +2472,7 @@ def karta_zamknieta(task_id: str = "", profile_name: str = "", board: str = "", 
             f"Katalog roboczy: `{ws}`" if ws else "",
             f"Pominięte, bo są w nich dane logowania (zostają w karcie): {tajne}." if tajne else "",
         ) if x)
-        lib.zapisz_szkic(sk, "projekt", f"Karta: {tytul[:60]}", tresc, f"karta {task_id}", agent, ["karta"], skad=f"kanban {board or ''} {run_id or ''}".strip(),
+        lib.zapisz_szkic(sk, "projekt", f"Karta: {tytul[:60]}", tresc, f"karta {ident}", agent, ["karta"], skad=f"kanban {board or ''} {run_id or ''}".strip(),
                          marka=marka)
     except Exception as e:
         logger.warning("jarvo-wiedza: szkic karty %s niezapisany: %s: %s", task_id, type(e).__name__, e)
