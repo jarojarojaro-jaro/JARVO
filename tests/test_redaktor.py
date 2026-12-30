@@ -168,6 +168,46 @@ def test_brief_aktualizacja_z_wynikiem_nie_chowa_platnosci(rodzaj):
     assert red.otwarte(k, TERAZ) == [pytanie] and red._porzadek(s, TERAZ)[0] == 0
 
 
+@pytest.mark.parametrize("drugi", ["jarvo", "jarvo-hacker"])
+@pytest.mark.parametrize("kolejnosc", [[1, 2], [2, 1], [2]])
+def test_autor_pytania_dostaje_odpowiedz_niezaleznie_od_zdan_i_kolejnosci(drugi, kolejnosc):
+    w = [wpis("Podaj swoje miasto.", "a", "jarvo-web"), wpis("What is your degree?", "b", drugi)]
+    pytania = [dict(t(w[i - 1]["tekst"]), z=[f"W{i}"], powod="dane") for i in kolejnosc]
+    o = odpowiedz("Formularz czeka.", pytania=pytania)
+    wynik = przyjmij(o, w)
+    assert {k["profil"]: (k["zrodla"], [p["pl"] for p in k["pytania"]]) for _, k in wynik.karty} == {
+        w[i - 1]["profil"]: ([w[i - 1]["id"]], [w[i - 1]["tekst"]]) for i in kolejnosc}
+    dopiski = [dopisek("Mieszkam w Warszawie"), dopisek("I have no degree")]
+    assert [(z["profil"], z["slowa"]) for _, k in wynik.karty for z in red.znane_fakty(k, dopiski)] == [
+        (w[i - 1]["profil"], i) for i in kolejnosc]
+
+
+@pytest.mark.parametrize("z", [["W1", "W2"], ["W2", "W1"]])
+def test_niejednoznaczne_pytanie_wraca_do_poprawy_zamiast_do_przypadkowego_agenta(z):
+    q = "Should I fill out the Sarvam form?"
+    w = [wpis(q), wpis(q, "b", "jarvo")]
+    o = {"karty": [{"rodzaj": "decyzja", "pytania": [dict(t(q), z=z)]}],
+         "zlecenia": [{"pytanie": q, "z": z, "zasada": "Z1"}]}
+    for ogolna in (None, 1):
+        wynik = przyjmij(o, w, ogolna=ogolna)
+        assert not wynik.karty and not wynik.zlecenia
+        assert any(q in uwaga for uwaga in red.uwagi(json.dumps(o), TERAZ, wynik, [], w))
+    w[1]["profil"] = w[0]["profil"]
+    assert przyjmij(o, w).karty[0][1]["profil"] == w[0]["profil"]
+
+
+def test_obca_sprawa_nie_potwierdza_nazwy_ani_nie_przejmuje_pytania():
+    q = "Czy wypełnić formularz Sarvam?"
+    s = sprawa(karta(pyt(q, z=["a"]), profil="jarvo-web", zrodla=["a"]))
+    w = [wpis("Czy wypełnić formularz Fireworks?", "b")]
+    o = odpowiedz("Formularz czeka.", sprawa=1, pytanie=q)
+    wynik = przyjmij(o, w, [s], pelne={"a": q}, ogolna=1)
+    assert not wynik.karty and not wynik.zlecenia
+    o["karty"][0]["pytania"][0].update(t(w[0]["tekst"]))
+    [[nr, k]] = przyjmij(o, w, [s], pelne={"a": q}).karty
+    assert nr is None and k["profil"] == "jarvo-hacker" and k["zrodla"] == ["b"]
+
+
 @pytest.mark.parametrize("minelo", [True, False])
 def test_brief_rozdzielone_pytanie_ma_ten_sam_termin_i_odpowiedz(minelo):
     a, b = "Czy opłacić hosting za 70 zł?", "Zapłacić fakturę za reklamę 49 zł?"
@@ -511,8 +551,9 @@ def test_odpuszczony_temat_schodzi_z_karty_o_kilku_a_podany_fakt_idzie_do_agenta
               tytul="Konkursy Fireworks i Higgsfield", zdania=["Film na Higgsfield jest gotowy.", "Formularz Fireworks czeka."])
     dopiski = [dopisek("[Operator] Konkurs Higgsfield jest odłożony do jego słowa."),
                dopisek("Mam 23 lata bez studiow idealny angielski")]
+    dopiski = red.pasujace_dopiski(dopiski, [], [sprawa(k)])
     z, = red.znane_fakty(k, dopiski)
-    assert z["slowa"] == 2
+    assert dopiski[z["slowa"] - 1]["tekst"] == "bez studiow"
     k = red.bez_odpuszczonych(k, dopiski, [])
     assert [p["pl"] for p in k["pytania"]] == ["Czy przejdziesz test na stronie Fireworks?"] and len(k["zdania"]) == 1
 
@@ -522,7 +563,47 @@ def test_podany_fakt_po_angielsku_odpowiada_tylko_na_swoje_pytanie():
     d = [dopisek("I have no degree")]
     assert len(red.znane_fakty(k, d)) == 1 and [x["pl"] for x in red.bez_odpuszczonych(k, d, [])["pytania"]] == ["W jakim mieście mieszkasz?"]
     for slowa in ("I'm 23 years old, no degree, fluent English", "i graduated in 2019 and i live in London"):
-        assert red.znane_fakty(k, [dopisek(slowa)]), slowa
+        dopiski = red.pasujace_dopiski([dopisek(slowa)], [], [sprawa(k)])
+        assert red.znane_fakty(k, dopiski), slowa
+
+
+@pytest.mark.parametrize("q", ["Podaj swoje miasto.", "W jakim mieście mieszkasz?", "What is your city?"])
+def test_wlasciwy_fakt_zamyka_tylko_swoje_pytanie(q):
+    d = [dopisek("Mam 23 lata, bez studiów", TERAZ - DZIEN), dopisek("Mieszkam w Warszawie")]
+    k = karta(pyt(q), pyt("Jaki masz numer NIP?"), pyt("Should I publish in English?"), pyt("What is your degree?", odp="no"))
+    assert [z["slowa"] for z in red.znane_fakty(k, d)] == [2]
+    assert red.bez_odpuszczonych(k, d, [])["pytania"] == k["pytania"][1:]
+    assert not red.znane_fakty(karta(*k["pytania"][1:]), [*d, dopisek("Fluent English"), dopisek("I have no degree")])
+    for inne in ("Podaj swoje miasto i NIP.", "What is your city and phone number?"):
+        assert red.bez_odpuszczonych(karta(pyt(inne)), d, [])["pytania"] == [pyt(inne)]
+
+
+@pytest.mark.parametrize("pytanie, fakt", [
+    ("How old are you?", "Mam 23 lata"), ("Ile masz lat doświadczenia?", "I have 5 years of experience"),
+    ("Jakie masz obywatelstwo?", "I am a citizen of Poland"),
+    ("What is your LinkedIn?", "https://linkedin.com/in/example"),
+])
+def test_agent_dostaje_tylko_zadana_dana(pytanie, fakt):
+    k = karta(pyt(pytanie), pyt("Should I publish your degree?"), profil="jarvo-web")
+    d = [dopisek("I have no degree"), dopisek("I live in London"), dopisek(fakt)]
+    assert [z["slowa"] for z in red.znane_fakty(k, d)] == [3]
+    assert red.bez_odpuszczonych(k, d, [])["pytania"] == k["pytania"][1:]
+
+
+def test_kolejne_fakty_i_korekta_nie_sa_duplikatami_w_kolejce_agenta():
+    k = karta(pyt("What is your degree?"), pyt("Where do you live?"), pyt("Jaki jest poziom twojego angielskiego?"),
+              profil="jarvo-web")
+    d = red.pasujace_dopiski([dopisek("I have no degree. I live in London.", TERAZ - DZIEN),
+                              dopisek("Mieszkam w Gdańsku"), dopisek("My English is fluent")], [], [sprawa(k)])
+    zlecenia = red.znane_fakty(k, d)
+    zapisane = ["Fakty o właścicielu, które podał 2026-12-22"]
+    cytaty = []
+    for z in zlecenia + red.znane_fakty(k, d):
+        if not wyn.juz_zlecone(z["pytanie"], zapisane, z["profil"], IMIONA):
+            zapisane.append(z["pytanie"])
+            cytaty.append(d[z["slowa"] - 1]["tekst"])
+    assert cytaty == ["I have no degree", "I live in London", "Mieszkam w Gdańsku", "My English is fluent"]
+    assert red.bez_odpuszczonych(k, d, []) is None
 
 
 @pytest.mark.parametrize("zrodlo", ["W1", "J1"])

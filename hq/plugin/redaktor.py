@@ -13,6 +13,7 @@ tekst, przypomnienie}. Dopisek (słowa właściciela) {ts, do_kogo, tekst}. Zlec
 
 import copy
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -51,7 +52,7 @@ CO POMIJASZ
 Liczniki i stan agenta, wyniki, salda i pytania o handel na niby, listy ofert bez nowej ważnej pozycji, rzeczy, które agent naprawił po swojej stronie, raport, że nic się nie stało, stan, w którym wszystko jest w porządku (miejsce na dysku, bateria, opłacony plan), odmowy z pojedynczych firm i wysłane pojedyncze aplikacje, przegapione konkursy, szczegóły techniczne i sprawy, których termin już minął. Pomijasz też wszystko, co rozstrzygnął w J albo Z i co w T jest już zrobione. Zwykle z jednego dnia zostaje od zera do czterech kart. Pusta lista to dobra odpowiedź.
 
 ŁĄCZENIE
-- Jedna sprawa to jedna karta, choćby pisało o niej kilka wpisów albo agentów.
+- Jedna sprawa to jedna karta, ale pytania różnych agentów rozdziel, także pytania Jarva. Przy pytaniu i zleceniu cytuj tylko wpisy tego agenta, do którego ma trafić odpowiedź.
 - Jeden agent ma najwyżej jedną kartę „decyzja”, z najwyżej 4 pytaniami: najpierw pieniądze i te z najbliższym terminem. Tylko Jarvo, który mówi za całą flotę, może mieć ich więcej, po jednej na sprawę.
 - Gdy agent ma już na liście S kartę z pytaniami, nowe pytania wchodzą do niej, pod jej numerem, a nieaktualne wypadają.
 - Sprawę z listy S podaj z jej numerem i tylko wtedy, gdy nowy wpis coś w niej zmienia. Podajesz wtedy całą kartę od nowa. Bez zmiany jej nie zwracaj.
@@ -169,13 +170,9 @@ OSOBISTE = re.compile(
     r"deklaracj|oświadcz|narodowo|obywatelstw|\bwiz[yęa]\b|wykształceni|studia|lat\w* doświadczeni|linkedin|"
     r"w jakim mieście|swo\w+ (?:miasto|adres)|stawk\w+ .*(?:oczek|chcesz)|oczekiwan\w+ (?:finans|stawk)|"
     r"gdzie mieszkasz|\b(?:nip|pesel|nationality|citizenship|visa|education|degree|tax id|years of experience)\b|"
-    r"where do you live|your (?:home |email )?address|your (?:city|phone number|english level)|level of english", re.I)
-# Krótka wiadomość, w której podaje fakt o sobie, także bez polskich znaków.
-FAKT_O_NIM = re.compile(
-    r"\bmam \d+ lat|bez studi|studiow|ukończył|skończyłem|skonczylem|(?:idealny|dobry|płynny|plynny|słaby|slaby|"
-    r"znam) angielski|angielski (?:idealn|dobrz|płynn|plynn|słab|slab)|mieszkam (?:w|na)|obywatel|linkedin\.com/in|"
-    r"lat doświadczen|lat doswiadczen|\b\d+ years (?:old|of experience)|no degree|graduated|(?:fluent|native|good|"
-    r"poor|basic) english|my english is|\bi live in\b|\bi['’]?a?m based in\b|citizen of", re.I)
+    r"where do you live|your (?:home |email )?address|your (?:city|phone number|english level)|level of english|"
+    r"podaj miasto|poziom\w* (?:twojego )?angielsk|you speak english|english proficiency|how good is your english|"
+    r"ile masz lat|how old are you|your age", re.I)
 O_PROSBIE = re.compile(r"twoje przypomnienie|odpowiedź na twoj|na twoją prośbę", re.I)
 # Nie działa wszystko naraz, a nie jedno zadanie.
 AWARIA_OGOLNA = re.compile(r"(?:zadania|zadań|skrypty) .*nie startuj|nie startuj.* (?:zadania|skrypty)", re.I)
@@ -1051,28 +1048,71 @@ def dotyczy(d: dict, sprawa: str) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------- fakty o właścicielu
-_FAKTY = ((("studi", "degree", "graduated"), ("wyksztalc", "studi", "dyplom", "stopien", "degree", "education")),
-          (("angielsk", "english"), ("angielsk", "english")),
-          (("mieszkam", "i live in", "based in"), ("miasto", "mieszka", "your city", "where do you live")))
+# Agent dostaje cały cytowany dopisek. Rozpoznajemy tylko samodzielne odpowiedzi, nie wzmianki
+# („publish in English?”) ani cudze dane („my colleague graduated”).
+_FAKTY = {
+    "wykształcenie": (
+        re.compile(r"\b(?:wyksztalcenie|(?:skonczyles|ukonczyles) studia|masz dyplom|your (?:degree|education)"
+                   r"|(?:what degree|do you have a degree))\b"),
+        re.compile(r"(?:bez studiow|nie mam (?:studiow|dyplomu)|(?:nie )?(?:ukonczylem|skonczylem) studia"
+                   r"|(?:i have )?no degree|i (?:have (?:a |an )?\w+['’]?s? degree|graduated))(?: (?:w |in )?\d{4})?")),
+    "angielski": (
+        re.compile(r"\b(?:poziom\w* (?:twojego )?angielsk\w*|(?:znasz|mowisz) (?:po )?angielsk[iu]"
+                   r"|how good is your english|english (?:level|proficiency)|level of english|you speak english)\b"),
+        re.compile(r"(?:(?:idealny|dobry|plynny|slaby|znam) angielski|angielski (?:idealny|dobrze|plynnie|slabo)"
+                   r"|(?:i speak )?(?:fluent|native|good|poor|basic) english|my english is (?:fluent|good|poor|basic|[abc][12]))")),
+    "miasto": (
+        re.compile(r"\b(?:mieszkasz|(?:swoje |twoje |podaj )miasto|your city|where do you live)\b"),
+        re.compile(r"(?:mieszkam (?:w|na)|i live in|i['’]?a?m based in) [a-z-]+(?: [a-z-]+){0,2}")),
+    "wiek": (
+        re.compile(r"\b(?:ile masz lat(?! doswiadcz)|twoj wiek|how old are you|your age)\b"),
+        re.compile(r"(?:mam \d+ lata?|(?:i(?: am|['’]m) )?\d+ years old)")),
+    "doświadczenie": (
+        re.compile(r"\b(?:ile (?:masz )?lat doswiadczenia|how many years of experience)\b"),
+        re.compile(r"(?:mam \d+ lata? doswiadczenia|(?:i have )?\d+ years of experience)")),
+    "obywatelstwo": (
+        re.compile(r"\b(?:obywatelstwo|your citizenship)\b"),
+        re.compile(r"(?:jestem obywatelem|i(?: am|['’]m) a citizen of) [a-z-]+(?: [a-z-]+){0,2}")),
+    "LinkedIn": (
+        re.compile(r"\b(?:twoj\w* (?:profil (?:na )?)?linkedin|your linkedin)\b"),
+        re.compile(r"(?:https?://)?(?:www\.)?linkedin\.com/in/[\w-]+/?")),
+}
+_KOLEJNY_FAKT = re.compile(r"[,;.!\n]\s*|\s+(?:and |i )?(?=bez studi[oó]w|(?:idealny|dobry|p[łl]ynny|s[łl]aby) angielski"
+                           r"|i live in)", re.I)
+_INNE_DANE = re.compile(r"\b(?:nip|pesel|tax id|adres\w*|email|wiek|obywatelstw\w*|citizenship|phone|passport|"
+                        r"kraj|country|and|or|oraz|lub|i)\b")
 
 
-def _fakt_o_nim(d: dict) -> bool:
-    return len(d["tekst"]) < 300 and bool(FAKT_O_NIM.search(d["tekst"])) and not d["tekst"].startswith("[")
+def _o_co_pyta(pyta: str) -> set[str]:
+    return {n for n, (wzor, _) in _FAKTY.items() if wzor.search(pyta)}
+
+
+def _pola_pytania(pyta: str) -> set[str]:
+    # Prośba o decyzję („Should I publish your degree?”) to nie prośba o dane.
+    if not (O_DANE.search(pyta) or pyta.startswith(("w jakim ", "please provide", "do you speak", "how good"))):
+        return set()
+    return _o_co_pyta(pyta)
+
+
+def _fakt(tekst: str) -> str | None:
+    t = bez_ogonkow(tekst.strip().rstrip(".!"))
+    return next((n for n, (_, wzor) in _FAKTY.items() if wzor.fullmatch(t)), None)
 
 
 def _podal(d: dict, pyta: str) -> bool:
-    """Właściciel podał w tej wiadomości fakt o sobie, o który pytanie (małymi literami, bez ogonków) pyta."""
-    if not _fakt_o_nim(d):
-        return False
-    mowi = bez_ogonkow(d["tekst"])
-    return any(any(f in mowi for f in fakt) and any(s in pyta for s in slowa) for fakt, slowa in _FAKTY)
+    return (n := _fakt(d["tekst"])) is not None and n in _pola_pytania(pyta)
 
 
 def _odpowiedziane(p: dict, dopiski: list[dict]) -> bool:
-    """Pytanie tylko o to, co już o sobie powiedział. Pytanie zbiorcze zostaje: resztę musi podać."""
+    """Pytanie zbiorcze zostaje: resztę musi podać. Miasto samo jest jednym ze znanych pól."""
     pyta = bez_ogonkow(p["pl"])
-    return (not INNE_FAKTY.search(pyta) and sum(any(s in pyta for s in pola) for _, pola in _FAKTY) == 1
-            and any(_podal(d, pyta) for d in dopiski))
+    pola = _pola_pytania(pyta)
+    if len(pola) != 1:
+        return False
+    n = pola.pop()
+    reszta = _FAKTY[n][0].sub("", pyta)
+    return (not _INNE_DANE.search(reszta) and not INNE_FAKTY.search(reszta)
+            and any(_fakt(d["tekst"]) == n for d in dopiski))
 
 
 def bez_odpuszczonych(k: dict, dopiski: list[dict], zrodla: list[str]) -> dict | None:
@@ -1104,10 +1144,18 @@ def bez_odpuszczonych(k: dict, dopiski: list[dict], zrodla: list[str]) -> dict |
 
 def znane_fakty(k: dict, dopiski: list[dict]) -> list[dict]:
     """Fakty, które właściciel już o sobie podał, dla agenta, który dalej o nie pyta."""
-    if not any(p["odp"] is None and OSOBISTE.search(p["pl"]) for p in k["pytania"]):
+    pola = {n for p in k["pytania"] if p["odp"] is None for n in _pola_pytania(bez_ogonkow(p["pl"]))}
+    if not pola:
         return []
-    return [{"profil": k["profil"], "pytanie": f"Fakty o właścicielu, które podał {lokalnie(d['ts']):%Y-%m-%d}",
-             "zrodla": [], "zasada": 0, "slowa": i} for i, d in enumerate(dopiski, 1) if _fakt_o_nim(d)]
+    out = []
+    for i, d in enumerate(dopiski, 1):
+        if (n := _fakt(d["tekst"])) not in pola:
+            continue
+        # juz_zlecone pomija liczby (w tym daty). Stała nazwa cytatu odróżnia też korekty tego samego dnia.
+        cytat = hashlib.blake2s(f"{d['ts']}:{d['tekst']}".encode(), digest_size=8).hexdigest()
+        out.append({"profil": k["profil"], "pytanie": f"Fakty o właścicielu: {n} · J{cytat}",
+                    "zrodla": [], "zasada": 0, "slowa": i})
+    return out
 
 
 # ------------------------------------------------------------------------------------------------- prompt
@@ -1198,12 +1246,22 @@ def pasujace_dopiski(dopiski: list[dict], wpisy: list[dict], sprawy: list[dict])
     karty = [tekst_karty(s["karta"]) for s in sprawy]
     nazwane = {n for t in [*(w["tekst"] for w in wpisy), *karty] for n in pelne_nazwy(t)}
     # „Mam 23 lata, bez studiów” nie ma wspólnych słów z „podaj wykształcenie”
-    o_nim = any(OSOBISTE.search(t) for t in [*(w["tekst"] for w in wpisy), *karty])
+    pola = {n for t in [*(w["tekst"] for w in wpisy), *karty] for n in _o_co_pyta(bez_ogonkow(t))}
     oceny = []
     for d in dopiski:
-        if (o_nim and _fakt_o_nim(d)) or moze_odpuszcza(d, nazwane):
+        if moze_odpuszcza(d, nazwane):
             oceny.append((float("inf"), d))
             continue
+        if pola and len(d["tekst"]) < 300 and not d["tekst"].startswith("["):
+            # Zapis zlecenia cytuje J w całości. Nadaj osobny numer każdej odpowiedzi z jednej wiadomości.
+            tekst = d["tekst"]
+            if _fakt(tekst) in pola:
+                oceny.append((float("inf"), d))
+                continue
+            trafione = [t for t in _KOLEJNY_FAKT.split(tekst) if _fakt(t) in pola]
+            if trafione:
+                oceny.extend((float("inf"), {**d, "tekst": t}) for t in trafione)
+                continue
         slowa, krotkie = znaczace(d["tekst"]), slowa_od(d["tekst"], 4)       # nazwy bywają krótsze („OOBE”)
         ile = max((len(t & slowa) + 2 * len(n & krotkie) for od, t, n in tematy if d["ts"] >= od), default=0)
         if ile >= 2 + len(slowa) // 40:             # długa wklejka pasuje do wszystkiego, więc liczy się gęstość
@@ -1271,9 +1329,9 @@ def zlecenie_dozwolone(z: dict, pelne: dict[str, str]) -> bool:
     t = z["pytanie"]
     if z["slowa"] is not None:
         return not PIENIADZE.search(t)
-    slowa = znaczace(t)
+    slowa, nazwy_ = znaczace(t), pelne_nazwy(t)
     return (t.endswith("?") and bool(slowa) and _dla_agenta("", t)
-            and any(len(slowa & znaczace(x)) >= POKRYTE * len(slowa)
+            and any(len(slowa & znaczace(x)) >= POKRYTE * len(slowa) and all(_wymienia(x, [n]) for n in nazwy_)
                     for id_ in z["zrodla"] if id_ in pelne for x in linie(pelne[id_])))
 
 
@@ -1392,9 +1450,15 @@ def _bez_myslnikow(t: str) -> str:
 
 
 class _Sprawdzanie:
-    def __init__(self, wpisy, pelne, sprawa):
-        self.wpisy, self.pelne, self.sprawa = wpisy, pelne, sprawa
+    def __init__(self, wpisy, w_id, pelne, sprawa):
+        self.wpisy, self.w_id, self.pelne, self.sprawa = wpisy, w_id, pelne, sprawa
         self.odrzucone: list[str] = []
+
+    def profil(self, zrodla: list[str]) -> str | None:
+        """Kolejność cytatów nie wskazuje adresata. Starsze wpisy z S należą do agenta sprawy."""
+        stary = self.sprawa["karta"]["profil"] if self.sprawa else None
+        profile = {self.w_id[i]["profil"] if i in self.w_id else stary for i in zrodla}
+        return profile.pop() if len(profile) == 1 else None
 
     def zrodla(self, v) -> list[str]:
         """Identyfikatory wpisów z numerów „W1”. Numer sprawy („S3”) oznacza źródła jej podobnego zdania albo pytania, a gdy
@@ -1414,7 +1478,8 @@ class _Sprawdzanie:
         return out
 
     def podstawa(self, zrodla: list[str]) -> Podstawa:
-        stare = self.sprawa["karta"]["zrodla"] if self.sprawa else []
+        stare = (self.sprawa["karta"]["zrodla"]
+                 if self.sprawa and self.profil(zrodla) == self.sprawa["karta"]["profil"] else [])
         p = Podstawa(self.pelne[i] for i in [*zrodla, *stare] if i in self.pelne)
         # Nazwa autora jest wiarygodna dla jego wpisu, nie dla obcej karty ani jako źródło liczb.
         p.autorzy = frozenset(s.lower() for w in self.wpisy if w["id"] in zrodla for s in SLOWO.findall(w.get("nazwa", "")))
@@ -1474,11 +1539,13 @@ def _pytania_modelu(v, karta: dict, sp: _Sprawdzanie, wynik, ogolna: int | None,
         zrodla, powod, tresc = sp.zrodla(p), pole(p, "powod"), pole(p, "pl")
         if NA_NIBY.search(tresc) or OCZYWISTE.search(tresc):
             continue
+        if zrodla and not sp.profil(zrodla):
+            wynik.odrzucone.append(f"wskaż jednego autora pytania: {tresc}")
+            continue
         # bez ogólnej zasady „rób bez pytania” agent nie ma czym tego rozstrzygnąć, a czego nie wolno mu zlecić, tego nie
         # dostanie: w obu razach pytanie zostaje na karcie
-        w = next((w for z in reversed(zrodla) for w in sp.wpisy if w["id"] == z), None)
-        if ogolna is not None and w and not nalezy_do_niego(powod, tresc):
-            zlecenie = {"profil": w["profil"], "pytanie": _bez_myslnikow(tresc), "zrodla": [w["id"]], "zasada": ogolna,
+        if ogolna is not None and any(i in sp.w_id for i in zrodla) and not nalezy_do_niego(powod, tresc):
+            zlecenie = {"profil": sp.profil(zrodla), "pytanie": _bez_myslnikow(tresc), "zrodla": zrodla, "zasada": ogolna,
                         "slowa": None}
             if zlecenie_dozwolone(zlecenie, sp.pelne):
                 wynik.zlecenia.append(zlecenie)
@@ -1520,14 +1587,14 @@ def przyjmij(odpowiedz: str, teraz: float, wpisy: list[dict], pelne: dict[str, s
             continue
         nr = numer(v.get("sprawa"), "S")
         sprawa = next((s for s in sprawy if s["id"] == nr), None)
-        sp, karta = _Sprawdzanie(wpisy, pelne, sprawa), nowa_karta(rodzaj)
+        sp, karta = _Sprawdzanie(wpisy, w_id, pelne, sprawa), nowa_karta(rodzaj)
         for z in lista(v, "zdania")[:ZDAN_MAKS]:
             zrodla = sp.zrodla(z)
             if t := sp.tekst(z, zrodla, 220):
                 karta["zdania"].append({**t, "z": zrodla})
         oddane_ = _pytania_modelu(v, karta, sp, wynik, ogolna, teraz) if rodzaj == "decyzja" else []
         bez_osieroconych(karta, oddane_)
-        for obca in _rozdziel(karta, w_id):
+        for obca in _rozdziel(karta, sp):
             wynik.odrzucone.append(f"karta łączy pytania dwóch agentów, rozdziel je: {obca['tytul']['pl']}")
             obce.append(obca)
         zrodla = list(dict.fromkeys(i for x in karta["zdania"] + karta["pytania"] for i in x["z"]))
@@ -1554,6 +1621,9 @@ def przyjmij(odpowiedz: str, teraz: float, wpisy: list[dict], pelne: dict[str, s
             continue
         # decyzja opisana jak wiadomość nie miałaby „Tak” i „Nie”
         if karta["rodzaj"] in ("gotowe", "wiedz") and CZEKA_NA_ZGODE.search(calosc):
+            if not sp.profil(zrodla):
+                wynik.odrzucone.append(f"wskaż jednego autora prośby o zgodę: {karta['tytul']['pl']}")
+                continue
             karta["rodzaj"] = "decyzja"
             karta["pytania"].append(nowe_pytanie({"pl": "Zgadzasz się?", "en": "Do you agree?"}, z=list(zrodla), od=teraz,
                                                  powod="nieodwracalne"))
@@ -1562,8 +1632,9 @@ def przyjmij(odpowiedz: str, teraz: float, wpisy: list[dict], pelne: dict[str, s
         if ((link.startswith(("https://", "http://")) or os.path.isabs(link))
                 and link.lower() in sp.podstawa(zrodla).male):
             karta["link"] = link
-        karta["profil"] = next((w_id[i]["profil"] for i in zrodla if i in w_id),
-                               sprawa["karta"]["profil"] if sprawa else "")
+        if not karta["profil"]:
+            karta["profil"] = next((w_id[i]["profil"] for i in zrodla if i in w_id),
+                                   sprawa["karta"]["profil"] if sprawa else "")
         karta["zrodla"] = zrodla
         if karta["rodzaj"] == "decyzja" and not otwarte(karta, teraz):
             wynik.odrzucone.append(f"po terminie: {karta['tytul']['pl']}")
@@ -1575,19 +1646,23 @@ def przyjmij(odpowiedz: str, teraz: float, wpisy: list[dict], pelne: dict[str, s
             wynik.odrzucone.append(f"po terminie: {karta['tytul']['pl']}")
             continue
         dodaj_karte(wynik, karta, None, sprawy, teraz)
+    sp = _Sprawdzanie(wpisy, w_id, pelne, None)
     for v in lista(dane, "zlecenia"):
-        w = _z_listy(wpisy, next((n for z in lista(v, "z") if (n := numer(z, "W")) is not None), None))
+        zrodla = sp.zrodla(v)
         zasada = numer(v.get("zasada"), "Z") if isinstance(v, dict) else None
-        if not w or zasada is None:
+        if not zrodla or zasada is None:
             continue
-        z = {"profil": w["profil"], "pytanie": _bez_myslnikow(pole(v, "pytanie")), "zrodla": [w["id"]], "zasada": zasada,
+        if not (profil := sp.profil(zrodla)):
+            wynik.odrzucone.append(f"wskaż jednego autora zlecenia: {pole(v, 'pytanie')}")
+            continue
+        z = {"profil": profil, "pytanie": _bez_myslnikow(pole(v, "pytanie")), "zrodla": zrodla, "zasada": zasada,
              "slowa": None}
         # odrzucone tutaj, a nie na końcu biegu: `pominiete` przypomni modelowi o tym pytaniu
         if not zlecenie_dozwolone(z, pelne):
             wynik.odrzucone.append(f"tego agent nie rozstrzygnie sam: {z['pytanie']}")
             continue
         for _, k in wynik.karty:
-            if k["profil"] == w["profil"]:
+            if k["profil"] == profil:
                 bez_osieroconych(k, [z["pytanie"]])
         wynik.zlecenia.append(z)
     for v in lista(dane, "zamknij"):
@@ -1712,7 +1787,7 @@ def uwagi(odpowiedz: str, teraz: float, wynik, sprawy: list[dict], wpisy: list[d
             po = p.get("po_tak") if isinstance(p, dict) else None
             if not pole(po, "pl") or not pole(po, "en"):
                 u.append(f"brakuje „po_tak”: co się stanie po jego odpowiedzi i kto to zrobi: {pole(p, 'pl')}")
-        w = next((w for x in zdania + pytania for z in lista(x, "z") if (w := _z_listy(wpisy, numer(z, "W")))), None)
+        w = next((w for x in pytania for z in lista(x, "z") if (w := _z_listy(wpisy, numer(z, "W")))), None)
         profil = w["profil"] if w else ""
         if profil in ("", "jarvo"):
             continue
@@ -1969,29 +2044,27 @@ def _dolacz(karty: list, id_: int | None, karta: dict, teraz: float) -> None:
     karty.append([id_, karta])
 
 
-def _rozdziel(k: dict, w_id: dict[str, dict]) -> list[dict]:
-    """Odpowiedź idzie do agenta karty, więc pytania innego agenta dostają własną kartę ze swoimi zdaniami."""
-    def czyje(z):
-        return next((w_id[i]["profil"] for i in reversed(z) if i in w_id), None)
-
-    swoj = next((a for p in k["pytania"] if (a := czyje(p["z"]))), None)
-    if swoj is None:
+def _rozdziel(k: dict, sp: _Sprawdzanie) -> list[dict]:
+    """Odpowiedź idzie do autora pytania, nigdy do autora zdania obok."""
+    if not k["pytania"]:
         return []
-    obce: dict[str, dict] = {}
+    k["profil"] = sp.profil(k["pytania"][0]["z"])
+    karty = {k["profil"]: k}
     pytania, k["pytania"] = k["pytania"], []
     for p in pytania:
-        profil = czyje(p["z"])
-        if profil in (None, swoj, "jarvo") or swoj == "jarvo":
-            k["pytania"].append(p)
-            continue
-        if profil not in obce:
-            obce[profil] = nowa_karta(k["rodzaj"], tytul={"pl": "Pytanie do Ciebie", "en": "A question for you"},
-                                      zdania=[z for z in k["zdania"] if czyje(z["z"]) == profil], profil=profil)
-            k["zdania"] = [z for z in k["zdania"] if czyje(z["z"]) != profil]
-        o = obce[profil]
-        o["pytania"].append(p)
-        o["zrodla"] = list(dict.fromkeys([*o["zrodla"], *p["z"], *(i for z in o["zdania"] for i in z["z"])]))
-    return list(obce.values())
+        profil = sp.profil(p["z"])
+        if profil not in karty:
+            karty[profil] = nowa_karta(k["rodzaj"], tytul={"pl": "Pytanie do Ciebie", "en": "A question for you"},
+                                       profil=profil)
+        karty[profil]["pytania"].append(p)
+    zdania, k["zdania"] = k["zdania"], []
+    for z in zdania:
+        if (profil := sp.profil(z["z"])) in karty:
+            karty[profil]["zdania"].append(z)
+    del karty[k["profil"]]
+    for obca in karty.values():
+        obca["zrodla"] = list(dict.fromkeys(i for x in obca["pytania"] + obca["zdania"] for i in x["z"]))
+    return list(karty.values())
 
 
 ZAMIANY = ((", który nie jesteś robotem", ", że nie jesteś robotem"), ("X-leadów", "klientów z X"),
