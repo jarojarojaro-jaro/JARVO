@@ -169,17 +169,43 @@ const ZNACZNIK_TAK = "[[czeka-na-tak]]";
 // odpowiedzi; ta sama zamiana co wiedza/plugin/styl.py `bez_karty`: odmiana, czasownik -ła → -ło, kod w `…` bez zmian)
 const KARTA = { karta: "zadanie", karty: "zadania", "kartę": "zadanie", "kartą": "zadaniem", karcie: "zadaniu", kart: "zadań",
   kartom: "zadaniom", kartami: "zadaniami", kartach: "zadaniach" };
-const KARTA_RE = /(^|[^\p{L}`/.-])(?:(\p{L}+a)(\s+))?(karta|karty|kartę|kartą|karcie|kartami|kartach|kartom|kart)(?![\p{L}])(?!\s+(?:\d{4}(?!\d)|graficzn|kredytow|płatnicz|debetow|SIM|pamięci|sieciow|przeglądark|telefon|NFC))(\s+\p{L}+ła(?![\p{L}]))?/giu;
+const KARTA_RE = /(^|[^\p{L}`/.-])(?:(\p{L}+(?:a|ą|ę|ej))([ \t]+))?(karta|karty|kartę|kartą|karcie|kartami|kartach|kartom|kart)(?![\p{L}])(?!\s+(?:\d{4}(?!\d)|graficzn|kredytow|płatnicz|debetow|podarunkow|SIM|pamięci|sieciow|dźwiękow|wideo|przeglądar|telefon|NFC))([ \t]+\p{L}+ła(?![\p{L}]))?/giu;
 const zJak = (wzor, s) => (wzor[0] === wzor[0].toUpperCase() ? s[0].toUpperCase() + s.slice(1) : s);
-// przymiotnik przed „karta” (nowa → nowe), jak _PRZYMIOTNIK w styl.py
-const PRZYMIOTNIK = { ta: "to", ona: "ono", moja: "moje", twoja: "twoje", nasza: "nasze", jego: "jego" };
-const zPrzymiotnik = (p, r) => { const m = p.toLowerCase();
-  return r.toLowerCase() !== "karta" || !(PRZYMIOTNIK[m] || /(owa|na|ta|ja|ia)$/.test(m)) ? p : zJak(p, PRZYMIOTNIK[m] || m.slice(0, -1) + "e"); };
-// w wiadomości o płatności „karta” to karta płatnicza, a w wiadomości o sprzęcie karta graficzna (22.12: „Do środka zadania”);
-// te same słowa co _PLATNOSC, _ROZMOWA_O_PLATNOSCI i _ROZMOWA_O_SPRZECIE w styl.py
-const O_INNEJ_KARCIE = /(?<![\p{L}\d])(?:sald[oaue]|doładow\p{L}*|sejf\p{L}*|płatnoś\p{L}*|numer\p{L}*|visa|mastercard|solcard|revolut|przedpłacon\p{L}*|cv[vc]|3-?d ?secure|3ds|bank\p{L}*|zapła[tc]\p{L}*|zakup\p{L}*|kup(?:i[łćl]\p{L}*|ion\p{L}*|uj\p{L}*)?|sklep\p{L}*|transakcj\p{L}*|obciąż\p{L}*|declin\p{L}*|wydawc\p{L}*|stripe|checkout|blik|graficzn\p{L}*|gpu|vram|nvidia|geforce|radeon|rtx|gtx|rx|3d)(?![\p{L}\d])|(?<!\p{L})(?:USD|zł)(?![\p{L}\d])/iu;
-const bezKarty = (t) => (!t || !/kar(t|ci)/i.test(t) || O_INNEJ_KARCIE.test(t) ? t : t.split(/(`[^`\n]*`)/).map((c, i) => (i % 2 ? c : c.replace(KARTA_RE,
-  (_, przed, p, odstep, r, czas) => przed + (p ? zPrzymiotnik(p, r) + odstep : "") + zJak(r, KARTA[r.toLowerCase()]) + (czas && r.toLowerCase() === "karta" ? czas.slice(0, -1) + "o" : czas || "")))).join(""));
+// Przypadek wynika z rzeczownika: „nową kartę” → „nowe zadanie”, „nową kartą” → „nowym zadaniem”.
+const ZAIMEK_KARTY = { karta: "to", kartę: "to", kartą: "tym", karcie: "tym", karty: "tego" };
+const zPrzymiotnik = (p, r) => {
+  const m = p.toLowerCase();
+  if (/^t(a|ę|ą|ej)$/.test(m) && ZAIMEK_KARTY[r]) return zJak(p, ZAIMEK_KARTY[r]);
+  if (r === "karta" && m === "ona") return zJak(p, "ono");
+  if (r === "karta" && /(owa|na|ta|ja|ia|nasza|pierwsza)$/.test(m)) return zJak(p, m.slice(0, -1) + "e");
+  if (!/^(now|jedn|kolejn|ostatni|poprzedni|pierwsz|następn|moj|twoj|nasz)(ą|ej)$/.test(m)) return p;
+  const rdzen = m.replace(/(ą|ej)$/, "");
+  if (r === "kartę") return zJak(p, rdzen + "e");
+  if (r === "karty") return zJak(p, rdzen + "ego");
+  if (r !== "karcie" && r !== "kartą") return p;
+  return zJak(p, rdzen + (rdzen.endsWith("i") ? "m" : rdzen.endsWith("j") ? "im" : "ym"));
+};
+// Jak w styl.py: w rozmowie np. o GPU „do środka karty” zostaje bez zmian. Wyjątkiem jest osobna
+// fraza wyraźnie o zadaniu („Karta wróciła do oceny”), również gdy identyfikator stoi w `kodzie`.
+const O_INNEJ_KARCIE = /(?<![\p{L}\d])(?:sald[oaue]|doładow\p{L}*|sejf\p{L}*|płatnoś\p{L}*|numer\p{L}*|visa|mastercard|solcard|revolut|przedpłacon\p{L}*|cv[vc]|3-?d ?secure|3ds|bank\p{L}*|zapła[tc]\p{L}*|płac\p{L}*|zakup\p{L}*|kup(?:i[łćl]\p{L}*|ion\p{L}*|uj\p{L}*)?|sklep\p{L}*|transakcj\p{L}*|obciąż\p{L}*|declin\p{L}*|wydawc\p{L}*|stripe|checkout|blik|graficzn\p{L}*|gpu|vram|nvidia|geforce|radeon|rtx|gtx|rx|3d|przeglądar\p{L}*|chrome|firefox\p{L}*|safari)(?![\p{L}\d])|(?<!\p{L})(?:USD|PLN|zł)(?![\p{L}\d])/iu;
+const CZYNNOSC_PRZEGLADARKI = /(?<!\p{L})(?:w\s+(?:nowej|osobnej|aktywnej)\s+karcie|(?:otwórz|otworz\p{L}*|otwiera\p{L}*)\s+nową\s+kartę|odśwież\p{L}*\s+(?:aktywną\s+)?kartę|przełącz\p{L}*\s+(?:się\s+)?między\s+kartami)(?!\p{L})/iu;
+const O_ZADANIU = /(?<![\p{L}\d])(?:t_?[0-9a-f]{4,}|ocen\p{L}*|w toku|kanban\p{L}*|specjalist\p{L}*|list\p{L}+ zadań)(?![\p{L}\d])/iu;
+const zamienKarty = (t) => t.replace(KARTA_RE, (_, przed, p, odstep, r, czas) => {
+  const rzecz = r.toLowerCase();
+  return przed + (p ? zPrzymiotnik(p, rzecz) + odstep : "") + zJak(r, KARTA[rzecz]) +
+    (czas && rzecz === "karta" ? czas.slice(0, -1) + "o" : czas || "");
+});
+const bezKarty = (t) => {
+  if (!t || !/kar(t|ci)/i.test(t)) return t;
+  const mieszane = O_INNEJ_KARCIE.test(t) || CZYNNOSC_PRZEGLADARKI.test(t);
+  if (mieszane && !O_ZADANIU.test(t)) return t;
+  const fraza = (f) => {
+    if (mieszane && (!O_ZADANIU.test(f) || O_INNEJ_KARCIE.test(f))) return f;
+    return f.includes("`") ? f.split(/(`[^`\n]*`)/).map((c, i) => i % 2 ? c : zamienKarty(c)).join("") : zamienKarty(f);
+  };
+  // Nie przecinaj `kodu` na kropce ani kwoty na przecinku.
+  return mieszane ? t.replace(/(?:`[^`\n]*`|[^\n`!?;|.,]|[.,](?=\d))+/g, fraza) : fraza(t);
+};
 // „[[oddaj]]” (jarvo/sesje_omp.py): skończona sprawa oddana w trakcie tury; w widoku bez znacznika
 // Sesje omp (Operator, Kernel: agent „s:…”) nie mają listy zadań floty, więc „karta” znaczy u nich to, co napisały.
 const bezZnacznika = (t, agent) => {

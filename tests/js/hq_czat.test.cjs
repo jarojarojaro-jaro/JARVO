@@ -1818,6 +1818,24 @@ test("32-wiadomosc.js: „karta” floty to zadanie, a w sesjach omp i przy sprz
   const wycinek = z.slice(z.indexOf("const ZNACZNIK_TAK"), z.indexOf("const czekaNaTak"));
   const bez = vm.runInNewContext(`${wycinek};bezZnacznika`, { Os: { ZNACZNIK_ODDAJ: "[[oddaj]]", PROSBA_PLATNOSCI_G: /(?!)/g } });
   assert.strictEqual(bez("Nowa karta czeka.", "jarvo"), "Nowe zadanie czeka.");
+  assert.strictEqual(bez("Nową kartę oddałem do oceny. Nad tą kartą pracuje agent.", "jarvo"),
+    "Nowe zadanie oddałem do oceny. Nad tym zadaniem pracuje agent.");
+  assert.strictEqual(bez("Na tej karcie są dowody. Brakuje jednej karty.", "jarvo"),
+    "Na tym zadaniu są dowody. Brakuje jednego zadania.");
+  assert.strictEqual(bez("Numer karty Visa. Karta wróciła do oceny.", "jarvo"), "Numer karty Visa. Zadanie wróciło do oceny.");
+  assert.strictEqual(bez("Karta Visa. Nasza karta `plik. karta` jest w toku.", "jarvo"),
+    "Karta Visa. Nasze zadanie `plik. karta` jest w toku.");
+  assert.strictEqual(bez("Do środka karty: widok GPU. Karta `t_9e43` jest w toku.", "jarvo"),
+    "Do środka karty: widok GPU. Zadanie `t_9e43` jest w toku.");
+  for (const tekst of [
+    "Sterownik karty wideo działa. Sprawdzam kartę dźwiękową.",
+    "Czy mogę płacić kartą?", "Użyj karty podarunkowej.", "Limit karty to 500 PLN.",
+    "Otwórz nową kartę.", "Otwórz stronę w nowej karcie.", "W Chrome mam pięć kart.",
+    "Otworzyłem nową kartę. W tej karcie jest formularz logowania.", "Link otwiera się w osobnej karcie.",
+    "Przełącz się między kartami, a potem odśwież aktywną kartę.",
+    "W przeglądarce przełącz się między kartami.", "Open a new tab. Check the payment card.",
+  ]) assert.strictEqual(bez(tekst, "jarvo"), tekst);
+  assert.strictEqual(bez("Karta wróciła do oceny.", "s:kernel"), "Karta wróciła do oceny.");
   assert.strictEqual(bez("Twoja karta 3D jest gotowa.", "jarvo"), "Twoja karta 3D jest gotowa.");
   assert.strictEqual(bez("Na stronie karty obrócisz ją palcem. [[czeka-na-tak]]", "s:op"), "Na stronie karty obrócisz ją palcem.");
 });
