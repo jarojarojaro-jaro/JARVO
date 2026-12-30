@@ -330,6 +330,12 @@ def test_indexnow_pobierz_wadliwy_adres_to_brak_odpowiedzi(serwer):
     assert zadania == ["/ok"]
 
 
+@pytest.mark.parametrize("adres", ["http://[bledny", "https://bad]/path"])
+def test_seo_bledny_adres_zwraca_przyczyne_w_json(adres, capsys):
+    assert seo.main([adres, "--json"]) == 1
+    assert json.loads(capsys.readouterr().out)["error"].startswith("brak odpowiedzi: niepoprawny adres")
+
+
 def test_seo_mowi_dlaczego_strona_nie_odpowiada(monkeypatch, capsys):
     monkeypatch.setattr(seo, "LIMIT_S", 0.3)
     with socket.create_server(("127.0.0.1", 0)) as milczy, socket.socket() as wolny:

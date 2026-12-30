@@ -163,8 +163,8 @@ def brak_odpowiedzi(exc: Exception) -> str:
 
 def pobierz(url: str, limit: int = 5_000_000) -> Odpowiedz:
     """GET z limitem bajtów. Błąd HTTP też zwraca treść (strona 404). Jedyne miejsce z siecią (testy je podmieniają)."""
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
     try:
+        req = urllib.request.Request(url, headers={"User-Agent": UA})
         with urllib.request.urlopen(req, timeout=LIMIT_S) as resp:  # noqa: S310
             return Odpowiedz(resp.status, resp.headers.get("Content-Type", ""), resp.read(limit), resp.geturl())
     except urllib.error.HTTPError as exc:
