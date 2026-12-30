@@ -339,19 +339,35 @@ def _zmien_nazwe(z: Path, do: Path, proby: int = 40) -> None:
             time.sleep(0.25)
 
 
+def _po_przerwaniu(cel: Path, nowy: Path, stary: Path) -> None:
+    """Po awarii pomiędzy dwiema zmianami nazwy tylko .old jest pewną, działającą kopią."""
+    if os.path.lexists(stary):
+        if not os.path.lexists(cel):
+            _zmien_nazwe(stary, cel)
+        else:
+            usun(stary)
+    usun(nowy)
+
+
+def _wstaw(nowy: Path, cel: Path, stary: Path) -> None:
+    try:
+        if os.path.lexists(cel):
+            _zmien_nazwe(cel, stary)
+        _zmien_nazwe(nowy, cel)
+    finally:
+        _po_przerwaniu(cel, nowy, stary)
+
+
 def podmien_katalog(zrodlo: Path, cel: Path) -> None:
-    """Kopia `zrodlo` w miejsce `cel` z atomową podmianą: najpierw pełna kopia obok (`.new`), potem dwie zmiany
-    nazwy (stary → `.old`, nowy → cel) i sprzątanie. Dowiązania do `cel` (po ścieżce) widzą od razu nową treść."""
+    """Zachowuje poprzednią kopię aż do udanego wstawienia nowej."""
     nowy, stary = cel.with_name(cel.name + ".new"), cel.with_name(cel.name + ".old")
-    for resztka in (nowy, stary):                             # po przerwanym przebiegu
-        if resztka.exists() or _link(resztka):
-            usun(resztka)
-    shutil.copytree(zrodlo, nowy, ignore=shutil.ignore_patterns("__pycache__"))
-    if cel.exists() or _link(cel):
-        _zmien_nazwe(cel, stary)
-    _zmien_nazwe(nowy, cel)
-    with contextlib.suppress(OSError):
-        usun(stary)
+    _po_przerwaniu(cel, nowy, stary)
+    try:
+        shutil.copytree(zrodlo, nowy, ignore=shutil.ignore_patterns("__pycache__"))
+    except (OSError, KeyboardInterrupt):
+        usun(nowy)
+        raise
+    _wstaw(nowy, cel, stary)
 
 
 def _kopiuj_plik(zrodlo: Path, cel: Path) -> bool:
@@ -453,7 +469,7 @@ class Flota:
         self.rutyny: dict[str, str] = {}
         self.skarbiec: dict = {}
         self.lint: dict = {}
-        self._yaml = None
+        self._host_build: list[str] = []
         self._w_buildzie: dict[str, list[str]] = {}
 
     # -- pomocnicze
@@ -530,31 +546,33 @@ class Flota:
         with self.do_logu():
             return int(modul.main([str(x) for x in argv]) or 0)
 
-    def yaml(self, plik: Path) -> dict:
+    def wlaczone(self, config: Path, *, wymagany: bool = False) -> tuple[list[str], list[str]]:
+        """Nie wyłączaj wtyczek, jeśli nie da się ustalić listy z konfiguracji."""
+        import fleetlib
         try:
-            if self._yaml is None:
-                import fleetlib
-                self._yaml = fleetlib.load_yaml
-            dane = self._yaml(plik)
+            from yaml import YAMLError
+        except ImportError:
+            from ruamel.yaml.error import YAMLError
+        try:
+            dane = fleetlib.load_yaml(config)
         except FileNotFoundError:
-            return {}
-        return dane if isinstance(dane, dict) else {}
+            if not wymagany:
+                return [], []
+            raise BladFloty(f"Brak konfiguracji wtyczek: {config}") from None
+        except (OSError, ValueError, YAMLError) as exc:
+            # Parser może dołączyć linię zawierającą dane właściciela.
+            raise BladFloty(f"Nie odczytam konfiguracji wtyczek {config} ({type(exc).__name__})") from None
+        wtyczki = dane.get("plugins", {}) if isinstance(dane, dict) else None
+        if not isinstance(wtyczki, dict) or wymagany and "enabled" not in wtyczki:
+            raise BladFloty(f"Nieprawidłowa konfiguracja wtyczek: {config}")
 
-    def wlaczone(self, config: Path) -> tuple[list[str], list[str]]:
-        """(plugins.enabled, plugins.disabled) z config.yaml; plik nieczytelny = puste listy."""
-        try:
-            wtyczki = self.yaml(config).get("plugins") or {}
-        except Exception:                                      # noqa: BLE001 - zepsuty YAML: tak jakby nic nie włączono
-            return [], []
-        if not isinstance(wtyczki, dict):
-            return [], []
-        return [str(x) for x in wtyczki.get("enabled") or []], [str(x) for x in wtyczki.get("disabled") or []]
+        def lista(pole: str) -> list[str]:
+            wpisy = wtyczki.get(pole, [])
+            if not isinstance(wpisy, list) or not all(isinstance(n, str) and n.strip() for n in wpisy):
+                raise BladFloty(f"Nieprawidłowa lista plugins.{pole}: {config}")
+            return wpisy
 
-    def w_buildzie(self, agent: str) -> list[str]:
-        """plugins.enabled z configu profilu w buildzie (to, co profil dostanie przy instalacji)."""
-        if agent not in self._w_buildzie:
-            self._w_buildzie[agent] = self.wlaczone(self.build / "profiles" / agent / "config.yaml")[0]
-        return self._w_buildzie[agent]
+        return lista("enabled"), lista("disabled")
 
     def odcisk_profilu(self, home: Path) -> str:
         """Treść, którą czyta brama: pliki dystrybucji, .env, skille (bez zapisków Hermesa .hub, .usage.json),
@@ -618,6 +636,19 @@ class Flota:
             self.klucze_dostawcow = dict(dane.get("klucze_dostawcow") or {})
         except (OSError, ValueError, KeyError, TypeError) as e:
             raise BladFloty(f"{build_json}: nie rozumiem listy agentów ({e}); zbuduj flotę ponownie.") from None
+        # Najpierw pełny plan. Błąd ostatniego profilu nie może zmienić stanu pierwszego.
+        self._host_build, _ = self.wlaczone(self.build / "host" / "config.yaml", wymagany=True)
+        self._w_buildzie = {a: self.wlaczone(self.build / "profiles" / a / "config.yaml", wymagany=True)[0]
+                            for a in self.agenci}
+        lista = dane.get("plugins", [])
+        if not isinstance(lista, list) or not all(isinstance(n, str) for n in lista):
+            raise BladFloty(f"Nieprawidłowa lista wtyczek: {build_json}")
+        wymagane = set(lista) | set(self._host_build) | set(WE_WSZYSTKICH)
+        for nazwy in self._w_buildzie.values():
+            wymagane.update(nazwy)
+        for nazwa in WTYCZKI:
+            if nazwa in wymagane and not (self.build / "plugins" / nazwa).is_dir():
+                raise BladFloty(f"W buildzie brakuje zadeklarowanej wtyczki: {nazwa}")
         self.dane.mkdir(parents=True, exist_ok=True)
 
     def usun_stare_profile(self) -> None:
@@ -953,9 +984,7 @@ class Flota:
         """Kopia wtyczki z buildu do <dane>/plugins; ta sama treść (bez __pycache__) = stara kopia zostaje."""
         src, dst = self.build / "plugins" / nazwa, self.dane / "plugins" / nazwa
         dst.parent.mkdir(parents=True, exist_ok=True)
-        for resztka in (dst.with_name(dst.name + ".new"), dst.with_name(dst.name + ".old")):
-            if resztka.exists() or _link(resztka):         # po przerwanej podmianie: Hermes wziąłby ją za drugą kopię
-                usun(resztka)
+        _po_przerwaniu(dst, dst.with_name(dst.name + ".new"), dst.with_name(dst.name + ".old"))
         if dst.is_dir() and not _link(dst) and spis(src) == spis(dst):
             self.log(f"  = {nazwa} bez zmian")
             return "bez zmian"
@@ -972,9 +1001,8 @@ class Flota:
         link.parent.mkdir(parents=True, exist_ok=True)
         rodzaj = "junction" if WINDOWS else "symlink"
         tmp, stary = link.with_name(f".{nazwa}.jarvo-link"), link.with_name(f".{nazwa}.jarvo-old")
-        for resztka in (tmp, stary, link.with_name(nazwa + ".new"), link.with_name(nazwa + ".old")):
-            if resztka.exists() or _link(resztka):           # po przerwanym przebiegu (Hermes wziąłby je za wtyczki)
-                usun(resztka)
+        _po_przerwaniu(link, tmp, stary)
+        _po_przerwaniu(link, link.with_name(nazwa + ".new"), link.with_name(nazwa + ".old"))
         if _link(link) and _cel_linku(link) == _klucz(cel):
             return rodzaj
         try:
@@ -992,9 +1020,7 @@ class Flota:
             return "kopia"
         if link.exists() or _link(link):
             if WINDOWS or (link.is_dir() and not _link(link)):
-                _zmien_nazwe(link, stary)
-                _zmien_nazwe(tmp, link)
-                usun(stary)
+                _wstaw(tmp, link, stary)
             else:
                 os.replace(tmp, link)                     # symlink na symlink: jak ln -sfn, bez chwili bez wtyczki
         else:
@@ -1024,7 +1050,6 @@ class Flota:
         self.zmiana(f"wtyczka {nazwa} włączona", brama=nazwa not in TYLKO_PANEL, panel=nazwa in PANEL)
 
     def wszystkie_wtyczki(self) -> None:
-        host_build, _ = self.wlaczone(self.build / "host" / "config.yaml")
         for nazwa in WTYCZKI:
             if not (self.build / "plugins" / nazwa).is_dir():
                 continue
@@ -1035,11 +1060,11 @@ class Flota:
                 self.zmiana(f"wtyczka {nazwa}", brama=nazwa not in TYLKO_PANEL)
             if nazwa not in TYLKO_PANEL:
                 for agent in self.agenci:
-                    if nazwa in WE_WSZYSTKICH or nazwa in self.w_buildzie(agent):
+                    if nazwa in WE_WSZYSTKICH or nazwa in self._w_buildzie[agent]:
                         self.dowiazania.setdefault(agent, {})[nazwa] = self.dowiaz(nazwa, agent)
                     else:
                         self.odwiaz(nazwa, agent)
-            if nazwa in W_HOSCIE or nazwa in host_build:
+            if nazwa in W_HOSCIE or nazwa in self._host_build:
                 self.wlacz_w_hoscie(nazwa)
 
     # -- reszta

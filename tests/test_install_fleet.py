@@ -407,6 +407,82 @@ def test_resztki_przerwanej_podmiany_znikaja_takze_bez_zmian_we_wtyczce(tmp_path
     assert sorted(p.name for p in profil.iterdir()) == ["jarvo-zgody"]
 
 
+@pytest.mark.parametrize("tryb", ["kopia", "link"])
+@pytest.mark.parametrize("blad", [OSError, KeyboardInterrupt])
+def test_awaria_drugiej_zmiany_nazwy_zachowuje_dzialajaca_wtyczke(tmp_path, monkeypatch, tryb, blad):
+    dane, build = tmp_path / "dane", tmp_path / "build"
+    f = flota_na(dane, build)
+    nazwa = "jarvo-zgody"
+    wspolna = dane / "plugins" / nazwa
+    cel = wspolna if tryb == "kopia" else dane / "profiles" / "jarvo" / "plugins" / nazwa
+    src = build / "plugins" / nazwa if tryb == "kopia" else wspolna
+    _pisz(src / "wersja", "nowa")
+    _pisz(cel / "wersja", "poprzednia")
+    zmien = install_fleet._zmien_nazwe
+
+    def przerwij(z, na):
+        if na == cel and z.name.endswith((".new", ".jarvo-link")):
+            raise blad("przerwano")
+        zmien(z, na)
+
+    def wykonaj():
+        return f.wtyczka(nazwa) if tryb == "kopia" else f.dowiaz(nazwa, "jarvo")
+
+    with monkeypatch.context() as m:
+        m.setattr(install_fleet, "_zmien_nazwe", przerwij)
+        with pytest.raises(blad):
+            wykonaj()
+    assert (cel / "wersja").read_text(encoding="utf-8") == "poprzednia"
+    assert list(cel.parent.iterdir()) == [cel]
+    wykonaj()
+    assert (cel / "wersja").read_text(encoding="utf-8") == "nowa"
+
+
+def test_po_naglym_przerwaniu_wraca_stara_wtyczka_nawet_gdy_nowa_nie_da_sie_skopiowac(tmp_path, monkeypatch):
+    dane, build = tmp_path / "dane", tmp_path / "build"
+    f = flota_na(dane, build)
+    cel = dane / "plugins" / "jarvo-zgody"
+    _pisz(cel.with_name("jarvo-zgody.old") / "wersja", "poprzednia")
+    _pisz(cel.with_name("jarvo-zgody.new") / "wersja", "przerwana")
+    _pisz(build / "plugins" / "jarvo-zgody" / "wersja", "nowa")
+
+    def brak_miejsca(z, na, **kw):
+        _pisz(na / "fragment", "niepełna")
+        raise OSError("brak miejsca")
+
+    monkeypatch.setattr(shutil, "copytree", brak_miejsca)
+    with pytest.raises(OSError, match="brak miejsca"):
+        f.wtyczka("jarvo-zgody")
+    assert (cel / "wersja").read_text(encoding="utf-8") == "poprzednia"
+    assert list(cel.parent.iterdir()) == [cel]
+
+
+@pytest.mark.parametrize("tresc", [None, "plugins: [urwany", "plugins: zly", "plugins: {enabled: jarvo-zgody}",
+                                   "plugins: {enabled: [], disabled: [123]}", "[]", "", "model: {}"])
+def test_wadliwa_lista_wtyczek_nie_odlacza_dzialajacej_ochrony(tmp_path, tresc):
+    dane, build = tmp_path / "dane", tmp_path / "build"
+    zbuduj(build)
+    config = build / "profiles" / AGENCI[-1] / "config.yaml"
+    if tresc is None:
+        config.unlink()
+    else:
+        config.write_text(tresc, encoding="utf-8")
+    ochrona = dane / "profiles" / AGENCI[0] / "plugins" / "jarvo-zgody" / "stan"
+    _pisz(ochrona, "ochrona działa")
+    with pytest.raises(install_fleet.BladFloty, match="wtyczek|plugins"):
+        flota_na(dane, build).sprawdz()
+    assert ochrona.read_text(encoding="utf-8") == "ochrona działa"
+
+
+def test_brak_zadeklarowanej_wtyczki_jest_bledem_przed_zmianami(tmp_path):
+    dane, build = tmp_path / "dane", tmp_path / "build"
+    zbuduj(build)
+    (build / "plugins" / "jarvo-zgody").rename(build / "brak")
+    with pytest.raises(install_fleet.BladFloty, match="jarvo-zgody"):
+        flota_na(dane, build).sprawdz()
+    assert not dane.exists()
+
+
 def test_podmiana_katalogu_wtyczki_atomowo(tmp_path):
     src, cel = tmp_path / "build" / "w", tmp_path / "dane" / "w"
     _pisz(src / "a.py", "nowa\n")

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Instalacja floty przywraca działającą wtyczkę po przerwaniu wymiany i zatrzymuje się przed zmianami, gdy konfiguracja lub źródło wtyczki jest niedostępne.
+
 - Po przerwanej aktualizacji Jarvo przywraca poprzednią wersję jej instalatorem, wznawia wcześniej działający serwis i informuje, jeśli nie potwierdził powrotu.
 
 - Edytor filmu chroni projekt przy niedostępnym nagraniu i podczas zmian w innej karcie, a prośba do Wideografa czeka na udany zapis.
