@@ -903,6 +903,7 @@ class _Polecenie:
     heredoki: List[str] = field(default_factory=list)   # treść heredoców (dane; strażnik kasowania czyta kod w nich)
     jezyk: str = ""                                     # "" = powłoka, windows.CMD albo windows.POWERSHELL
     do_zmiennej: bool = False                           # PowerShell: `$x = polecenie`
+    z_potoku: bool = False                             # treści wejścia uruchamianego jako kod nie znamy
 
 
 _SEPARATORY = ("&&", "||", ";;", "|&", ";", "|", "&", "(", ")")
@@ -1797,6 +1798,16 @@ def _jedno_slowo(slowo: _Slowo, wartosci: Any) -> bool:
     return len(slowo.czesci) == 1 and slowo.czesci[0][0] == "u" and slowo.czesci[0][1] in wartosci
 
 
+def _program_i_opcje(nazwa: str, argi: List[_Arg]) -> Tuple[str, List[_Arg]]:
+    """Jedno rozpoznanie programu dla odczytu, zapisu i polecenia pod owijką."""
+    if "/" in nazwa:
+        podzial = _windows.program_z_opcjami(nazwa, _Arg("", ""))
+        if podzial and (argi or ":" in podzial[1].pokaz):
+            nazwa, opcje = podzial
+            argi = [opcje, *argi]
+    return _nazwa_programu(nazwa), argi
+
+
 def _analizuj_terminal(polecenie: str, cwd0: Optional[str], dom: str, kasowania: Optional[List["_Kasowanie"]] = None,
                        glebokosc: int = 0, jezyk: str = "") -> _Analiza:
     """Cele zapisu, programy spoza listy tylko do odczytu i to, czego nie da się ocenić; cwd idzie za `cd`.
@@ -1826,6 +1837,7 @@ def _analizuj_terminal(polecenie: str, cwd0: Optional[str], dom: str, kasowania:
     w_potoku = False
     odlozone: List[Optional[str]] = []        # katalogi z pushd w cmd i PowerShellu
     for p in polecenia:
+        p.z_potoku = w_potoku
         if kasowania is not None and not jezyk:       # cmd i PowerShell oddają treść nawiasów jako osobne polecenia
             _kasowania_podstawien(p, cwd, dom, kasowania, glebokosc)
         slowa = list(p.slowa)
@@ -1853,6 +1865,13 @@ def _analizuj_terminal(polecenie: str, cwd0: Optional[str], dom: str, kasowania:
                 reszta = _Slowo([("u", surowy[m.end():])] + s.czesci[1:])
                 zmienne[m.group(1)] = None if m.group(0).endswith("+=") else _plaski(reszta, zmienne, dom)
         else:
+            if ps:
+                for m in _ZAPIS_NET.finditer(slowa[0].surowe()):
+                    cel = _z_domem_ps(m.group(1), dom)
+                    # Lokalizacja dostawcy PowerShella i katalog procesu .NET mogą się różnić.
+                    for baza in (cwd0, cwd) if cwd != cwd0 and not os.path.isabs(cel) else (cwd0,):
+                        a.cele.append((_maskuj(m.group(1))[:120], _sciezki_celu(cel, baza, dom)))
+                    a.tylko_odczyt = False
             nazwa = _plaski(slowa[0], zmienne, dom)
             if nazwa is None:
                 rodzaj = "inne"
@@ -1861,11 +1880,7 @@ def _analizuj_terminal(polecenie: str, cwd0: Optional[str], dom: str, kasowania:
             else:
                 goly = not re.search(r"[\\/]", nazwa)
                 argi = [x for s in slowa[1:] for x in _argumenty(s, zmienne, dom)]
-                # `rd/s/q cel` bez `cmd /c`; samo `del/a` to program z katalogu `del`
-                sklejone = _windows.program_z_opcjami(nazwa, _Arg("", "")) if len(slowa) > 1 else None
-                if sklejone:
-                    nazwa, argi = sklejone[0], [sklejone[1], *argi]
-                prog = _nazwa_programu(nazwa)
+                prog, argi = _program_i_opcje(nazwa, argi)
                 if jezyk:
                     prog, argi = _windows.przejscie(jezyk, prog, argi)
                 rodzaj, cele, niez = _klasyfikuj(prog, goly, argi)
@@ -1934,10 +1949,6 @@ def _analizuj_terminal(polecenie: str, cwd0: Optional[str], dom: str, kasowania:
             a.tylko_odczyt = False
         a.cele += zapisy
         w_potoku = p.lacznik in ("|", "|&")
-    if ps:
-        for m in _ZAPIS_NET.finditer(polecenie):
-            a.cele.append((_maskuj(m.group(1))[:120], _sciezki_celu(_z_domem_ps(m.group(1), dom), cwd0, dom)))
-            a.tylko_odczyt = False
     if a.nieznane:
         a.tylko_odczyt = False
     if kasowania is not None:
@@ -2379,7 +2390,7 @@ def _bez_owijek(prog: str, argi: List["_Arg"], cwd: Optional[str], dom: str
             cwd = sc[0] if sc and len(sc) == 1 else None
         if i >= len(argi) or argi[i].plaski is None:
             return "", [], cwd, xargs
-        prog, argi = _nazwa_programu(argi[i].plaski), argi[i + 1:]
+        prog, argi = _program_i_opcje(argi[i].plaski, argi[i + 1:])
     return prog, argi, cwd, xargs
 
 
@@ -2608,7 +2619,7 @@ def _cele_windows(a: "_Arg", jezyk: str, *, doslownie: bool = False) -> List["_A
 def _kod_z_argumentow(argi: List["_Arg"], wynik: List[_Kasowanie]) -> List[str]:
     """Kod cmd albo PowerShella z argumentów; kod o nieznanej treści trafia do `wynik` tak jak w bashu."""
     if any(a.plaski is None for a in argi):
-        _kasowanie_nierozebrane(" ".join(a.pokaz for a in argi), "polecenie z nieznaną treścią ($…)", wynik)
+        wynik.append(_Kasowanie("powłoka", "nieczytelne", None, ""))
         return []
     slowa = [a.plaski for a in argi]
     if len(slowa) > 1:                        # `cmd /c rd "C:\Moje pliki"`: słowo ze spacją zostaje jednym słowem
@@ -2632,11 +2643,9 @@ def _kod_powershella(argi: List["_Arg"], p: _Polecenie, wynik: List[_Kasowanie])
             break
         if o == "ec" or "encodedcommand".startswith(o):
             zakodowany, i = _windows.wartosc_opcji(wartosc, argi, i)
-            if zakodowany is None:
-                return []
-            kod = _windows.kod_z_base64(zakodowany.plaski) if zakodowany.plaski is not None else None
-            if kod is None:
-                _kasowanie_nierozebrane(zakodowany.pokaz, "zakodowane polecenie, którego nie da się odczytać", wynik)
+            kod = _windows.kod_z_base64(zakodowany.plaski) if zakodowany and zakodowany.plaski else None
+            if not kod:
+                wynik.append(_Kasowanie("PowerShell", "nieczytelne", None, ""))
                 return []
             return [kod]
         if "file".startswith(o):
@@ -2646,7 +2655,10 @@ def _kod_powershella(argi: List["_Arg"], p: _Polecenie, wynik: List[_Kasowanie])
         elif (wartosc is None and not _windows.przelacznik_programu(o) and i < len(argi)
               and _windows.parametr(argi[i]) is None):
             i += 1
-    return _kod_z_argumentow([przyklejony] * (przyklejony is not None) + argi[i:], wynik) + _kod_z_wejscia(p)
+    kod = ([przyklejony] if przyklejony is not None else []) + argi[i:]
+    if p.z_potoku and (not kod or kod[0].plaski == "-"):
+        wynik.append(_Kasowanie("PowerShell", "nieczytelne", None, ""))
+    return _kod_z_argumentow(kod, wynik) + _kod_z_wejscia(p)
 
 
 def _kod_powloki_windows(prog: str, argi: List["_Arg"], p: _Polecenie,
@@ -2657,6 +2669,8 @@ def _kod_powloki_windows(prog: str, argi: List["_Arg"], p: _Polecenie,
             kod = _windows.kod_po_opcji_cmd(a)
             if kod:
                 return _windows.CMD, _kod_z_argumentow([k for k in kod if k is not None] + argi[i + 1:], wynik)
+        if p.z_potoku:
+            wynik.append(_Kasowanie("cmd", "nieczytelne", None, ""))
         return _windows.CMD, _kod_z_wejscia(p)
     if prog in ("powershell", "pwsh"):
         return _windows.POWERSHELL, _kod_powershella(argi, p, wynik)
@@ -2673,6 +2687,8 @@ def _kod_powloki_windows(prog: str, argi: List["_Arg"], p: _Polecenie,
         elif parametr[1] is None and _windows.skrot(parametr[0], _windows.Z_WARTOSCIA):
             i += 1
         i += 1
+    if not slowa and p.z_potoku:
+        wynik.append(_Kasowanie("Invoke-Expression", "nieczytelne", None, ""))
     return _windows.POWERSHELL, _kod_z_argumentow(slowa, wynik)
 
 
@@ -2695,6 +2711,10 @@ def _zapisy_windows(prog: str, argi: List["_Arg"], jezyk: str, dom: str) -> List
             return []
         for a in argi:
             t = a.pokaz if a.plaski is None else a.plaski
+            if prog in _KASUJACE_WINDOWS or prog == "rmdir":
+                opcje = _windows.opcje_cmd(a)
+                if opcje and all(_windows.opcja_kasowania(o, len(opcje) > 1) for o, _ in opcje):
+                    continue
             if not t.startswith("/") or "/" in t[1:]:      # `/y` to opcja, a `/home/…` ścieżka
                 pliki += _cele_windows(a, jezyk)
         if prog in ("copy", "xcopy", "robocopy"):
@@ -2756,7 +2776,11 @@ def _polecenie_windows(prog: str, argi: List["_Arg"], p: _Polecenie, cwd: Option
             return True
         for a in itertools.takewhile(lambda a: a.tekst != "--", argi):
             parametr = _windows.parametr(a)
-            if parametr and (len(parametr[0]) > 1 or parametr[1] is not None) and _windows.skrot(parametr[0], nazwy):
+            if not parametr or not _windows.skrot(parametr[0], nazwy):
+                continue
+            if len(parametr[0]) > 1 or parametr[1] is not None:
+                return True
+            if prog == "kill" and parametr[0] == "n" and len(argi) > 1 and not (argi[1].plaski or "").isdecimal():
                 return True
         return False
 
@@ -2764,7 +2788,7 @@ def _polecenie_windows(prog: str, argi: List["_Arg"], p: _Polecenie, cwd: Option
         opcje = [[o for o, _ in _windows.opcje_cmd(a)] for a in argi]
         return any("s" in o and all(_windows.opcja_kasowania(x, len(o) > 1) for x in o) for o in opcje)
 
-    if (prog in _KASUJACE_WINDOWS or (prog in ("rm", "rmdir", "ri") and parametry_ps(_windows.REMOVE_ITEM))
+    if (prog in _KASUJACE_WINDOWS or (prog in ("rm", "rmdir", "ri") and parametry_ps(_windows.REMOVE_ITEM + ("confirm", "whatif")))
             or (prog == "rmdir" and rmdir_cmd())):
         _usun_windows(prog, argi, p.jezyk, cwd, dom, wynik)
         return True
@@ -3419,8 +3443,8 @@ def _taskkill(argi: List["_Arg"], wynik: List[_Kasowanie]) -> None:
             if o not in ("im", "pid", "fi", "s", "u"):
                 continue
             cel, i = _windows.wartosc_opcji(wartosc, argi, i)
-            if o == "pid" and (cel is None or cel.tekst is None):        # `… | xargs taskkill /PID`, `/PID $p.Id`
-                wynik.append(_Kasowanie("taskkill /PID", "zabij_xargs", None, cel.pokaz if cel else ""))
+            if o in ("pid", "im", "fi") and (cel is None or cel.tekst is None):
+                wynik.append(_Kasowanie("taskkill /" + o.upper(), "zabij_xargs", None, cel.pokaz if cel else ""))
             if cel is None:
                 continue
             if o == "im":
@@ -3474,7 +3498,7 @@ def _zabijanie_z_potoku(polecenie: str, kasowania: List[_Kasowanie], jezyk: str 
             continue
         slowo = _SLOWA_PRACOWNIKA.search(polecenie)
         slowo = slowo.group(0) if slowo else None
-        if k.forma not in ("Stop-Process", "taskkill /PID"):
+        if k.forma != "Stop-Process" and not k.forma.startswith("taskkill /"):
             slad = slowo or _windows.slad_get_process(polecenie)
         else:
             slad = _windows.slad_listy_procesow(polecenie, jezyk)
@@ -3625,6 +3649,9 @@ def _straznik_kasowania(narzedzie: str, kasowania: List[_Kasowanie], m: _Miejsca
     zabicia = [k for k in kasowania if k.rodzaj == "zabij"]
     if zabicia:
         return _straznik_zabijania(narzedzie, zabicia, m)
+    if any(k.rodzaj == "nieczytelne" for k in kasowania):
+        return _blok(f"nie da się sprawdzić pełnej treści polecenia ({narzedzie}). Podaj jawne polecenie "
+                     f"zamiast dynamicznego kodu lub uszkodzonej treści.{BEZ_ZGODY}")
     kasowania = [k for k in kasowania if k.rodzaj != "zabij_xargs"]
     if not kasowania:
         return None
@@ -4964,13 +4991,13 @@ def _kl_terminal(polecenie: str, cwd0: Optional[str], dom: str, mk: Any, wynik: 
                 zmienne[m.group(1)] = None if m.group(0).endswith("+=") else _plaski(reszta, zmienne, dom)
         else:
             nazwa = _plaski(slowa[0], zmienne, dom)
-            prog = _nazwa_programu(nazwa) if nazwa else "?"
+            argi = [x for s in slowa[1:] for x in _argumenty(s, zmienne, dom)]
+            prog, argi = _program_i_opcje(nazwa, argi) if nazwa else ("?", argi)
             do_zm = do_zmiennej or prog in ("export", "declare", "local", "readonly", "typeset", "env", "eval",
                                             "source", ".")
             if not jezyk:                          # cmd i PowerShell oddają treść nawiasów jako osobne polecenia
                 for s in slowa:
                     _kl_podstawienia(s, cwd, dom, mk, wynik, gl, do_zm)
-            argi = [x for s in slowa[1:] for x in _argumenty(s, zmienne, dom)]
             if jezyk:
                 prog, argi = _windows.przejscie(jezyk, prog, argi)
             if nazwa:

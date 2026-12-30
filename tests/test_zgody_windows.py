@@ -116,6 +116,21 @@ def test_windows_nie_zabija_jarva(ocena):
     assert ocena("block", ZABIJA + [f"powershell -c '{k}'" for k in ZABIJA_PS]) == []
 
 
+def test_ochrona_wynika_z_pochodzenia_procesu_a_nie_z_nazwy_katalogu(ocena):
+    chronione = ['Get-Process | ForEach-Object { Stop-Process -Id $_.Id }',
+                 'Get-Process | Where-Object { if ($true) { $_.Name -eq "jarvo" } } | Stop-Process -Id $_.Id',
+                 '$n = "jarvo"; taskkill /IM $n', '$n = "hermes"; taskkill /FI $n']
+    assert ocena('block', [f"pwsh -c '{kod}'" for kod in chronione]) == []
+    assert ocena('approve', ["pwsh -c 'Get-Process node | Where-Object { if ($true) { $_.CPU } } | Stop-Process; jarvo doctor'"]) == []
+
+
+def test_ochrona_nazwanego_celu_po_rozwinieciu_opcji(ocena):
+    assert ocena('block', ['taskkill/IM:jarvo.exe', 'kill -n jarvo', 'env taskkill/F /IM jarvo.exe',
+                           'ri -r -Confirm:$false DOM', 'env rd/s/q DOM',
+                           'pwsh -c "Get-Process | Where-Object Name -eq jarvo" | xargs kill']) == []
+    assert ocena('approve', ['kill -n 9 999999999', 'taskkill/IM:notepad.exe', 'env taskkill/F /IM notepad.exe']) == []
+
+
 def test_windows_cudzy_proces_to_zwykle_pytanie(ocena):
     assert ocena("approve", NIE_ZABIJA + [f"powershell -c '{k}'" for k in NIE_ZABIJA_PS]) == []
 
@@ -303,6 +318,40 @@ def test_rozdzielacze_i_daszek_cmd_nie_ukrywaja_kasowania(ocena):
                                                               "for %i in (a b) do ")]
             polecenia += [f"cmd /c 'for %i in (a b) do @({p})'", f"cmd /c 'cd /d /tmp & {p}'"]
     assert ocena("block", polecenia) == []
+
+
+@pytest.mark.parametrize('polecenie', ['pwsh -EncodedCommand ?!', 'powershell -ec YQ==', 'pwsh -Command $PROGRAM',
+                                       'cmd /c $PROGRAM', "pwsh -c 'Get-Content plan.txt | Invoke-Expression'",
+                                       'cat plan.txt | pwsh -Command -', 'cat plan.txt | cmd'])
+def test_nieznana_tresc_nie_jest_zgoda_na_uruchomienie(sr, monkeypatch, polecenie):
+    ustaw_tryb(monkeypatch, 'auto')
+    odpowiedz = hak('terminal', command=polecenie)
+    assert akcja(odpowiedz) == 'block' and 'pełnej treści' in odpowiedz['message']
+    assert 'PROGRAM' not in odpowiedz['message']
+
+
+def test_znana_tresc_ps_i_wejscie_jako_dane_pozostaja_dozwolone(sr, monkeypatch):
+    ustaw_tryb(monkeypatch, 'auto')
+    czysty = base64.b64encode('Write-Output OK'.encode('utf-16-le')).decode()
+    assert hak('terminal', command='pwsh -EncodedCommand ' + czysty) is None
+    assert hak('terminal', command="cat plan.txt | pwsh -Command 'Measure-Object -Line'") is None
+
+
+def test_zapis_wzgledny_w_ps_sprawdza_katalog_w_momencie_zapisu(sr, monkeypatch):
+    ustaw_tryb(monkeypatch, 'auto')
+    kod = f'''Set-Location "{sr.home.as_posix()}"; [IO.File]::WriteAllText("config.yaml", "demo"); Set-Location "{sr.proj.as_posix()}"'''
+    w = hak('terminal', command=f"pwsh -c '{kod}'")
+    assert akcja(w) == 'block' and 'config.yaml' in w['message']
+
+
+def test_opcje_cmd_nie_sa_sciezka_poza_katalogiem_zadania(sr, monkeypatch):
+    ustaw_tryb(monkeypatch, 'auto')
+    monkeypatch.setenv('HERMES_KANBAN_TASK', 't_1234abcd')
+    katalog = sr.ws_root / 'jarvo'
+    monkeypatch.setenv('HERMES_KANBAN_WORKSPACE', str(katalog))
+    (katalog / 'dist').mkdir(parents=True, exist_ok=True)
+    assert hak('terminal', command='cmd /c "rd /s/q dist"', workdir=str(katalog)) is None
+    assert (katalog / 'dist').is_dir()
 
 
 def test_zakodowane_polecenie_powershella_jest_czytane(ocena):

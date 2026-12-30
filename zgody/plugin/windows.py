@@ -429,7 +429,7 @@ def _rozdziel_opcje(slowa: List[Czesci]) -> List[Czesci]:
     ile = pierwsze.find("/")
     prog = nazwa_programu(pierwsze if ile < 0 else pierwsze[:ile])
     kasuje = prog in _KASUJACE_CMD
-    if ile >= 0 and (kasuje or prog in ("taskkill", "cmd", "powershell")):
+    if ile >= 0 and (kasuje or prog in ("taskkill", "cmd", "powershell", "pwsh")):
         slowa = [*_utnij(slowa[0], ile), *slowa[1:]]
     if not kasuje:
         return slowa
@@ -600,7 +600,7 @@ def program_z_opcjami(nazwa: str, wzor: Any) -> Optional[Tuple[str, Any]]:
     elif prog == "taskkill":
         znane = all(o in ("f", "t", "im", "pid", "fi", "s", "u", "p") for o in opcje)
     else:
-        znane = prog in ("cmd", "powershell") and bool(opcje) and opcje[-1] in ("c", "k", "r")
+        znane = prog in ("cmd", "powershell", "pwsh") and bool(opcje) and opcje[-1] in ("c", "k", "r")
     return (nazwa[:ile], a) if znane else None
 
 
@@ -638,7 +638,7 @@ def kod_z_base64(t: str) -> Optional[str]:
     import binascii
     t = "".join(t.split()).rstrip("=")
     try:
-        return base64.b64decode(t + "=" * (-len(t) % 4), validate=True).decode("utf-16-le", "replace")
+        return base64.b64decode(t + "=" * (-len(t) % 4), validate=True).decode("utf-16-le")
     except (binascii.Error, ValueError):
         return None
 
@@ -686,16 +686,31 @@ def przejscie(jezyk: str, prog: str, argi: List[Any]) -> Tuple[str, List[Any]]:
 # źródło listy procesów i nazwa Jarva albo Hermesa w tym samym potoku co ono, także w bloku `{ … }`
 _NASZ = r"\b(?:jarvo|hermes)"
 _ZRODLO = r"(?i)(?:^|[\s;|&({=])(?:%s|[\"'`]?tasklist)\b"
-_POTOK = re.compile(r"(?:[|`,]\s*\n(?!\s*\|)|[^;{}\n]|\n\s*\||\{[^{}]*\})*")
-_BLOK = re.compile(r"\{[^{}]*")
+_GRANICE_POTOKU = re.compile(r"[|`,][ \t\r]*\n|\n[ \t]*\||[;{}\n]")
 _NASZ_RE = re.compile("(?i)" + _NASZ)
-_WSZYSTKIE = re.compile(r"(?i)\s*(?:[\"']?\*[\"']?\s*)?\|\s*(?:stop-process|spps|kill)\b")
+_WSZYSTKIE = re.compile(r"(?i)\s*(?:[\"']?\*[\"']?\s*)?\|\s*(?:(?:foreach(?:-object)?\b|%)\s*\{\s*)?"
+                         r"(?:(?:stop-process|spps|kill)\b|\$_\.kill\s*\()")
 _NAPIS = r"[\"'][^\"'\\/\s]*"
 _LISTA = rf"[@(\s]*(?:{_NAPIS}[\"']\s*,\s*)*(?:{_NAPIS})?{_NASZ}"
 _POROWNANIE = re.compile(rf"(?i)\s-[ic]?(?:eq|like|match|contains|in)(?=\s)(?:{_LISTA}|\s+[\w*.,-]*?{_NASZ})"
                          rf"|(?:=|\sin\s){_LISTA}")
 _ZRODLA = {"": re.compile(_ZRODLO % "(?:get-process|gps)"), CMD: re.compile(_ZRODLO % "(?:get-process|gps)"),
            POWERSHELL: re.compile(_ZRODLO % "(?:get-process|gps|ps)")}
+
+
+def _koniec_potoku(kod: str, od: int) -> int:
+    """Średnik lub nowy wiersz poza blokami kończy potok. Nie wracaj na początek przy kolejnych zagnieżdżeniach."""
+    poziom = 0
+    for znak in _GRANICE_POTOKU.finditer(kod, od):
+        if znak[0] == "{":
+            poziom += 1
+        elif len(znak[0]) > 1:
+            continue
+        elif not poziom:
+            return znak.start()
+        elif znak[0] == "}":
+            poziom -= 1
+    return len(kod)
 
 
 def slad_listy_procesow(kod: str, jezyk: str) -> Optional[str]:
@@ -713,34 +728,34 @@ def slad_listy_procesow(kod: str, jezyk: str) -> Optional[str]:
         wszystkie = _WSZYSTKIE.match(kod, m.end())
         if wszystkie:
             return kod[m.start():wszystkie.end()].strip()
-        potok = _POTOK.match(kod, m.end())
-        blok = _BLOK.match(kod, potok.end())
-        nasz = _NASZ_RE.search(kod, m.end(), blok.end() if blok else potok.end())
+        koniec = _koniec_potoku(kod, m.end())
+        nasz = _NASZ_RE.search(kod, m.end(), koniec)
         if nasz:
             return kod[m.start():nasz.end()].strip()
         i = m.end()
-        dalej = _ZRODLA[jezyk].search(kod, i, potok.end())
+        dalej = _ZRODLA[jezyk].search(kod, i, koniec)
         while dalej:                          # `Get-Process a | …; Get-Process | Stop-Process` liczy się osobno
             wszystkie = _WSZYSTKIE.match(kod, dalej.end())
             if wszystkie:
                 return kod[dalej.start():wszystkie.end()].strip()
             i = dalej.end()
-            dalej = _ZRODLA[jezyk].search(kod, i, potok.end())
-        i = max(i, potok.end())
+            dalej = _ZRODLA[jezyk].search(kod, i, koniec)
+        i = max(i, koniec)
     m = _POROWNANIE.search(kod) if jezyk else None
     return m.group().strip() if m else None
 
 
-_GET_PROCESS = re.compile(r"(?i)\b(?:get-process|gps)\b")
+_GET_PROCESS = re.compile(r"(?i)(?:\bget-process\b|[('`\"]gps\b)")
 
 
 def slad_get_process(polecenie: str) -> Optional[str]:
     """`powershell "(Get-Process jarvo).Id" | xargs kill`: PID-y dla programu z Uniksa."""
-    for kawalek in re.split(r"[|;]", polecenie):
-        m = _GET_PROCESS.search(kawalek)
-        nasz = re.compile(r"(?i)\bjarvo").search(kawalek, m.end()) if m else None
+    i = 0
+    while m := _GET_PROCESS.search(polecenie, i):
+        i = _koniec_potoku(polecenie, m.end())
+        nasz = _NASZ_RE.search(polecenie, m.end(), i)
         if nasz:
-            return kawalek[m.start():nasz.end()]
+            return polecenie[m.start():nasz.end()]
     return None
 
 
