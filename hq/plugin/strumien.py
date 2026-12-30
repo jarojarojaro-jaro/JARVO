@@ -172,6 +172,7 @@ class Hub:
         self.zegar = zegar
         self.log = log or (lambda _m: None)
         self.hello = hello or (lambda: {})
+        self.na_start: Callable[[], dict] | None = None
         self._bufor: deque[tuple[int, float, str | None, bytes]] = deque()
         self._bajty = 0
         self._lock = threading.Lock()
@@ -245,6 +246,9 @@ class Hub:
                                  ping=self.ping)
                 pol._zamkniete = True
                 return pol
+            # Pierwsze połączenie nie odtwarza pierścienia. Stan czytamy pod tą samą blokadą co kursor.
+            if not od and self.na_start is not None:
+                hello.update(self.na_start())
             self._przytnij()
             self._zapomnij_stare()
             pamiec = self._subskrypcje.get(klient)

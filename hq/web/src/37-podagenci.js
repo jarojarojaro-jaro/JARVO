@@ -36,6 +36,18 @@ const krotkiModel = (m) => String(m || "?").split("/").pop().replace(/^claude-/,
   .replace(/\b(Gpt|Glm|Ds)\b/g, (s) => s.toUpperCase());
 
 if (typeof Strumien !== "undefined") {
+  Strumien.naZdarzenie("hello", ({ prace }) => {
+    if (!prace) return;
+    sklep.ustaw((s) => {
+      let nowe;
+      for (const [klucz, wpis] of Object.entries(prace)) {
+        if ((s.podagenci?.[klucz]?.at ?? -1) >= wpis.podagenci_at) continue;
+        nowe ??= { ...s.podagenci };
+        nowe[klucz] = { lista: wpis.podagenci, at: wpis.podagenci_at };
+      }
+      return nowe ? { ...s, podagenci: nowe } : s;
+    });
+  });
   Strumien.naZdarzenie("rozmowca.podagenci", (d) => sklep.ustaw((s) => {
     const stare = (s.podagenci || {})[d.klucz];
     if (stare && stare.at > (d.at || 0)) return s;

@@ -136,6 +136,58 @@ def _kontekst(pw, prace, jezyk, szer, wys):
         storage_state={"cookies": [], "origins": [{"origin": prace.panel.adres, "localStorage": pamiec}]})
 
 
+@pytest.mark.parametrize("jezyk,szer,wys", [("pl", 320, 320), ("en", 360, 360), ("en", 1280, 460)])
+def test_w_niskim_oknie_da_sie_czytac_prace_i_wyslac_zdjecie(prace, jezyk, szer, wys):
+    with sync_playwright() as pw:
+        k = _kontekst(pw, prace, jezyk, szer, 740)
+        s = k.new_page()
+        s.goto(f"{prace.panel.adres}/jarvo#/o/s:op-{jezyk}")
+        belka, lista = s.locator(".j-dok .j-po-g"), s.locator(".j-dok .j-po-l")
+        belka.click()
+        wiersz = lista.locator(".j-po-w", has_text="UkladListy")
+        wiersz.click()
+        podglad = lista.locator(".j-po-p")
+        expect(podglad).to_contain_text("Krok 12")
+        pole, wyslij = s.locator(".j-komp textarea"), s.locator(".j-wyslij")
+        pole.fill("Opis do zdjęcia")
+        s.set_viewport_size({"width": szer, "height": wys})
+
+        def dostepne(element):
+            # Sam bounding box nie ujawnia zasłonięcia przez przyklejony nagłówek lub menu.
+            expect(element).to_be_in_viewport(ratio=0.99)
+            assert element.evaluate("""e => {
+              const r = e.getBoundingClientRect();
+              return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+            }""")
+
+        for zdjecie in (False, True):
+            if zdjecie:
+                s.locator("input[type=file]").first.set_input_files({"name": "a.png", "mimeType": "image/png", "buffer": PNG})
+                expect(s.locator(".j-komp img")).to_have_count(1)
+            if szer < 600:
+                s.wait_for_function("document.documentElement.hasAttribute('data-klawiatura')")
+            expect(wyslij).to_be_enabled()
+            dostepne(wyslij)
+            dostepne(belka)
+            dostepne(wiersz)
+            podglad.evaluate("e => { e.scrollTop = e.scrollHeight; }")
+            expect(podglad.get_by_text("Krok 12: mierzę następny przypadek.", exact=True)).to_be_in_viewport()
+            assert podglad.evaluate("""e => {
+              const r = e.getBoundingClientRect(), x = r.x + r.width / 2;
+              let widac = 0;
+              for (let y = Math.ceil(r.top); y < r.bottom; y++) if (e.contains(document.elementFromPoint(x, y))) widac++;
+              return widac;
+            }""") >= 32
+        wiersz.click()
+        if szer < 600:
+            s.wait_for_function("!document.documentElement.hasAttribute('data-klawiatura')")
+        expect(wiersz).to_have_attribute("aria-expanded", "false")
+        dostepne(wyslij)
+        dostepne(belka)
+        expect(pole).to_have_value("Opis do zdjęcia")
+        k.browser.close()
+
+
 @pytest.mark.parametrize("jezyk,szer,wys", [("pl", 390, 844), ("en", 1280, 850)])
 def test_podagenci_w_rozmowie(prace, jezyk, szer, wys):
     t, klucz = TEKSTY[jezyk], f"op-{jezyk}"
@@ -264,6 +316,44 @@ def test_podagenci_w_rozmowie(prace, jezyk, szer, wys):
         expect(belka).to_contain_text(t["dwa"])
         expect(koniec).to_contain_text(t["odp"])
         assert not bledy, bledy
+        k.browser.close()
+
+
+@pytest.mark.parametrize("jezyk,szer", [("pl", 390), ("en", 1366)])
+@pytest.mark.parametrize("koniec", [False, True])
+def test_zmiana_pracy_miedzy_wczytaniem_listy_a_podlaczeniem_strumienia(prace, tmp_path, jezyk, szer, koniec):
+    klucz = f"op-{jezyk}"
+    czujnik = prace.panel.api._silnik().rozmowcy.podagenci
+    def pracuja():
+        return {p["nazwa"] for p in czujnik.stan(f"s:{klucz}")["podagenci"] if p["stan"] == "pracuje"}
+    czekaj(lambda: "UkladListy" in pracuja(), opis="pierwsza lista")
+    with sync_playwright() as pw:
+        k = _kontekst(pw, prace, jezyk, szer, 800)
+        s = k.new_page()
+        zatrzymane = []
+        s.route("**/strumien?**", zatrzymane.append, times=1)
+        with s.expect_request("**/strumien?**", timeout=9000):
+            s.goto(f"{prace.panel.adres}/jarvo#/o/s:{klucz}", wait_until="domcontentloaded")
+        belka = s.locator(".j-dok .j-po-g")
+        expect(belka).to_contain_text(TEKSTY[jezyk]["pasek"])
+        katalog_prac = prace.pliki[klucz].with_suffix("")
+        if koniec:
+            dopisz(katalog_prac / "UkladListy.jsonl",
+                   wiadomosc("r11", "n11", time.time(), "toolResult", [{"type": "text", "text": "ok"}], toolCallId="c11", toolName="bash"),
+                   wiadomosc("k", "r11", time.time(), "assistant", [{"type": "text", "text": "OK"}], stopReason="stop"))
+            czekaj(lambda: "UkladListy" not in pracuja(), opis="koniec pracy przed połączeniem")
+        else:
+            nowa = _sesja(tmp_path, klucz, "nowa", time.time(), podagenci=("WlasnieRuszyla",))
+            nazwa = "WlasnieRuszyla.jsonl"
+            (nowa.with_suffix("") / nazwa).rename(katalog_prac / nazwa)
+            czekaj(lambda: "WlasnieRuszyla" in pracuja(), opis="nowa praca przed połączeniem")
+        droga, = zatrzymane
+        droga.continue_()
+        expect(belka).to_contain_text(TEKSTY[jezyk]["dwa"] if koniec else "4 subagent")
+        belka.click()
+        expect(s.locator(".j-dok .j-po-w", has_text="UkladListy" if koniec else "WlasnieRuszyla")).to_have_count(0 if koniec else 1)
+        if katalog := os.environ.get("JARVO_ZRZUT"):
+            s.screenshot(path=Path(katalog) / f"zmiana-pracy-{jezyk}-{koniec}.png")
         k.browser.close()
 
 

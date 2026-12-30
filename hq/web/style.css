@@ -3865,7 +3865,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-dok > .j-po { flex: 0 1 auto; min-height: 36px; display: flex; flex-direction: column-reverse; }      /* lista wyrasta nad pasek, a pasek stoi w miejscu (27.12 właściciel: „subagenci pokazują się w dół zamiast w górę”) */
 .j-dok > .j-po .j-po-l { padding: 6px 0 2px; box-shadow: inset 0 -1px 0 var(--j-linia); }
 .j-dok .j-po-s { transform: rotate(180deg); }
-html[data-jarvo-app][data-klawiatura] .j-dok > .j-po { --j-po-lista: calc(var(--j-vh, 100dvh) * .25); }      /* pasek stoi zawsze, z klawiaturą niższa lista */
 .j-po { --j-po-lista: calc(var(--j-vh, 100dvh) * .5); max-width: 776px; margin: 0 auto 8px; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-tekst-3); font-size: 12.5px; }
 .j-po.is-pracuje { box-shadow: inset 2px 0 0 var(--j-praca); }
 .j-po-g { flex: none; width: 100%; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px 0 14px; border: 0; background: none;
@@ -3921,6 +3920,40 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po { --j-po-lista: calc(var(--
   .j-dok > .j-po { min-height: 44px; } .j-po-g { min-height: 44px; }
   .j-po { --j-po-lista: calc(var(--j-vh, 100dvh) * .4); }
   .j-po-w { min-height: 48px; } .j-po-procesy > button, .j-po-zl > summary { min-height: 44px; }
+}
+/* Po odjęciu nawigacji i klawiatury o miejsce rywalizują oś i lista, nigdy przycisk wysyłki. */
+.j-watek:has(> .j-dok > .j-po.is-otwarte) { container: watek-prac / size; }
+@container watek-prac (height > 0px) {
+  .j-watek-s { flex-basis: 0; }
+  .j-dok > .j-komp-w { flex: none; }
+  .j-dok .j-komp-wiersz { max-height: clamp(52px, 100cqh - 314px, 220px); }
+  .j-dok .j-zal { max-height: clamp(54px, 100cqh - 390px, 174px); }
+  .j-dok .j-po-l:has(> .is-otwarty) { container: lista-prac / size; height: var(--j-po-lista); }
+}
+@container watek-prac (max-height: 340px) {
+  .j-dok > .j-po { margin-bottom: 2px; --j-po-lista: 180px; }
+  .j-dok .j-komp:has(> .j-zal) { display: grid; grid-template-columns: minmax(0, 42%) minmax(0, 1fr); }
+  .j-dok .j-komp-pasek { grid-column: 1 / -1; padding-bottom: 4px; }
+  .j-dok .j-zal { padding: 4px; max-height: 52px; }
+  .j-dok .j-zal-p { min-width: 0; max-width: 100%; }
+  .j-dok .j-zal-r { flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; }
+}
+@container lista-prac (height > 0px) {
+  .j-po-l li.is-otwarty { max-height: 100cqh; }
+}
+@container lista-prac (max-height: 156px) {
+  .j-po-l li.is-otwarty > .j-po-w { min-height: 44px; padding-block: 4px; }
+  .j-po-l li.is-otwarty > .j-po-w :is(.j-po-op, .j-po-cz) { display: none; }
+  .j-po-p { padding-block: 2px; }
+}
+@container lista-prac (max-height: 78px) {
+  /* Gdy nie mieszczą się nawet dwa wiersze dotykowe, nagłówek przewija się razem z treścią. */
+  .j-po-l li.is-otwarty { max-height: none; }
+  .j-po-l li.is-otwarty > .j-po-w { position: static; }
+}
+@container app (max-width: 359px) {
+  .j-po-kto { flex-wrap: wrap; gap: 1px 6px; }
+  .j-po-nazwa, .j-po-m { max-width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .j-po-k { animation: none !important; } }
 /* Zespół Jarva w osi. W doku tylko jeden wiersz powrotu, nigdy lista nakrywająca odpowiedź. */

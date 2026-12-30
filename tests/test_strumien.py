@@ -27,6 +27,19 @@ async def _czytaj(pol) -> bytes:
     return out
 
 
+def test_pierwszy_stan_prac_nie_zastepuje_kolejnych_zdarzen_przy_wznowieniu():
+    async def main():
+        hub = st.Hub(zycie=0.05, ping=1)
+        hub.na_start = lambda: {"prace": {"s:op": {"podagenci": [], "podagenci_at": 7}}}
+        pierwsze = _ramki(await _czytaj(hub.polacz("k_aaaaaa", [], None)))
+        assert pierwsze[0][2]["prace"]["s:op"]["podagenci"] == []
+        hub.nadaj("rozmowca.podagenci", {"klucz": "s:op", "podagenci": [{"nazwa": "Raport"}], "at": 8})
+        ponownie = _ramki(await _czytaj(hub.polacz("k_aaaaaa", [], pierwsze[0][0])))
+        assert "prace" not in ponownie[0][2]
+        assert [d["podagenci"] for _, typ, d in ponownie if typ == "rozmowca.podagenci"] == [[{"nazwa": "Raport"}]]
+    asyncio.run(main())
+
+
 def test_powtorka_routing_i_reset():
     async def main():
         hub = st.Hub(zycie=0.3, ping=0.1, hello=lambda: {"wersja": "abc", "silnik": "ok"})

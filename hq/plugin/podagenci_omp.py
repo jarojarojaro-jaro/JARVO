@@ -1519,6 +1519,10 @@ class Czujnik:
     def stan(self, klucz: str) -> dict:
         return self._stan.get(klucz) or {"podagenci": [], "podagenci_at": 0.0}
 
+    def na_start(self) -> dict:
+        """Także pusta lista: między GET /app a otwarciem strumienia mogła skończyć się ostatnia praca."""
+        return {"prace": self._stan.copy()}
+
     def zrodlo(self, klucz: str, ident: str) -> dict | None:
         """Skąd czytać podgląd wiersza listy: `p.<nazwa>` to podagent, reszta to praca w tle. Ścieżkę zna tylko serwer."""
         r = self._rozmowcy.get(klucz)

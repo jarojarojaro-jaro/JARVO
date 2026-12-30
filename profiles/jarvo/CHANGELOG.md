@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Lista prac uwzględnia też zadania rozpoczęte lub zakończone w chwili otwierania rozmowy.
+- W niskim oknie nad klawiaturą można przeczytać kroki pracy i dosięgnąć „Wyślij” także po dołączeniu zdjęcia.
 - Na małym telefonie pierwsze spotkanie dopasowuje wysokość ilustracji do pytań i przycisków w obu językach.
 - W historii briefu widać godzinę rozstrzygnięcia zamiast godziny zlecenia, raport z samych pytań nie ma pustego rozwinięcia, a pełny wynik zadania nie powtarza tego samego akapitu.
 - W dłuższym pytaniu i przy uzupełnianiu notatki o firmie słowa z niewidocznych szkiców i cudzych marek nie wypierają już właściwej nazwy.

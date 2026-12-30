@@ -313,6 +313,7 @@ class Silnik:
                                                               log=self.log, pomocnicy=omp.pomocnicy, db=self.db,
                                                               utajnij=m.ochrona.utajnij_krok, poufny=m.ochrona.poufny_krok,
                                                               budz=omp.obudz_uzywana)
+            self.hub.na_start = self.rozmowcy.podagenci.na_start
         try:
             self.rozmowcy.synchronizuj()
         except Exception as exc:                    # zła konfiguracja nie zatrzymuje silnika; pętla spróbuje znowu
