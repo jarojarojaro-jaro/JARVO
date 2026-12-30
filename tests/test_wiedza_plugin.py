@@ -19,8 +19,9 @@ sys.path.insert(0, str(REPO / "wiedza"))
 import wiedza as w  # noqa: E402
 import kompilacja as k  # noqa: E402
 
-# stub interfejsu Hermesa: to samo API co agent/memory_provider.py (bez importu Hermesa w testach)
-if "agent.memory_provider" not in sys.modules:
+
+def _zaladuj_z_interfejsem_pamieci(spec, modul):
+    """Tylko import tej wtyczki potrzebuje interfejsu. Inne testy importują rzeczywisty pakiet agent."""
     agent_pkg = types.ModuleType("agent")
     mp = types.ModuleType("agent.memory_provider")
 
@@ -44,12 +45,15 @@ if "agent.memory_provider" not in sys.modules:
     mp.MemoryProvider, mp.is_trivial_prompt = MemoryProvider, is_trivial_prompt
     mp.spawn_context_thread = lambda target, *, name, daemon=True: _Thread(target, name)
     agent_pkg.memory_provider = mp
-    sys.modules["agent"], sys.modules["agent.memory_provider"] = agent_pkg, mp
+    with pytest.MonkeyPatch.context() as m:
+        m.setitem(sys.modules, "agent", agent_pkg)
+        m.setitem(sys.modules, "agent.memory_provider", mp)
+        spec.loader.exec_module(modul)
 
 spec = importlib.util.spec_from_file_location("jarvo_wiedza_plugin", REPO / "wiedza" / "plugin" / "__init__.py")
 pl = importlib.util.module_from_spec(spec)
 sys.modules["jarvo_wiedza_plugin"] = pl
-spec.loader.exec_module(pl)
+_zaladuj_z_interfejsem_pamieci(spec, pl)
 
 FLEET = {"orchestrator": "jarvo", "agents": [
     {"name": "jarvo-web", "short": "Web", "title": "Web Senior Dev", "emoji": "🌐", "kind": "specialist", "description": "Strony i SEO.",
@@ -2243,7 +2247,7 @@ def _jak_hermes(katalog: Path, nazwa: str):
         sys.modules[s.name] = sub
         s.loader.exec_module(sub)
         podmoduly.append((plik.stem, sub))
-    spec.loader.exec_module(mod)
+    _zaladuj_z_interfejsem_pamieci(spec, mod)
     for stem, sub in podmoduly:
         setattr(mod, stem, sub)
     return mod

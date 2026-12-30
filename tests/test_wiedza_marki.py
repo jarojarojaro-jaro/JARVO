@@ -1,11 +1,9 @@
 """Agent biznesowy (fleet.yaml `marka`, docs/WIEDZA.md „Agenci biznesowi”): w skarbcu widzi tylko `brands/<marka>/`,
 `agenci/<siebie>/`, `fleet/`, `inspiracje/`, księgę błędów `bledy/` i orzeczenia swoje, swojej marki i wszystkich. Szukanie (słowa i wektory),
 czytanie, przypomnienia, szkice, orzeczenia, strażnik narzędzi plików i kompilacja; agent bez marki widzi wszystko."""
-import importlib.util
 import json
 import re
 import sys
-import types
 from pathlib import Path
 
 import pytest
@@ -16,31 +14,7 @@ import wiedza as w  # noqa: E402
 import kompilacja as k  # noqa: E402
 from atrapa_wektorow import AtrapaWektorow, usluga_atrapy  # noqa: E402
 
-# stub interfejsu Hermesa (jak w test_wiedza_plugin.py): agent/memory_provider.py bez importu Hermesa
-if "agent.memory_provider" not in sys.modules:
-    agent_pkg = types.ModuleType("agent")
-    mp = types.ModuleType("agent.memory_provider")
-
-    class MemoryProvider:                      # noqa: D401 - stub
-        pass
-
-    class _Thread:
-        def __init__(self, target, name): self.target = target
-        def start(self): pass
-
-    mp.MemoryProvider = MemoryProvider
-    mp.is_trivial_prompt = lambda text: not text or len(text.strip()) < 4 or text.strip().startswith("/")
-    mp.spawn_context_thread = lambda target, *, name, daemon=True: _Thread(target, name)
-    agent_pkg.memory_provider = mp
-    sys.modules["agent"], sys.modules["agent.memory_provider"] = agent_pkg, mp
-
-if "jarvo_wiedza_plugin" in sys.modules:
-    pl = sys.modules["jarvo_wiedza_plugin"]
-else:
-    spec = importlib.util.spec_from_file_location("jarvo_wiedza_plugin", REPO / "wiedza" / "plugin" / "__init__.py")
-    pl = importlib.util.module_from_spec(spec)
-    sys.modules["jarvo_wiedza_plugin"] = pl
-    spec.loader.exec_module(pl)
+from test_wiedza_plugin import pl  # noqa: E402
 
 
 def _agent(name, short, **extra):
