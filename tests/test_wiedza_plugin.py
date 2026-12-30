@@ -735,6 +735,8 @@ def test_niezalezne_decyzje_korekta_cofniecie_rownolegla_sesja(srodowisko, tytul
     ('Warehouse', 'As for shipping, I don’t take it back.', 'I take it back.'),
     ('Warehouse', 'Do not take that back for shipping.', 'Withdraw shipping.'),
     ('Warehouse', 'I won’t revoke shipping.', 'Revoke shipping.'),
+    ('Warehouse', 'Shipping: I decided not to withdraw.', 'Withdraw shipping.'),
+    ('Warehouse', 'Shipping: I decided not to take that back.', 'I take that back.'),
 ])
 def test_zaprzeczenie_cofniecia_zachowuje_decyzje(srodowisko, tytul, zaprzeczenie, cofniecie):
     _, home, sk, p = srodowisko
@@ -769,6 +771,60 @@ def test_rodzajnik_nie_wystarcza_do_utworzenia_tematu_i_nie_jest_wymagany_w_pyta
     p.sync_turn(decyzja, '')
     assert decyzja in sk.wczytaj('tematy/the warehouse').tresc
     assert decyzja in _dostawca(home, 'druga').prefetch('Warehouse shipping?')
+
+
+@pytest.mark.parametrize('pierwsza,zmiana', [
+    ('we ship on Saturday', "we don't ship on Saturday"),
+    ('we ship on Saturday', 'we won’t ship on Saturday'),
+    ('we ship on Saturday', 'we cannot ship on Saturday'),
+    ('shipping is free', "shipping isn't free"),
+])
+def test_angielska_zmiana_przeczeniem_zastepuje_regule(srodowisko, pierwsza, zmiana):
+    _, home, sk, _ = srodowisko
+    t = pl._tematy()
+    for i, tekst in enumerate((pierwsza, zmiana), 1):
+        t.zapisz(w, sk, '', 'jarvo', 'a', f'2026-09-0{i} 12:00', 'Warehouse', f'From now on {tekst}.')
+    wynik = _dostawca(home, 'nowa').prefetch('Warehouse shipping?')
+    assert f'From now on {zmiana}.' in wynik and f'From now on {pierwsza}.' not in wynik
+
+
+@pytest.mark.parametrize('fakt,tekst', [
+    ('Wysyłka: 5 dni.', 'Wysyłka: nie cofam.'),
+    ('Shipping: 5 days.', 'Shipping: we decided not to withdraw.'),
+    ('Shipping: 5 days.', 'Shipping: never take that back.'),
+])
+def test_bezposredni_zapis_nie_cofa_wbrew_wlascicielowi(srodowisko, fakt, tekst):
+    _, home, sk, _ = srodowisko
+    t = pl._tematy()
+    t.zapisz(w, sk, '', 'jarvo', 'a', '2026-09-11 13:15', 'Magazyn', fakt)
+    with pytest.raises(ValueError):
+        t.zapisz(w, sk, '', 'jarvo', 'b', '2026-09-12 13:15', 'Magazyn', tekst)
+    blok = _dostawca(home, 'nowa').prefetch('Magazyn?')
+    assert fakt in blok and tekst not in blok and 'Wycofano' not in blok
+
+
+def test_cofniecie_skrotem_pomija_nieaktywna_regule(srodowisko):
+    _, home, sk, _ = srodowisko
+    t = pl._tematy()
+    for i, tekst in enumerate(('Wysyłka krajowa: 3 dni.', 'Wysyłka zagraniczna: 8 dni.',
+                               'Cofam wysyłkę krajową.', 'Cofam wysyłkę.'), 1):
+        t.zapisz(w, sk, '', 'jarvo', str(i), f'2026-09-0{i} 12:00', 'Magazyn', tekst)
+    blok = _dostawca(home, 'nowa').prefetch('Magazyn wysyłka?')
+    assert 'Wycofano: wysyłka krajowa' in blok and 'Wycofano: wysyłka zagraniczna' in blok
+    assert '3 dni' not in blok and '8 dni' not in blok
+
+
+@pytest.mark.parametrize('stare,nowe,pytanie', [
+    ('Magazyn w Opolu działa w soboty do 17:00.', 'Magazyn w Opolu nie działa w soboty.', 'Czy magazyn w Opolu działa w soboty?'),
+    ('The Opole warehouse opens on Saturday.', 'The Opole warehouse does not open on Saturday.', 'Opole warehouse Saturday?'),
+])
+def test_nowszy_dopisek_wygrywa_remis_takze_po_nadrobieniu_starego(srodowisko, stare, nowe, pytanie):
+    _, _, sk, _ = srodowisko
+    rel = 'projekty/opole'
+    sk.zapisz_plik(rel, w.sklej({'typ': 'projekt', 'status': 'aktualna'},
+        f'# Opole\n\n**Logistyka**\n\n2026-09-01: {stare}\n\n2026-09-17: {nowe}\n\n2026-09-02: {stare}\n'))
+    _, opis = pl._tematy().opis(w, sk.wczytaj(rel), pytanie)
+    assert nowe in opis and stare not in opis
 
 
 def test_cofniecie_dotyczy_wlasciwej_decyzji_takze_przy_dawnym_kluczu(srodowisko):

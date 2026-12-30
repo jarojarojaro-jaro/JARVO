@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Pamięć odróżnia odmowę cofnięcia od cofnięcia decyzji i nie uznaje wycofanego tematu za dowód zachowania szkicu.
+
 - Podczas startu aktualizacji wdrożenie agentów czeka na swoją kolej, po przerwaniu panel pokazuje faktyczną wersję, a błąd uruchomienia kompilacji pamięci nie wstrzymuje rutyn.
 
 - Po włączeniu powiadomień przeglądarki także na Androidzie dostaniesz wiadomość o zakończeniu pracy w tle z otwartego panelu.

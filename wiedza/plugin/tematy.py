@@ -18,7 +18,7 @@ _COFAM_EN = r"(?:revoke|retract|withdraw|take\s+(?:it|that)\s+back)"
 COFNIECIE = re.compile(rf"\b({_COFAM}|{_COFAM_EN}|(?:cancel|undo)\s+that|"
                        r"(?:jednak nie|on second thought,? no)(?=\s*[,!.;]|\s*$))\b", re.I)
 _ZAPRZECZENIE_COFNIECIA = re.compile(
-    rf"\b(?:nie\s+{_COFAM}|(?:not|never|cannot|dont|\w+n['’]t)\s+(?:(?:want|going)\s+to\s+)?(?:{_COFAM_EN}|cancel|undo))\b", re.I)
+    rf"\b(?:nie\s+{_COFAM}|(?:not|never|cannot|dont|\w+n['’]t)\s+(?:(?:(?:want|going)\s+)?to\s+)?(?:{_COFAM_EN}|cancel|undo))\b", re.I)
 ZGODA = re.compile(r"(?:tak|zgadzam si[ęe]|rób tak|działaj|ok(?:ej|ay)?|jasne|yes|agreed|let['’]s do it|go ahead|ok go)[.! ]*", re.I)
 KOREKTA = re.compile(r'^(?:jednak|zmieniam|od teraz|make it|instead|change of plan|from now on)\b|^\d+\b.{0,60}\b(?:nie|not)\s+\d+\b', re.I)
 PROPOZYCJA = re.compile(r"\b(proponuję|proponuje|zgoda|może ustalimy|i (?:suggest|propose)|shall we|how about|agreed)\b", re.I)
@@ -241,6 +241,10 @@ def _przedmiot(lib, tytul, tekst):
     tekst = re.sub(rf'(?<!\w){re.escape(tytul)}(?!\w)', ' ', tekst, flags=re.I)
     # Oddziel orzeczenie o formacie od wartości („faktury wystawiamy w PDF” / „invoices issued as XML”).
     tekst = re.sub(r'\s+(?:w|in|as)\s+[A-Z]{2,8}[.! ]*$', '', tekst)
+    # Przeczenie zmienia treść decyzji, nie to, czego ona dotyczy. Cytat zachowuje oryginalną pisownię.
+    tekst = re.sub(r"\bisn['’]t\b", 'is', tekst, flags=re.I)
+    tekst = re.sub(r"\b(?:(?:do|does|did|wo|ca|should|would|must|could)n['’]t|cannot|(?:do |does |did |will |can |should |would |must |could )?not)\b",
+                   ' ', tekst, flags=re.I)
     tekst = re.split(r'\s+(?:to|is|equals)\s+', tekst, maxsplit=1, flags=re.I)[0]
     tekst = DECYZJA.sub('', COFNIECIE.sub('', tekst))
     tekst = re.sub(r'\b(?:wcześniej|minimum|dni|dzień|zamawiamy|godzin\w*|tygodni\w*|days?|hours?|weeks?|'
@@ -269,18 +273,21 @@ def _cel_decyzji(lib, pole, reguly, tresc, cofa, ostatnia):
     pasuja = [r for r in reguly if _odmiana(lib, r['przedmiot']) == klucz]
     if klucz and len(pasuja) == 1:
         return pasuja[0]
-    if cofa and klucz:
-        zawarte = [r for r in reguly if r['przedmiot'] and
-                   ((stara := _odmiana(lib, r['przedmiot'])) <= klucz or klucz <= stara)]
-        if len(zawarte) == 1:
-            return zawarte[0]
     if cofa or (reguly and not klucz and KOREKTA.match(tresc)):
-        if not klucz and ostatnia:
-            for r in reguly:
+        # Dokładny klucz powyżej obejmuje też wycofania (ochrona przed spóźnionym zapisem).
+        # Skrót lub korekta bez nazwy mogą wskazać wyłącznie wciąż aktywną decyzję.
+        aktywne = [r for r in reguly if not r['wycofana']]
+        if cofa and klucz:
+            zawarte = [r for r in aktywne if r['przedmiot'] and
+                       ((stara := _odmiana(lib, r['przedmiot'])) <= klucz or klucz <= stara)]
+            if len(zawarte) == 1:
+                return zawarte[0]
+        elif ostatnia:
+            for r in aktywne:
                 if r['zrodlo'] == ostatnia:
                     return r
-        elif not klucz and len(reguly) == 1:
-            return reguly[0]
+        elif len(aktywne) == 1:
+            return aktywne[0]
         raise ValueError('Wskaż jedną aktualną decyzję / Identify one current decision')
     if len(pasuja) == 1:
         return pasuja[0]
@@ -326,6 +333,8 @@ def zapisz(lib, sk, marka, agent, sid, czas, tytul, tekst, *, sekcja='decyzja', 
     tekst = tekst.strip()
     if not tytul or not tekst or lib.sekret_pamieci('\n'.join((tytul, tekst, propozycja, *powiazane))):
         raise ValueError('Brak treści tematu albo sekret w źródle')
+    if sekcja == 'decyzja' and _ZAPRZECZENIE_COFNIECIA.search(tekst):
+        raise ValueError('To nie jest wycofanie decyzji / This does not withdraw a decision')
     rel = f'{katalog(marka)}/{lib.nazwa_pliku(tytul)}'
     if sk.rel(sk.plik(rel)) != rel:
         raise ValueError('Temat poza zakresem')
@@ -528,6 +537,9 @@ def opis(lib, n, pytanie, *, en=None):
     ocena = len(slowa & rdzenie(lib, streszczenie)) if streszczenie else -1
     if not slowa or ocena == len(slowa):
         return data, streszczenie
+    # Szkic starszej rozmowy mógł zostać nadrobiony po korekcie. Przy remisie między
+    # dopiskami wygrywa data źródła, a w tym samym dniu późniejszy wiersz.
+    dzien_wyboru = None
     for linia in n.tresc.splitlines():
         linia = linia.strip()
         if not linia or linia.startswith(('#', '- [[', '- hub:', '<!--', '```')):
@@ -539,16 +551,20 @@ def opis(lib, n, pytanie, *, en=None):
             continue
         # W sąsiednich zdaniach mogą być osobno nazwa sprawy i odpowiedź. Wybierz najtrafniejsze
         # zdanie lub parę mieszczącą się w przypomnieniu, również w dłuższym akapicie.
+        dzien = linia[:10] if re.match(r'^\d{4}-\d{2}-\d{2}: ', linia) else ''
+        nowszy = bool(dzien and dzien_wyboru is not None and dzien >= dzien_wyboru)
         poprzednie, rdzenie_poprzedniego = '', set()
         for fragment in re.split(r'(?<=[.!?])\s+', linia):
             trafienia = slowa & rdzenie(lib, fragment)
-            if len(trafienia) > ocena:
+            if len(trafienia) > ocena or (nowszy and trafienia and len(trafienia) == ocena):
                 ocena, streszczenie = len(trafienia), fragment.strip(' -*')
+                dzien_wyboru, nowszy = dzien, False
             if poprzednie and len(poprzednie) + 1 + len(fragment) <= MAX_STRESZCZENIA:
                 razem = len(rdzenie_poprzedniego | trafienia)
-                if razem > ocena:
+                if razem > ocena or (nowszy and razem and razem == ocena):
                     ocena, streszczenie = razem, f'{poprzednie} {fragment}'.strip(' -*')
+                    dzien_wyboru, nowszy = dzien, False
             if ocena == len(slowa):
-                return data, streszczenie
+                break
             poprzednie, rdzenie_poprzedniego = fragment, trafienia
     return data, streszczenie

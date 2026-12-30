@@ -72,6 +72,39 @@ def model_z(odpowiedzi):
     return f
 
 
+@pytest.mark.parametrize('sciezka', ['tematy/dostawy.md', '/tematy/dostawy/'])
+def test_sciezka_tematu_nie_tworzy_drugiej_notatki(sk, sciezka):
+    notatka(sk, 'tematy/dostawy', 'Dostawy', 'Dostawy pozostają w soboty.', typ='temat')
+    kom = k.Kompilacja(sk, None)
+    szkic_dnia = {'tytul': 'Odbiór', 'tresc': 'Odbiór przed południem.', 'typ': 'fakt', 'zrodlo': 'karta t_82'}
+    odp = dict(szkic_dnia, decyzja='aktualizacja', sciezka=sciezka)
+    wynik = kom.zastosuj(szkic_dnia, odp, [{'sciezka': 'tematy/dostawy', 'typ': 'temat', 'tytul': 'Dostawy'}])
+    assert wynik.startswith('odrzucony') and not kom.raport['nowe']
+    assert 'soboty' in sk.wczytaj('tematy/dostawy').tresc
+
+
+def test_dawna_korekta_nie_zamyka_nowszej_sprzecznosci(sk):
+    cel = 'projekty/magazyn'
+    notatka(sk, cel, 'Magazyn', 'Dwa różne adresy dostawy.', typ='projekt', status='sprzeczna', zmieniono='2026-09-23')
+    szkic(sk, 'fakt', 'Magazyn', 'Magazyn ma rampę.', zrodlo='zrodla/rozmowy/2026-09-02-stara')
+    odp = dict(decyzja='aktualizacja', sciezka=cel, typ='projekt', tytul='Magazyn', koryguje=True,
+               streszczenie='Magazyn ma rampę.', tresc='Magazyn ma rampę.')
+    k.Kompilacja(sk, model_z([{'wyniki': [odp]}])).uruchom()
+    n = sk.wczytaj(cel)
+    assert 'rampę' in n.tresc and n.fm['status'] == 'sprzeczna'
+
+
+@pytest.mark.parametrize('status', ['przestarzala', 'sprzeczna', 'wycofana'])
+def test_nieaktywny_temat_nie_potwierdza_usuniecia_szkicu(sk, status):
+    tekst = 'Wysyłka paczek w soboty.'
+    notatka(sk, 'tematy/wysylka', 'Wysyłka', tekst, typ='temat', status=status)
+    kom = k.Kompilacja(sk, None)
+    dane = {'typ': 'fakt', 'tresc': tekst, 'plik': 'sobota.md'}
+    assert kom.brakuje_faktow(dane, [])
+    notatka(sk, 'tematy/wysylka', 'Wysyłka', tekst, typ='temat')
+    assert not kom.brakuje_faktow(dane, [])
+
+
 def test_temat_bez_sladu_i_pusty_szkic_nie_sa_zrobione(sk):
     cel = w.zapisz_szkic(sk, "temat", "Dostawa", "Ustalam: 3 dni", "rozmowa", temat="tematy/dostawa")
     sk.zapisz_plik("skrzynka/pusty", w.sklej({"typ": "fakt", "zrodlo": "rozmowa"}, "# Pusty\n\n"))

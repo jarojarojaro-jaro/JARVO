@@ -888,7 +888,8 @@ class Kompilacja:
             self.raport["odrzucone"] += 1
             raise OdrzuconyZapis("sekret w treści")
         typ = str(wynik.get("typ") or szkic["typ"])
-        if typ == "temat" or any(k["typ"] == "temat" and (k["sciezka"] == wynik.get("sciezka")
+        cel = str(wynik.get("sciezka") or "").strip().strip("/").removesuffix(".md")
+        if typ == "temat" or any(k["typ"] == "temat" and (k["sciezka"] == cel
                                   or self._rdzenie(tytul) == self._rdzenie(k["tytul"])) for k in kandydaci):
             self.raport["odrzucone"] += 1
             return "odrzucony (główny temat pochodzi bezpośrednio z rozmowy)"
@@ -912,8 +913,6 @@ class Kompilacja:
                   if isinstance(wynik.get("aliasy"), list) and str(a).strip() and not lib.sekret_pamieci(str(a))][:8]
         wazne_do = str(wynik.get("wazne_do") or "").strip()
         wazne_do = wazne_do if lib.DATA_RE.match(wazne_do) else ""
-        cel = str(wynik.get("sciezka") or "").strip().strip("/")
-        cel = cel[:-3] if cel.endswith(".md") else cel
         # źródła, szkice, archiwum (POZA_WYSZUKIWANIEM) i tożsamość (jarvo/, user/pamięć jarva o tobie: generuje zasiew
         # z repo i pamięci Hermesa; tożsamość innych agentów chroni wlasny_format) to nie cele kompilacji
         cel_istnieje = bool(cel) and self.sk.istnieje(cel) and self.cel_kompilacji(cel) \
@@ -994,7 +993,8 @@ class Kompilacja:
         stare_linki = [self.sk.rozwiaz(c, znane, zbior) or c for c, _e, auto in stara.linki if not auto]
         if decyzja == "aktualizacja":
             fm["typ"] = typ if typ != "rozmowa" or stara.typ == "rozmowa" else stara.typ
-            if stara.fm.get("status") != "sprzeczna" or wynik.get("koryguje") is True or wynik.get("zastap"):
+            if (stara.fm.get("status") != "sprzeczna" or wynik.get("zastap")
+                    or (wynik.get("koryguje") is True and not self._dawny(szkic, stara))):
                 fm["status"] = "aktualna"                            # dopisek nie zamyka sprzeczności, korekta tak
             if tagi:
                 fm["tagi"] = list(dict.fromkeys(list(stara.fm.get("tagi") or []) + tagi))[:10] if isinstance(stara.fm.get("tagi"), list) else tagi
@@ -1117,10 +1117,15 @@ class Kompilacja:
             if not self.lib.w_zakresie(rel, zakres):
                 continue
             try:
-                zapis = self.sk.wczytaj(rel).tresc
+                n = self.sk.wczytaj(rel)
             except (OSError, ValueError):
                 continue
-            for dane, slowa in self._fakty_notatki(zapis):
+            status = n.fm.get("status")
+            # Zwykła notatka może przechowywać obie strony sporu. Karta tematu jest natomiast
+            # dodatkowym potwierdzeniem tylko wtedy, gdy nadal reprezentuje aktualne ustalenia.
+            if n.fm.get("polaczono_z") or (n.typ == "temat" and (status == "nieaktualne" or status in self.lib.NIEPOTWIERDZONE)):
+                continue
+            for dane, slowa in self._fakty_notatki(n.tresc):
                 for i in range(len(brak) - 1, -1, -1):
                     c, s = brak[i]
                     if c == dane and 10 * len(s & slowa) >= 7 * len(s):
