@@ -82,6 +82,25 @@ def test_film_w_trakcie_zapisu_nie_wchodzi_i_gotowy_film_pietro_wyzej(tmp_path):
     assert any(v["nazwa"] == "rolka-9x16.mp4" and v["path"] == gotowy.as_posix() for v in s["wideo"])
 
 
+def test_najnowszy_film_pietro_wyzej_przelacza_katalog_od_razu(tmp_path):
+    ws = tmp_path / "t_abc128"
+    wideo = ws / "out" / "wideo"
+    teraz = time.time()
+    tor(wideo / "wywiad", 8, teraz=teraz - 30)
+    tor(wideo / "rolka", 8, teraz=teraz - 60)
+    nz = ed.NaZywo()
+    pierwszy = nz.stan(ws, teraz)
+    assert pierwszy["katalog"] == (wideo / "wywiad").as_posix()
+    gotowy = wideo / "rolka-9x16.MP4"
+    gotowy.touch()
+    os.utime(gotowy, (teraz - 10, teraz - 10))
+    drugi = nz.stan(ws, teraz)
+    assert drugi["katalog"] == (wideo / "rolka").as_posix()
+    assert drugi["film"]["path"] == gotowy.as_posix()
+    gotowy.unlink()
+    assert nz.stan(ws, teraz) == pierwszy
+
+
 def test_nazwa_katalogu_filmu_nie_wybiera_etapu(tmp_path):
     """4.12 t_d9f814cb: gotowy film nazywa się jak katalog („rolka-vlog-9x16.mp4”), a „9x16” w nazwie to nie kadr."""
     film = tmp_path / "t_abc127" / "out" / "wideo" / "rolka-vlog-9x16"

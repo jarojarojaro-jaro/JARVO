@@ -3573,6 +3573,7 @@ def proxy_command(src: Path, out: Path, ffmpeg: str = "ffmpeg", sdr: str = "") -
 NAZYWO_ID = re.compile(r"^t_[0-9a-f]{4,32}$")
 NAZYWO_SPOCZYNEK = 4.0       # plik wideo bez zmian od tylu sekund jest skończony (ffmpeg już do niego nie pisze)
 NAZYWO_GLEBIA = 3            # out/wideo/<film>/ to głębokość 2; głębiej tor niczego nie kładzie
+_NAZYWO_WIDEO = frozenset(ext[1:] for ext in VIDEO_EXT)
 NAZYWO_POMIN = re.compile(r"^(qa|dzwieki|lektor|node_modules)$|\.maska$|-sciezki$", re.I)
 # etapy w kolejności toru; plik należy do pierwszego pasującego etapu, szukając od końca toru (pion-dzwiek.mp4 to
 # głośność, nie kadr; stabilne.mowa.json to transkrypcja pod cięcie, nie stabilizacja)
@@ -3624,7 +3625,7 @@ def _nazywo_wpisy(d: Path) -> list[os.DirEntry]:
 def _nazywo_film(out: Path) -> tuple[Path | None, list[tuple[str, bool, int, int]]]:
     """Katalog filmu w out/: ten, którego plik wideo zmienił się ostatnio (gotowy `<film>-<format>.mp4` piętro wyżej
     liczy się do katalogu <film>/), i jego wpisy [(nazwa, katalog?, mtime_ns, rozmiar)] (pliki z piętra wyżej też)."""
-    najlepszy, czas = None, -1
+    najlepszy, nazwa, czas = None, "", -1
     wpisy_wg: dict[Path, list[tuple[str, bool, int, int]]] = {}
     kolejka = [(out, 0)]
     while kolejka:
@@ -3637,23 +3638,23 @@ def _nazywo_film(out: Path) -> tuple[Path | None, list[tuple[str, bool, int, int
             except OSError:
                 continue
             wpisy.append((e.name, katalog, st.st_mtime_ns, st.st_size))
-            if katalog and gl < NAZYWO_GLEBIA and not NAZYWO_POMIN.search(e.name) and not e.name.endswith("-ciecia"):
-                kolejka.append((Path(e.path), gl + 1))
+            if katalog:
+                if gl < NAZYWO_GLEBIA and not NAZYWO_POMIN.search(e.name) and not e.name.endswith("-ciecia"):
+                    kolejka.append((Path(e.path), gl + 1))
+            elif st.st_mtime_ns > czas and e.name.rsplit(".", 1)[-1].lower() in _NAZYWO_WIDEO:
+                najlepszy, nazwa, czas = d, e.name, st.st_mtime_ns
         wpisy_wg[d] = wpisy
-    for d, wpisy in wpisy_wg.items():
-        podkatalogi = {n for n, k, _, _ in wpisy if k and wpisy_wg.get(d / n)}
-        for n, k, m, _ in wpisy:
-            if k or n.lower().rsplit(".", 1)[-1] not in {x[1:] for x in VIDEO_EXT}:
-                continue
-            cel = next((d / s for s in podkatalogi if n.startswith(s + "-") or n.startswith(s + ".")), d)
-            if m > czas:
-                najlepszy, czas = cel, m
     if najlepszy is None:
         return None, []
-    gora = [(n, k, m, s) for n, k, m, s in wpisy_wg.get(najlepszy.parent, []) if not k and najlepszy != out
-            and (n.startswith(najlepszy.name + "-") or n.startswith(najlepszy.name + "."))
-            and media_kind(n) == "video"]
-    return najlepszy, wpisy_wg.get(najlepszy, []) + gora
+    # Tylko dla najnowszego filmu sprawdzamy, czy należy do podkatalogu piętro niżej.
+    podkatalogi = {n for n, k, _, _ in wpisy_wg[najlepszy] if k and wpisy_wg.get(najlepszy / n)}
+    katalog_filmu = next((najlepszy / s for s in podkatalogi if nazwa.startswith((s + "-", s + "."))), najlepszy)
+    wpisy = wpisy_wg[katalog_filmu]
+    if katalog_filmu != out:
+        prefiksy = (katalog_filmu.name + "-", katalog_filmu.name + ".")
+        wpisy.extend(w for w in wpisy_wg[katalog_filmu.parent]
+                     if not w[1] and w[0].startswith(prefiksy) and media_kind(w[0]) == "video")
+    return katalog_filmu, wpisy
 
 
 def _nazywo_plan(edl: dict) -> dict:
