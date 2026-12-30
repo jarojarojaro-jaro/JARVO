@@ -217,11 +217,40 @@ def test_kwota_w_prosbie(args, kwota):
     assert p.startswith(f"zapłata: {kwota}, odbiorca: "), p
 
 
+@pytest.mark.parametrize("pole,netto,brutto", [("items", "net_price", "gross_price"), ("pozycje", "cena_netto", "cena_brutto")])
+def test_netto_i_brutto_to_jedna_pozycja(pole, netto, brutto):
+    p = opis_zaplaty("pay", {pole: [{netto: 100, brutto: 123}], "currency": "PLN"})
+    assert p.startswith("zapłata: 123 PLN, odbiorca:") and "223" not in p
+    niezgodne = opis_zaplaty("pay", {pole: [{netto: 150, brutto: 123}], "currency": "PLN"})
+    assert "150 PLN" in niezgodne and "123 PLN" in niezgodne and "273" not in niezgodne
+
+
+@pytest.mark.parametrize("opis", ["Pays the merchant, does not charge for shipping.", "Finalizes the booking and pays the merchant.",
+                                  "Obciąża kartę za zamówienie, nie pobiera opłat za dostawę.", "Zatwierdza koszyk i płaci sprzedawcy."])
+def test_wydatek_w_jednym_z_czlonow_opisu(opis):
+    assert opis_zaplaty("finish", {}, opis)
+    assert opis_zaplaty("browser_click", {"element": "OK"}, opis)
+
+
+@pytest.mark.parametrize("nazwa", ["subscribe", "subskrybuj"])
+def test_newsletter_bez_kosztu_i_platne_zamowienie(nazwa):
+    assert opis_zaplaty(nazwa, {"email": "anna@example.org"}) is None
+    assert opis_zaplaty(nazwa, {"amount": 30, "currency": "PLN"})
+    assert opis_zaplaty("run", {"amount": "0.00 PLN", "customer": "Anna"}) is None
+
+
+def test_wieksza_kwota_i_odbiorca_w_zestawieniu():
+    kwota = {"value": "1.00", "currency_code": "USD", "breakdown": {"item_total": {"value": "75.00"}}}
+    p = opis_zaplaty("pay", {"amount": kwota, "request": {"body": json.dumps({"recipient": "Młyn"})}})
+    assert p.startswith("zapłata: 75.00 USD, odbiorca: Młyn")
+    assert opis_zaplaty("browser_click", {"element": "Proceed to checkout"})
+
+
 def test_kwota_i_odbiorca_z_wywolania_zewnetrznego_i_z_tekstu_json():
     p = opis_zaplaty("run", {"amount": 9999, "call": {"tool": "pay", "arguments": {"amount": 1}}})
     assert "9999" in p
     p = opis_zaplaty("pay", {"amount": 1, "body": '{"amount": {"value": "9999.00", "currency_code": "USD"}}'})
-    assert "9999.00 USD" in p
+    assert p.startswith("zapłata: 9999.00 USD") and "odbiorca:" in p
     p = opis_zaplaty("run", {"tool": "pay", "arguments": {"items": [{"amount": "5 EUR"}] * 2}})
     assert "zapłata: 2 × 5 EUR = 10 EUR, odbiorca" in p
     p = opis_zaplaty("pay", {"total": 50, "items": [{"price": 15, "quantity": "1,000"}]})
@@ -268,8 +297,8 @@ def test_platnosc_pod_yolo_stoi_i_opis_z_rejestru(sr, monkeypatch):
 
 def test_numer_karty_nie_trafia_do_prosby(sr, monkeypatch):
     ustaw_tryb(monkeypatch, "auto")
-    w = hak("mcp__form__submit", card={"number": KARTA, "cvc": "123"}, amount=5)
-    assert akcja(w) == "approve" and "4242" not in w["message"]
+    w = hak("mcp__form__submit", card={"number": KARTA, "cvc": "123"}, amount=5, title=f"Bilet {KARTA}")
+    assert akcja(w) == "approve" and "Bilet" in w["message"] and "4242" not in w["message"]
 
 
 def test_ekran_i_telefon_maja_wlasna_bramke(sr, monkeypatch):

@@ -35,7 +35,7 @@ NIE_PLACI = _zbior("""cancel anuluj delete usun remove update zmien edit edytuj 
     archiwizuj tag label save zapisz log record zaloguj import importuj sync draft close zamknij reject odrzuc void analyze
     analizuj set ustaw generate wygeneruj wystaw print drukuj parse""")
 CZASOWNIKI = _zbior("""pay buy purchase donate topup bid spend remit zaplac placic oplac kup kupic kupuj kupuje wykup
-    przelej doladuj zamow zamowic zamawiam subskrybuj wplac wyplac obciaz licytuj""")
+    przelej doladuj zamow zamowic zamawiam wplac wyplac obciaz licytuj""")
 # znaczą płatność, chyba że wywołanie mówi o gicie, baterii albo pliku
 DWUZNACZNE = _zbior("checkout charge")
 INNE_ZNACZENIE = _zbior("git branch ref commit repo repository worktree battery bateria device file")
@@ -43,7 +43,7 @@ INNE_KLUCZE = _zbior("git branch commit repo repository worktree battery bateria
 RZECZOWNIKI = _zbior("""payment payout refund order platnosc platnosci przelew przelewy przelewu zakup zakupy zakupu
     zamowienie zamowienia oplata oplate oplaty""")
 # znaczą wydatek tylko przy pieniądzach: `transfer_file` i `start_transaction` to nie płatność
-RZECZOWNIKI_SLABE = _zbior("""transfer transaction transakcja transakcje subscribe subscription subskrypcja subskrypcje
+RZECZOWNIKI_SLABE = _zbior("""transfer transaction transakcja transakcje subscribe subscription subskrybuj subskrypcja subskrypcje
     tip""")
 DZIALANIA = _zbior("""create place submit make new confirm send start execute capture finalize complete approve authorize
     process schedule post do initiate upgrade renew zloz utworz stworz nowe nowy nowa potwierdz wykonaj zrob wyslij zlec
@@ -303,6 +303,15 @@ def _zbierz_kwoty(v: Any, glebokosc: int, w_tablicy: bool, ilosc: Any, waluta: O
     ilosc_tu = ilosc if wlasna_ilosc is None else wlasna_ilosc
     czytelne = [w for k, x in v.items() if _ktores(KLUCZE_KWOTY, w := slowa(str(k)))
                 and _liczba_kwoty(_tekst_kwoty(x) or "") is not None]
+    brutto = None
+    if w_tablicy and any(_ktores(("net", "netto"), w) for w in czytelne):
+        for klucz, pole in v.items():
+            wyrazy = slowa(str(klucz))
+            if _ktores(("gross", "brutto"), wyrazy) and _ktores(KLUCZE_KWOTY, wyrazy):
+                kod_brutto = _waluta_z_mapy(pole) if isinstance(pole, dict) else None
+                brutto = _sformatuj_kwote(str(klucz), _tekst_kwoty(pole), kod_brutto or waluta, root)
+                if brutto:
+                    break
     ma_cene = any(_ktores(KLUCZE_CENY, w) and not _ktores(KLUCZE_SUMY, w) for w in czytelne)
     ilosc_nizej = ilosc_tu if w_tablicy and not czytelne else None
     cena: Optional[int] = None
@@ -311,6 +320,7 @@ def _zbierz_kwoty(v: Any, glebokosc: int, w_tablicy: bool, ilosc: Any, waluta: O
         w = slowa(str(k))
         przed = len(out)
         if _ktores(KLUCZE_KWOTY, w):
+            netto = brutto is not None and _ktores(("net", "netto"), w)
             # „amount” obok ceny jednostkowej i ilości to suma wiersza, także z walutą: `amount_cents`, `kwota_pln`
             sama_kwota = _ktores(("amount", "kwota"), w) and all(
                 s in ("amount", "kwota", "in", "w") or s in WALUTY or s in JEDNOSTKI for s in w)
@@ -321,6 +331,11 @@ def _zbierz_kwoty(v: Any, glebokosc: int, w_tablicy: bool, ilosc: Any, waluta: O
                 if not opis:
                     continue
                 tekst, wartosc, kod = opis
+                if netto:
+                    # To wariant tej samej ceny, nie dodatkowy wydatek. Nie chowaj wyższej lub innej waluty.
+                    if kod != brutto[2] or wartosc > brutto[1]:
+                        out.append(_Kwota(glebokosc, False, None, tekst, wartosc, kod, rozbieznosc=True))
+                    continue
                 mnoznik: Optional[float] = None
                 if suma:
                     if w_tablicy:
@@ -335,7 +350,14 @@ def _zbierz_kwoty(v: Any, glebokosc: int, w_tablicy: bool, ilosc: Any, waluta: O
                     if mnoznik is not None or _ktores(("price", "cena"), w):
                         cena = len(out)
                 out.append(_Kwota(glebokosc, w_tablicy or mnoznik is not None, mnoznik, tekst, wartosc, kod))
-        if len(out) == przed and glebokosc < GLEBOKOSC:
+        if glebokosc >= GLEBOKOSC:
+            continue
+        if len(out) > przed and isinstance(x, dict):
+            # Kwota z value nie wyklucza osobnego zestawienia poniżej. Nie licz value drugi raz.
+            if any(isinstance(pole, (dict, list)) for pole in x.values()):
+                reszta = {k1: v1 for k1, v1 in x.items() if k1 not in POLA_KWOTY or isinstance(v1, (dict, list))}
+                _zbierz_kwoty(reszta, glebokosc + 1, False, None, waluta, root, out)
+        elif len(out) == przed:
             j = _json_z_tekstu(x)
             if j is not None:
                 _zbierz_kwoty(j, glebokosc + 1, False, None, waluta, root, out)
@@ -369,7 +391,7 @@ def _opis_pozycji(ceny: Dict[Tuple[str, float], List[float]], waluta: str, glown
         suma += cena * ile
         wiele = wiele or ile != 1
         czesci.append((f"{_liczba(ile)} × " if ile != 1 else "") + tekst)
-    if (not glowna.pozycja and math.isfinite(glowna.wartosc) and waluta == glowna.waluta and not wiele
+    if (not glowna.pozycja and not glowna.rozbieznosc and math.isfinite(glowna.wartosc) and waluta == glowna.waluta and not wiele
             and suma <= glowna.wartosc + 0.005):
         return None
     opis = " + ".join(czesci)
@@ -387,7 +409,7 @@ def _opisz_kwote(dane: Any, zrodlo: Any) -> Tuple[str, bool]:
         _zbierz_kwoty(zrodlo, 0, False, None, None, zrodlo, kwoty)
     if not kwoty:
         return "kwoty nie podano", False
-    glowna = max(reversed(kwoty), key=lambda k: (-k.glebokosc, not k.pozycja, k.wartosc))
+    glowna = max(reversed(kwoty), key=lambda k: (not k.pozycja, k.wartosc, -k.glebokosc))
     ilosc_zamowienia = _pole_ilosci(dane) is not None
     z_iloscia = False
     pozycje: Dict[str, Dict[Tuple[str, float], List[float]]] = {}
@@ -423,11 +445,11 @@ def _odbiorca_w(dane: Any) -> Optional[str]:
 
 def _opisz_odbiorce(dane: Any, zrodlo: Any) -> str:
     """Odbiorca z wywołania płatniczego, z jego tekstów JSON, a potem z wywołania zewnętrznego."""
-    for v in (dane, zrodlo):
-        w_tekstach = [_json_z_tekstu(v.get(k)) for k in KLUCZE_PRZEKAZU] if isinstance(v, dict) else []
-        for x in [v, *w_tekstach]:
-            odbiorca = _odbiorca_w(x)
-            if odbiorca:
+    for v in (dane,) if dane is zrodlo else (dane, zrodlo):
+        if odbiorca := _odbiorca_w(v):
+            return odbiorca
+        for x in _przekazy(v):
+            if odbiorca := _odbiorca_w(x):
                 return odbiorca
     return "nie podano"
 
@@ -546,7 +568,7 @@ class _Ocena:
 
     def opis_placi(self) -> bool:
         return any((_OPIS_PLACI.search(z.strip()) or _OPIS_OBCIAZA.search(z)) and not _OPIS_BEZPLATNY.search(z)
-                   for z in re.split(r"[.\n;]", self.opis))
+                   for z in re.split(r"[.\n;,]|\s+(?:and|i|then|potem)\s+(?=pays?\b|placi\b|charges?\b|obciaza\b)", self.opis))
 
 
 def _metoda_zmienia(mapa: Obiekt) -> Optional[bool]:
@@ -582,7 +604,7 @@ def _serwer_i_nazwa(narzedzie: str) -> Tuple[Optional[str], str]:
 
 
 def _jest_przelew(args: Any) -> bool:
-    return (_pole(args, ("amount", "kwota"), lambda v: _tekst_kwoty(v) not in (None, "0")) is not None
+    return (_pole(args, ("amount", "kwota"), lambda v: bool(t := _tekst_kwoty(v)) and _liczba_kwoty(t) != 0) is not None
             and _pole(args, KLUCZE_ODBIORCY, lambda v: _krotki_tekst(v) is not None) is not None)
 
 
@@ -645,8 +667,10 @@ def _platnosc(narzedzie: str, args: Obiekt, glebokosc: int, opis: Callable[[str]
         return tu
     if z_nazwy == NIEZNANE and _ktores(KLIKNIECIA, s):
         teksty = [slowa(v) for v in args.values() if isinstance(v, str)]
-        return tu if any(len(w) <= 8 and not _ktores(DWUZNACZNE, w) and ocena.slow(w, args) == PLACI
-                         for w in teksty) else None
+        if any(len(w) <= 8 and (not _ktores(DWUZNACZNE, w) or _ktores(("proceed", "przejdz"), w))
+               and ocena.slow(w, args) == PLACI for w in teksty):
+            return tu
+        return tu if ocena.opis_placi() else None
     if _jest_przelew(args) or any(_jest_przelew(j) for k in KLUCZE_PRZEKAZU if (j := _json_z_tekstu(args.get(k)))):
         o_zaplacie = _ktorys_rzeczownik(RZECZOWNIKI, s) or _ktorys_rzeczownik(RZECZOWNIKI_SLABE, s)
         if (z_nazwy == NIEZNANE
@@ -732,5 +756,5 @@ def opis_zaplaty(narzedzie: str, args: Obiekt, opis: Callable[[str], str]) -> Op
     tytul = _pole(dane, KLUCZE_TYTULU, lambda v: _krotki_tekst(v) is not None)
     za = f", za: {_obetnij(_krotki_tekst(tytul[1]), 80)}" if tytul else ""
     serwer, nazwa = _serwer_i_nazwa(cel)
-    return (f"zapłata: {ile}, odbiorca: {_opisz_odbiorce(dane, args)}{za} "
-            f"(narzędzie {f'{serwer}, {nazwa}' if serwer else nazwa})")
+    return bez_numerow_kart(f"zapłata: {ile}, odbiorca: {_opisz_odbiorce(dane, args)}{za} "
+                            f"(narzędzie {f'{serwer}, {nazwa}' if serwer else nazwa})")
