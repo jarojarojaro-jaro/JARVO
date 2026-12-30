@@ -433,11 +433,14 @@ def bez_pytan(tekst: str) -> tuple[str, list[str]]:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(reszta)).strip(), pytania
 
 
+TYTUL_WYNIKU = ("Skończone zadanie: ", "Completed task: ")
+
+
 def skrot_wyniku(tekst: str) -> str | None:
     """Skończone zadanie zaczyna się od tytułu, który stoi już nad nim: skrót to pierwsze zdania wyniku, bez nazw plików
     i wyliczeń w nawiasach. None dla raportu rutyny, który ma własne sedno."""
     tytul, jest, wynik = tekst.strip().partition("\n")
-    if not jest or not tytul.startswith(("Skończone zadanie: ", "Completed task: ")):
+    if not jest or not tytul.startswith(TYTUL_WYNIKU):
         return None
     akapit = wynik.strip().split("\n\n")[0]
     while W_NAWIASIE.search(akapit):
@@ -450,6 +453,13 @@ def skrot_wyniku(tekst: str) -> str | None:
     return _przytnij(skrot, SKROT_MAKS) or None
 
 
+def bez_skrotu_wyniku(tekst: str, skrot: str) -> str:
+    """Pomiń tylko cały akapit widoczny już nad zadaniem, nigdy jego pełniejszą lub sformatowaną wersję."""
+    tytul, _, reszta = tekst.strip().partition("\n")
+    akapit, _, dalsze = reszta.strip().partition("\n\n")
+    if akapit == skrot and tytul.startswith(TYTUL_WYNIKU):
+        return (tytul + "\n\n" + dalsze).rstrip()
+    return tekst
 def pozycje_briefu(tekst: str) -> list[tuple[str, str | None, str]]:
     """Pytania porannego briefu: (numer „B-…/n”, numer wcześniejszego, z którego przeszło, treść bez odnośnika)."""
     numer = NUMER_BRIEFU.search(tekst)
@@ -477,7 +487,9 @@ def do_widoku(w: dict, granica: float) -> dict:
     out.update(nazwa=nazwa_raportu(w["profil"], w["rodzaj"], w.get('jezyk', 'pl')), blad=bool(w["blad"]), jednorazowa=bool(w["jednorazowa"]),
                nowy=w["ts"] > granica and w["los"] != "powtorka",
                **{k: s[k] for k in ("sedno", "punkty", "stan", "decyzje", "pytania")})
-    out["sedno"] = skrot_wyniku(w["tekst"]) or out["sedno"]
+    wynik = skrot_wyniku(w["tekst"])
+    if wynik:
+        out["sedno"] = wynik
     linie = str(w["tekst"]).strip().splitlines()
     if any(p["wartosc"].endswith("…") for p in s["punkty"]):
         # punkt skrócony do kilku słów: treść ma jego pełne zdanie, bez sedna i pytań, które stoją obok
@@ -488,6 +500,10 @@ def do_widoku(w: dict, granica: float) -> dict:
         pomin = set(s.get("pomin") or ())
         tresc = "\n".join(x for i, x in enumerate(linie) if i >= s["od"] and i not in pomin)
         out["szczegoly"] = re.sub(r"\n{3,}", "\n\n", tresc).strip()
+    if wynik:
+        szczegoly = bez_skrotu_wyniku(out.get("szczegoly", w["tekst"]), wynik)
+        if szczegoly != w["tekst"]:
+            out["szczegoly"] = szczegoly
     return out
 
 

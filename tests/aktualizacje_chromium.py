@@ -353,6 +353,34 @@ def test_zamkniecie_karty_z_dwiema_odpowiedziami(p, adres, jezyk, monkeypatch): 
             b.close()
 
 
+@pytest.mark.parametrize("jezyk,szerokosc", [("pl", 360), ("en", 1366)])
+def test_rozstrzygniecie_bez_pustego_raportu(p, request, jezyk, szerokosc):  # noqa: F811
+    pytania = ["Czy zapisać nas na Pulsar?", "Czy zapisać nas na Kalipso?"]
+    T.polecenie(p, *pytania)
+    p.teraz = czas(8.5)
+    p.a.zapisz_brief()
+    p.teraz += 300
+    p.skoncz("Oba zgłoszenia zapisane.\n\nWYNIK 1: zrobione\nWYNIK 2: zrobione")
+    p.otworz()
+    adres_panelu = request.getfixturevalue("adres")  # po restarcie dopiero nowa aplikacja ma otwartą bazę
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=os.environ.get("CHROME") or shutil.which("chromium"))
+        try:
+            st, bledy = otworz(b, adres_panelu, p, jezyk, szerokosc)
+            st.locator(".j-brief-witaj .j-link").first.click()
+            st.locator("[data-historia]").click()
+            raport = st.locator(".j-brief-dzien .j-brief-rap")
+            raport.locator(".j-brief-los-k").first.wait_for()
+            assert all(raport.inner_text().count(t) == 1 for t in pytania)
+            assert raport.locator(".j-brief-rap-c").count() == 0
+            czasy = raport.locator(".j-brief-los-k").all_inner_texts()
+            assert len(czasy) == 2 and all("08:35" in t for t in czasy)
+            zrzut(st, f"rozstrzygniecie-{jezyk}")
+            assert not bledy
+        finally:
+            b.close()
+
+
 def test_historia_szeroko_ma_pelne_zdania(p, adres):  # noqa: F811
     """Punkt streszczenia jest skrócony do kilku słów; wybrany wpis po prawej mówi całe zdanie. Historia stoi tam, gdzie lista."""
     zdanie = "sklep Piekarni działa od rana, a zamówienia na święta przyjmuje do dwudziestej drugiej godziny włącznie"

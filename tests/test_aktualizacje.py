@@ -803,6 +803,7 @@ def test_skonczone_zadanie_pokazuje_wynik_a_nie_tytul(p):
         p.a.zbierz_prace()
     r, = p.c.get("/raporty").json()["raporty"]
     assert (r["sedno"], r["rodzaj"], r["profil"]) == ("Logo ma trzy wersje. Wybrałem zieloną.", "karta", "jarvo-web")
+    assert "(logo-a.png, logo-b.png)" in r.get("szczegoly", r["tekst"])
     assert not p.a.dla_rozmow_od(0) and p.a.czeka()                  # w rozmowie wynik już stoi, redaktor go widzi
 
 
@@ -823,6 +824,8 @@ def test_archiwum_pomija_prywatne_zadanie_proby_zanim_zostanie_usuniete(p, en):
     assert r['tekst'] == ('Completed task: Logo 1\n\nGotowe 1.\n\nFiles:\nlogo.png' if en else
                           'Skończone zadanie: Logo 1\n\nGotowe 1.\n\nPliki:\nlogo.png')
     assert r['sedno'] == 'Gotowe 1.'
+    assert r['szczegoly'] == ('Completed task: Logo 1\n\nFiles:\nlogo.png' if en else
+                             'Skończone zadanie: Logo 1\n\nPliki:\nlogo.png')
     assert [w[0] for w in p.a._baza().execute('SELECT id FROM widziane')] == [r['id']]
 
 
@@ -965,7 +968,8 @@ def test_brief_mowi_co_agent_rozstrzygnal_sam_i_co_nie_wyszlo(p):
     x = {q["calosc"]: q for e in b["ekrany"] + b["cisi"] for r in e["raporty"] for q in r["pytania"]}
     sarvam, fireworks = x["Czy zapisać nas na Sarvam?"], x["Czy zapisać nas na Fireworks?"]
     assert (sarvam["stan"], fireworks["stan"], fireworks["los"]["co"]) == ("agent", "otwarte", ["formularz padł"])
-    assert "Robisz bez pytania" in sarvam["zasada"] and sarvam["at"]
+    assert "Robisz bez pytania" in sarvam["zasada"] and sarvam["at"] == sarvam["praca"]["do"] == czas(8.5)
+    assert fireworks["at"] == czas(7) < sarvam["at"]
     assert [q["praca"]["wynik"] for q in (sarvam, fireworks)] == ["Zapisane.", ""]       # odpowiedź agenta stoi raz
     # odległy termin nie robi karty, a bliski tak
     assert not p.lista()["wierzch"]

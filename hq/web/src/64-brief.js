@@ -162,7 +162,7 @@ function PowitanieBriefu({ b, d, onStart, onLista }) {
 
 // tekst raportu do czytania: „•” jako lista i bez napisu „SEDNO:”, a przy raporcie, który sedno ma już nad treścią, bez tej linii
 const doCzytania = (tekst, bezSedna) => String(tekst || "").replace(bezSedna ? /^\s*SEDNO:[^\n]*\n*/ : /^\s*SEDNO:\s*/, "").replace(/^• ?/gm, "- ");
-const Calosc = ({ tekst, bezSedna }) => html`<div class="j-rap-r-t"><${TrescMd} tekst=${ukladRaportu(doCzytania(tekst, bezSedna))} klasa="j-msg-t"/></div>`;
+const Calosc = ({ tekst }) => html`<div class="j-rap-r-t"><${TrescMd} tekst=${ukladRaportu(tekst)} klasa="j-msg-t"/></div>`;
 const Oryginal = ({ tekst }) => { const j = obcyJezyk(tekst); return j && html`<small class="j-oryg">${T(`brief.oryginal_${j}`)}</small>`; };
 // pytania z raportu z losem, po częściach; wynik agenta raz pod wszystkimi pytaniami, na które odpisał naraz, zwinięty
 const LosyPytan = ({ lista, profil, widziane = new Set() }) => grupyLosow(lista).map(([czesc, grupy]) => html`<section key=${czesc} class=${cx("j-brief-los", `is-${czesc}`)}><h3>${T(`brief.${czesc}`)}</h3>
@@ -178,12 +178,20 @@ const Notatki = ({ pytania }) => { const l = pytania.filter((p) => p.stan === "n
 // raporty rutyn agenta: sedno od razu, pełny tekst po rozwinięciu w miejscu; `otwarty`: agent nie ma w briefie żadnej
 // karty. Otwarte pytania stoją wyżej jako karty, więc pod raportem są tylko te, które już mają wynik.
 const RaportyBriefu = ({ raporty, otwarty, b, d }) => raporty.length > 0 && html`<section class="j-brief-rap"><h3>${T("brief.raport", { n: raporty.length })}<${Oryginal} tekst=${raporty.map((r) => r.tekst).join(" ")}/></h3>
-  ${raporty.map((r, i) => html`<div key=${r.id}><details open=${!!otwarty && i === 0}>
-    <summary><span class="j-brief-rap-n"><b>${r.tytul || tytulRaportu(r)}</b><time datetime=${new Date(r.ts * 1000).toISOString()}>${kiedyDokladnie(r.ts)}</time></span>
-      ${r.sedno && html`<span class="j-brief-rap-s">${r.sedno}</span>`}
-      <span class="j-brief-rap-c"><span>${T("brief.czytaj")}</span><span>${T("rap.zwin")}</span><${Ikona} n="down" r=${14}/></span></summary>
-    <div class="j-brief-rap-t"><${Calosc} tekst=${r.tekst} bezSedna=${!!r.sedno}/><${Notatki} pytania=${pytaniaZ(r)}/></div></details>
-    <${LosyPytan} profil=${r.profil} lista=${pytaniaZ(r).filter((p) => !p.powtorka).map((p) => ({ p, x: losPytania(b, d, p) })).filter(({ p, x }) => !["otwarte", "notatka"].includes(x.los) && !(p.stan === "karta" && b.ekrany.some((e) => e.karty.some((m) => m.id === p.sprawa))))}/></div>`)}</section>`;
+  ${raporty.map((r, i) => {
+    const pytania = pytaniaZ(r), tekst = doCzytania(r.tekst, !!r.sedno).trim();
+    const sedno = r.sedno && !pytania.some((p) => p.calosc === r.sedno) ? r.sedno : "";
+    const naglowek = html`<span class="j-brief-rap-n"><b>${r.tytul || tytulRaportu(r)}</b><time datetime=${new Date(r.ts * 1000).toISOString()}>${kiedyDokladnie(r.ts)}</time></span>`;
+    const opis = sedno && html`<span class="j-brief-rap-s">${sedno}</span>`;
+    const lista = pytania.filter((p) => !p.powtorka).map((p) => ({ p, x: losPytania(b, d, p) }))
+      .filter(({ p, x }) => !["otwarte", "notatka"].includes(x.los) && !(p.stan === "karta" && b.ekrany.some((e) => e.karty.some((m) => m.id === p.sprawa))));
+    return html`<div key=${r.id}>
+      ${tekst || pytania.some((p) => p.stan === "notatka") ? html`<details open=${!!otwarty && i === 0}>
+        <summary>${naglowek}${opis}<span class="j-brief-rap-c"><span>${T("brief.czytaj")}</span><span>${T("rap.zwin")}</span><${Ikona} n="down" r=${14}/></span></summary>
+        <div class="j-brief-rap-t">${tekst && html`<${Calosc} tekst=${tekst}/>`}<${Notatki} pytania=${pytania}/></div>
+      </details>` : html`<div class="j-brief-rap-skrot">${naglowek}${opis}</div>`}
+      <${LosyPytan} profil=${r.profil} lista=${lista}/></div>`;
+  })}</section>`;
 
 // praca, o której coś wiadomo: skończona zawsze, a trwająca tylko z ostatniej doby (stara bez końca nie kręci się w archiwum)
 const znanaPraca = (p) => !!p && (p.stan === "gotowe" || p.stan === "blad" || Date.now() / 1000 - (p.od || 0) < 86400);
@@ -237,7 +245,7 @@ function GlownyBrief({ b, d, ekran, pytanie }) {
     <header class="j-brief-kto"><${Awatar} agent=${jarvo || { name: "jarvo" }} r=${48}/><div><h2 tabIndex="-1">${T("brief.glowny")}</h2><p>Jarvo${g ? `, ${kiedyDokladnie(g.ts)}` : ""}</p></div></header>
     <div class="j-brief-tekst">${g ? g.zdania.map((z, i) => html`<p key=${i}>${jezykAkt(z)}</p>`) : html`<p>${T(dzis ? "brief.bez_glownego" : "brief.bez_glownego_dnia")}</p>`}
       ${pilne && html`<p>${T("brief.pilne", { co: jezykAkt(pilne), kiedy: terminAkt(pilne.termin) })}</p>`}</div>
-    ${g && g.tekst && html`<section class="j-brief-cale"><h3>${T("brief.caly")}<${Oryginal} tekst=${g.tekst}/></h3><${Calosc} tekst=${g.tekst}/><${Notatki} pytania=${pytaniaZ(g)}/>${g.mimo_to_czeka && html`<p class="j-brief-mimo"><${Ikona} n="alert" r=${14}/>${T("brief.mimo_to")}</p>`}</section>`}
+    ${g && g.tekst && html`<section class="j-brief-cale"><h3>${T("brief.caly")}<${Oryginal} tekst=${g.tekst}/></h3><${Calosc} tekst=${doCzytania(g.tekst)}/><${Notatki} pytania=${pytaniaZ(g)}/>${g.mimo_to_czeka && html`<p class="j-brief-mimo"><${Ikona} n="alert" r=${14}/>${T("brief.mimo_to")}</p>`}</section>`}
     ${pytanie && otwarte.length > 0 && html`<section class="j-brief-czeka"><h3>${T("brief.czeka")}</h3>${otwarte.map(({ p, x }) => html`<div key=${kluczAkt(x.k, x.nry)}>${pytanie(x.k, x.nry)}
       ${x.k.zdania.slice(0, 1).map((z) => html`<p key=${z.pl} class="j-akt-z">${jezykAkt(z)}</p>`)}</div>`)}</section>`}
     <${LosyPytan} profil="jarvo" lista=${[...zRaportu.filter(({ x }) => x.los !== "otwarte" && x.los !== "notatka"), ...sami.filter(({ x }) => x.los === "niedokonczone")]}/>

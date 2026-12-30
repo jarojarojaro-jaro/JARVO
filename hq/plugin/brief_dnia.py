@@ -914,8 +914,9 @@ class _LosyPytan:
         except ValueError:
             sedno = ""
         bez, tresci = raporty.bez_pytan(r["tekst"])
-        return {**{x: r[x] for x in ("id", "profil", "rodzaj", "nazwa", "ts")}, "blad": bool(r["blad"]), "tekst": bez,
-                "sedno": raporty.skrot_wyniku(r["tekst"]) or sedno,
+        wynik = raporty.skrot_wyniku(r["tekst"])
+        return {**{x: r[x] for x in ("id", "profil", "rodzaj", "nazwa", "ts")}, "blad": bool(r["blad"]),
+                "tekst": raporty.bez_skrotu_wyniku(bez, wynik) if wynik else bez, "sedno": wynik or sedno,
                 "pytania": [self._pytanie(rid, r["profil"], r["ts"], t) for t in tresci]}
 
     def _na_karcie(self, rid: str, tresc: str) -> tuple[int, dict, int | None] | None:
@@ -986,12 +987,19 @@ class _LosyPytan:
         praca, los = self.a._los_polecenia(self.db, z, self.imiona)
         self.uzyte.add(z["id"])
         klucz = (z["klucz"], z["pytanie"])
-        v = {"stan": {"zamkniete": "agent", "bez_wyniku": "oddane"}.get(los["stan"], "otwarte"), "los": los, "at": z["at"],
+        v = {"stan": {"zamkniete": "agent", "bez_wyniku": "oddane"}.get(los["stan"], "otwarte"), "los": los,
+             "at": self._czas_rozstrzygniecia(z, praca, los),
              "zasada": z["zasada"], "praca": praca, "klucz": z["klucz"], "sprawa": self.karty.get(klucz)}
         # starszy raport tego agenta pyta o to samo: los stoi przy nowszym
         if self.przy_raporcie.setdefault(klucz, rid) != rid:
             v["powtorka"] = True
         return v
+
+    @staticmethod
+    def _czas_rozstrzygniecia(z: dict, praca: dict, los: dict) -> float:
+        if los["stan"] == "zamkniete" and praca.get("do"):
+            return praca["do"]
+        return z["at"]
 
     def sami(self) -> list[dict]:
         """Polecenia sprzed briefu, których nie ma przy żadnym raporcie. Pytanie zostaje z tamtego dnia, tylko wynik może
@@ -1005,7 +1013,8 @@ class _LosyPytan:
                 continue
             self.uzyte.add(ost["id"])
             praca, los = self.a._los_polecenia(self.db, ost, self.imiona)
-            out.append({"profil": z["profil"], "pytanie": z["pytanie"], "zasada": z["zasada"], "at": ost["at"],
+            out.append({"profil": z["profil"], "pytanie": z["pytanie"], "zasada": z["zasada"],
+                        "at": self._czas_rozstrzygniecia(ost, praca, los),
                         "klucz": ost["klucz"], "praca": praca, "los": los})
         return out
 

@@ -3084,8 +3084,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-brief-cisi { margin: 0; font: 400 15px/22px var(--j-font-ui); color: var(--j-tekst-2); }
 /* raport rutyny: kto, kiedy i sedno od razu, cały tekst po rozwinięciu */
 .j-brief-rap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
-.j-brief-rap details, .j-brief-sami { min-width: 0; background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia); }
-.j-brief-rap summary { display: grid; gap: 4px; min-height: 44px; box-sizing: border-box; padding: 10px 14px; list-style: none; cursor: pointer; }
+.j-brief-rap details, .j-brief-rap-skrot, .j-brief-sami { min-width: 0; background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia); }
+.j-brief-rap summary, .j-brief-rap-skrot { display: grid; gap: 4px; min-height: 44px; box-sizing: border-box; padding: 10px 14px; }
+.j-brief-rap summary { list-style: none; cursor: pointer; }
 .j-brief-rap summary::-webkit-details-marker, .j-brief-sami summary::-webkit-details-marker { display: none; }
 .j-brief-rap summary:hover, .j-brief-sami summary:hover { background: var(--j-tlo-hover); }
 .j-brief-rap summary:focus-visible, .j-brief-sami summary:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: -2px; }
