@@ -169,6 +169,10 @@ class Opcje:
     dpi: int = 150
     zasoby: Path | None = None        # katalog pliku źródłowego: obrazki obok HTML/Markdown przy druku do PDF
 
+    def __post_init__(self):
+        if self.dpi <= 0:
+            raise Blad(dw("--dpi musi być dodatnie", "--dpi must be positive"))
+
     def zmienia(self) -> bool:
         return self.jakosc is not None or bool(self.rozmiar)
 
@@ -944,9 +948,9 @@ def _pobierze_sie() -> bool:
         return False
 
 
-def _biblioteka(modul: str, flaga: str, zadanie: dict) -> dict:
-    """Zadanie z _konw_biblioteki.py tutaj, gdy ten Python ma bibliotekę, inaczej w venvie konwertera."""
-    if _jest_modul(modul):
+def _biblioteka(modul: str, flaga: str, zadanie: dict, *dodatkowe: str) -> dict:
+    """Zadanie tutaj tylko z kompletem bibliotek, inaczej w venvie konwertera."""
+    if _jest_modul(modul, *dodatkowe):
         return POMOCNICY[flaga][0](zadanie)
     py = python_konwertera(instaluj=True)
     if py is None:
@@ -1000,9 +1004,8 @@ class Czcionki(Silnik):
 
     def zamien(self, src, dst, z, na, opt, tmp):
         try:
-            # brotli, a nie fontTools: sam fontTools (np. z innego venvu) WOFF2 nie otworzy ani nie zapisze
-            _biblioteka("brotli", "--czcionka-zadanie", {"czcionka": os.path.abspath(src),
-                                                         "wyjscie": os.path.abspath(dst), "na": na})
+            _biblioteka("fontTools", "--czcionka-zadanie", {"czcionka": os.path.abspath(src),
+                                                            "wyjscie": os.path.abspath(dst), "na": na}, "brotli")
         except Blad as exc:
             raise Blad(f"{src.name}: {exc}") from None
         return [dst]
@@ -1074,22 +1077,19 @@ _LICZBA_PDF = rb"[+-]?(?:\d+\.?\d*|\.\d+)"
 _ROZMIAR_PDF = re.compile(rb"/MediaBox\s*\[\s*" + rb"\s+".join([b"(" + _LICZBA_PDF + b")"] * 4) + rb"\s*\]")
 
 
-def _strona_bez_rozmiaru(strona, sciezka: str) -> bool:
-    """PDFium stronie o zerowym albo nieskończonym rozmiarze daje po cichu format Letter, czyli pustą kartkę."""
-    def zly(ramka) -> bool:
-        w, h = abs(ramka[2] - ramka[0]), abs(ramka[3] - ramka[1])
-        return not (0 < w < MAX_STRONA_PDF and 0 < h < MAX_STRONA_PDF)
-    w, h = strona.get_size()
-    if zly((0, 0, w, h)):
-        return True
-    if (w, h) != (612.0, 792.0):
-        return False
-    ramka = strona.get_mediabox(fallback_ok=False)
-    if ramka is not None:
-        return zly(ramka)
-    # rozmiar odziedziczony po drzewie stron, którego PDFium nie pokazuje: zły, gdy każdy w pliku jest zły
-    ramki = [[float(x) for x in m.groups()] for m in _ROZMIAR_PDF.finditer(Path(sciezka).read_bytes())]
-    return bool(ramki) and all(map(zly, ramki))
+def _zla_ramka(ramka) -> bool:
+    w, h = abs(ramka[2] - ramka[0]), abs(ramka[3] - ramka[1])
+    return not (0 < w < MAX_STRONA_PDF and 0 < h < MAX_STRONA_PDF)
+
+
+def _zle_ramki_pdf(sciezka: str) -> bool:
+    """Rozmiar odziedziczony po drzewie stron jest błędny, gdy każda ramka w pliku jest błędna."""
+    znaleziono = False
+    for m in _ROZMIAR_PDF.finditer(Path(sciezka).read_bytes()):
+        znaleziono = True
+        if not _zla_ramka(tuple(map(float, m.groups()))):
+            return False
+    return znaleziono
 
 
 def wykonaj_pdfium(z: dict) -> dict:
@@ -1131,11 +1131,19 @@ def wykonaj_pdfium(z: dict) -> dict:
         dpi = max(36.0, min(600.0, float(z.get("dpi") or 150)))
         jakosc = int(z.get("jakosc") or 90)
         katalog, na, pliki = Path(z["katalog"]), z["na"], []
+        zle_dziedziczone = None
         for nr in lista or range(1, liczba + 1):
             strona = doc[nr - 1]
-            if _strona_bez_rozmiaru(strona, z["pdf"]):
-                return {"blad": dw(f"Strona {nr} w PDF ma błędny rozmiar.", f"Page {nr} in the PDF has an invalid size.")}
             w, h = strona.get_size()
+            zly = _zla_ramka((0, 0, w, h))
+            # PDFium podstawia Letter przy błędzie. Wspólne ramki skanujemy najwyżej raz na dokument.
+            if (w, h) == (612.0, 792.0):
+                ramka = strona.get_mediabox(fallback_ok=False)
+                if ramka is None and zle_dziedziczone is None:
+                    zle_dziedziczone = _zle_ramki_pdf(z["pdf"])
+                zly = zle_dziedziczone if ramka is None else _zla_ramka(ramka)
+            if zly:
+                return {"blad": dw(f"Strona {nr} w PDF ma błędny rozmiar.", f"Page {nr} in the PDF has an invalid size.")}
             skala = min(dpi / 72.0, (MAX_PIKSELI / max(w * h, 1.0)) ** 0.5)
             # PDFium zaokrągla w górę: bez tego ułamka zdjęcie 96 px z PDF wracałoby jako 97 px
             bitmapa = strona.render(scale=skala * (1 - 1e-6), may_draw_forms=True)
@@ -1582,11 +1590,14 @@ def sprawdz_svg(src: Path, przegladarka: bool = False) -> None:
                          "przeglądarka.", f"{src.name}: the SVG contains a piece of an HTML page (foreignObject), which "
                          "only a browser can draw."))
         if nazwa in ("image", "feImage", "use"):
-            adres = next((v.strip() for k, v in el.attrib.items() if _lokalna(k) == "href"), "")
-            if adres and not adres.startswith(("#", "data:")):
-                raise Blad(dw(f"{src.name}: SVG pokazuje obrazek z innego pliku albo z internetu ({_tekst(adres)}): "
-                              "wstaw go do środka SVG.", f"{src.name}: the SVG shows an image from another file or the "
-                              f"internet ({_tekst(adres)}): embed it in the SVG."))
+            for k, v in el.attrib.items():
+                if _lokalna(k) != "href":
+                    continue
+                adres = v.strip()
+                if adres and not adres.startswith(("#", "data:")):
+                    raise Blad(dw(f"{src.name}: SVG pokazuje obrazek z innego pliku albo z internetu ({_tekst(adres)}): "
+                                  "wstaw go do środka SVG.", f"{src.name}: the SVG shows an image from another file or the "
+                                  f"internet ({_tekst(adres)}): embed it in the SVG."))
 
 
 def _niepusty_png(p: Path) -> None:
@@ -2177,7 +2188,9 @@ def _czesci_meta(z: zipfile.ZipFile) -> dict[str, str]:
     for el in typy if typy is not None else ():
         rodzaj = TYPY_META.get(el.get("ContentType", "").lower())
         if _lokalna(el.tag) == "Override":
-            czesci[el.get("PartName", "").lstrip("/").lower()] = rodzaj
+            nazwa = el.get("PartName", "").lstrip("/")
+            czesci[nazwa.lower()] = rodzaj
+            czesci[unquote(nazwa).lower()] = rodzaj
         elif _lokalna(el.tag) == "Default":
             rozszerzenia[el.get("Extension", "").lower()] = rodzaj
     for el in relacje if relacje is not None else ():

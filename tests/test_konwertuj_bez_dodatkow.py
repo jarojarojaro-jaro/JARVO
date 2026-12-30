@@ -380,6 +380,39 @@ def test_zdjecie_w_pdf_jest_oryginalne_i_stoi_prosto(tmp_path):
                 assert strona.getpixel((x, y)) == pytest.approx(wzor.convert("RGB").getpixel((x, y)), abs=12), obrot
 
 
+@pytest.mark.parametrize("progresywny", [False, True])
+def test_pdf_tylko_z_pierwszego_zdjecia_bez_ukrytych_materialow(tmp_path, progresywny):
+    Image = pytest.importorskip("PIL.Image")
+    pdfium = pytest.importorskip("pypdfium2")
+    exif = Image.Exif()
+    exif[0x0112] = 9
+    p = _obraz(tmp_path, "motion.jpg", exif=exif, progressive=progresywny)
+    oryginal = p.read_bytes()
+    assert oryginal.endswith(b"\xff\xd9")
+    opis = b"LOKALIZACJA-PRYWATNA"
+    komentarz = b"\xff\xfe" + struct.pack(">H", len(opis) + 2) + opis
+    p.write_bytes(oryginal[:-2] + komentarz + b"\xff\xd9" + b"DRUGIE-ZDJECIE" + oryginal)
+    for pdf, ile in ((zamien(p, "pdf"), 1), (Path(K.polacz([p, p], tmp_path / "para.pdf")["pliki"][0]), 2)):
+        dane = pdf.read_bytes()
+        assert opis not in dane and b"DRUGIE-ZDJECIE" not in dane
+        with pdfium.PdfDocument(pdf) as doc, Image.open(p) as wzor:
+            assert len(doc) == ile
+            for nr in range(ile):
+                strona = doc[nr]
+                assert strona.get_size() == pytest.approx((96 * 72 / 150, 64 * 72 / 150))
+                obraz = next(strona.get_objects()).get_bitmap(render=False).to_pil().convert("RGB")
+                assert obraz.size == wzor.size
+                for xy in ((12, 12), (12, 48), (72, 12), (72, 48)):
+                    assert obraz.getpixel(xy) == pytest.approx(wzor.getpixel(xy), abs=3)
+
+
+@pytest.mark.parametrize("dpi", [0, -150])
+def test_nieprawidlowe_dpi_nie_tworzy_pdf(tmp_path, dpi, capsys):
+    plik = _obraz(tmp_path, "plan.jpg")
+    assert K.main([str(plik), "--na", "pdf", "--dpi", str(dpi)]) == 1
+    assert "--dpi" in capsys.readouterr().err and not list(tmp_path.glob("*.pdf"))
+
+
 def test_szeroka_panorama_wchodzi_do_pdf(tmp_path):
     """Ponad 65 500 pikseli szerokości: JPEG tego nie mieści, a strona nie może przekroczyć rozmiaru, który otworzy
     Acrobat."""
@@ -470,6 +503,16 @@ def test_svg_na_obraz_i_powody_odmowy(tmp_path):
         odmowa(p, "png", powod)
 
 
+@pytest.mark.parametrize("atrybuty", ['href="#a" xlink:href="obok.png"', 'xlink:href="#a" href="obok.png"'])
+def test_svg_zewnetrzny_obraz_takze_w_drugim_atrybucie(tmp_path, atrybuty):
+    p = tmp_path / "rysunek.svg"
+    p.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">'
+                 f'<image {atrybuty}/></svg>', encoding="utf-8")
+    for przegladarka in (False, True):
+        with pytest.raises(K.Blad, match="obok.png"):
+            K.sprawdz_svg(p, przegladarka)
+
+
 def test_svg_z_podpisami_html_rysuje_przegladarka(tmp_path, monkeypatch):
     p = tmp_path / "schemat.svg"
     p.write_text(KOLO.replace("</svg>", "<foreignObject width='50' height='50'><p xmlns='http://www.w3.org/1999/xhtml'>"
@@ -505,6 +548,20 @@ def test_czcionka_na_strone_i_z_powrotem(tmp_path):
 
 
 # --------------------------------------------------------------------------- venv konwertera przy pierwszym użyciu
+
+def test_sam_brotli_nie_wystarcza_do_czcionek(tmp_path, monkeypatch):
+    tt = pytest.importorskip("fontTools.ttLib")
+    pytest.importorskip("brotli")
+    src = tmp_path / "font.woff2"
+    src.write_bytes((REPO / "hq/web/fonts/kroje/russo-one-latin-400-normal.woff2").read_bytes())
+    with monkeypatch.context() as m:
+        m.setitem(sys.modules, "fontTools", None)
+        m.setitem(sys.modules, "fontTools.ttLib", None)
+        m.setenv("JARVO_KONWERTER_PYTHON", sys.executable)
+        ttf = zamien(src, "ttf")
+    with tt.TTFont(ttf) as wynik, tt.TTFont(src) as zrodlo:
+        assert wynik.getBestCmap() == zrodlo.getBestCmap()
+
 
 def test_biblioteki_konwertera_przychodza_same_przy_pierwszej_zamianie(tmp_path, monkeypatch):
     """Lekka instalacja: brak biblioteki nie odsyła do dodatków, tylko instaluje venv konwertera i kończy zamianę

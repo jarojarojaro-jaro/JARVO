@@ -6,6 +6,7 @@ strat, a zdjęcie, które bez strat byłoby ponad cztery razy większe, jako JPE
 from __future__ import annotations
 
 import io
+import re
 import struct
 import zlib
 from dataclasses import dataclass
@@ -32,29 +33,47 @@ class Strona:
     obrot: int = 1
 
 
+_KONIEC_SKANU = re.compile(rb"\xff[^\x00\xff\xd0-\xd7]")
+
+
 def _segmenty(d: bytes):
-    """Segmenty nagłówka JPEG aż do danych obrazu: (znacznik, początek, koniec)."""
+    """Segmenty JPEG do pierwszego EOI. Za SOS dane skanu mogą zawierać FF 00 i znaczniki restartu."""
     p = 2
-    while p + 4 <= len(d):
-        while d[p:p + 2] == b"\xff\xff":
+    while p + 2 <= len(d) and d[p] == 0xFF:
+        znacznik = d[p + 1]
+        if znacznik == 0xFF:
             p += 1
-        if d[p] != 0xFF or d[p + 1] == 0xDA:
+            continue
+        if znacznik == 0xD9:
+            yield znacznik, p, p + 2
             return
-        koniec = p + 2 + int.from_bytes(d[p + 2:p + 4], "big")
-        if koniec > len(d):
-            return
-        yield d[p + 1], p, koniec
+        dlugosc = int.from_bytes(d[p + 2:p + 4], "big")
+        koniec = p + 2 + dlugosc
+        if dlugosc < 2 or koniec > len(d):
+            break
+        if znacznik == 0xDA:
+            granica = _KONIEC_SKANU.search(d, koniec)
+            if granica is None:
+                break
+            koniec = granica.start()
+        yield znacznik, p, koniec
         p = koniec
+    raise ValueError("JPEG: EOI")
 
 
 def _bez_metadanych(d: bytes) -> bytes:
-    """JPEG bez EXIF (miejsce, telefon), opisów i miniatur. APP0 (JFIF) i APP14 (Adobe) mówią, jak czytać kolory."""
-    out, p = [d[:2]], 2
+    """Bez opisów, miniatur i danych po pierwszym zdjęciu, także dla kolejnych skanów progresywnego JPEG."""
+    widok = memoryview(d)
+    out = [widok[:2]]
     for znacznik, od, do in _segmenty(d):
-        if not (0xE1 <= znacznik <= 0xED or znacznik in (0xEF, 0xFE)):
-            out.append(d[od:do])
-        p = do
-    return b"".join([*out, d[p:]])
+        if znacznik == 0xE0 and do - od >= 18 and d[od + 4:od + 9] == b"JFIF\0":
+            # JFIF określa kolory i gęstość; ostatnie dwa bajty nagłówka to rozmiar usuwanej miniatury.
+            out.append(b"\xff\xe0\x00\x10" + d[od + 4:od + 16] + b"\0\0")
+        elif znacznik == 0xEE and do - od == 16 and d[od + 4:od + 9] == b"Adobe":
+            out.append(widok[od:do])
+        elif not (0xE0 <= znacznik <= 0xEF or znacznik == 0xFE):
+            out.append(widok[od:do])
+    return b"".join(out)
 
 
 def strona_z_jpg(d: bytes, icc: bytes | None, obrot: int) -> Strona | None:
@@ -65,7 +84,7 @@ def strona_z_jpg(d: bytes, icc: bytes | None, obrot: int) -> Strona | None:
             nazwy = d[od + 10:od + 10 + 3 * kanalow:3]
             if bity != 8 or kanalow not in (1, 3) or not h or nazwy == b"RGB":
                 return None
-            return Strona(_bez_metadanych(d), True, w, h, kanalow, icc, obrot)
+            return Strona(_bez_metadanych(d), True, w, h, kanalow, icc, obrot if obrot in OBROTY else 1)
     return None
 
 

@@ -802,6 +802,8 @@ TYP_RDZENIA = "application/vnd.openxmlformats-package.core-properties+xml"
 @pytest.mark.parametrize("spis, relacja, czesc", [
     (f'<Default Extension="psmdcp" ContentType="{TYP_RDZENIA}"/>', "", "package/services/metadata/core-properties/0a1b.psmdcp"),
     (f'<Override PartName="/Package/Meta/Rdzen.XML" ContentType="{TYP_RDZENIA}"/>', "", "package/meta/rdzen.xml"),
+    (f'<Override PartName="/Package/Moje%20Meta/Rdzen.XML" ContentType="{TYP_RDZENIA}"/>', "", "package/moje meta/rdzen.xml"),
+    (f'<Override PartName="/Package/Moje%20Meta/Rdzen.XML" ContentType="{TYP_RDZENIA}"/>', "", "package/moje%20meta/rdzen.xml"),
     ("", "package/meta/rdzen.xml", "package/meta/rdzen.xml"), ("", "", "docProps/core.xml")])
 def test_autor_w_nietypowym_miejscu_tez_schodzi(tmp_path, fmt, spis, relacja, czesc):
     """Programy na .NET trzymają autora poza docProps: część wskazuje typ w [Content_Types].xml albo relacja."""

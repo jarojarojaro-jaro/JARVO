@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- PDF ze zdjęcia nie zawiera dopisanego filmu ani drugiego zdjęcia. Konwerter sprawdza każdą ścieżkę obrazu SVG oraz kodowane nazwy właściwości dokumentów biurowych.
+
 - Piaskownica sprząta tylko własne kopie jednorazowe, a przy tworzeniu czystej floty odmawia użycia katalogu instalacji lub cudzego projektu.
 
 - Pierwsze spotkanie rozróżnia brak opowieści od błędu odczytu i zachowuje nowszy tekst z innego urządzenia.
