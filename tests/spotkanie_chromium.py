@@ -17,7 +17,7 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 import hqbuild
 import test_spotkanie as TS
@@ -545,6 +545,11 @@ def test_kazdy_ekran_miesci_sie_bez_przewijania(chromium, panel, w, h, telefon, 
         s.set_viewport_size({"width": w, "height": w})
         s.wait_for_selector(".j-poz[data-pisze]")
         sp.miesci("firma-nazwa z klawiaturą")
+        opis = s.locator(".j-poz-mniejsze .j-poz-e")
+        expect(opis).to_be_in_viewport(ratio=1)
+        sp.zrzut("firma-opis")
+        wymiary = opis.evaluate("e => [e.scrollWidth, e.clientWidth, e.scrollHeight, e.clientHeight]")
+        assert wymiary[0] <= wymiary[1] and wymiary[2] <= wymiary[3], wymiary
         s.locator("[data-firma-linki]").tap()
         s.keyboard.insert_text("kometa.example.org")
         sp.miesci("firma-linki z klawiaturą")

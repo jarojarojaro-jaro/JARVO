@@ -1731,9 +1731,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .jarvo-app .j-poz[data-pisze] .j-mozg-panel { height: auto; }
 .jarvo-app .j-poz[data-pisze] .j-mozg-tresc:has(> .j-poz-blad) > .j-mozg-o { display: none; }
 .jarvo-app .j-poz[data-pisze][data-krok="firma"] > .j-poz-tresc { gap: 6px; padding-block: 0; }
-.jarvo-app .j-poz[data-pisze][data-krok="firma"] .j-poz-imie { gap: 8px; margin-block: 3px; }
+.jarvo-app .j-poz[data-pisze][data-krok="firma"] .j-poz-imie { gap: 6px; margin-block: 0; }
 .jarvo-app .j-poz[data-pisze][data-krok="firma"] .j-poz-imie input { min-height: 44px; padding-block: 7px 10px; }
-.jarvo-app .j-poz[data-pisze][data-krok="firma"] .j-poz-e { margin: 0; overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.jarvo-app .j-poz[data-pisze][data-krok="firma"] .j-poz-e { margin: 0; font-size: 14px; line-height: 18px; }
 .jarvo-app .j-poz[data-pisze="ciasno"] :is(.j-poz-gora, h1, .j-poz-e) { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .j-poz-tresc, .j-poz-haslo, .j-pokaz-teksty > .is-teraz, .j-poz-mowa, .j-tab > ul > li, .j-tab-obrys, .j-mozg-tresc { animation: none !important; }
