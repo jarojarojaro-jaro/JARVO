@@ -250,6 +250,41 @@ def test_tura_zwyklej_rozmowy_poza_osia(swiat):
     assert _w(s, "p:pc1") is None and _w(s, "p:pc2") is None and _w(s, "p:pc3")["agent"] == "jarvo-web"
 
 
+@pytest.mark.parametrize("zmiana", ["dopisek", "ponowne_rowid", "inna_baza"])
+def test_wczorajsze_zadanie_trafia_do_kalendarza_niezaleznie_od_kolejnosci_zapisu(swiat, zmiana):
+    s = swiat
+    s.z.zbierz()
+    plik = s.state / "rozmowy.db"
+    if zmiana == "inna_baza":
+        s.z.zamknij()
+        kopia = s.state / "przywrocone.db"
+        src, dst = sqlite3.connect(plik), sqlite3.connect(kopia)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+        kopia.replace(plik)
+    c = sqlite3.connect(plik)
+    try:
+        if zmiana == "inna_baza":
+            # Ten sam ostatni wpis w obu kopiach, różnią się starszym zleceniem.
+            c.execute("UPDATE przebiegi SET id = 'dawny', utworzony_at = ? WHERE id = 'p4'", (T0 - 86400,))
+        else:
+            if zmiana == "ponowne_rowid":
+                c.execute("DELETE FROM przebiegi WHERE id = 'p6'")
+            _przebieg(c, "dawny", t=T0 - 86400, payload=json.dumps({"prosba": "Yesterday's delivery"}))
+        c.commit()
+    finally:
+        c.close()
+    s.z.zbierz()
+    wczoraj = OS.lista(s.plik, "2026-11-27", teraz=s.zegar[0])
+    assert "2026-11-27" in wczoraj["dni"]
+    assert [w["id"] for w in wczoraj["zadania"]] == ["p:dawny"]
+    assert _w(s, "p:p4")["tytul"] == "Postaw stronę"
+    assert not any(w["id"] == "p:dawny" for w in s.z.zbierz())
+
+
 def test_przyrost_koniec_i_historia(swiat):
     s = swiat
     s.z.zbierz()
