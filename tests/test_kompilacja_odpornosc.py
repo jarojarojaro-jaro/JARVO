@@ -740,6 +740,34 @@ def test_nie_zamienia_prosby_zasady_ani_wyniku_pracy_w_sam_fakt(tekst, odpowiedz
     assert not pl._pojedynczy_fakt(czesci[0], "## Facts\n- " + tekst)
 
 
+@pytest.mark.parametrize("jezyk, pytanie, fakt", [
+    ("pl", "Dokąd przenosimy magazyn?", "Magazyn przenosimy do Opola. Transport prowadzi Nowak."),
+    ("en", "Where will the warehouse move?", "The warehouse moves to Opole. Nowak handles transport."),
+])
+def test_kompilacja_nie_publikuje_obcego_wyniku_zamiast_faktu(srodowisko, monkeypatch, jezyk, pytanie, fakt):
+    _, home, sk, p = srodowisko
+    sk.zapisz_plik("user/USER", "# USER\n\n- Language: " + ("English" if jezyk == "en" else "Polski"))
+    ustaw_model(monkeypatch, f"## Facts\n- {fakt}\nTitle: Warehouse")
+    p.sync_turn(pytanie, "OK")
+    p.sync_turn(fakt, "OK")
+    p._obieg_ciszy(time.time() + PO_CISZY)
+    zrodlo, = (sk.root / "zrodla/rozmowy").glob("*.md")
+    obce = "Weekend delivery is cancelled."
+    def kompiluj(system, user):
+        assert fakt in user
+        return json.dumps(wynik(sciezka="pojecia/weekend", typ="pojecie", tytul="Weekend", tresc=obce, streszczenie=obce))
+    raport = k.Kompilacja(sk, kompiluj).uruchom()
+    assert not sk.istnieje("pojecia/weekend") and not raport.get("odlozone") and not raport["bledy"]
+    cel, = raport["notatki"]
+    n = sk.wczytaj(cel)
+    assert fakt in n.tresc and obce not in n.tresc and zrodlo.stem in n.fm["zrodlo"]
+    czytelnik = dostawca(home, "przywracanie-faktu")
+    try:
+        assert "Nowak" in czytelnik.prefetch(pytanie)
+    finally:
+        czytelnik.shutdown()
+
+
 def test_dwie_krotkie_wiadomosci_z_ustaleniem(srodowisko, monkeypatch):
     _, _, sk, p = srodowisko
     m = ustaw_model(monkeypatch, "## Fakty\n- Kurier to InPost, a magazyn jest w Opolu.\nTytuł: Kurier i magazyn")

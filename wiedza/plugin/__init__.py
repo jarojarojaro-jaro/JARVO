@@ -2382,6 +2382,8 @@ class SkarbiecProvider(MemoryProvider):
                 fm["marka"] = marka
             try:
                 if not gotowy:
+                    if fakt:
+                        fm["fakt_doslowny"] = True
                     sk.zapisz_plik(rel_zrodlo, lib.sklej(fm, f"# {wy.NAGLOWEK[en]}: {tytul}\n\n{tresc}\n"))
                 lib.zapisz_szkic(sk, "rozmowa", tytul, tresc, rel_zrodlo, self._agent, ["rozmowa"], skad=f"{skad} ({powod})",
                                  marka=marka)

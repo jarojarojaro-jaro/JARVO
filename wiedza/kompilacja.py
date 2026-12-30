@@ -461,10 +461,35 @@ class Kompilacja:
             if d is not None:
                 if not d["wyniki"] or any(not isinstance(w, dict) or w.get("decyzja") not in DECYZJE for w in d["wyniki"]):
                     return None, f"{szkic['plik']}: niepoprawny wynik kompilacji", ""
-                return d["wyniki"], "", ""
+                return self._zachowaj_fakt(szkic, d["wyniki"]), "", ""
         if not (odp or "").strip():                 # dwa razy cisza to stan dostawcy, a nie zła odpowiedź na szkic
             return None, f"{szkic['plik']}: pusta odpowiedź modelu", "pusta odpowiedź modelu"
         return None, f"{szkic['plik']}: odpowiedź modelu bez JSON", ""
+
+    def _zachowaj_fakt(self, szkic: dict, wyniki: list[dict]) -> list[dict]:
+        """Rozmowa z jednym potwierdzonym faktem: nie wolno podmienić go inną treścią przy tworzeniu notatki."""
+        if szkic["typ"] != "rozmowa" or not szkic["zrodlo"].startswith("zrodla/rozmowy/"):
+            return wyniki
+        m = re.fullmatch(r"## (?:Fakty|Facts)\n- ([^\n]+)", szkic["tresc"])
+        if not m or any(w["decyzja"] != "nowa" for w in wyniki):
+            return wyniki
+        try:
+            zrodlo = self.sk.wczytaj(szkic["zrodlo"])
+        except (OSError, ValueError):
+            return wyniki
+        if (zrodlo.fm.get("fakt_doslowny") is not True or zrodlo.fm.get("agent") != szkic["agent"]
+                or re.sub(r"\A\s*# [^\n]*\n+", "", zrodlo.tresc).strip() != szkic["tresc"]):
+            return wyniki
+        fakt = m[1]
+        if len(wyniki) == 1:
+            w = wyniki[0]
+            if (bez_ramy(str(w.get("tresc") or "")) == fakt and str(w.get("streszczenie") or "") in fakt
+                    and self._rdzenie(str(w.get("tytul") or "")) & self._rdzenie(fakt)):
+                return wyniki
+        # Niezgodna propozycja nie może dotknąć wskazanej przez model ścieżki ani dodać terminów i aliasów.
+        return [{"decyzja": "nowa", "typ": "rozmowa", "tytul": szkic["tytul"], "tresc": fakt,
+                 "streszczenie": fakt, "powod": "dosłowna treść źródła zamiast niezgodnego wyniku modelu"}]
+
 
     def zapytaj_model(self, szkic: dict, kandydaci: List[dict]) -> tuple:
         """(wyniki albo None, opis błędu, awaria): samo wywołanie modelu, bez zapisu do raportu, więc bezpieczne

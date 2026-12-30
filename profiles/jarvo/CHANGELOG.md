@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Gdy przy tworzeniu nowej notatki model zamieni pojedyncze ustalenie na inny temat, do wyszukiwarki trafia potwierdzony fakt z rozmowy.
+
 - Aktualizacje zachowują przypomnienia i awarie po kolejnym raporcie, uwzględniają autora zasady oraz sprawdzają obie wersje językowe kart.
 
 - Gdy jedynym ustaleniem jest krótki fakt podany przez właściciela, Jarvo zachowuje go w całości bez dopisków modelu.
