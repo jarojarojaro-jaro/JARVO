@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Pierwsza rozmowa nawiązuje do celu z tablicy bez zgadywania, czy masz stronę i w jakim mieście działasz.
+
 - Wyciągi z rozmów i raporty zadań przypisane do marki nie trafiają do ogólnych podpowiedzi ze źródeł.
 
 - Po odmowie odczytu historii Jarvo przechowuje kolejne wypowiedzi osobno i dołącza je po odzyskaniu historii bez powtórzeń.

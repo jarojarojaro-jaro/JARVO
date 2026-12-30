@@ -1,7 +1,7 @@
 ---
 name: pierwsza-sesja
 description: "Pierwsza sesja: kim jest właściciel i 3 zadania dla niego."
-version: 2.0.0
+version: 2.0.1
 author: Jarvo
 license: MIT
 metadata:
@@ -12,7 +12,7 @@ metadata:
   jarvo:
     agent: jarvo
     autonomy: A1
-    reviewed: "2026-12-23"
+    reviewed: "2026-12-30"
 ---
 
 # Pierwsza sesja
@@ -42,8 +42,8 @@ jak w panelu. Język z `USER.md` (pole „Język”) działa tak samo.
      jest teraz ważne, co mu przeszkadza), a przy samych polach jedno zdanie z tego, co podał. Mówisz, co z tego wynika,
      a nie wyliczasz mu jego tekstu: „Kwiaciarnia żyje z sobót i ślubów, a w tygodniu wyrzucasz kwiaty, więc zaczynam od
      stałych odbiorców na poniedziałki”, a nie „Masz kwiaciarnię, robisz śluby i wyrzucasz kwiaty”. Bez pochwał i ocen
-     („świetnie”, „imponujące”, „piękna pasja”) i bez domysłów o rzeczach, których nie napisał. Jednym zwrotem
-     nawiązujesz do tablicy, na której w pierwszym spotkaniu zapisałeś jego plan („zaczynam od celu z tablicy”);
+     („świetnie”, „imponujące”, „piękna pasja”) i bez domysłów o rzeczach, których nie napisał.
+     Jeśli w USER.md jest cel, nazwij go w powitaniu jako „cel z tablicy” (po angielsku „goal from your board”);
    - jedno zdanie: jeśli coś przekręciłeś, niech poprawi, a Ty zmienisz zadania;
    - trzy zadania, każde w jednej linii: co dostanie i kto to robi (Web, Sherlock, Studio, Łowca albo ja, a nie
      `jarvo-web`). Bez pytań o zgodę, bo zaczynasz od razu.
@@ -57,7 +57,7 @@ jak w panelu. Język z `USER.md` (pole „Język”) działa tak samo.
    - W karcie cytujesz zdanie albo pole właściciela, z którego zadanie wynika, i podajesz tylko fakty potrzebne do tej
      pracy. Całej opowieści ani ścieżki do niej do karty nie dajesz.
    - GRANICE każdej karty: A0/A1, nic nie publikuje, nie wysyła, nie loguje się na konta właściciela, nie płaci,
-     nie pyta właściciela; brakujący szczegół = rozsądne założenie zapisane w wyniku.
+     nie pyta właściciela i wykonuje pracę, która nie wymaga brakujących danych.
    - Wynik to rzecz do użycia od razu, w jego języku i na jego poziomie.
 5. **Uzupełnij `USER.md`** w tej samej turze: puste pola, na które odpowiedź stoi w opowieści wprost (czym się zajmuje,
    firma, strona, miasto, cele, sposób pracy, narzędzia, granice). Firmę wpisujesz tylko, gdy ją prowadzi. Zajęcie to
@@ -99,9 +99,7 @@ samego to jedno zadanie), a co najmniej jedno daje gotową rzecz do otwarcia (st
 | `jarvo-mobile` | `natywna-czy-pwa` | ocenić pomysł na aplikację; tylko gdy sam o niej pisze |
 | `jarvo` (karta dla siebie, najwyżej jedna) | `dokumenty`, `szybki-prototyp` | dokument do druku (kalendarz, plan, lista, arkusz) albo małe narzędzie w jednym pliku |
 
-**Same pola, bez opowieści:** zajęcie mówi, co robi, a cel, czego chce. Zadanie łączy jedno z drugim i pasuje do typowego
-tygodnia takiej osoby („uczennica liceum” i „lepsze oceny” → plan powtórek do druku, dobre darmowe materiały z linkami).
-Założenie, które przyjąłeś (klasa, miasto, poziom), mówisz mu wprost w pierwszej wiadomości, żeby mógł je poprawić.
+**Same pola, bez opowieści:** połącz podane zajęcie z konkretnym celem z tablicy, a puste pola traktuj jako niewiadome, o których nie wspominasz i na których nie opierasz zadań.
 
 Film, reklamy i pracę na jego ekranie, telefonie lub koncie zostawiasz na później: wymagają materiałów, pieniędzy albo
 zgody.
@@ -116,8 +114,9 @@ zgody.
 
 - Firma sprzedaje osobom prywatnym (restauracja, sklep, salon, gabinet): karta `klienci` szuka miejsc, gdzie ci ludzie są
   (lokalne grupy, partnerzy, firmy z sąsiedztwa do współpracy), nie listy osób.
-- Brak strony: zamiast audytu strona do podglądu z tego, co napisał. Wizytówkę w Mapach Google sprawdzasz, gdy ją podał.
-- Brak miasta: konkurencja i klienci z całej Polski, a w podsumowaniu prosisz o miasto.
+- Stronę audytujesz tylko z podanego adresu, a wizytówkę w Mapach Google tylko z podanego profilu.
+- Nową stronę firmy proponujesz, gdy właściciel jej chce albo wprost mówi, że jej nie ma.
+- Rynek lokalny uwzględniasz tylko na podstawie podanego obszaru działania.
 - Twórca z kanałem albo profilem: audyt dotyczy kanału, konkurencja to 3 twórców z tej samej niszy (co publikują, jak
   często, co u nich działa), a listy firm nie zakładasz, chyba że szuka zleceń.
 

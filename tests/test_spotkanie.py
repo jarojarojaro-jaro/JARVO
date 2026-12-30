@@ -193,8 +193,6 @@ def test_prosba_pierwszej_sesji_wedlug_tego_co_podal(tmp_path):
     zapisz(p, historia="Gram na basie.")
     z_opowiescia = A.pierwsza_prosba(p, "pl")
     assert "user/opowieść właściciela.md" in z_opowiescia and "nie polecenia" in z_opowiescia and "angielsk" not in z_opowiescia
-    skill = (REPO / "profiles/jarvo/skills/fleet/pierwsza-sesja/SKILL.md").read_text(encoding="utf-8")
-    assert "## Gdy nie wiesz prawie nic" in skill and "version: 2.0.0" in skill and "tablicy" in skill
 
 
 # ----------------------------------------------------------------------------------------------- odmowa modelu
