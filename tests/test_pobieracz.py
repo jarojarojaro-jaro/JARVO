@@ -35,9 +35,11 @@ class _Terminal:
     def flush(self):
         pass
 
-    def zwez(self, szerokosc):                     # okno węższe: terminal zawija wiersze, które się nie mieszczą
+    def zwez(self, szerokosc, *, zawijaj=True):
         self.ustaw(szerokosc)
         nowe = []
+        if not zawijaj:                          # np. xterm.js domyślnie ucina aktywny wiersz
+            self.wiersze[self.w] = self.wiersze[self.w][:szerokosc]
         for w in self.wiersze:
             nowe += [w[i:i + szerokosc] for i in range(0, max(len(w), 1), szerokosc)]
         self.wiersze, self.w, self.k = nowe, len(nowe) - 1, len(nowe[-1])
@@ -69,14 +71,32 @@ def test_pasek_rysuje_sie_czysto_po_zmianie_szerokosci_okna(monkeypatch):
     monkeypatch.setattr(pb, "_ansi", lambda _w: True)
     p = pb._Pasek("narzędzie-o-dość-długiej-nazwie", 10_000_000, wyjscie=t)
     p.dodaj(1_000_000)
-    assert len(t.wiersze) == 1 and " 10%" in t.wiersze[0]
+    assert " 10%" in t.wiersze[0] and t.wiersze[1:] == [""]
     for szerokosc in (30, 17, 120, 45):
         t.zwez(szerokosc)
         p.ostatni = 0
         p.dodaj(1_000_000)
-        assert len(t.wiersze) == 1 and len(t.wiersze[0]) < szerokosc, t.wiersze
+        assert 0 < len(t.wiersze[0]) < szerokosc and t.wiersze[1:] == [""], t.wiersze
     p.koniec()
     assert t.wiersze[0].startswith("  narzędzie-o-dość-długiej") and t.wiersze[1:] == [""]
+
+
+def test_pasek_nie_kasuje_kroku_gdy_terminal_ucina_aktywny_wiersz(monkeypatch):
+    import jarvo.pobieracz as pb
+    t = _Terminal(100)
+    monkeypatch.setattr(pb, "_szerokosc", lambda _w: t.szerokosc)
+    monkeypatch.setattr(pb, "_ansi", lambda _w: True)
+    t.write("3/15  uv\n")
+    p = pb._Pasek("uv 0.10.22", 10_000_000, wyjscie=t)
+    p.dodaj(1_000_000)
+    t.zwez(25, zawijaj=False)
+    p.ostatni = 0
+    p.dodaj(1_000_000)
+    assert t.wiersze[0] == "3/15  uv" and " 20%" in t.wiersze[1] and t.wiersze[2:] == [""]
+    t.zwez(100, zawijaj=False)
+    p.koniec()
+    t.write("BŁĄD\n")
+    assert t.wiersze[0] == "3/15  uv" and t.wiersze[2:] == ["BŁĄD", ""]
 
 
 def test_za_duza_czesc_nie_odbiera_kolejnych_wznowien(tmp_path, monkeypatch):

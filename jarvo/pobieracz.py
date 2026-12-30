@@ -35,7 +35,7 @@ class BladPobierania(RuntimeError):
 
 def _szerokosc(wyjscie) -> int:
     try:
-        return max(os.get_terminal_size(wyjscie.fileno()).columns, 10)
+        return max(os.get_terminal_size(wyjscie.fileno()).columns, 1)
     except (OSError, ValueError, AttributeError):
         return 80
 
@@ -88,16 +88,18 @@ class _Pasek:
             tekst = f"  {self.nazwa}: {mb:7.1f} MB  {szybkosc:5.1f} MB/s"
         if self.tty:
             szerokosc = _szerokosc(self.wyjscie)
-            # węższe okno zawinęło poprzedni pasek na kilka wierszy: wracamy na jego początek
-            wiersze = max(self.dlugosc - 1, 0) // szerokosc
             tekst = tekst[:szerokosc - 1]      # pełny wiersz niektóre terminale zawijają od razu
             if self.ansi:
-                self.wyjscie.write((f"\x1b[{wiersze}A" if wiersze else "") + "\r" + tekst + "\x1b[J")
+                # xterm.js przy zwężeniu ucina aktywny wiersz, a poprzednie zawija. Zostawiamy
+                # kursor pod paskiem, żeby cofnięcie o jego wysokość nie kasowało opisu kroku.
+                wiersze = (self.dlugosc + szerokosc - 1) // szerokosc
+                w_gore = f"\x1b[{wiersze}A" if wiersze else ""
+                self.wyjscie.write(w_gore + "\r" + tekst + "\x1b[J\n")
             else:
                 self.wyjscie.write("\r" + tekst.ljust(min(self.dlugosc, szerokosc - 1)))
+                if koniec:
+                    self.wyjscie.write("\n")
             self.dlugosc = len(tekst)
-            if koniec:
-                self.wyjscie.write("\n")
         else:
             self.wyjscie.write(tekst + "\n")
         self.wyjscie.flush()
