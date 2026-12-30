@@ -2,6 +2,7 @@
 
 ## Niewydane
 
+- W Aktualizacjach krótkie pytania zachowują strefę czasową terminu z raportu, a rezygnacja ze sprawy po nazwie nie zamyka sąsiednich pytań.
 - Po odebraniu meldunku w trakcie pracy historia Operatora i Kernela zachowuje powiązanie odpowiedzi z pierwotnym zleceniem.
 - Gdy panel nowej wersji nie startuje, Jarvo szybciej wraca do poprzedniej wersji, nadal sprawdzając cztery nieudane starty.
 - W kalendarzu Aktualizacji oznaczenia dotyczą wybranego filtra, a spóźniona odpowiedź nie zmienia oglądanego dnia.

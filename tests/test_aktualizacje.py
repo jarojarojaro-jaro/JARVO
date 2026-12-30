@@ -932,6 +932,64 @@ def test_spozniony_brief_nie_przywraca_pytania_po_terminie(p, stare, aktualne):
     assert [(q["pl"], q["termin"]) for k in p.lista()["wierzch"] for q in k["pytania"]] == [(aktualne, None)]
 
 
+@pytest.mark.parametrize("terazniejsze,minione,pozniej", [
+    ("Orion: zapłacić 49 USD do 24.12 20:00 PT?", "Nova: zapłacić 37 USD do 24.12 14:00 SGT?", "Odpuszczamy Orion"),
+    ("Orion: should we pay 49 USD by Dec 24, 8pm PT?", "Nova: should we pay 37 USD by Dec 24, 2pm SGT?",
+     "Let's not do the Orion contest"),
+])
+def test_decyzja_po_nazwie_i_terminie_nie_dotyczy_innych_pytan(p, terazniejsze, minione, pozniej):
+    p.teraz = dt.datetime(2026, 12, 24, 7, tzinfo=dt.timezone.utc).timestamp()
+    inne = "Coral: sign the contract?"
+    p.raport(f"Do decyzji:\n1. {terazniejsze}\n2. {minione}\n3. {inne}")
+    karta = decyzja(terazniejsze, tytul="Orion, Nova i Coral", termin="2026-12-24 20:00")
+    for pytanie in (minione, inne):
+        karta["karty"][0]["pytania"].extend(decyzja(pytanie)["karty"][0]["pytania"])
+    p.redaguj(karta)
+
+    def otwarte():
+        return {q["pl"]: q["termin"] for k in p.lista()["wierzch"] for q in k["pytania"] if not q["odp"]}
+
+    koniec = dt.datetime(2026, 12, 25, 4, tzinfo=dt.timezone.utc).timestamp()
+    assert otwarte() == {terazniejsze: koniec, inne: None}
+    p.teraz += 180
+    p.napisz(pozniej)
+    p.redaguj(PUSTO)
+    p.otworz()
+    assert otwarte() == {inne: None}
+
+
+def test_odpowiedz_na_zywe_pytanie_nie_cytuje_wygaslej_platnosci(p):
+    p.teraz = czas(8)
+    kasa = "Orion: zapłacić 49 USD do 24.12 09:00?"
+    inne = "Czy podpisać umowę z Coral?"
+    p.raport(f"Do decyzji:\n1. {kasa}\n2. {inne}")
+    karta = decyzja(kasa)
+    karta["karty"][0]["pytania"].extend(decyzja(inne, powod="nieodwracalne")["karty"][0]["pytania"])
+    p.redaguj(karta)
+    p.teraz = czas(10)
+    p.otworz()
+    k, = p.lista()["wierzch"]
+    assert p.odpowiedz(k, pytania=[kasa]).status_code == 409
+    assert p.odpowiedz(k, pytania=[inne], odp="nie", tekst="Nie.", klucz="odmowa-coral").status_code == 200
+    wiadomosc, = p.wpisy()
+    assert inne in wiadomosc["tekst"] and "Orion" not in wiadomosc["tekst"]
+
+
+@pytest.mark.parametrize("raport,pytanie", [
+    ("Zapłacić 49 USD za dostęp do Orion do 24.12 20:00 PT?", "Czy mam zapłacić 49 USD za dostęp do Orion?"),
+    ("Pay 49 USD for access to Orion by Dec 24, 8pm PT?", "Should I pay 49 USD for access to Orion?"),
+])
+def test_jedna_decyzja_gdy_termin_jest_obok_pytania(p, raport, pytanie):
+    p.teraz = czas(8)
+    p.raport("Do decyzji:\n1. " + raport)
+    p.redaguj(decyzja(pytanie, termin="2026-12-24 20:00"))
+    p.otworz()
+    p.a.zapisz_brief()
+    k, = p.lista()["wierzch"]
+    koniec = dt.datetime(2026, 12, 25, 4, tzinfo=dt.timezone.utc).timestamp()
+    assert [(q["pl"], q["termin"]) for q in k["pytania"]] == [(pytanie, koniec)]
+
+
 def test_pytania_wygasaja_w_strefie_terminu(p):
     p.teraz = czas(8.5)
     pt = "Orion: submit by 8pm PT?"

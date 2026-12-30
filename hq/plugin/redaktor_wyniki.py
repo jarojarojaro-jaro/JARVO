@@ -129,6 +129,10 @@ def rozstrzyga(zlecenie: str, agent: str, pytanie: str, imiona: list[str]) -> bo
     """Polecenie `zlecenie` („Czy Hacker ma zarejestrować się w FrontierOR?”), które agent rozstrzygnął według zasady,
     dotyczy tego pytania z jego raportu. Wszystkie nazwy z polecenia muszą paść w pytaniu: „brand kit Tradera” to nie
     Translatora."""
+    if zlecenie.strip() == pytanie.strip():
+        return True
+    if red.kwoty_i_terminy(pytanie) - red.kwoty_i_terminy(zlecenie):
+        return False
     agent = agent.removeprefix("jarvo-")
 
     def jego(n):
@@ -159,6 +163,25 @@ def najblizsze(k: dict, pytanie: str) -> int | None:
     return nr
 
 
+def _warunki_na_karcie(tekst: str, p: dict) -> bool:
+    """Termin z raportu może stać obok pytania na karcie. Kwota musi być w samym pytaniu."""
+    warunki = red.kwoty_i_terminy(tekst)
+    if not warunki:
+        return True
+    zapisane = red.kwoty_i_terminy(p["pl"])
+    if warunki <= zapisane:
+        return True
+    if p["termin"] is None or red.kwoty(tekst)[0] - zapisane:
+        return False
+    # Tylko jedna wyraźna data z godziną, bez dodatkowego terminu w tym samym pytaniu.
+    daty = red.daty(tekst, red.lokalnie(p["od"]).date())
+    if len(daty) != 1 or len(red.GODZINA.findall(tekst)) != 1 or red.DZIEN_TERMINU.search(tekst):
+        return False
+    od, _, godzina = daty[0]
+    return (godzina is not None and red.TERMIN_PRZED_DATA.search(tekst[:od]) is not None
+            and red.termin_wiersza(tekst, p["od"]) == p["termin"])
+
+
 def na_karcie(k: dict, pytanie: str, imiona: list[str]) -> tuple[int | None] | None:
     """Które pytanie z karty (`pytania`, potem `dawne`) to to samo pytanie co `pytanie` z raportu: (numer,). Karta bez pytań
     o tej samej sprawie daje (None,), a karta o czym innym None."""
@@ -178,8 +201,11 @@ def na_karcie(k: dict, pytanie: str, imiona: list[str]) -> tuple[int | None] | N
         return None
     # Podobny tytuł ani kwota z innego pytania na tej samej karcie nie są odpowiedzią na nowe warunki.
     nr = najblizsze(k, pytanie)
-    warunki = red.kwoty_i_terminy(pytanie.partition("?")[0])
-    if warunki and not warunki <= red.kwoty_i_terminy(wszystkie[nr]["pl"] if nr is not None else opis):
+    tekst = pytanie.partition("?")[0]
+    if nr is None:
+        if not red.kwoty_i_terminy(tekst) <= red.kwoty_i_terminy(opis):
+            return None
+    elif not _warunki_na_karcie(tekst, wszystkie[nr]):
         return None
     return (nr,)
 

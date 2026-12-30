@@ -772,6 +772,29 @@ def test_inny_konkurs_nie_dziedziczy_odpowiedzi_ani_rezygnacji(wzor):
     assert red.odpuszczone(b, [dopisek("Drop Sarvam")])
 
 
+def test_warunki_w_tresci_i_termin_obok_pytania_musza_sie_zgadzac():
+    tekst = "Czy zapłacić 49 USD za dostęp do Orion?"
+    koniec = dt.datetime(2026, 12, 25, 4, tzinfo=dt.timezone.utc).timestamp()
+    k = karta(pyt(tekst, od=TERAZ, termin=koniec))
+    q = "Zapłacić 49 USD za dostęp do Orion do 24.12 20:00 PT?"
+    assert wyn.na_karcie(k, q, IMIONA) == (0,)
+    for inne in (q.replace("49", "59"), q.replace("PT", "SGT"), q.replace("20:00", "21:00"),
+                 q.replace("24.12", "23.12"), q.replace("PT", "PT lub 21:00 PT")):
+        assert wyn.na_karcie(k, inne, IMIONA) is None
+
+
+def test_przekazane_krotkie_pytanie_nie_wraca_chyba_ze_doszla_oplata():
+    for t in ("Zapisać nas na Inka?", "Should I submit the application to Nelo?"):
+        assert wyn.rozstrzyga(t, "jarvo-web", t, IMIONA)
+        assert not wyn.rozstrzyga(t, "jarvo-web", t[:-1] + " (39 USD)?", IMIONA)
+
+
+def test_dwie_rownie_podobne_sprawy_nie_dostaja_ostatniego_terminu():
+    zrodlo = ("2026-12-24 24.12 08:30\n1. Zapłacić za dostęp do Orion do 24.12 18:00 PT?\n"
+              "2. Zapłacić za dostęp do Orion do 24.12 20:00 PT?")
+    assert red.termin_ze_zrodla("Czy zapłacić za dostęp do Orion?", zrodlo) is None
+
+
 def test_sedzia_potrzebuje_istniejacego_dowodu_i_zgody_drugiego():
     logo = "Które logo wybrać?"
     assert osad({"zostaje": False, "z": ["J1"]}, logo)["karta"] is None and osad({"zostaje": False, "z": ["J7"]}, logo)["karta"]

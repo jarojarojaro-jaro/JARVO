@@ -45,7 +45,7 @@ CO WCHODZI NA LISTĘ
 - wiedz: tylko jego pieniądze (wpłynęły, zniknęły, zostaną pobrane) albo prawo i kara, które go dotyczą. Nic innego, także żadne „przydatne” wiadomości z pracy agentów.
 
 CO ROBI AGENT SAM
-Zapisy, rejestracje, darmowe oferty, wypełnianie formularzy, sesja w przeglądarce, budowa i oddanie zgłoszenia, zlecenie innemu agentowi, przydział telefonu, opis marki, wybór drogi, kolejność pracy, naprawa po swojej stronie, zmiany w instrukcjach, zasadach i umiejętnościach agentów, wysłanie gotowej aplikacji albo maila w ramach swojej pracy, granie w konkursie. O to właściciela nie pytasz. Gdy agent w swoim wpisie pyta właściciela o coś takiego, wpisz to jego pytanie w „zlecenia” pełnym zdaniem, z nazwą rzeczy, i z numerem zasady Z, z której to wynika. Zlecenia nie mają karty. Sam poleceń nie wymyślasz i zasad nie przepisujesz: bez pytania agenta nie ma zlecenia.
+Zapisy, rejestracje, darmowe oferty, wypełnianie formularzy, sesja w przeglądarce, budowa i oddanie zgłoszenia, zlecenie innemu agentowi, przydział telefonu, opis marki, wybór drogi, kolejność pracy, naprawa po swojej stronie, zmiany w instrukcjach, zasadach i umiejętnościach agentów, wysłanie gotowej aplikacji albo maila w ramach swojej pracy, granie w konkursie. O to właściciela nie pytasz. W „zlecenia” przepisz dosłownie całe pytanie agenta w języku jego wpisu, razem z nazwą sprawy, i podaj numer zasady Z, z której to wynika. Zlecenia nie mają karty. Sam poleceń nie wymyślasz i zasad nie przepisujesz: bez pytania agenta nie ma zlecenia.
 
 CO POMIJASZ
 Liczniki i stan agenta, wyniki, salda i pytania o handel na niby, listy ofert bez nowej ważnej pozycji, rzeczy, które agent naprawił po swojej stronie, raport, że nic się nie stało, stan, w którym wszystko jest w porządku (miejsce na dysku, bateria, opłacony plan), odmowy z pojedynczych firm i wysłane pojedyncze aplikacje, przegapione konkursy, szczegóły techniczne i sprawy, których termin już minął. Pomijasz też wszystko, co rozstrzygnął w J albo Z i co w T jest już zrobione. Zwykle z jednego dnia zostaje od zera do czterech kart. Pusta lista to dobra odpowiedź.
@@ -469,12 +469,12 @@ _ZNANE_BEZ = tuple(z.translate(OGONKI) for z in ZNANE)
 
 @lru_cache(maxsize=8192)
 def nazwy_z_poczatku(tekst: str) -> frozenset:
-    """Nazwy z tytułu razem z tą na jego początku, o ile nie jest zwykłym słowem: pisane dalej wielką literą albo
-    wersalikami, albo adresem strony."""
+    """Nazwy z nagłówków przed dwukropkiem, ze środka zdania, wersaliki i adresy stron."""
     out = set()
     for m in SLOWO.finditer(tekst):
         t, za = m[0], tekst[m.end():m.end() + 2]
         if ((za[:1] == "." and za[1:2].isalpha()) or _wersaliki(t)
+                or (len(t) >= 4 and t[0].isupper() and za == ": ")
                 or (len(t) >= 5 and t[0].isupper() and _w_srodku_zdania(tekst, m.start()))):
             n = bez_ogonkow(t)
             if not n.startswith(_ZNANE_BEZ) and n not in POSPOLITE and n not in WSPOLNE_NAZWY:
@@ -737,28 +737,43 @@ def _poczatek_wpisu(linia: str) -> dt.datetime | None:
     return dt.datetime.fromisoformat(f"{linia[:10]} {linia[-5:]}") if DATA_WPISU.search(linia) else None
 
 
-def termin_ze_zrodla(pytanie_: str, zrodlo: str) -> float | None:
-    """Termin z wiersza źródła, który najwięcej mówi o tym pytaniu: jedyna data z godziną („krok 20.12 13:00”) albo ile
-    godzin zostało („Fireworks (24 h, pula…)”). Tylko w przód od chwili wpisu."""
+def termin_ze_zrodla(pytanie_: str, zrodlo: str, *, z_modelu: float | None = None) -> float | None:
+    """Jednoznaczny termin z wiersza pytania ma pierwszeństwo przed godziną przeliczoną przez model.
+    Datę bez słowa „do” lub „by” przyjmujemy tylko w przód od chwili wpisu."""
     slowa, szukane = slowa_od(pytanie_, 4), nazwy_od_poczatku(pytanie_)
+    doslownie = pytanie_.strip().lower()
     wpis, najlepszy = None, (None, "")
     ile_naj = 2 if szukane else 3       # wspólna nazwa i jedno słowo to już ta sprawa, bez nazwy trzeba trzech słów
     for linia in linie(zrodlo):
         if w := _poczatek_wpisu(linia):
             wpis = w
             continue
+        # Dosłowne krótkie pytanie może mieć mniej niż dwa znaczące słowa.
+        if doslownie and re.sub(r"^\s*(?:\d+[.)]|[-*])?\s*", "", linia).rstrip().lower() == doslownie:
+            najlepszy = wpis, linia
+            break
         w_wierszu = slowa_od(linia, 4)
         ile = len(w_wierszu & slowa)
         if ile >= ile_naj and (not szukane or szukane & w_wierszu):
-            ile_naj, najlepszy = ile, (wpis, linia)
+            if ile == ile_naj and najlepszy[1] and najlepszy != (wpis, linia):
+                najlepszy = None, linia    # dwie równie bliskie sprawy: nie wybieraj terminu ostatniej
+            else:
+                ile_naj, najlepszy = ile, (wpis, linia)
     wpis, linia = najlepszy
     if wpis is None:
-        return None
-    terminy = [dt.datetime.combine(d, g) for _, d, g in daty(linia, wpis.date()) if g]
-    cel = terminy[0] if len(terminy) == 1 else None
-    if not terminy and (m := ZOSTALO_GODZIN.search(linia)):
-        cel = wpis + dt.timedelta(hours=int(m[1]))
-    return chwila_lokalna(cel) if cel and cel > wpis else None
+        return z_modelu
+    terminy = [(od, dt.datetime.combine(d, g), koniec)
+               for od, d, g, koniec in _daty_z_koncem(linia, wpis.date()) if g]
+    if len(terminy) == 1:
+        od, cel, koniec = terminy[0]
+        t = chwila_w_strefie(cel, linia, koniec)
+        if t is None:
+            t = chwila_lokalna(cel)
+        if TERMIN_PRZED_DATA.search(linia[:od]) or (z_modelu is None and t > chwila_lokalna(wpis)):
+            return t
+    if z_modelu is None and not terminy and (m := ZOSTALO_GODZIN.search(linia)):
+        return chwila_lokalna(wpis) + int(m[1]) * 3600
+    return z_modelu
 
 
 def _o_sprawie(pytanie_: str):
@@ -1242,12 +1257,13 @@ def bez_osieroconych(k: dict, zdjete: list[str]) -> None:
     zostaly = set().union(*(slowa_od(p["pl"], 4) for p in k["pytania"]))
     # nazwa, którą zna tylko zdjęte pytanie: zdanie „Addepto i ALBERT czekają na Twoje kliknięcie” kłamie, odkąd mail
     # do ALBERT wysyła agent
-    tylko_zdjete = set().union(*(nazwy(t) for t in zdjete)) - zostaly
+    tylko_zdjete = set().union(*(nazwy_od_poczatku(t) for t in zdjete)) - zostaly
     slowa_zdjetych = set().union(*(slowa_od(t, 4) for t in zdjete))
 
     def osierocone(t):
         slowa = slowa_od(t, 4)
-        return not nazwy(t).isdisjoint(tylko_zdjete) or (len(slowa & slowa_zdjetych) >= 3 and slowa.isdisjoint(zostaly))
+        return (t in zdjete or not nazwy_od_poczatku(t).isdisjoint(tylko_zdjete)
+                or (len(slowa & slowa_zdjetych) >= 3 and slowa.isdisjoint(zostaly)))
 
     k["zdania"] = [z for z in k["zdania"] if not osierocone(z["pl"])]
     if osierocone(k["tytul"]["pl"]):
@@ -1438,8 +1454,7 @@ def _pytania_modelu(v, karta: dict, sp: _Sprawdzanie, wynik, ogolna: int | None,
         termin = _termin_modelu(p, podstawa)
         if termin is None and pole(p, "termin"):
             sp.odrzucone.append(f"termin {pole(p, 'termin')} bez pokrycia: {tresc}")
-        if termin is None:      # termin, którego model nie wpisał, a źródło podaje: bez niego pytanie wisi po czasie
-            termin = termin_ze_zrodla(tresc, podstawa.male)
+        termin = termin_ze_zrodla(tresc, podstawa.male, z_modelu=termin)
         radzi = pole(p, "radzi").lower()
         karta["pytania"].append(nowe_pytanie(
             t, termin=termin, z=zrodla, od=teraz, powod=powod,
