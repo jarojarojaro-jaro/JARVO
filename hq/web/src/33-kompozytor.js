@@ -195,7 +195,7 @@ const stanPracy = (p) => (p.tlo && p.stan === "pracuje" ? opisTla(p) : p.stan ==
 // wzmianką (23.11 właściciel: „w tych czatach wybór, do kogo wiadomość, wypierdolmy; zawsze jest do danego agenta”).
 // `czat`: zwykła rozmowa: bez wyboru wiadomość idzie do modelu (DO_CZAT), agenta woła wybór albo wiodąca @wzmianka
 // `proba`: rozmowa próbna (docs/HQ.md): nowa zakłada wątek `wp_…`
-const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, koordynator = "jarvo", start = false, staly = false, czat: czatWatku = false, proba = false }) {
+const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, koordynator = "jarvo", start = false, staly = false, czat: czatWatku = false, proba = false, przyciskDol = null }) {
   const k = Pisanie.kluczPola(watek, proba);
   const kluczA = `${panel}:${k}`;
   const brama = useSklep((s) => (s.gotowosc && s.gotowosc.brama) || null);
@@ -304,7 +304,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     el.style.height = "auto";
     // Po Enter wysokość pustego pola ustala CSS. Odczyt scrollHeight wymusiłby układ całej nowej wiadomości.
     if (tekst) el.style.height = `${el.scrollHeight}px`;
-  }, [tekst]);
+  }, [tekst, !!przyciskDol]);
 
   // ------------------------------------------------------------------- załączniki
   const dodajPliki = async (lista) => {
@@ -467,13 +467,16 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
       onUsunObraz=${(x) => { stan.current.obrazy = stan.current.obrazy.filter((o) => o.id !== x); setObrazy((o) => o.filter((y) => y.id !== x)); }}
       onUsunPlik=${(x) => { stan.current.pliki = stan.current.pliki.filter((p) => p.path !== x); setPliki((p) => p.filter((y) => y.path !== x)); }}/>
     <label class="j-sr" for=${`${id}-pole`}>${T("kompozytor.etykieta")}</label>
-    <textarea id=${`${id}-pole`} ref=${pole} class="j-komp-pole" data-kompozytor="" rows="1" spellcheck="true"
-      placeholder=${placeholder} value=${tekst} aria-describedby=${`${id}-pod`}
-      aria-autocomplete="list" aria-controls=${listaPola} aria-activedescendant=${aktywnaWzm}
-      onInput=${(e) => { setTekst(e.target.value); setKomZamkniete(false); setIKom(0); sprawdzWzmianke(e.target); }}
-      onKeyDown=${klawisz} onKeyUp=${(e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") sprawdzWzmianke(e.target); }}
-      onClick=${(e) => sprawdzWzmianke(e.target)} onFocus=${() => setKomZamkniete(false)}
-      onBlur=${() => setTimeout(() => { setWzm(null); setKomZamkniete(true); }, 150)} onPaste=${wklej}></textarea>
+    <div class="j-komp-wiersz">
+      <textarea id=${`${id}-pole`} ref=${pole} class="j-komp-pole" data-kompozytor="" rows="1" spellcheck="true"
+        placeholder=${placeholder} value=${tekst} aria-describedby=${`${id}-pod`}
+        aria-autocomplete="list" aria-controls=${listaPola} aria-activedescendant=${aktywnaWzm}
+        onInput=${(e) => { setTekst(e.target.value); setKomZamkniete(false); setIKom(0); sprawdzWzmianke(e.target); }}
+        onKeyDown=${klawisz} onKeyUp=${(e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") sprawdzWzmianke(e.target); }}
+        onClick=${(e) => sprawdzWzmianke(e.target)} onFocus=${() => setKomZamkniete(false)}
+        onBlur=${() => setTimeout(() => { setWzm(null); setKomZamkniete(true); }, 150)} onPaste=${wklej}></textarea>
+      ${przyciskDol}
+    </div>
     ${wzm && podp.length > 0 && html`<ul class="j-wzm" role="listbox" id=${`${id}-w`} aria-label=${T("kompozytor.wzmianki")}>
       ${podp.map((ag, n) => html`<li key=${ag.name} id=${`${id}-w-${n}`} data-agent=${ag.name} role="option" aria-selected=${String(n === (wzm.i || 0))}
           class=${cx("j-opcja-ag", n === (wzm.i || 0) && "is-aktywna")} onMouseDown=${(e) => { e.preventDefault(); wybierzWzmianke(ag); }}>

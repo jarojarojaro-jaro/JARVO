@@ -245,9 +245,15 @@ async function zachowanie(browser, lang, telefon) {
   const s = await swiat(browser, lang, telefon), { S, d, page } = s;
   const skroluj = (n) => page.locator(".j-watek-s:visible").evaluate((el, y) => { el.scrollTop = y; }, n);
   const pakiet = Promise.withResolvers();
+  let przechwycono = false;
   try {
-    await page.route(/\/zasoby\/app-plik[^/]*\.js$/, async (r) => { await pakiet.promise; await r.continue(); });
-    await page.goto(`${s.url}#/o/f:web`);
+    await page.route(/\/zasoby\/app-plik[^/]*\.js$/, async (r) => {
+      przechwycono = true;
+      await pakiet.promise;
+      await r.continue();
+    });
+    // Chromium może zacząć pobierać moduł przed load. Zwolnimy go dopiero po zmianie zdjęcia.
+    await page.goto(`${s.url}#/o/f:web`, { waitUntil: "domcontentloaded" });
     // cytat wklejki osobno, pod nim słowa właściciela
     const e2 = page.locator('[data-wpis="e2"]');
     await e2.locator(".j-cytat").waitFor();
@@ -268,7 +274,9 @@ async function zachowanie(browser, lang, telefon) {
     await page.keyboard.press("ArrowRight");
     await okno.getByText("o2.png").first().waitFor();
     pakiet.resolve();
+    await page.waitForLoadState("load");
     await okno.getByRole("img", { name: "o2.png" }).waitFor();
+    assert.ok(przechwycono, "próba musi zatrzymać ładowanie pakietu plików");
     await page.keyboard.press("ArrowRight");
     await okno.getByRole("img", { name: "o3.png" }).waitFor();
     await page.keyboard.press("ArrowLeft");
@@ -291,6 +299,11 @@ async function zachowanie(browser, lang, telefon) {
     await page.waitForTimeout(150);
     const pole = page.locator("[data-kompozytor]").locator("visible=true").first();
     await pole.fill(S("dopisek z góry", "note from above"));
+    const dol = page.locator(".j-dodolu:visible");
+    await dol.waitFor();
+    const [skok, czytane, wpis] = await Promise.all([dol, page.locator(".j-watek-s:visible"), pole].map((e) => e.boundingBox()));
+    assert.ok(skok.y >= czytane.y + czytane.height - 1 && skok.x >= wpis.x + wpis.width - 1,
+      "przycisk przewijania jest poza tekstem odpowiedzi i szkicem");
     const y0 = await page.locator(".j-watek-s:visible").evaluate((el) => el.scrollTop);
     await pole.press("Enter");
     await page.waitForTimeout(500);

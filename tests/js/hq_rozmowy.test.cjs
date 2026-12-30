@@ -246,7 +246,12 @@ async function proba(browser, lang, pierwsza, telefon) {
     await page.locator('.j-pig-w button[title^="beta:"]').waitFor();
     const przewijanie = page.locator(".j-watek-s");
     await przewijanie.evaluate((el) => { el.scrollTop = 500; });
-    await page.locator(".j-dodolu").waitFor();
+    const dol = page.locator(".j-dodolu:visible");
+    await dol.waitFor();
+    const [skokNaDol, obszar, wpisywanie] = await Promise.all([dol, przewijanie, page.locator(".j-komp-pole:visible")].map((e) => e.boundingBox()));
+    assert.ok(skokNaDol.y >= obszar.y + obszar.height - 1, "Przewiń na dół nie zasłania czytanych wiadomości");
+    assert.ok(skokNaDol.x >= wpisywanie.x + wpisywanie.width - 1 && skokNaDol.width >= 44 && skokNaDol.height >= 44,
+      "Przycisk ma własne miejsce na dotyk poza polem wiadomości");
     await page.waitForTimeout(600);       // okno osi rośnie w górę, więc liczy się miejsce dymka na ekranie, nie scrollTop
     const widoczny = async () => {
       const id = await przewijanie.evaluate((el) => [...el.querySelectorAll("[data-pozycja]")]
@@ -281,6 +286,13 @@ async function proba(browser, lang, pierwsza, telefon) {
     const starsza = page.locator('[data-pozycja="m939"]');
     await wGore(() => starsza.count());
     await starsza.waitFor();
+    await dol.tap();
+    await page.waitForFunction(() => {
+      const log = document.querySelector(".j-os"), pole = log.parentElement.getBoundingClientRect();
+      const ostatni = [...log.querySelectorAll("p")].find((p) => p.textContent === "FIN 2")?.getBoundingClientRect();
+      return ostatni && ostatni.top >= pole.top && ostatni.bottom <= pole.bottom;
+    });
+    await dol.waitFor({ state: "hidden" });
     console.log(JSON.stringify({ lang, pierwsza, czas, powrot, skok, skokHistorii, pobrania, bledy }));
     assert.ok(Math.abs(skok) <= 1);
     assert.ok(Math.abs(skokHistorii) <= 1);

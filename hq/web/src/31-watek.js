@@ -515,6 +515,9 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   const pl = isPL();
   const ctx = useMemo(() => ({ watek: id, k: id, koordynator, szczegoly, panel, pl, rozmowca, karta }),
     [id, koordynator, szczegoly, panel, pl, rozmowca, karta]);
+  const widacDol = granica !== undefined && pokazDol;
+  const przyciskDol = useMemo(() => widacDol && html`<button type="button" class="j-dodolu" onClick=${() => naDol(true)} aria-label=${T("watek.na_dol")}>
+    <${Ikona} n="down" r=${18}/></button>`, [widacDol, pl]);
   if (blad) {
     return html`<${Pusto} ikona="alert" tytul=${blad.status === 404 ? T("watek.brak") : blad.tekst ? blad.tekst() : String(blad)}>
       <a class="j-link" href="#/">${T("watek.do_startu")}</a></${Pusto}>`;
@@ -543,8 +546,6 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     </div>
     <p class="j-sr" aria-live="polite" aria-atomic="true">${ogloszenie}</p>
     <div class="j-dok" onKeyDownCapture=${odlozZapas} onInputCapture=${odlozZapas}>
-      ${granica !== undefined && pokazDol && html`<button type="button" class="j-dodolu" onClick=${() => naDol(true)} aria-label=${T("watek.na_dol")}>
-        <${Ikona} n="down" r=${18}/></button>`}
       ${rozmowca && html`<${BanerRozmowcy} klucz=${rozmowca}/>`}
       ${rozmowca && html`<${PasekPodagentow} klucz=${rozmowca} watek=${id}/>`}
       ${zespoly.length > 0 && html`<${Leniwy} pakiet="podagenci" nazwa="PowrotDoZadan" grupy=${zespoly} watek=${id}
@@ -552,9 +553,9 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       ${!wKoszu && html`<${BanerTrybu} watek=${id}/>`}
       ${!wKoszu && nadKompozytorem}
       ${wKoszu ? html`<div class="j-kosz-uwaga"><${Ikona} n="trash" r=${16}/><span>${T("watek.w_koszu_opis")}</span>
-          <${Przycisk} maly onClick=${() => akcje.przywroc(id)}>${T("watek.przywroc")}</${Przycisk}></div>`
+          <${Przycisk} maly onClick=${() => akcje.przywroc(id)}>${T("watek.przywroc")}</${Przycisk}>${przyciskDol}</div>`
         : html`<${Kompozytor} key=${id} watek=${id} panel=${panel} koordynator=${koordynator} staly=${!!rozmowca} czat=${!!(watek && watek.czat)}
-            proba=${Os.probna(id, watek)}/>`}
+            przyciskDol=${przyciskDol} proba=${Os.probna(id, watek)}/>`}
     </div>
   </div>`;
 }
