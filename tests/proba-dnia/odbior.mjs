@@ -12,6 +12,32 @@ const wymagania = new Map([
 ]);
 const czas = n => Number.isFinite(n) && n >= 0;
 
+export function wymagaMysli(lokalny, model) {
+  return lokalny || (!['off', 'none'].includes(model?.wysilek)
+    && !!(model?.myslenie || model?.wysilek || /deepseek[/-](r1|v4)|gpt-[56]|^o[134]/i.test(model?.model)));
+}
+
+// Ten sam warunek podczas gestu i przy odbiorze zapisanych wyników. Ostatni ruch może
+// dojść do początku krótszej historii, ale do oceny potrzeba trzech pełnych przesunięć.
+export function bladHistorii({ machniecia: seria, powrot: dol }, jezyk) {
+  const pl = jezyk === 'pl';
+  if (!Array.isArray(seria) || !Array.isArray(dol) || dol.length !== 3 || seria.length > 6
+      || [...seria, ...dol].some(r => !czas(r?.droga) || !Number.isInteger(r.klatki) || r.klatki < 0)
+      || seria.some((r, i) => typeof r.poczatek !== 'boolean' || r.rozpedzony !== (i === 5) || (r.poczatek && i !== seria.length - 1))) {
+    return pl ? 'Niepełny pomiar gestów' : 'Incomplete scrolling measurements';
+  }
+  const pelne = seria.filter(r => !r.poczatek);
+  if (pelne.length < 3) return pl ? 'Za krótka historia' : 'History too short';
+  const mediana = pole => dol.map(r => r[pole]).sort((a, b) => a - b)[1];
+  const droga = mediana('droga'), klatki = mediana('klatki');
+  // Przy CPU 4× wolniejszym liczba klatek się waha. Droga ujawnia urwany rozpęd,
+  // klatki odróżniają postój od płynnego dojścia do tej samej pozycji.
+  if (!droga || !klatki || pelne.some(r => r.droga < .8 * droga || (!r.rozpedzony && r.klatki < .6 * klatki))) {
+    return pl ? 'Przerwany ruch do starszych wiadomości' : 'Interrupted scroll towards older messages';
+  }
+  return '';
+}
+
 export function sprawdz(wynik, rozmowy = new Set()) {
   const bledy = [];
   const profile = new Set(['390/pl', '390/en', '1366/pl', '1366/en']);
@@ -19,10 +45,11 @@ export function sprawdz(wynik, rozmowy = new Set()) {
   for (const p of wynik.profile) {
     const klucz = `${p.szerokosc}/${p.jezyk}`;
     const blad = co => bledy.push(`${klucz}: ${co}`);
-    if (!profile.delete(klucz)) blad('profil');
+    if (!Number.isInteger(p.szerokosc) || typeof p.jezyk !== 'string' || !profile.delete(klucz)) blad('profil');
     if (p.ok !== true || p.blad || p.bladBramki || p.bladSprzatania) blad('przebieg');
     const brak = new Map(wymagania);
-    if (p.szerokosc === 390) brak.set(p.jezyk === 'pl' ? 'Machnięcia do starszych wiadomości' : 'Flicks towards older messages', null);
+    const gest = p.jezyk === 'pl' ? 'Machnięcia do starszych wiadomości' : 'Flicks towards older messages';
+    if (p.szerokosc === 390) brak.set(gest, null);
     for (const k of p.kroki) {
       const limit = brak.get(k.nazwa);
       // Przy zmianie ekranu przeglądarka odwołuje potwierdzenia, których bramka próby nie wysyła dalej.
@@ -33,7 +60,14 @@ export function sprawdz(wynik, rozmowy = new Set()) {
           && (k.ladowanie !== false || k.pusty !== false)) blad(`${k.nazwa}: lista`);
       if (k.nazwa === 'Stan po odpowiedzi' && (k.serwer?.aktywne !== 0 || k.watekPracuje !== false
           || k.widok !== (p.jezyk === 'pl' ? 'wolny' : 'idle'))) blad('stan po odpowiedzi');
-      if (k.nazwa === 'Zimne wejście' && (k.px !== p.szerokosc || (p.szerokosc === 390 && !(k.dotyk > 0)))) blad('ekran');
+      if (['Zimne wejście', 'Powrót'].includes(k.nazwa) && (k.px !== p.szerokosc || !czas(k.tresc) || k.tresc > k.ms
+          || (p.szerokosc === 390 && !(k.dotyk > 0)))) blad('ekran');
+      if (k.nazwa === gest) {
+        const problem = bladHistorii(k, p.jezyk);
+        if (problem) blad(problem);
+      }
+      if (k.nazwa === 'Pierwszy znak życia' && k.ms !== p.odp?.zycie) blad('czas pierwszego sygnału');
+      if (k.nazwa === 'Odpowiedź' && k.ms !== p.odp?.koniec) blad('czas odpowiedzi');
     }
     for (const nazwa of brak.keys()) blad(nazwa);
     const r = p.rozmowa, o = p.odp, m = p.model;
@@ -43,8 +77,9 @@ export function sprawdz(wynik, rozmowy = new Set()) {
     const lokalny = wynik.dostawca === 'atrapa';
     if (lokalny ? m?.model !== 'atrapa' || m.grupa !== 'custom' || m.rodzaj !== 'wlasny'
       : !m?.model || m.model === 'atrapa' || /^custom(:|$)/i.test(m.grupa) || !['subskrypcja', 'klucz'].includes(m.rodzaj)) blad('model');
-    if (o?.poprawna !== true || !czas(o.zycie) || !czas(o.koniec) || o.zycie > o.koniec
-        || ((lokalny || o.wymagana) && (!czas(o.mysl) || o.mysl > o.koniec))) blad('odpowiedź');
+    if (o?.poprawna !== true || o.blad || !czas(o.zycie) || !czas(o.koniec) || o.zycie > o.koniec
+        || o.wymagana !== wymagaMysli(lokalny, m)
+        || (o.wymagana && (!czas(o.mysl) || o.mysl < o.zycie || o.mysl > o.koniec))) blad('odpowiedź');
   }
   for (const klucz of profile) bledy.push(`${klucz}: brak profilu`);
   return bledy;

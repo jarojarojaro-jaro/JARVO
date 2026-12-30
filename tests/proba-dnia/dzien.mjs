@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { sprawdz } from './odbior.mjs';
+import { bladHistorii, sprawdz, wymagaMysli } from './odbior.mjs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { setTimeout as pauza } from 'node:timers/promises';
@@ -531,18 +531,10 @@ async function przebieg(browser, szerokosc, jezyk) {
         if (!android) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
       }
       krok.ms = ms(performance.now() - od);
-      const mediana = pole => dol.map(r => r[pole]).sort((a, b) => a - b)[1];
-      const droga = mediana('droga'), klatki = mediana('klatki');
       const opis = a => a.map(r => `${r.droga}/${r.klatki}/${r.postoj}${r.rozpedzony ? etykieta(' (rozpędzony)', ' (boosted)') : ''}`).join(', ');
       krok.widok = `↑ ${opis(seria)} ↓ ${opis(dol)}`;
-      const pelne = seria.filter(r => !r.poczatek);
-      if (pelne.length < 3) krok.blad = etykieta('Za krótka historia', 'History too short');
-      // Urwany rozpęd widać w drodze (324: 555 do 1387 px wobec 2510). Klatki liczymy ze zdarzeń scroll głównego
-      // wątku, który w tym kroku jest 4× wolniejszy i montuje historię, więc ich liczba waha się bez winy obrazu
-      // (28.12: pełne 2510 px przy 53 klatkach wobec progu 54,4). Próg klatek łapie już tylko postój (324: 6 do 17).
-      else if (!droga || !klatki || pelne.some(r => r.droga < .8 * droga || (!r.rozpedzony && r.klatki < .6 * klatki))) {
-        krok.blad = etykieta('Przerwany ruch do starszych wiadomości', 'Interrupted scroll towards older messages');
-      }
+      const problem = bladHistorii(krok, jezyk);
+      if (problem) krok.blad = problem;
     });
   }
   async function ekran(nazwa, trasa, selektor, lista) {
@@ -652,7 +644,7 @@ async function przebieg(browser, szerokosc, jezyk) {
         const o = profil.model;
         odp.narasta = odp.rozmiary.length > 1 && odp.rozmiary[0][0] < odp.koniec;
         // Hermes nie wypełnia flagi myslenie w katalogu. Nie zastępujemy myśli napisem „pracuje”.
-        odp.wymagana = lokalna || !['off', 'none'].includes(o.wysilek) && (o.myslenie || !!o.wysilek || /deepseek[/-](r1|v4)|gpt-[56]|^o[134]/i.test(o.model));
+        odp.wymagana = wymagaMysli(lokalna, o);
         krok.ms = odp.koniec;
         krok.widok = `391: ${!!odp.poprawna}, ${etykieta('myśl', 'thought')}: ${odp.mysl ?? '∅'}, ${etykieta('krok', 'step')}: ${odp.krok ?? '∅'}, ${etykieta('narasta', 'streaming')}: ${odp.narasta} (${odp.rozmiary.length})`;
         if (!odp.poprawna) krok.blad = etykieta('Brak wyniku 391', 'Missing result 391');

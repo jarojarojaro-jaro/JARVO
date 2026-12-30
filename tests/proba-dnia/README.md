@@ -17,10 +17,12 @@ Po otwarciu rozmowy, bez dodatkowego czekania, próba sprawdza wysiłek myśleni
 Na odizolowanej instalacji na pętli zwrotnej można użyć `JARVO_PROBA_MODELU=atrapa` z dostawcą testowym o tej nazwie. Musi pokazać myśl, odpowiedź i zakończenie tury. Wynik zawiera `dostawca: atrapa` i nie potwierdza pracy modelu w chmurze. `CHROME_PATH` wskazuje zainstalowaną przeglądarkę. Przełączenie rozmowy kończy się dopiero po odsłonięciu jej przez pasek i uaktywnieniu pola wpisywania.
 
 Przy odbiorze wydania ustaw `JARVO_PROBA_INSTALACJA` na katalog `program/app/current` sprawdzanej instalacji. Po dwóch pełnych przebiegach wykonaj `node tests/proba-dnia/odbior.mjs SHA40 plik1.json plik2.json`. Wymagane są różne rozmowy, wszystkie cztery profile w każdym przebiegu, ten sam kod i rodzaj dostawcy. Wynik próby z lokalnym dostawcą nie potwierdza pracy w chmurze. Próba na urządzeniu jest osobna.
+Odbiór ponownie ocenia ruch do starszych wiadomości i porównuje czasy kroków z pomiarem odpowiedzi. Samo oznaczenie kroku jako udanego nie wystarczy.
 
 ## English
 
 For a release check set `JARVO_PROBA_INSTALACJA` to the tested installation’s `program/app/current` directory. Run `node tests/proba-dnia/odbior.mjs SHA40 file1.json file2.json` after two complete runs. Each run must cover all four profiles with distinct conversations, the same revision and provider type. A physical device run is separate.
+The release check re-evaluates scrolling towards older messages and compares step times with the recorded reply. A passing flag alone is insufficient.
 
 Use Node 22 or later, Playwright and its Chromium. `PLAYWRIGHT_MODULE` can point at the Node package and `PLAYWRIGHT_BROWSERS_PATH` at the browser cache. Use a trusted test panel without login, with a cloud default, Jarvo history, another agent and tasks from a previous day. **This sends four cloud questions** in isolated trial chats, deletes each chat and checks for HTTP 404. Do not interrupt. Check `rozmowa.id` and `bladSprzatania` if cleanup fails.
 
