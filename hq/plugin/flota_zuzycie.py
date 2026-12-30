@@ -188,6 +188,7 @@ class Pomiar:
         self.zegar = (0, 0, 0)
         self.korzen_us = 0
         self.kiedy: float | None = None
+        self.ma_pomiar = False
         self.runda = 0
         self.reguly = Reguly()
 
@@ -392,9 +393,13 @@ class Pomiar:
         okno = teraz - self.kiedy if self.kiedy is not None else 0.0
         zegar0, korzen0, self.kiedy = self.zegar, self.korzen_us, teraz
         self.zegar, self.korzen_us = takty, korzen_us
-        if okno <= 0.05:
+        razem = takty[2] - zegar0[2]
+        if okno <= 0.05 or razem <= 0:
+            # Liczniki są nowym punktem odniesienia, nie dowodem, że maszyna jest wolna.
+            self.ma_pomiar = False
             return None
-        waga = 1.0 if self.runda == 2 else 1.0 - math.exp(-okno / WYGLADZANIE_S)
+        waga = 1.0 - math.exp(-okno / WYGLADZANIE_S) if self.ma_pomiar else 1.0
+        self.ma_pomiar = True
 
         udzialy: dict[str, dict[str, float]] = {}
         for p, pid, dw, dd in przyrosty:
@@ -421,10 +426,8 @@ class Pomiar:
         srednie = {kto: (v := self.zuzycie.get(kto, 0.0)) + (chwilowe.get(kto, 0.0) - v) * waga
                    for kto in self.zuzycie.keys() | chwilowe.keys()}
         self.zuzycie = {k: v for k, v in srednie.items() if v >= 0.001}
-        razem = takty[2] - zegar0[2]
-        if razem > 0:
-            self.zajete += (max(0, takty[0] - zegar0[0]) / razem * self.rdzenie - self.zajete) * waga
-            self.zabrane += (max(0, takty[1] - zegar0[1]) / razem * self.rdzenie - self.zabrane) * waga
+        self.zajete += (max(0, takty[0] - zegar0[0]) / razem * self.rdzenie - self.zajete) * waga
+        self.zabrane += (max(0, takty[1] - zegar0[1]) / razem * self.rdzenie - self.zabrane) * waga
         self.grupy = {k: g for k, g in self.grupy.items() if g.runda == self.runda}
         return self._obraz()
 

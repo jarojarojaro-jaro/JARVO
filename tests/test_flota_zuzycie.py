@@ -140,6 +140,24 @@ def test_winny_jest_ten_kto_bierze_procesor_a_suma_zgadza_sie(system):
     assert o.prace["w:op/40"].cpu > 0.3 and Z.KROTKIE not in o.prace
 
 
+@pytest.mark.parametrize("cofniety", [False, True])
+def test_zatrzymany_lub_cofniety_licznik_nie_oznacza_wolnego_cpu(system, cofniety):
+    p = Z.Pomiar.nowy(cgroup=system.cg, proc=system.proc)
+    r = Z.Reguly()
+    p.zmierz(r)
+    system.czas += 1
+    system.zegar(wolne=4)
+    assert p.zmierz(r).zajete == 0
+    system.czas += 1
+    if cofniety:
+        system.zegar(wolne=-4)
+    assert p.zmierz(r) is None
+    system.czas += 1
+    system.zegar(zajete=3, zabrane=1)
+    o = p.zmierz(r)
+    assert (o.zajete, o.zabrane) == (3, 1)
+
+
 def test_usunieta_maszyna_nie_zatrzymuje_pomiaru(system):
     """Zmiana listy maszyn w trakcie pracy: proces usuniętej maszyny liczy się dalej, tylko bez niej."""
     s = system
