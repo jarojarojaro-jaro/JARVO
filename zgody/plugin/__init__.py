@@ -590,16 +590,28 @@ _MASKI = [
 ]
 
 
-def _maskuj(tekst: Any) -> str:
-    t = str(tekst)
+def _filtr_hermesa() -> Optional[Callable[..., str]]:
+    # W samodzielnym CLI nie ma Hermesa. Nie szukaj go na dysku dla każdego argumentu polecenia.
     try:
         from agent.redact import redact_sensitive_text
-        t = redact_sensitive_text(t, force=True)
-    except Exception:
-        pass
+    except ImportError:
+        return None
+    return redact_sensitive_text
+
+
+def _zamaskuj(t: str, filtr: Optional[Callable[..., str]]) -> str:
+    if filtr is not None:
+        try:
+            t = filtr(t, force=True)
+        except Exception:
+            pass
     for wzor, zamiana in _MASKI:
         t = wzor.sub(zamiana, t)
     return t
+
+
+def _maskuj(tekst: Any) -> str:
+    return _zamaskuj(str(tekst), _filtr_hermesa())
 
 
 # ------------------------------------------------------------------------------------------------ ścieżki
@@ -1374,8 +1386,8 @@ class _Arg:
         return None if self.tekst is None else "".join(_ZNACZNIKI.get(ch, ch) for ch in self.tekst)
 
 
-def _argumenty(slowo: _Slowo, zmienne: Dict[str, Optional[str]], dom: str) -> List[_Arg]:
-    pokaz = _maskuj(slowo.surowe())[:120]
+def _argumenty(slowo: _Slowo, zmienne: Dict[str, Optional[str]], dom: str, filtr: Optional[Callable[..., str]]) -> List[_Arg]:
+    pokaz = _zamaskuj(slowo.surowe(), filtr)[:120]
     warianty = _rozwin(slowo, zmienne, dom)
     if warianty is None:
         return [_Arg(None, pokaz)]
@@ -1830,6 +1842,7 @@ def _analizuj_terminal(polecenie: str, cwd0: Optional[str], dom: str, kasowania:
             _kasowanie_nierozebrane(polecenie, f"polecenia nie da się rozebrać ({e})", kasowania)
         return a
     a.nieznane = zlozone
+    filtr = _filtr_hermesa()
     cwd: Optional[str] = cwd0
     zmienne: Dict[str, Optional[str]] = {"PWD": cwd0}
     if jezyk:
@@ -1879,7 +1892,7 @@ def _analizuj_terminal(polecenie: str, cwd0: Optional[str], dom: str, kasowania:
                 a.nieznane = True
             else:
                 goly = not re.search(r"[\\/]", nazwa)
-                argi = [x for s in slowa[1:] for x in _argumenty(s, zmienne, dom)]
+                argi = [x for s in slowa[1:] for x in _argumenty(s, zmienne, dom, filtr)]
                 prog, argi = _program_i_opcje(nazwa, argi)
                 if jezyk:
                     prog, argi = _windows.przejscie(jezyk, prog, argi)
@@ -1937,10 +1950,10 @@ def _analizuj_terminal(polecenie: str, cwd0: Optional[str], dom: str, kasowania:
             if op == ">&" and t is not None and (t.isdigit() or t == "-"):
                 continue                      # >&2, >&-: deskryptor, nie plik
             if kasowania is not None and op in _NADPISUJACE:
-                for x in _argumenty(cel, zmienne, dom):
+                for x in _argumenty(cel, zmienne, dom, filtr):
                     _dodaj_cel(kasowania, x, cwd, dom, f"przekierowanie {op}", "oproznij",
                                pusto=_bez_tresci(slowa, zmienne, dom))
-            cele += _argumenty(cel, zmienne, dom)
+            cele += _argumenty(cel, zmienne, dom, filtr)
         if jezyk:                             # `> nul` i `> $null` to nie plik
             cele = [x for x in cele if (x.plaski or x.pokaz).lower() not in ("nul", "nul:", "$null")]
         zapisy = [(cel.pokaz, _sciezki_arg(cel, cwd, dom)) for cel in cele]
@@ -4965,6 +4978,7 @@ def _kl_terminal(polecenie: str, cwd0: Optional[str], dom: str, mk: Any, wynik: 
     if jezyk:
         zmienne["USERPROFILE"] = _dom_powloki(dom)
     wynik_funkcji, w_kodzie = do_zmiennej, _KodWindows(polecenia)
+    filtr = _filtr_hermesa()
     if jezyk == _windows.POWERSHELL:
         _kl_metody_ps(polecenie, cwd, dom, mk, wynik)
     elif jezyk == _windows.CMD and re.search(r"(?i)\bfor\s+/f\b", polecenie):
@@ -4991,7 +5005,7 @@ def _kl_terminal(polecenie: str, cwd0: Optional[str], dom: str, mk: Any, wynik: 
                 zmienne[m.group(1)] = None if m.group(0).endswith("+=") else _plaski(reszta, zmienne, dom)
         else:
             nazwa = _plaski(slowa[0], zmienne, dom)
-            argi = [x for s in slowa[1:] for x in _argumenty(s, zmienne, dom)]
+            argi = [x for s in slowa[1:] for x in _argumenty(s, zmienne, dom, filtr)]
             prog, argi = _program_i_opcje(nazwa, argi) if nazwa else ("?", argi)
             do_zm = do_zmiennej or prog in ("export", "declare", "local", "readonly", "typeset", "env", "eval",
                                             "source", ".")
@@ -5024,7 +5038,7 @@ def _kl_terminal(polecenie: str, cwd0: Optional[str], dom: str, mk: Any, wynik: 
                 _kl_podstawienia(cel, cwd, dom, mk, wynik, gl, do_zmiennej or prog in ("source", "."))
             if op not in ("<", "<>") or do_zmiennej or prog in _KL_WEJSCIE_DOZWOLONE:
                 continue
-            for x in _argumenty(cel, zmienne, dom):
+            for x in _argumenty(cel, zmienne, dom, filtr):
                 for opis, pokaz in _kl_poufne(x, cwd, dom, mk):
                     wynik.append(_Odczyt(f"{prog or ''} <".strip(), opis, pokaz))
 
