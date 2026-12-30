@@ -993,7 +993,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* Nagłówek i kompozytor mają menu position: fixed. Transformacja rodzica choćby na jedną klatkę
    ustawia menu względem niego zamiast okna i przykrywa je przyciskiem przewijania. */
 @keyframes j-modul { from { opacity: 0; transform: translateY(var(--j-dy, 12px)); } }
-.j-rap-r, .j-kal, .j-rap-rodzaje, .j-mozg-nav, .j-ust > .j-sz-glowna { animation: j-modul .42s var(--j-serwo) .06s backwards; }
+.j-rap-r, .j-kal, .j-rap-rodzaje, .j-mozg-nav { animation: j-modul .42s var(--j-serwo) .06s backwards; }
 /* etykieta (sekcja, moduł): mono, wersaliki, z włosem do końca rzędu */
 .j-et { display: flex; align-items: center; gap: 10px; font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--j-tekst-3); }
 .j-et::after { content: ""; flex: 1; height: 1px; background: var(--j-linia); }
