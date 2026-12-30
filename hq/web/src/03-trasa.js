@@ -89,8 +89,37 @@ const Trasa = (() => {
 
   // ---- przeglądarka
   const sluchacze = new Set();
-  const powiadom = () => sluchacze.forEach((f) => f());
-  const biezaca = () => parsuj(location.hash);
+  // Podczas edycji także odczyt Reacta pomiędzy zmianą adresu a hashchange musi widzieć stary widok.
+  let ochrona = null;
+  const adres = () => ochrona ? ochrona.hash : location.hash;
+  const biezaca = () => parsuj(adres());
+  function chron(zapytaj) {
+    const moja = { hash: location.hash, stan: history.state, zapytaj };
+    ochrona = moja;
+    const zamykana = (e) => { e.preventDefault(); e.returnValue = true; };
+    window.addEventListener("beforeunload", zamykana);
+    if (!bezHistorii) document.addEventListener("click", klikOdnosnika);
+    return () => {
+      if (ochrona === moja) ochrona = null;
+      window.removeEventListener("beforeunload", zamykana);
+      if (!bezHistorii) document.removeEventListener("click", klikOdnosnika);
+    };
+  }
+  function powiadom() {
+    if (ochrona && location.hash !== ochrona.hash) {
+      // Wstecz i odnośnik zmieniają adres, zanim przyjdzie zdarzenie. Nie odmontowuj formularza.
+      const cel = location.hash, stan = history.state, url = location.pathname + location.search;
+      const wstecz = !bezHistorii && ochrona.stan?.mozgPoprz === cel;
+      if (wstecz) history.pushState(ochrona.stan, "", url + ochrona.hash);
+      else history.replaceState(ochrona.stan, "", url + ochrona.hash);
+      ochrona.zapytaj(() => {
+        if (wstecz) history.back();
+        else { history.replaceState(stan, "", url + cel); powiadom(); }
+      });
+      return;
+    }
+    sluchacze.forEach((f) => f());
+  }
 
   // iPhone i iPad: przesunięcie od lewej krawędzi to systemowe „wstecz” Safari, którego strona nie zatrzyma; z wpisami
   // historii w panelu ten sam ruch otwierał pasek i cofał widok naraz (26.11: „double swipe”). Tam przejścia w panelu
@@ -102,21 +131,21 @@ const Trasa = (() => {
   function idz(cel, { zastap = false, scal = false } = {}) {
     const hash = typeof cel === "string" ? cel : zbuduj(scal ? { ...biezaca(), ...cel } : cel);
     if (hash === (location.hash || "#/")) return;
+    if (ochrona) { ochrona.zapytaj(() => idz(hash, { zastap })); return; }
     if (zastap || bezHistorii) {
       history.replaceState(zastap ? history.state : null, "", location.pathname + location.search + hash);
       powiadom();
     } else location.hash = hash;
   }
-  // linki panelu (#/…) na iPhonie też zastępują wpis: przechwycenie kliknięcia, zanim przeglądarka doda wpis historii
-  if (bezHistorii && typeof document !== "undefined") {
-    document.addEventListener("click", (e) => {
-      const a = e.target && e.target.closest && e.target.closest("a[href^='#/']");
-      if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey
-        || (a.target && a.target !== "_self")) return;
-      e.preventDefault();
-      idz(a.getAttribute("href"));
-    });
+  // Na iPhonie zastępujemy wpis. Przy otwartym szkicu nie dodajemy do historii odrzuconego przejścia.
+  function klikOdnosnika(e) {
+    const a = e.target && e.target.closest && e.target.closest("a[href^='#/']");
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey
+      || (a.target && a.target !== "_self")) return;
+    e.preventDefault();
+    idz(a.getAttribute("href"));
   }
+  if (bezHistorii && typeof document !== "undefined") document.addEventListener("click", klikOdnosnika);
 
   function sluchaj(f) {
     if (!sluchacze.size) window.addEventListener("hashchange", powiadom);
@@ -148,12 +177,12 @@ const Trasa = (() => {
     if (h && h !== "#/" && (!location.hash || location.hash === "#/")) idz(zbuduj(parsuj(h)), { zastap: true });
   }
 
-  return { parsuj, zbuduj, biezaca, idz, sluchaj, zapamietaj, przywroc, bezHistorii };
+  return { parsuj, zbuduj, biezaca, idz, sluchaj, zapamietaj, przywroc, bezHistorii, adres, chron, chroniona: () => !!ochrona };
 })();
 
 // trasa w komponencie: przerysowanie przy każdej zmianie hasha
 function useTrasa() {
-  const hash = React.useSyncExternalStore(Trasa.sluchaj, () => location.hash);
+  const hash = React.useSyncExternalStore(Trasa.sluchaj, Trasa.adres);
   return useMemo(() => Trasa.parsuj(hash), [hash]);
 }
 

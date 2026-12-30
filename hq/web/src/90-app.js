@@ -31,6 +31,7 @@ function Pasy() {
 // „Odśwież”. Sprawdzenie przy zmianie, przy schowaniu karty i co 30 s, z drugim sprawdzeniem po 2 s. Jedno
 // samodzielne odświeżenie na wersję serwera (sessionStorage), więc rozjechany pakiet nie zapętli odświeżania.
 function kartaBezczynna() {
+  if (Trasa.chroniona()) return false;
   const s = sklep.stan();
   if (Object.values(s.wysylane).some((l) => (l || []).length)) return false;
   if (Os.doZatrzymania(Object.values(s.przebiegi)).length) return false;

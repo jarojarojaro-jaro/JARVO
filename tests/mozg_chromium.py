@@ -274,6 +274,70 @@ def test_niezainstalowany_profil_pokazuje_kopie_bez_edycji(mozg, jezyk, szerokos
 
 
 @pytest.mark.parametrize("jezyk,szerokosc", [("pl", 390), ("en", 1280)])
+def test_uwaga_nie_ginie_przy_wyjsciu_i_w_trakcie_wysylania(mozg, jezyk, szerokosc):
+    pl = jezyk == "pl"
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path=os.environ.get("CHROME") or shutil.which("chromium"))
+        ctx = b.new_context(viewport={"width": szerokosc, "height": 860}, has_touch=szerokosc < 700)
+        ctx.add_init_script(f"localStorage.setItem('hermes-locale','{jezyk}')")
+        p = ctx.new_page()
+        p.set_default_timeout(5000)
+        bledy = []
+        p.on("pageerror", lambda e: bledy.append(str(e)))
+        p.goto(mozg.adres + "#/mozg")
+        p.locator(".j-mozg-szukaj input").fill("zamówień")
+        p.locator("#j-mozg-wyniki li").filter(has_text="Panel zamówień").click()
+        p.locator(".j-mozg-edytuj").click()
+        adres = p.url
+        pole = p.locator("#j-mozg-uwaga")
+        tekst = "Zmień termin na środę" if pl else "Change the deadline to Wednesday"
+        pole.fill(tekst)
+        anuluj = p.get_by_role("button", name="Anuluj" if pl else "Cancel", exact=True)
+        wroc = p.get_by_role("button", name="Wróć do edycji" if pl else "Keep editing", exact=True)
+        for wyjdz in (lambda: pole.press("Escape"), anuluj.click, p.locator(".j-mozg-x").click,
+                      p.go_back, p.locator(".j-mozg-okruszki a:visible").last.click):
+            wyjdz()
+            expect(wroc).to_be_visible()
+            wroc.click()
+            expect(pole).to_have_value(tekst)
+            assert p.url == adres
+        czeka = []
+        trasa = "**/jarvo-wiedza/remark"
+        p.route(trasa, lambda r: czeka.append(r))
+        with p.expect_request(trasa):
+            pole.press("Control+Enter")
+        expect(pole).to_be_disabled()
+        expect(anuluj).to_be_disabled()
+        p.locator(".j-mozg-x").click()
+        expect(pole).to_have_value(tekst)
+        czeka[0].fulfill(status=503, json={"blad": {"kod": "zajeta"}})
+        expect(pole).to_be_enabled()
+        expect(pole).to_have_value(tekst)
+        _zrzut(p, f"uwaga-po-odmowie-{jezyk}")
+        p.unroute(trasa)
+        with p.expect_response(trasa) as wynik:
+            pole.press("Control+Enter")
+        assert wynik.value.ok
+        rel = wynik.value.json()["szkic"]
+        tresc = mozg.sk.wczytaj(rel).tresc
+        assert tekst in tresc and "[[projekty/panel]]" in tresc
+        expect(pole).to_have_count(0)
+        p.locator(".j-mozg-x").click()
+        expect(p.locator(".j-mozg-strona")).to_have_count(0)
+        p.goto(adres)
+        p.locator(".j-mozg-edytuj").click()
+        pole.fill("Do odrzucenia")
+        cel = p.locator(".j-mozg-okruszki a:visible").last
+        adres_celu = cel.get_attribute("href")
+        cel.click()
+        p.get_by_role("button", name="Odrzuć szkic" if pl else "Discard draft", exact=True).click()
+        expect(p.locator(".j-mozg-strona")).to_have_count(0)
+        assert p.url.endswith(adres_celu)
+        assert not bledy
+        b.close()
+
+
+@pytest.mark.parametrize("jezyk,szerokosc", [("pl", 390), ("en", 1280)])
 def test_druga_karta_i_spoznione_lustro(mozg, monkeypatch, jezyk, szerokosc):
     pl = jezyk == "pl"
     agent = "jarvo-web"
@@ -342,6 +406,23 @@ def test_druga_karta_i_spoznione_lustro(mozg, monkeypatch, jezyk, szerokosc):
             wyjdz()
             przycisk(druga, "Wróć do edycji", "Keep editing").click()
             expect(szkic).to_contain_text("Drugi szkic")
+        # Po kolejnym konflikcie oba wcześniejsze szkice muszą pozostać dostępne.
+        pole(druga).fill("Trzeci szkic")
+        przycisk(a, "Edytuj", "Edit").click()
+        pole(a).fill("Zmiana C")
+        przycisk(a, "Zapisz", "Save").click()
+        expect(a.locator(".j-mozg-strona .j-mozg-info").first).to_contain_text("Zapisano" if pl else "Saved")
+        wroc(druga)
+        expect(alarm).to_contain_text("innym oknie" if pl else "another window")
+        przycisk(druga, "Wczytaj ponownie", "Reload").click()
+        expect(pole(druga)).to_have_value("Zmiana C")
+        expect(szkic).to_have_count(2)
+        expect(szkic.first).to_contain_text("Drugi szkic")
+        expect(szkic.last).to_contain_text("Trzeci szkic")
+        druga.locator(".j-mozg-okruszki a").first.click()
+        przycisk(druga, "Wróć do edycji", "Keep editing").click()
+        expect(szkic).to_have_count(2)
+        _zrzut(druga, f"dwa-konflikty-{jezyk}")
         pole(druga).fill("Wspólna poprawka")
         druga.route(zapisy, lambda r: r.fulfill(status=500, body="{}"))
         zapisz.click()
@@ -362,12 +443,12 @@ def test_druga_karta_i_spoznione_lustro(mozg, monkeypatch, jezyk, szerokosc):
             expect(druga.locator("[data-lustro]")).to_contain_text("synchronizację" if pl else "sync")
             expect(druga.locator(".j-mozg-strona")).to_contain_text("Agent zobaczy" if pl else "The agent will see")
             assert "Wspólna poprawka" == plik.read_text(encoding="utf-8")
-            assert "Zmiana B" in mozg.sk.wczytaj(nazwa).tresc
+            assert "Zmiana C" in mozg.sk.wczytaj(nazwa).tresc
             druga.reload()
             expect(druga.locator("[data-lustro]")).to_be_visible()
             druga.locator(".j-mozg-czesc summary").first.click()
             expect(druga.locator(".j-mozg-strona")).to_contain_text("Wspólna poprawka")
-            expect(druga.locator(".j-mozg-strona")).not_to_contain_text("Zmiana B")
+            expect(druga.locator(".j-mozg-strona")).not_to_contain_text("Zmiana C")
             expect(druga.locator("#j-mozg-tytul")).to_have_text("Pamięć: Web" if pl else "Web’s memory")
             expect(druga.locator(".j-mozg-czesc summary").first).to_have_text("Wpisy" if pl else "Entries")
             expect(druga.locator(".j-mozg-skrot")).to_contain_text("1 wpis, 16 z 2200 znaków" if pl else "1 entry, 16 of 2200 characters")

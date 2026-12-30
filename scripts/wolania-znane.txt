@@ -142,6 +142,7 @@ WinDLL
 WinError
 WinVerifyTrust
 WriteFile
+WriteTimeout
 XChangeKeyboardMapping
 XCloseDisplay
 XDefaultRootWindow
@@ -818,6 +819,7 @@ textlength
 time_ns
 timegm
 to_be_disabled
+to_be_enabled
 to_be_visible
 to_bytes
 to_contain_text

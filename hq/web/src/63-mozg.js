@@ -403,25 +403,40 @@ const MozgWstecz = ({ w, sama }) => w && html`<a class=${cx("j-mozg-wstecz", sam
 // edytor wpisów pamięci (`klucz`: memory|user, `profil`: agent floty, puste = Jarvo): lista pól, dodaj/usuń, licznik
 // z limitem, Zapisz/Anuluj, 409 = wczytaj ponownie. Esc bez zmian zamyka edytor (ze zmianami nic nie robi, żeby nie
 // zgubić tekstu), Ctrl+Enter zapisuje.
+function useSzkicMozgu(przedWyjsciem, chron, trwa) {
+  const [wyjscie, setWyjscie] = useState(null), zwolnij = useRef(null);
+  const zamknij = React.useCallback((wyjdz) => {
+    if (trwa) return;
+    if (chron) setWyjscie(() => wyjdz);
+    else wyjdz();
+  }, [chron, trwa]);
+  React.useLayoutEffect(() => {
+    przedWyjsciem.current = zamknij;
+    if (chron || trwa) zwolnij.current = Trasa.chron(zamknij);
+    return () => { zwolnij.current?.(); zwolnij.current = null; przedWyjsciem.current = null; };
+  }, [zamknij, przedWyjsciem]);
+  const zostan = () => setWyjscie(null);
+  const odrzuc = () => { zwolnij.current?.(); zostan(); wyjscie(); };
+  const pytanie = wyjscie && html`<${Okno} tytul=${L("Odrzucić szkic?", "Discard the draft?")} onZamknij=${zostan} stopka=${html`
+    <${Przycisk} data-fokus="" onClick=${zostan}>${L("Wróć do edycji", "Keep editing")}</${Przycisk}>
+    <${Przycisk} rodzaj="niebezpieczny" onClick=${odrzuc}>${L("Odrzuć szkic", "Discard draft")}</${Przycisk}>`}>
+    <p class="j-okno-p">${L("Niezapisane zmiany zostaną utracone.", "Unsaved changes will be lost.")}</p></${Okno}>`;
+  return { zamknij, pytanie };
+}
+
 function MozgPamiec({ klucz, profil, odsw, przedWyjsciem, onZapis, onKoniec }) {
   const [st, setSt] = useState(null), [wpisy, setWpisy] = useState([]), [blad, setBlad] = useState(""), [trwa, setTrwa] = useState(false);
-  const [wiersz, setWiersz] = useState(-1), [proba, ponow] = useState(0), [kopia, setKopia] = useState(null);
-  const [wyjscie, setWyjscie] = useState(null);
+  const [wiersz, setWiersz] = useState(-1), [proba, ponow] = useState(0), [kopie, setKopie] = useState([]);
   const lista = useRef(null), nr = useRef(0), dodano = useRef(false), aktualny = useRef(null), zapis = useRef(false);
   const q = profil ? `?profil=${encodeURIComponent(profil)}` : "";
   const sp = mozgPamiec(wpisy.map((x) => x[1]), st ? st.limit : Infinity);
   const zmiana = !!st && JSON.stringify(sp.wpisy) !== JSON.stringify(st.wpisy);
-  const chron = zmiana || !!kopia;
-  const zamknij = (wyjdz) => {
-    if (zapis.current) return;
-    if (chron) setWyjscie(() => wyjdz);
-    else wyjdz();
-  };
+  const chron = zmiana || kopie.length > 0;
+  const { zamknij, pytanie } = useSzkicMozgu(przedWyjsciem, chron, trwa);
   // Czytanie zainicjowane przed pierwszym znakiem może wrócić po nim. Liczy się bieżący szkic.
   React.useLayoutEffect(() => {
     aktualny.current = { st, zmiana };
-    przedWyjsciem.current = zamknij;
-    return () => { aktualny.current = null; przedWyjsciem.current = null; };
+    return () => { aktualny.current = null; };
   });
   useEffect(() => {
     if (zapis.current) return;
@@ -443,7 +458,7 @@ function MozgPamiec({ klucz, profil, odsw, przedWyjsciem, onZapis, onKoniec }) {
     return () => { zywy = false; };
   }, [profil, klucz, odsw, proba]);
   const wczytaj = () => {
-    if (zmiana) setKopia(wpisy.map((x) => x[1]));
+    if (zmiana) setKopie((byly) => [...byly, wpisy.map((x) => x[1])]);
     setSt(null); setBlad(""); setWiersz(-1); ponow((x) => x + 1);
   };
   useEffect(() => {
@@ -475,13 +490,8 @@ function MozgPamiec({ klucz, profil, odsw, przedWyjsciem, onZapis, onKoniec }) {
   const komunikat = (k) => html`<p role="alert" class="j-mozg-pam-blad">${zlyWiersz >= 0 && k !== "zmieniona" && L(`Wpis ${zlyWiersz + 1}: `, `Entry ${zlyWiersz + 1}: `)}${mozgN(MOZG_BLEDY_PAMIECI[k])}
     ${["zmieniona", "wczytaj", "odswiez"].includes(k) && html` <button type="button" class="j-mozg-wiecej" onClick=${wczytaj}>${L("Wczytaj ponownie", "Reload")}</button>`}</p>`;
   const anuluj = html`<${Przycisk} maly disabled=${trwa} onClick=${() => zamknij(onKoniec)}>${L("Anuluj", "Cancel")}</${Przycisk}>`;
-  const zostan = () => setWyjscie(null);
-  const ochrona = html`${wyjscie && html`<${Okno} tytul=${L("Odrzucić szkic?", "Discard the draft?")} onZamknij=${zostan} stopka=${html`
-    <${Przycisk} data-fokus="" onClick=${zostan}>${L("Wróć do edycji", "Keep editing")}</${Przycisk}>
-    <${Przycisk} rodzaj="niebezpieczny" onClick=${wyjscie}>${L("Odrzuć szkic", "Discard draft")}</${Przycisk}>`}>
-    <p class="j-okno-p">${L("Niezapisane zmiany zostaną utracone.", "Unsaved changes will be lost.")}</p></${Okno}>`}
-    ${kopia && html`<div class="j-mozg-info" data-szkic=""><b>${L("Twój szkic sprzed odświeżenia", "Your draft before reloading")}</b>
-      ${kopia.map((tekst, i) => html`<p key=${i} style=${{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>${tekst}</p>`)}</div>`}`;
+  const ochrona = html`${pytanie}${kopie.map((kopia, indeks) => html`<div key=${indeks} class="j-mozg-info" data-szkic=""><b>${L("Twój szkic sprzed odświeżenia", "Your draft before reloading")}</b>
+      ${kopia.map((tekst, i) => html`<p key=${i} style=${{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>${tekst}</p>`)}</div>`)}`;
   if (!st) return html`<div class="j-mozg-pam" onKeyDown=${klawisz}>${ochrona}${blad ? komunikat(blad) : html`<${Spinner}/>`}${anuluj}</div>`;
   return html`<div class="j-mozg-pam" role="group" aria-label=${L("Zmiana pamięci", "Edit memory")} onKeyDown=${klawisz}>
     ${ochrona}
@@ -549,8 +559,10 @@ function MozgDymek({ d, z, dane, mapa, pamiec, nazwaMiejsca, nazwaKat, barwa, sz
 // „Edytuj” w zwykłej notatce skarbca: uwaga do notatki (POST /remark wtyczki jarvo-wiedza = szkic w skrzynce), którą
 // Jarvo wnosi przy najbliższym porządku wiedzy (kompilacja rusza sama kilka minut po szkicu). Notatek skarbca nie
 // pisze nikt poza kompilacją (docs/WIEDZA.md), więc edycja to polecenie zmiany, nie zapis pliku.
-function MozgUwaga({ id, onKoniec }) {
+function MozgUwaga({ id, onKoniec, przedWyjsciem }) {
   const [t, setT] = useState(""), [st, setSt] = useState(""), pole = useRef(null);
+  const { zamknij, pytanie } = useSzkicMozgu(przedWyjsciem, !!t && st !== "ok", st === "trwa");
+  const anuluj = () => zamknij(onKoniec);
   useEffect(() => { pole.current.focus(); }, []);
   const wyslij = () => {
     if (t.trim().length < 5 || st === "trwa") return;
@@ -560,13 +572,17 @@ function MozgUwaga({ id, onKoniec }) {
   if (st === "ok") return html`<p class="j-mozg-info" role="status" tabIndex="-1">${L("Przyjęte. Jarvo wniesie zmianę przy najbliższym porządku wiedzy (zwykle w kilka minut), potem zobaczysz ją tutaj.",
     "Done. Jarvo will apply the change at the next knowledge pass (usually within minutes); you will see it here.")}
     <button type="button" class="j-mozg-wiecej" onClick=${onKoniec}>${L("Zamknij", "Close")}</button></p>`;
-  return html`<div class="j-mozg-uwaga" onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) wyslij(); if (e.key === "Escape" && !t) { e.stopPropagation(); onKoniec(); } }}>
+  return html`<div class="j-mozg-uwaga" onKeyDown=${(e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); wyslij(); }
+    if (e.key === "Escape") { e.stopPropagation(); anuluj(); }
+  }}>
+    ${pytanie}
     <label for="j-mozg-uwaga">${L("Co zmienić w tej notatce?", "What should change in this note?")}</label>
-    <textarea id="j-mozg-uwaga" ref=${pole} value=${t} onInput=${(e) => setT(e.target.value)} maxLength="2000"
+    <textarea id="j-mozg-uwaga" ref=${pole} value=${t} disabled=${st === "trwa"} onInput=${(e) => setT(e.target.value)} maxLength="2000"
       placeholder=${L("Na przykład: popraw datę na 21.11, dopisz, że strona działa już na SSH.", "For example: change the date to 21 Nov, add that the site now runs on SSH.")}></textarea>
     ${st === "blad" && html`<p class="j-mozg-pam-blad" role="alert">${L("Nie udało się wysłać. Spróbuj jeszcze raz.", "Could not send. Try again.")}</p>`}
     <div class="j-mozg-akcje"><${Przycisk} rodzaj="glowny" maly disabled=${t.trim().length < 5 || st === "trwa"} onClick=${wyslij}>${L("Wyślij do Jarva", "Send to Jarvo")}</${Przycisk}>
-      <${Przycisk} maly onClick=${onKoniec}>${L("Anuluj", "Cancel")}</${Przycisk}>
+      <${Przycisk} maly disabled=${st === "trwa"} onClick=${anuluj}>${L("Anuluj", "Cancel")}</${Przycisk}>
       <span class="j-mozg-wd">${L("Jarvo poprawi notatkę i dopisze to do historii", "Jarvo updates the note and records it")}</span></div>
   </div>`;
 }
@@ -657,7 +673,7 @@ function MozgStrona({ z, id, dane, mapa, href, cel, nazwaMiejsca, barwa, wstecz,
       ${zapisano && html`<p ref=${info} tabIndex="-1" class="j-mozg-info" role="status">${zapisano.profil ? L("Zapisano. Agent zobaczy zmianę od następnej rozmowy.", "Saved. The agent will see the change from its next chat.")
         : L("Zapisano. Jarvo zobaczy zmianę od następnej rozmowy.", "Saved. Jarvo will see the change from his next chat.")}</p>`}
       ${(!edytor && (n?.lustro === false || (zapisano?.czeka && !n))) && html`<p class="j-mozg-info" role="status" data-lustro="">${L("Kopia w skarbcu czeka na synchronizację z pamięcią agenta. Samo odświeżenie strony jej nie zapisze.", "The vault copy is waiting to sync with agent memory. Reloading the page will not save that copy.")}</p>`}
-      ${edytor === "uwaga" && html`<${MozgUwaga} id=${id} onKoniec=${() => setEdytor("")}/>`}
+      ${edytor === "uwaga" && html`<${MozgUwaga} id=${id} przedWyjsciem=${przedWyjsciem} onKoniec=${() => setEdytor("")}/>`}
       ${edytor?.klucz ? html`<${MozgPamiec} klucz=${edytor.klucz} profil=${edytor.profil} odsw=${odsw} przedWyjsciem=${przedWyjsciem} onKoniec=${() => setEdytor("")} onZapis=${(czeka) => {
         setN(null); setEdytor(""); setZapisano({ profil: edytor.profil, czeka }); onOdswiez();
       }}/>`
@@ -688,7 +704,7 @@ function mozgZaslony(korzen, pudlo) {
 
 function MozgWidok() {
   const korzen = useRef(null), pudlo = useRef(null), neuron = useRef(null), klik = useRef({}), barwy = useRef(null), naglowek = useRef(null);
-  const hash = React.useSyncExternalStore(Trasa.sluchaj, () => location.hash);
+  const hash = React.useSyncExternalStore(Trasa.sluchaj, Trasa.adres);
   const s = useMemo(() => mozgStan(hash), [hash]);
   const [zrodla, setZrodla] = useState([MOZG_SKARBIEC]);
   const z = zrodla.find((x) => x.klucz === (s.z || "jarvo")) || zrodla[0];
@@ -709,7 +725,7 @@ function MozgWidok() {
   const [poprz, setPoprz] = useState("");     // hash poprzedniego widoku Mózgu w historii przeglądarki („Wstecz”)
   const ostatni = useRef(""), wGoreZ = useRef(null);
   const href = (zm) => mozgHash({ ...s, ...zm });
-  const idz = (zm) => { location.hash = href(zm); };
+  const idz = (zm) => Trasa.idz(href(zm));
 
   useEffect(() => {
     zadanie("GET", "/mozg/zrodla").then((d) => d.zrodla && setZrodla(d.zrodla), () => {});
@@ -910,7 +926,7 @@ function MozgWidok() {
         ? html`<span aria-current="page">${t}</span>` : html`<a href=${h}>${t}</a>`}</span>`)}</span>`}
       opis=${wid && `${mozgIle(wid.wezly.length, "notatka", "notatki", "notatek", "notes")} · ${mozgIle(wid.linki.length, "połączenie", "połączenia", "połączeń", "links")}`}>
       ${zrodla.length > 1 && html`<div class="j-mozg-zrodla">${zrodla.map((x) => html`<button key=${x.klucz} type="button" aria-label=${L(x.nazwa, x.nazwa_en)}
-        aria-pressed=${x === z} onClick=${() => { location.hash = mozgHash({ z: x.klucz }); }}><span class="j-mozg-zr-d">${L(x.nazwa, x.nazwa_en)}</span><span class="j-mozg-zr-k" aria-hidden="true">${x.klucz.toUpperCase()}</span></button>`)}</div>`}
+        aria-pressed=${x === z} onClick=${() => Trasa.idz(mozgHash({ z: x.klucz }))}><span class="j-mozg-zr-d">${L(x.nazwa, x.nazwa_en)}</span><span class="j-mozg-zr-k" aria-hidden="true">${x.klucz.toUpperCase()}</span></button>`)}</div>`}
     </${NaglowekWidoku}>
     <div class="j-mozg-cialo">
       <div ref=${pudlo} class="j-mozg-mapa" tabIndex="0" role="img"

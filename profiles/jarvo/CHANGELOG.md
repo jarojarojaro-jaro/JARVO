@@ -2,6 +2,10 @@
 
 ## Niewydane
 
+- Po użyciu Stop Jarvo nie wysyła ponownie zlecenia i ostrzega, gdy brama nie potwierdzi zatrzymania pracy.
+
+- Mózg chroni szkice przy zmianie widoku i powrocie w przeglądarce, pamięta także drugi konflikt i nie pozwala zgubić tekstu w czasie wysyłania uwagi.
+
 - Ocena cięć wymaga czytelnego obrazu, zmiana nagrania odświeża napisy, a uszkodzony sąsiedni projekt nie blokuje pracy nad rolką.
 
 - Pierwsze spotkanie po zapisie pokazuje oczyszczoną opowieść, chroni cele z drugiej karty i przy ponowieniu uwzględnia aktualny język oraz profil.

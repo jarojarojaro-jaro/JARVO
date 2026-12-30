@@ -19,7 +19,7 @@ function mozgZSerwerem() {
   const ctx = vm.createContext({ window: { addEventListener() {} }, PLUGIN: "jarvo-hq", URLSearchParams, Blob, console, performance, setTimeout, clearTimeout,
     requestAnimationFrame: (f) => klatki.push(f), location: { hash: "#/mozg" }, history: { state: null, replaceState() {} },
     isPL: () => true, L: (pl) => pl, T: (k) => k, cx: (...x) => x.filter(Boolean).join(" "), Zasoby: { daj() {} },
-    Trasa: { sluchaj() {}, zapamietaj() {} }, Strumien: { naZdarzenie() {} }, Pamiec: { wez: (_, d) => d }, IKONY_WIDOKOW: {},
+    Strumien: { naZdarzenie() {} }, Pamiec: { wez: (_, d) => d }, IKONY_WIDOKOW: {},
     NaglowekWidoku() {}, Ikona() {}, Spinner() {}, Przycisk() {}, TrescMd() {}, React: { useSyncExternalStore: (_, f) => f() },
     html: (s, ...v) => ({ s, v }), useState: (v) => [typeof v === "function" ? v() : v, () => {}], useMemo: (f) => f(),
     useRef: (v) => ({ current: v }), useEffect() {},
@@ -32,7 +32,7 @@ function mozgZSerwerem() {
       serwer.ciala++;
       return { ok: true, status: 200, headers: new Map([["etag", wersja]]), json: async () => structuredClone(graf) };
     } });
-  vm.runInContext(["10-api.js", "63-mozg-neuron.js", "63-mozg.js"].map(czytaj).join("\n")
+  vm.runInContext(["03-trasa.js", "10-api.js", "63-mozg-neuron.js", "63-mozg.js"].map(czytaj).join("\n")
     + "\n;globalThis.M = { mozgPobierz, mozgWidok, mozgUklad, mozgMapa, mozgTematy, neuronKawalki, MOZG_KATEGORIE, MOZG_SKARBIEC, MozgWidok, MozgWejscie };", ctx);
   const puscKlatke = async () => { klatki.splice(0).forEach((f) => f()); await chwila(); await chwila(); };
   const doKonca = async (p) => {
