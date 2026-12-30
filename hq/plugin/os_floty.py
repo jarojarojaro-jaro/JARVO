@@ -54,7 +54,7 @@ RUNDA_S = 5.0
 TYTUL_MAKS = 120
 WYNIK_MAKS = 300
 TEKST_MAKS = 20_000
-ZAKLADKA_S = 120.0              # przebiegi i pliki skrzynki: tyle sekund przed znacznikiem czytamy jeszcze raz
+ZAKLADKA_S = 120.0              # pliki skrzynki: tyle sekund przed znacznikiem czytamy jeszcze raz
 WYNIK_WSTECZ_S = 2 * 86400      # odpowiedź Hermesa z state.db tylko dla przebiegów skończonych w tym czasie
 ZAJETY_S = 600.0                # jak zgody/plugin _ZAJETY_S: krok na telefonie w tym czasie = telefon zajęty
 ZDARZENIE_MAKS = 100
@@ -700,15 +700,24 @@ class Zbieracz:
             return
         if wersja == self._stan_zrodel.get("przebiegi"):
             return
-        znak = float(self._znak("przebiegi", "0") or 0)
+        # Czas zlecenia nie jest kolejnością zapisu: także wczorajsze zadanie może trafić do bazy dziś.
+        # Po podmianie pliku, VACUUM lub ponownym użyciu ostatniego rowid czytamy od początku.
+        plik = wersja[:2]
+        kursor = _json(self._znak("przebiegi_kursor"), None)
+        znak = 0
+        if kursor and tuple(kursor[:2]) == plik:
+            if conn.execute("SELECT 1 FROM przebiegi WHERE rowid = ? AND id = ?", kursor[2:]).fetchone():
+                znak = kursor[2]
         otwarte_wpisy = {w["id"][2:]: w for w in self._otwarte("p:")}
         otwarte = list(otwarte_wpisy)
         # klucz sesji: sesja przebiegu, a przed jej nadaniem (kolejka, dopisek) sesja członka wątku
-        sql = ("SELECT p.*, w.tekst AS wpis_tekst, w.dane AS wpis_dane, c.sesja_id AS sesja_czlonka FROM przebiegi p "
+        sql = ("SELECT p.rowid AS nr, p.*, w.tekst AS wpis_tekst, w.dane AS wpis_dane, c.sesja_id AS sesja_czlonka FROM przebiegi p "
                "LEFT JOIN wpisy w ON w.id = p.wpis_id LEFT JOIN czlonkowie c ON c.watek_id = p.watek_id "
                "AND c.agent = p.agent AND c.rola = p.rola WHERE ")
-        wiersze = {r["id"]: r for r in conn.execute(sql + "p.utworzony_at > ? ORDER BY p.utworzony_at",
-                                                    (znak - ZAKLADKA_S,)).fetchall()}
+        wiersze = {r["id"]: r for r in conn.execute(sql + "p.rowid > ? ORDER BY p.rowid", (znak,))}
+        if wiersze:
+            ostatni = next(reversed(wiersze.values()))
+            self._ustaw_znak("przebiegi_kursor", json.dumps([*plik, ostatni["nr"], ostatni["id"]]))
         for i in range(0, len(otwarte), 500):
             kawalek = otwarte[i:i + 500]
             wiersze.update({r["id"]: r for r in conn.execute(
@@ -733,9 +742,7 @@ class Zbieracz:
             f"SELECT id, agent FROM przebiegi WHERE id IN ({','.join('?' * len(przekazy))})", przekazy).fetchall()} \
             if przekazy else {}
         wpisy_omp: dict | None = None
-        nowy_znak = znak
         for r in wiersze.values():
-            nowy_znak = max(nowy_znak, float(r["utworzony_at"] or 0))
             if str(r["lancuch_id"] or "").startswith("tura:") and r["zrodlo"] == "system" and not r["wpis_id"]:
                 continue          # przebieg, który tylko śledzi turę sesji omp bez wiadomości z panelu, to nie zadanie
             if _czy_czat(r["payload"]) or _czy_czat(r["wpis_dane"]):
@@ -798,8 +805,6 @@ class Zbieracz:
                 rodzic=f"p:{cel or r['przekaz_z']}" if (cel or r["przekaz_z"]) else None,
                 watek_id=r["watek_id"], omp=omp, klucz=None if omp or not (r["sesja_id"] or r["sesja_czlonka"])
                 else f"sesja:{r['sesja_id'] or r['sesja_czlonka']}"), stary, stary_znany=True)
-        if nowy_znak != znak:
-            self._ustaw_znak("przebiegi", repr(nowy_znak))
         self._tematy = tematy
         self._do_zatwierdzenia.append(("przebiegi", wersja))
 
