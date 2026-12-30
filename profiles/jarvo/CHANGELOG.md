@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Ocena cięć wymaga czytelnego obrazu, zmiana nagrania odświeża napisy, a uszkodzony sąsiedni projekt nie blokuje pracy nad rolką.
+
 - Pierwsze spotkanie po zapisie pokazuje oczyszczoną opowieść, chroni cele z drugiej karty i przy ponowieniu uwzględnia aktualny język oraz profil.
 
 - Instalator i kompilacja pamięci używają tej samej blokady systemowej, więc nie rozpoczną równocześnie zapisu do skarbca.

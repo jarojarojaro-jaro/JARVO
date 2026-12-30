@@ -17,9 +17,11 @@ import pytest
 import atrapy
 from conftest import REPO, load_script, uruchom_bash
 
-wl = load_script("profiles/jarvo-wideo/scripts/wideo_lib.py", "wideo_lib")
+sys.path.insert(0, str(REPO / "profiles/jarvo-wideo/scripts"))
+import stock  # noqa: E402
+import wideo_lib as wl  # noqa: E402
+
 film = load_script("profiles/jarvo-wideo/scripts/film.py")
-stock = load_script("profiles/jarvo-wideo/scripts/stock.py", "stock")
 montaz = load_script("profiles/jarvo-wideo/scripts/montaz.py")
 qa = load_script("profiles/jarvo-wideo/scripts/qa_wideo.py")
 dwa = load_script("profiles/jarvo-wideo/scripts/dwa_ekrany.py")

@@ -1159,15 +1159,16 @@ def transcribe_words(media: Path) -> list[Word]:
         stt = shutil.which("jarvo-stt") or ""
     if not stt:
         raise SystemExit("Brak jarvo-stt (<program>/bin-floty).")
-    tmp = cache_dir("transkrypcje") / f"{digest('stt-v1', file_key(media))}.srt"
+    tmp = cache_dir("transkrypcje") / f"{digest('stt-v2', skrot_pliku(media))}.srt"
     if not tmp.exists():
-        part = tmp.with_suffix(".part.srt")
-        res = subprocess.run([stt, str(media), "--srt", str(part), "--max-chars", "1"], capture_output=True, text=True,
-                             encoding="utf-8", errors="replace")
-        if res.returncode != 0 or not part.exists():
-            tail = "\n".join((res.stderr or res.stdout or "").strip().splitlines()[-6:])
-            raise SystemExit(f"Transkrypcja (jarvo-stt) nie powiodła się:\n{tail}")
-        part.replace(tmp)
+        with tempfile.TemporaryDirectory(dir=tmp.parent) as roboczy:
+            part = Path(roboczy) / tmp.name
+            res = subprocess.run([stt, str(media), "--srt", str(part), "--max-chars", "1"], capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace")
+            if res.returncode != 0 or not part.exists():
+                tail = "\n".join((res.stderr or res.stdout or "").strip().splitlines()[-6:])
+                raise SystemExit(f"Transkrypcja (jarvo-stt) nie powiodła się:\n{tail}")
+            part.replace(tmp)
     return [Word(a, b, w) for a, b, w in parse_srt(tmp.read_text(encoding="utf-8"))]
 
 

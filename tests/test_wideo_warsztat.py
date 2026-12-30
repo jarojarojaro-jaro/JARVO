@@ -34,7 +34,6 @@ import typografia  # noqa: E402
 import wideo_lib as wl  # noqa: E402
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="brak FFmpeg")
-DEJAVU = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
 
 
 def lavfi(plik: Path, *wejscia: str, opcje: tuple[str, ...] = ()) -> Path:
@@ -77,17 +76,20 @@ def cache(tmp_path, monkeypatch) -> Path:
 # ------------------------------------------------------------------ podpisy poza Linuksem
 
 @needs_ffmpeg
-@pytest.mark.skipif(not DEJAVU.is_file(), reason="brak kroju DejaVu")
 @pytest.mark.parametrize("uklad", dwa_ekrany.UKLADY)
 def test_podpisy_z_krojem_instalacji_gdy_system_nie_ma_dejavu(tmp_path, monkeypatch, uklad):
     """macOS i Windows nie mają DejaVu w /usr/share: podpis z polskimi znakami bierze krój z instalacji Jarva."""
     pytest.importorskip("PIL")
     kroje = tmp_path / "Kroje Jarva ąę"
     kroje.mkdir()
-    shutil.copy2(DEJAVU, kroje)
+    zrodlo = next((p for p in wl.pliki_krojow(gruby=True) if p.is_file()), None)
+    if zrodlo is None:
+        pytest.skip("brak kroju z polskimi znakami")
+    kroj = kroje / "DejaVuSans-Bold.ttf"
+    shutil.copy2(zrodlo, kroj)
     monkeypatch.setenv("JARVO_FONTY_DEJAVU", str(kroje))
     monkeypatch.setattr(wl, "_kroje_systemu", lambda gruby: [tmp_path / "nie-ma.ttf"])
-    assert Path(wl.czcionka(46, gruby=True).path) == kroje / DEJAVU.name
+    assert Path(dwa_ekrany._font(46).path) == kroj
     zdj = lavfi(tmp_path / "z.png", "color=gray:s=200x200", opcje=("-frames:v", "1"))
     wyniki = []
     for nazwa, podpisy in (("bez", []), ("z", ["Żółć", "Gęś"])):
@@ -197,6 +199,21 @@ def test_jedna_rolka_przed_pozostalymi_i_przy_zepsutym_projekcie(rolki, capsys):
     assert "Opis pierwszej" in zbuduj("--tylko", "pierwsza", "--nadpisz")
 
 
+@pytest.mark.parametrize("wada", [{"clips": ["zły"]}, {"clipmaker": []}, {"clipmaker": {"granice": [[0]]}},
+                                   {"clipmaker": {"okladka": {"plik": "obraz"}}}])
+def test_usterka_innego_projektu_nie_przerywa_montazu(rolki, capsys, wada):
+    out, zbuduj = rolki
+    zbuduj()
+    plik = out / "klip-1-pierwsza.edycja.json"
+    uszkodzony = json.dumps({**json.loads(plik.read_text(encoding="utf-8")), **wada})
+    plik.write_text(uszkodzony, encoding="utf-8")
+    capsys.readouterr()
+    md = zbuduj("--tylko", "druga")
+    assert "Opis drugiej" in md and "Opis trzeciej" in md and "Opis pierwszej" not in md
+    assert "--tylko pierwsza --nadpisz" in capsys.readouterr().out
+    assert plik.read_text(encoding="utf-8") == uszkodzony
+
+
 # ------------------------------------------------------------------ dźwięk i napisy filmu z lektorem
 
 @needs_ffmpeg
@@ -291,6 +308,41 @@ def test_krytyka_urwany_film_i_film_bez_obrazu(tmp_path, capsys):
 
 
 @needs_ffmpeg
+def test_ciecia_bez_obrazu_i_urwane_nie_daja_oceny(tmp_path, capsys):
+    pytest.importorskip("PIL")
+    caly = lavfi(tmp_path / "caly.mp4", "testsrc2=s=160x120:r=15:d=6", opcje=("-movflags", "+faststart"))
+    urwany = tmp_path / "urwany.mp4"
+    urwany.write_bytes(caly.read_bytes()[:caly.stat().st_size // 2])
+    glos = lavfi(tmp_path / "glos.m4a", "sine=d=6")
+    for plik in (glos, urwany):
+        assert krytyka.main(["ciecia", str(plik), "--czasy", "5"]) == 2
+        out, err = capsys.readouterr()
+        assert not out and plik.name in err and not list(tmp_path.glob("*-ciecia/*.jpg"))
+    # Brak dźwięku w poprawnym filmie to inny przypadek niż uszkodzenie obrazu.
+    assert krytyka.main(["ciecia", str(caly), "--czasy", "2"]) in (0, 1)
+    assert json.loads(capsys.readouterr().out)["ciecia"][0]["t"] == 2
+
+
+@needs_ffmpeg
+def test_nowy_pasek_z_tym_samym_czasem_zapisu(tmp_path, monkeypatch):
+    f = lavfi(tmp_path / "film.mp4", "testsrc2=s=160x120:r=15:d=4")
+    pasek = tmp_path / "p.jpg"
+    krytyka.pasek(f, 1, 4, pasek)
+    przed, t = pasek.read_bytes(), pasek.stat().st_mtime_ns
+    wykonaj = subprocess.run
+
+    def gruby_zegar(cmd, *a, **kw):
+        r = wykonaj(cmd, *a, **kw)
+        if str(cmd[-1]).endswith(".jpg"):
+            os.utime(cmd[-1], ns=(t, t))
+        return r
+
+    monkeypatch.setattr(subprocess, "run", gruby_zegar)
+    krytyka.pasek(f, 2, 4, pasek)
+    assert pasek.read_bytes() != przed and pasek.stat().st_mtime_ns == t
+
+
+@needs_ffmpeg
 def test_krytyka_dluzszy_dzwiek_to_nie_urwany_film(tmp_path):
     f = lavfi(tmp_path / "f.mp4", "testsrc2=s=160x120:r=15:d=2", "sine=d=5", opcje=("-pix_fmt", "yuv420p"))
     assert len(krytyka.roznice(f)) == 9
@@ -350,6 +402,8 @@ def test_napisy_ida_na_karte_ktora_przeszla_probe(tmp_path, karty, monkeypatch):
     assert napisy.main(argv) == 0
     [cmd] = polecenia
     assert cmd[cmd.index("-vaapi_device") + 1] == "/dev/dri/renderD902" and "h264_vaapi" in cmd
+    filtry = cmd[cmd.index("-vf") + 1].split(",")
+    assert next(i for i, f in enumerate(filtry) if f.startswith("ass=")) < filtry.index("hwupload")
 
 
 # ------------------------------------------------------------------ --ciecia
@@ -408,6 +462,34 @@ def test_cisza_ujemna_naukowa_i_do_konca():
     assert wl.cisze_z_logu("silence_start: 2.08333e-05\nsilence_end: 3\n")[0] == (pytest.approx(0, abs=1e-4), 3.0)
 
 
+def test_narracja_przycina_cisze_w_notacji_naukowej():
+    log = "silence_start: 2.08333e-05\nsilence_end: 0.35\nsilence_start: 1.94e+00\n"
+    assert film.cisza_z_logu(log, 2.3) == (0.35, 1.94)
+
+
+def test_pomiar_cache_nie_sprzata_a_sprzatanie_zostawia_nowy_render(cache, monkeypatch, capsys):
+    pusty = wl.cache_dir("render")
+    dawniej = time.time() - 86400 * 21
+    os.utime(pusty, (dawniej, dawniej))
+    assert film.main(["cache"]) == 0
+    assert pusty.is_dir()
+    capsys.readouterr()
+    stary = wl.cache_dir() / "stary.wav"
+    stary.write_bytes(b"dawny")
+    os.utime(stary, (dawniej, dawniej))
+    usun = Path.rmdir
+
+    def z_rownoleglym_zapisem(d):
+        if d == pusty:
+            (d / "nowy.wav").write_bytes(b"nowy render")
+        usun(d)
+
+    monkeypatch.setattr(Path, "rmdir", z_rownoleglym_zapisem)
+    assert film.main(["cache", "--starsze-niz", "14"]) == 0
+    assert (pusty / "nowy.wav").read_bytes() == b"nowy render" and not stary.exists()
+    assert json.loads(capsys.readouterr().out)["cache"] == cache.as_posix()
+
+
 # ------------------------------------------------------------------ stock: urwane pobieranie
 
 @pytest.fixture()
@@ -423,6 +505,8 @@ def serwer():
             self.end_headers()
             self.wfile.write(stan["tresc"][:stan["urwij"] or None])
 
+        do_POST = do_GET
+
         def log_message(self, *_):
             pass
     s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Obsluga)
@@ -431,6 +515,16 @@ def serwer():
     yield stan
     s.shutdown()
     s.server_close()
+
+
+def test_openverse_urwana_odpowiedz_przechodzi_na_tryb_bez_klucza(cache, serwer, monkeypatch, capsys):
+    serwer.update(tresc=b'{"access_token":"przyklad"}', urwij=6)
+    monkeypatch.setattr(stock, "OPENVERSE", serwer["url"])
+    monkeypatch.setenv("OPENVERSE_CLIENT_ID", "test-lokalny")
+    monkeypatch.setenv("OPENVERSE_CLIENT_SECRET", "test-lokalny")
+    assert stock._ov_naglowki() == {} and serwer["zapytania"] == 1
+    err = capsys.readouterr().err
+    assert "szukam bez klucza" in err and "test-lokalny" not in err
 
 
 def _bez_kluczy(monkeypatch):

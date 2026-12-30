@@ -90,11 +90,13 @@ def _powod(stderr: str) -> str:
 def ff(args: list[str], out: Path) -> None:
     """ffmpeg → `out`. Brak nowego pliku (nieczytelny film, chwila za jego końcem) to błąd, choć ffmpeg kończy się wtedy
     czasem kodem 0, a pod `out` leży wynik z poprzedniego razu."""
-    przed = out.stat().st_mtime_ns if out.exists() else None
-    r = subprocess.run([wl.need("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y", *args, str(out)],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if r.returncode or not out.exists() or out.stat().st_mtime_ns == przed or not out.stat().st_size:
-        raise wl.FFError(f"nie odczytałem filmu do {out.name}: {_powod(r.stderr)}")
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        gotowy = Path(tmp) / out.name
+        r = subprocess.run([wl.need("ffmpeg"), "-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-y", *args, str(gotowy)],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if r.returncode or not gotowy.is_file() or not gotowy.stat().st_size:
+            raise wl.FFError(f"nie odczytałem filmu do {out.name}: {_powod(r.stderr)}")
+        gotowy.replace(out)
 
 
 def telefon(film: Path, out: Path) -> dict:
@@ -307,8 +309,12 @@ KLATKA_W = 160
 
 def pcm(film: Path) -> array:
     """Dźwięk filmu: mono 48 kHz, próbki 16 bit (pusta tablica, gdy filmu nie ma dźwięku)."""
-    r = subprocess.run([wl.need("ffmpeg"), "-hide_banner", "-loglevel", "error", "-i", str(film), "-vn", "-ac", "1",
-                        "-ar", str(SR), "-f", "s16le", "-"], capture_output=True)
+    r = subprocess.run([wl.need("ffmpeg"), "-hide_banner", "-nostdin", "-loglevel", "error", "-xerror", "-i", str(film),
+                        "-vn", "-ac", "1", "-ar", str(SR), "-f", "s16le", "-"], capture_output=True)
+    if r.returncode or not r.stdout:
+        if not wl.probe(film).get("audio"):
+            return array("h")
+        raise wl.FFError(f"nie odczytałem dźwięku {film}: {_powod(r.stderr.decode('utf-8', 'replace'))}")
     a = array("h")
     a.frombytes(r.stdout[:len(r.stdout) // 2 * 2])
     if sys.byteorder == "big":
@@ -394,7 +400,7 @@ def ciecia_projektu(proj: dict) -> tuple[list[dict], list[list]]:
 
 def sceny(film: Path, prog: float = 0.3) -> list[float]:
     """Zmiany ujęcia w obrazie (filtr scene ffmpeg): czas pierwszej klatki nowego ujęcia."""
-    r = subprocess.run([wl.need("ffmpeg"), "-hide_banner", "-nostdin", "-i", str(film), "-an", "-vf",
+    r = subprocess.run([wl.need("ffmpeg"), "-hide_banner", "-nostdin", "-xerror", "-i", str(film), "-an", "-vf",
                         f"select='gt(scene,{prog})',showinfo", "-f", "null", "-"], capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
     if r.returncode:
@@ -403,13 +409,16 @@ def sceny(film: Path, prog: float = 0.3) -> list[float]:
 
 
 def klatka(film: Path, t: float, szer: int = KLATKA_W):
-    """Pierwsza klatka o czasie ≥ t (ffmpeg -ss z dokładnym szukaniem) jako obraz PIL albo None."""
+    """Pierwsza klatka o czasie ≥ t; bez niej nie ma pomiaru różnicy obrazu."""
     from PIL import Image
     r = subprocess.run([wl.need("ffmpeg"), "-hide_banner", "-loglevel", "error", "-ss", f"{max(0.0, t):.4f}", "-i", str(film),
                         "-frames:v", "1", "-vf", f"scale={szer}:-2", "-f", "image2pipe", "-vcodec", "ppm", "-"], capture_output=True)
     if r.returncode or not r.stdout:
-        return None
-    return Image.open(io.BytesIO(r.stdout)).convert("RGB")
+        raise wl.FFError(f"nie odczytałem klatki {film} przy {t:.3f} s: {_powod(r.stderr.decode('utf-8', 'replace'))}")
+    try:
+        return Image.open(io.BytesIO(r.stdout)).convert("RGB")
+    except OSError as exc:
+        raise wl.FFError(f"uszkodzona klatka {film} przy {t:.3f} s: {exc}") from exc
 
 
 def roznica(a, b) -> float:
@@ -431,11 +440,9 @@ def obraz_ciecia(film: Path, a: array, c: dict, okno: float, fps: float, dl: flo
     # -ss daje pierwszą klatkę o czasie ≥ ss: pół klatki wcześniej trafia dokładnie w klatkę z danej chwili
     klatki = [klatka(film, gran(x) - kl / 2) for x in czasy]
     przed2 = klatka(film, gran(t - 2 * kl) - kl / 2)
-    wym = next((k.size for k in klatki if k), (KLATKA_W, 90))
-    pusta = Image.new("RGB", wym, (40, 40, 40))
-    klatki = [k or pusta for k in klatki]
+    wym = klatki[0].size
     skok = roznica(klatki[3], klatki[4])
-    tlo = roznica(przed2, klatki[3]) if przed2 else 0.0
+    tlo = roznica(przed2, klatki[3])
 
     f_dl, f_m, f_s = _czcionka(18), _czcionka(13), _czcionka(11)
     PAD, GAP, CUT = 12, 6, 22
@@ -522,7 +529,10 @@ def ciecia(film: Path, katalog: Path, czasy: list[float] | None = None, projekt:
         import PIL  # noqa: F401
     except ImportError:
         raise SystemExit("✗ brak Pillow: uruchom python3 z venv Hermesa")
-    dl, fps = wl.duration(film), eval_fps(film)
+    media = wl.probe(film)
+    if not media["video"]:
+        raise wl.FFError(f"brak ścieżki obrazu: {film}")
+    dl, fps = media["duration"], media["video"]["fps"] or 30.0
     slowa, uwaga_filmu, info = [], None, None
     if not czasy and not projekt and film.with_name(f"{film.stem}.edycja.json").is_file():
         projekt = film                                   # rolka clipmakera: projekt leży obok filmu
@@ -545,7 +555,7 @@ def ciecia(film: Path, katalog: Path, czasy: list[float] | None = None, projekt:
                 "(lista „ciecia” z montaz.py) albo --projekt")
     if slowa_plik:
         slowa = wczytaj_slowa(slowa_plik)
-    a = pcm(film)
+    a = pcm(film) if media["audio"] else array("h")
     katalog.mkdir(parents=True, exist_ok=True)
     wyniki = []
     for nr, c in enumerate(lista, 1):

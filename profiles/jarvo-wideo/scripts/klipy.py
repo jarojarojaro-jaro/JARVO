@@ -1024,13 +1024,27 @@ def zbudowana_wczesniej(n: int, r: dict, film: Path) -> dict | None:
         return None
     try:
         proj = json.loads(pp.read_text(encoding="utf-8"))
-        if not isinstance(proj, dict) or not proj.get("clips"):
-            raise ValueError("brak klipów")
-    except (OSError, ValueError) as exc:
+        clips = proj.get("clips") if isinstance(proj, dict) else None
+        if not isinstance(clips, list) or not clips or not all(isinstance(c, dict) for c in clips):
+            raise ValueError("nieprawidłowa lista klipów")
+        if not isinstance(proj.get("clipmaker", {}), dict):
+            raise ValueError("nieprawidłowy opis rolki")
+        wynik = wynik_rolki(n, r, film, proj)
+        if not math.isfinite(wynik["dl"]) or wynik["dl"] <= 0:
+            raise ValueError("nieprawidłowa długość rolki")
+        for start, koniec in wynik["granice"]:
+            if not (math.isfinite(start) and math.isfinite(koniec) and 0 <= start < koniec):
+                raise ValueError("nieprawidłowy zakres rolki")
+        okl, pk = wynik["okladka"], wynik["pierwsza"]
+        if okl and (not isinstance(okl, dict) or not okl.get("plik") or not math.isfinite(okl["t"])):
+            raise ValueError("nieprawidłowa okładka")
+        if pk and (not isinstance(pk, dict) or (pk.get("bylo") and not math.isfinite(pk["przesuniecie"]))):
+            raise ValueError("nieprawidłowy opis pierwszej klatki")
+        return wynik
+    except (OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
         print(f"  ⚠ {pp.name}: nie czytam projektu ({exc}), więc tej rolki nie będzie w KLIPY.md; zbuduj ją od nowa: "
               f"--tylko {r['slug']} --nadpisz")
         return None
-    return wynik_rolki(n, r, film, proj)
 
 
 def ensure_render_env() -> None:

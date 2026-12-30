@@ -178,8 +178,8 @@ def _ov_naglowki() -> dict:
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             odp = json.loads(r.read())
-    except (urllib.error.URLError, ValueError) as exc:
-        print(f"ℹ Openverse: token aplikacji nieudany ({exc}), szukam bez klucza.", file=sys.stderr)
+    except (http.client.HTTPException, OSError, ValueError) as exc:
+        print(f"ℹ Openverse: token aplikacji nieudany ({type(exc).__name__}), szukam bez klucza.", file=sys.stderr)
         return {}
     token = odp.get("access_token")
     if not token:

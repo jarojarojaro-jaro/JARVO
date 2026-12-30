@@ -37,12 +37,14 @@ from __future__ import annotations
 
 import argparse
 import copy
+import errno
 import json
 import math
 import os
 import random
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -1194,14 +1196,12 @@ def czasy_tokenow(tokeny: list[str], slowa: list[wl.Word]) -> list[tuple[float, 
 
 def cisza_z_logu(log_ffmpeg: str, dlugosc: float) -> tuple[float, float]:
     """Log `silencedetect` → (początek, koniec) słyszalnej mowy: cisza od zera i cisza do końca pliku."""
-    starty = [float(x) for x in re.findall(r"silence_start: (-?[\d.]+)", log_ffmpeg)]
-    konce = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", log_ffmpeg)]
-    od, do = 0.0, dlugosc
-    if starty and starty[0] <= 0.01 and konce:
-        od = konce[0]
-    if starty and (len(konce) < len(starty) or konce[-1] >= dlugosc - 0.03):
-        if not (len(starty) == 1 and starty[0] <= 0.01):
-            do = starty[-1]
+    cisze = wl.cisze_z_logu(log_ffmpeg)
+    if not cisze:
+        return 0.0, dlugosc
+    od = (cisze[0][1] or 0.0) if cisze[0][0] <= 0.01 else 0.0
+    start, koniec = cisze[-1]
+    do = start if start > 0.01 and (koniec is None or koniec >= dlugosc - 0.03) else dlugosc
     return od, max(od, do)
 
 
@@ -1467,20 +1467,27 @@ def cmd_cache(args) -> int:
     now = time.time()
     # świeży pusty katalog mógł właśnie założyć inny render, zanim zapisze w nim pierwszy plik; wiek przed kasowaniem
     # plików, bo ono odmładza katalogi
-    katalogi = [d for d in root.rglob("*") if d.is_dir() and now - d.stat().st_mtime >= 3600]
+    katalogi = []
     total = removed = 0
-    for p in sorted(root.rglob("*")):
-        if not p.is_file():
+    for p in root.rglob("*"):
+        try:
+            st = p.lstat()
+            if stat.S_ISDIR(st.st_mode) and args.starsze_niz is not None and now - st.st_mtime >= 3600:
+                katalogi.append(p)
+            elif stat.S_ISREG(st.st_mode):
+                if args.starsze_niz is not None and now - st.st_mtime > args.starsze_niz * 86400:
+                    p.unlink()
+                    removed += st.st_size
+                else:
+                    total += st.st_size
+        except FileNotFoundError:          # inny render właśnie przeniósł plik tymczasowy
             continue
-        size = p.stat().st_size
-        if args.starsze_niz is not None and now - p.stat().st_mtime > args.starsze_niz * 86400:
-            p.unlink()
-            removed += size
-        else:
-            total += size
-    for d in sorted(katalogi, key=lambda d: -len(d.parts)):
-        if not any(d.iterdir()):
-            d.rmdir()
+    for d in reversed(katalogi):
+        try:
+            d.rmdir()                      # jedna operacja: usuń wyłącznie pusty
+        except OSError as exc:
+            if exc.errno not in (errno.ENOENT, errno.ENOTEMPTY, errno.EEXIST):
+                raise
     print(json.dumps({"cache": root.as_posix(), "mb": round(total / 1048576, 1), "usuniete_mb": round(removed / 1048576, 1)},
                      ensure_ascii=False))
     return 0
