@@ -2,6 +2,7 @@
 
 ## Niewydane
 
+- Na telefonie przesunięcie do poprzedniego zdjęcia w galerii nie cofa całej rozmowy.
 - Informacja o dołączeniu agenta do rozmowy wyświetla się w języku panelu także w starszych wiadomościach.
 - Aktywne zadania i podagenci Jarva są w rozwijanym pasku nad polem wiadomości, a wyniki zostają przy zleceniu w rozmowie.
 - Przy rozpoznawaniu cytatów w długim tekście panel potrzebuje mniej pamięci na położenie znaków.

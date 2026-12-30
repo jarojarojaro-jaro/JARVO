@@ -287,6 +287,20 @@ async function zachowanie(browser, lang, telefon) {
     await okno.getByRole("img", { name: "o3.png" }).waitFor();
     await page.keyboard.press("ArrowLeft");
     await okno.getByRole("img", { name: "o2.png" }).waitFor();
+    if (telefon) {
+      // Syntetyczny touchend w DOM nie uruchamia gestu Wstecz przeglądarki.
+      const adres = page.url(), cdp = await page.context().newCDPSession(page);
+      for (const [nr, kierunek] of [[3, 1], [2, -1], [1, -1]]) {
+        const r = await okno.locator(".j-podglad-t").boundingBox();
+        const x = r.x + r.width / 2, y = r.y + r.height / 2;
+        for (const [type, dx] of [["touchStart", 72], ["touchMove", 10], ["touchMove", -72], ["touchEnd", null]]) {
+          await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: dx === null ? [] : [{ x: x + dx * kierunek, y, id: 0 }] });
+        }
+        await okno.getByRole("img", { name: `o${nr}.png` }).waitFor();
+        assert.equal(page.url(), adres, "gest galerii opuścił rozmowę");
+      }
+      await cdp.detach();
+    }
     await page.keyboard.press("Escape");
     const zespol = page.locator(".j-os [data-zespol]"), prace = page.locator(".j-dok > .j-po.is-zadania");
     await zespol.getByText(S("1 zadanie: 1 gotowe", "1 task: 1 done")).waitFor();

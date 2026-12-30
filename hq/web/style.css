@@ -3851,6 +3851,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-podglad .j-okno-s { justify-content: flex-start; }
 .j-podglad-sciezka { font: 12px/1.4 var(--j-font-mono); color: var(--j-link); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 10px; }
 .j-podglad-t { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+/* Poziome przesunięcie zmienia zdjęcie, a nie stronę w historii przeglądarki. */
+.j-podglad-t.is-galeria { touch-action: pan-y pinch-zoom; }
 .j-podglad-obraz { display: block; max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
 .j-podglad-obraz.is-laczy { width: 100%; max-width: 640px; aspect-ratio: 16 / 9; background: var(--j-wneka); }
 .j-podglad-audio { width: 100%; max-width: 520px; }
