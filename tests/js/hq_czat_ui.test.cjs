@@ -317,6 +317,55 @@ async function zachowanie(browser, lang, telefon) {
   } finally { pakiet.resolve(); await s.zamknij(); }
 }
 
+async function dlugiSzkic(browser, lang) {
+  const s = await swiat(browser, lang, true), { d, page } = s;
+  try {
+    d.osie[A].splice(1011, 3, ...d.osie[B].slice(2).map((w, i) => ({ ...w, ts: T0 + 1011 + i, pliki: [] })));
+    await page.goto(`${s.url}#/o/f:jarvo`);
+    await page.locator(dymek("m1019")).waitFor();
+    await page.locator(".j-po-powrot button").waitFor();
+    const pole = page.locator(".j-komp-pole:visible"), watek = page.locator(".j-watek-s:visible");
+    const tekst = Array.from({ length: 7 }, (_, i) => `${i + 1} 1234567890 1234567890 1234567890`).join("\n") + " END";
+    await pole.tap();
+    await page.keyboard.insertText(tekst.slice(0, -4));
+    await page.keyboard.type(" END");
+    await pole.press("PageUp");
+    await page.locator(".j-dodolu:visible").waitFor();
+    await page.locator(".j-po-powrot button").waitFor();
+    await page.waitForFunction(() => {
+      const p = document.activeElement;
+      return p.matches("textarea") && p.scrollHeight > p.clientHeight && p.scrollHeight - p.clientHeight - p.scrollTop < 2;
+    });
+    assert.equal(await pole.evaluate((p) => p.selectionStart), tekst.length);
+    await page.keyboard.press("Shift+ArrowLeft");
+    await page.setViewportSize({ width: 390, height: 320 });
+    await page.waitForFunction(() => document.documentElement.hasAttribute("data-klawiatura"));
+    assert.ok((await watek.boundingBox()).height >= 44, "widać rozmowę nad szkicem");
+    const wyslij = await page.locator(".j-wyslij:visible").boundingBox();
+    assert.ok(wyslij.height >= 44 && wyslij.y + wyslij.height <= 320, "całe Wyślij nad klawiaturą");
+    await page.waitForFunction(() => {
+      const p = document.activeElement;
+      return p.matches("textarea") && p.scrollHeight - p.clientHeight - p.scrollTop < 2;
+    });
+    assert.deepEqual(await pole.evaluate((p) => [p.value, p.selectionStart, p.selectionEnd]), [tekst, tekst.length - 1, tekst.length]);
+    if (ZRZUT) await page.screenshot({ path: ZRZUT.replace(".png", `-klawiatura-${lang}.png`) });
+    await pole.press("Control+Home");
+    // Chromium przewija do kursora, nie do górnego brzegu wewnętrznego odstępu pola.
+    const poczatek = () => page.waitForFunction(() => {
+      const p = document.activeElement, css = getComputedStyle(p);
+      const goraLiter = parseFloat(css.paddingTop) + (parseFloat(css.lineHeight) - parseFloat(css.fontSize)) / 2;
+      return p.matches("textarea") && p.selectionStart === 0 && p.selectionEnd === 0 && p.scrollTop <= goraLiter;
+    });
+    await poczatek();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForFunction(() => !document.documentElement.hasAttribute("data-klawiatura"));
+    await poczatek();
+    assert.equal(await pole.inputValue(), tekst);
+    assert.deepEqual(s.bledy, []);
+    console.log(JSON.stringify({ lang, dlugiSzkic: "ok" }));
+  } finally { await s.zamknij(); }
+}
+
 // pakiet, który nie doszedł: przycisk „Spróbuj ponownie” wczytuje widok bez odświeżania strony
 async function ponowPakiet(browser, lang) {
   const s = await swiat(browser, lang, false), { S, page } = s;
@@ -452,6 +501,7 @@ async function startNaPrawdziwym(browser, telefon) {
       await proba("zachowanie", () => zachowanie(browser, lang, telefon));
     }
     if (!POMIAR && !DIST) for (const lang of ["pl", "en"]) {
+      await proba("dlugiSzkic", () => dlugiSzkic(browser, lang));
       await proba("ponowPakiet", () => ponowPakiet(browser, lang));
       await proba("lekkiStart", () => lekkiStart(browser, lang));
     }

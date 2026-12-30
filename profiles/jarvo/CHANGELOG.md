@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Podczas pisania długiej wiadomości na telefonie widać rozmowę i przycisk wysyłania nad klawiaturą, a po przewinięciu historii nie znika koniec wpisywanego tekstu.
 - Audyt strony podaje przyczynę nieprawidłowego adresu także wtedy, gdy nie można utworzyć żądania.
 - Łowca zgłasza nieprawidłową listę ogłoszeń jako błąd źródła, a w eksporcie reklam rozróżnia nazwę reklamy i zestawu oraz odczytuje wartość konwersji z kolumny „Conv. value”.
 

@@ -305,6 +305,25 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     // Po Enter wysokość pustego pola ustala CSS. Odczyt scrollHeight wymusiłby układ całej nowej wiadomości.
     if (tekst) el.style.height = `${el.scrollHeight}px`;
   }, [tekst, !!przyciskDol]);
+  // Strzałka zwęża pole, klawiatura je skraca. Przy zmianie wymiarów zachowaj widoczny koniec
+  // edytowanego tekstu, nie przesuwając kursora ani zaznaczenia w środku szkicu.
+  useEffect(() => {
+    const el = pole.current;
+    if (!el || !window.ResizeObserver) return;
+    let wysokosc = 0;
+    const ro = new ResizeObserver(() => {
+      const stara = wysokosc;
+      wysokosc = el.clientHeight;
+      if (el !== document.activeElement || !el.value) return;
+      const koniec = el.scrollHeight;
+      // Przy zaznaczeniu i otwieraniu klawiatury trzymaj dół tylko wtedy, gdy już był widoczny.
+      if (el.selectionStart === el.value.length || (wysokosc < stara && el.scrollTop + stara >= koniec - 1)) {
+        el.scrollTop = koniec;
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // ------------------------------------------------------------------- załączniki
   const dodajPliki = async (lista) => {
