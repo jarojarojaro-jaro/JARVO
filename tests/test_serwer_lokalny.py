@@ -468,7 +468,11 @@ def test_mlx_bez_oid_i_dlugosci_nie_zapisuje_fragmentu_ani_znacznika(tmp_path):
         assert plik.read_bytes() == b'{"model":"poprzedni"}' and not (kat / LI.modele.ZNACZNIK).exists()
         LI.pobierz_model_mlx("mlx", wpis, tmp_path, pasek=False)
     assert zakresy == [None, "bytes=5-"] * 2
-    assert plik.read_bytes() == dane and LI._model_mlx_gotowy(kat, wpis)
+    assert plik.read_bytes() == dane and LI.modele.gotowy(kat, wpis, mlx=True)
+    inny = tmp_path / "zamiana.json"
+    inny.write_bytes(b"!" * len(dane))
+    inny.replace(plik)
+    assert not LI.modele.gotowy(kat, wpis, mlx=True)
 
 
 @pytest.mark.parametrize('zakres,etykieta', [('bytes 3-5/9', 'a'), ('bytes 3-4/6', 'a'), ('bytes 3-5/6', 'b')])

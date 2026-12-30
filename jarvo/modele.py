@@ -5,8 +5,8 @@ rozmiar). Instalator pobiera modele z `kiedy: instalacja` (bez pola: instalacja)
 Indra OCR, języki Tesseracta, fonty Noto i e5-small (wektory skarbca wiedzy); Parakeet, Silero, MODNet i YuNet
 przyjdą przy pierwszym użyciu.
 Każdy plik przez jarvo/pobieracz.py (suma przed użyciem, pasek, wznawianie). Obok plików `JARVO-ZRODLO.txt` jak
-w obrazie (skąd, która rewizja, licencja) i znacznik `.jarvo-model.json` z sumami: drugi przebieg sprawdza same
-rozmiary plików, bez liczenia sum i bez sieci.
+w obrazie (skąd, która rewizja, licencja) i znacznik `.jarvo-model.json`: po zmianie pliku instalator ponownie
+sprawdza sumy, a niezmienionych modeli nie musi czytać z dysku ani pobierać z sieci.
 
 Wpis `model-<nazwa>` w `<stan>/narzedzia.json` daje procesom Jarva katalog modelu w zmiennej, której szukają skrypty
 floty (ZMIENNE: jarvo-tts, ocr.py, Tesseract); pozostałe modele czytają JARVO_MODELS_DIR.
@@ -14,6 +14,7 @@ floty (ZMIENNE: jarvo-tts, ocr.py, Tesseract); pozostałe modele czytają JARVO_
 from __future__ import annotations
 
 import json
+import stat
 from pathlib import Path
 from typing import Callable
 
@@ -45,23 +46,27 @@ def _opis(nazwa: str, model: dict) -> str:
             "przegląd: vendor/zrodla.yaml).\n")
 
 
-def _znacznik(model: dict) -> dict:
-    return {"rewizja": model.get("rewizja"), "pliki": {p["cel"]: [p["sha256"], p.get("rozmiar")]
-                                                       for p in model.get("pliki") or []}}
-
-
-def gotowy(kat: Path, model: dict) -> bool:
-    """Znacznik z tymi samymi sumami i pliki o rozmiarach z manifestu (bez liczenia sum)."""
-    if srodowisko.wczytaj_json(Path(kat) / ZNACZNIK) != json.loads(json.dumps(_znacznik(model))):
-        return False
+def _znacznik(kat: Path, model: dict, *, mlx: bool = False) -> dict:
+    """Tożsamość i czasy pliku unieważniają poprzednią weryfikację również po zamianie na plik tej samej długości."""
+    pliki = {}
     for p in model.get("pliki") or []:
-        plik = Path(kat) / p["cel"]
-        try:
-            if not plik.is_file() or (p.get("rozmiar") and plik.stat().st_size != int(p["rozmiar"])):
-                return False
-        except OSError:
-            return False
-    return True
+        s = (kat / p["cel"]).stat()
+        if not stat.S_ISREG(s.st_mode) or (p.get("rozmiar") and s.st_size != int(p["rozmiar"])):
+            raise BladModelu(f"{p['cel']}: niezgodny typ lub rozmiar pliku modelu")
+        suma = (p.get("sha256") or p.get("git_oid") or "") if mlx else p["sha256"]
+        pliki[p["cel"]] = [suma, p.get("rozmiar"), s.st_size, s.st_dev, s.st_ino, s.st_mtime_ns, s.st_ctime_ns]
+    return {"rewizja": model.get("rewizja"), "format": "mlx" if mlx else "sha256", "pliki": pliki}
+
+
+def gotowy(kat: Path, model: dict, *, mlx: bool = False) -> bool:
+    """Stary lub niezgodny znacznik kieruje pliki do sprawdzenia sum przed ponownym użyciem."""
+    zapis = srodowisko.wczytaj_json(kat / ZNACZNIK)
+    if not zapis:
+        return False
+    try:
+        return zapis == _znacznik(kat, model, mlx=mlx)
+    except (OSError, BladModelu):
+        return False
 
 
 def wpis_spisu(nazwa: str, model: dict, kat: Path) -> dict:
@@ -87,5 +92,5 @@ def zainstaluj(nazwa: str, model: dict, katalog_modeli: Path, *, log: Callable[[
     except pobieracz.BladPobierania as e:
         raise BladModelu(str(e)) from None
     przenosne.zapisz_atomowo(kat / ZRODLO, _opis(nazwa, model))
-    przenosne.zapisz_atomowo(kat / ZNACZNIK, json.dumps(_znacznik(model), ensure_ascii=False, indent=2) + "\n")
+    przenosne.zapisz_atomowo(kat / ZNACZNIK, json.dumps(_znacznik(kat, model), ensure_ascii=False, indent=2) + "\n")
     return wpis_spisu(nazwa, model, kat), True

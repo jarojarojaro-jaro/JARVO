@@ -246,6 +246,31 @@ def test_model_z_sumami_zrodlem_i_drugi_przebieg_bez_sieci(tmp_path, serwer):
     assert "parakeet" not in modele.do_instalacji(LOCK["modele"])          # przy pierwszym użyciu
 
 
+def test_model_po_podmianie_tej_samej_dlugosci_nie_startuje_z_dawnym_znacznikiem(tmp_path, serwer):
+    www, adres = serwer
+    dane = b"wagi" * 100
+    zrodlo = www / "model.gguf"
+    zrodlo.write_bytes(dane)
+    model = {"rewizja": "1" * 40, "katalog": "m", "pliki": [
+        {"cel": zrodlo.name, "url": f"{adres}/{zrodlo.name}", "sha256": _sha(dane), "rozmiar": len(dane)}]}
+    baza = tmp_path / "models"
+    modele.zainstaluj("m", model, baza, pasek=False)
+    plik = baza / "m" / zrodlo.name
+    inny = tmp_path / "inny.gguf"
+    inny.write_bytes(b"x" * len(dane))
+    czas = plik.stat().st_mtime_ns
+    os.utime(inny, ns=(czas, czas))
+    inny.replace(plik)
+    assert not modele.gotowy(plik.parent, model)
+    zrodlo.write_bytes(b"y" * len(dane))
+    with pytest.raises(modele.BladModelu, match="sha256"):
+        modele.zainstaluj("m", model, baza, pasek=False)
+    assert not modele.gotowy(plik.parent, model)
+    zrodlo.write_bytes(dane)
+    modele.zainstaluj("m", model, baza, pasek=False)
+    assert plik.read_bytes() == dane and modele.gotowy(plik.parent, model)
+
+
 def test_model_ze_zla_suma_zatrzymuje(tmp_path, serwer):
     www, adres = serwer
     (www / "plik").write_bytes(b"podmieniony")
@@ -1009,7 +1034,7 @@ def test_potrzebne_miejsce_z_manifestu_tylko_brakujace_czesci(tmp_path):
     kat.mkdir(parents=True)
     for plik in model["pliki"]:
         (kat / plik["cel"]).write_bytes(b"\0" * plik["rozmiar"])
-    (kat / modele.ZNACZNIK).write_text(json.dumps(modele._znacznik(model)), encoding="utf-8")
+    (kat / modele.ZNACZNIK).write_text(json.dumps(modele._znacznik(kat, model)), encoding="utf-8")
     kat = tesseract.katalog(u, app)
     tesseract.program(kat).parent.mkdir(parents=True)
     tesseract.program(kat).write_bytes(b"")

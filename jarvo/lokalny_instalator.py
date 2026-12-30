@@ -1850,7 +1850,7 @@ def _plan_hf_mlx(app: Path, spec: SpecHF, info: dict[str, Any], wybrana: dict[st
     if u is not None:
         zainstalowany_venv = _znajdz_gotowy_python_mlx(u, app) is not None
         kat_mod = modele.katalog(u.jarvo_dane / "models", m_wpis)
-        zainstalowany_mod = _model_mlx_gotowy(kat_mod, m_wpis)
+        zainstalowany_mod = modele.gotowy(kat_mod, m_wpis, mlx=True)
     rozm_venv = 0 if zainstalowany_venv else venv_pob_mb * 1_000_000
     rozm_mod_pob = sum(int(x["rozmiar"]) for x in pliki_mod)
     razem_b = rozm_venv + rozm_mod_pob
@@ -2146,30 +2146,6 @@ def _git_blob_sha1(sciezka: Path) -> str:
     return h.hexdigest()
 
 
-def _znacznik_mlx(m_wpis: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "rewizja": m_wpis.get("rewizja"),
-        "format": "mlx",
-        "pliki": {
-            p["cel"]: [p.get("sha256") or p.get("git_oid") or "", p.get("rozmiar")]
-            for p in (m_wpis.get("pliki") or [])
-        },
-    }
-
-
-def _model_mlx_gotowy(kat: Path, m_wpis: dict[str, Any]) -> bool:
-    if srodowisko.wczytaj_json(Path(kat) / modele.ZNACZNIK) != json.loads(json.dumps(_znacznik_mlx(m_wpis))):
-        return False
-    for p in m_wpis.get("pliki") or []:
-        plik = Path(kat) / p["cel"]
-        try:
-            if not plik.is_file() or (p.get("rozmiar") and plik.stat().st_size != int(p["rozmiar"])):
-                return False
-        except OSError:
-            return False
-    return True
-
-
 def _pobierz_git_blob_hf(url: str, cel: Path, git_oid: str, rozmiar: int, *, nazwa: str,
                          postep: Callable[[int, int, str], None] | None = None) -> Path:
     cel = Path(cel)
@@ -2239,7 +2215,7 @@ def pobierz_model_mlx(nazwa: str, m_wpis: dict[str, Any], katalog_modeli: Path, 
     z weryfikacją git-oid) do `<katalog_modeli>/<katalog>`, raportując łączny postęp bajtów."""
     kat = modele.katalog(katalog_modeli, m_wpis)
     razem_wszystkie = sum(int(p.get("rozmiar") or 0) for p in m_wpis.get("pliki") or [])
-    if _model_mlx_gotowy(kat, m_wpis):
+    if modele.gotowy(kat, m_wpis, mlx=True):
         if postep is not None:
             postep(razem_wszystkie, razem_wszystkie, nazwa)
         return kat
@@ -2264,7 +2240,7 @@ def pobierz_model_mlx(nazwa: str, m_wpis: dict[str, Any], katalog_modeli: Path, 
         przed += rozm or (cel.stat().st_size if cel.is_file() else 0)
     przenosne.zapisz_atomowo(kat / modele.ZRODLO, modele._opis(nazwa, m_wpis))
     przenosne.zapisz_atomowo(kat / modele.ZNACZNIK,
-                             json.dumps(_znacznik_mlx(m_wpis), ensure_ascii=False, indent=2) + "\n")
+                             json.dumps(modele._znacznik(kat, m_wpis, mlx=True), ensure_ascii=False, indent=2) + "\n")
     return kat
 
 

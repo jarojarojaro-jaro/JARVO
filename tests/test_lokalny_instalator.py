@@ -1454,11 +1454,11 @@ def test_mlx_pelna_instalacja_pobranie_usluga_i_podpiecie(tmp_path, monkeypatch)
         kat_mod = u.jarvo_dane / "models" / "hf" / "mlx-community--Qwen3-8B-4bit"
         assert (kat_mod / "model.safetensors").read_bytes() == waga_bytes
         assert (kat_mod / "config.json").is_file() and (kat_mod / LI.modele.ZNACZNIK).is_file()
-        assert LI._model_mlx_gotowy(kat_mod, {"rewizja": "main", "pliki": [
+        assert LI.modele.gotowy(kat_mod, {"rewizja": "main", "pliki": [
             {"cel": "model.safetensors", "sha256": waga_sha, "rozmiar": len(waga_bytes)},
             {"cel": "config.json", "git_oid": cfg_oid, "rozmiar": len(cfg_bytes)},
             {"cel": "tokenizer_config.json", "git_oid": tok_oid, "rozmiar": len(tok_bytes)},
-        ]}) is True
+        ]}, mlx=True)
 
         stan_u = LI.wczytaj_stan_uslugi(u)
         assert stan_u["silnik"] == "mlx" and stan_u["wlaczony"] is True
