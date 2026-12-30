@@ -88,6 +88,58 @@ def test_wektory_przyrostowo_i_pelne_przeliczenie_przy_innym_modelu(sk, monkeypa
         ix.zamknij()
 
 
+@pytest.mark.parametrize('tekst', ['Ładunek trafi na peron', 'The shipment goes to platform'])
+def test_wyroznienie_nie_zmienia_wektora_ani_doslownych_oznaczen(sk, tekst):
+    ix = w.Indeks(sk)
+    try:
+        model = AtrapaWektorow()
+        for znak in ('', '**', '_'):
+            sk.zapisz_plik('projekty/orion', f'# Orion\n\n{znak}{tekst} `QA_9`.{znak}\n\n3 * 5, `**kod**`, plik_a_b.\n')
+            ix.odswiez()
+            ix.odswiez_wektory(model)
+            wejscia = [t for paczka in model.wywolania for t in paczka if 'Orion' in t]
+            assert len(wejscia) == 1 and '3 * 5, `**kod**`, plik_a_b.' in wejscia[0]
+    finally:
+        ix.zamknij()
+
+
+def test_stare_osadzenia_po_awarii_sa_nadrabiane_bez_powtarzania_reszty(sk):
+    ix = w.Indeks(sk)
+    try:
+        model = AtrapaWektorow()
+        ix.odswiez()
+        liczba = ix.odswiez_wektory(model)['nowe']
+        with ix.db:
+            ix.db.execute("DELETE FROM meta WHERE klucz='tekst_wektora'")
+            ix.db.execute("UPDATE wektory SET hash='dawny', wektor=? WHERE sciezka='pojecia/kopie stron'",
+                          (w.wektor_do_bajtow(wektor('Inny temat')),))
+        assert ix.odswiez_wektory(AtrapaWektorow(padnij=True))['przerwane']
+        assert w.pokrycie_wektorow(ix.db, MODEL) == (liczba - 1, liczba)
+        model.wywolania.clear()
+        assert ix.odswiez_wektory(model)['nowe'] == 1
+        assert ix.szukaj('kopie stron co noc', wektory=model, silnik='wektory')[0]['sciezka'] == 'pojecia/kopie stron'
+        assert w.pokrycie_wektorow(ix.db, MODEL) == (liczba, liczba)
+    finally:
+        ix.zamknij()
+
+
+@pytest.mark.parametrize('nazwa', ['Przewóz ładunku', 'Cargo dispatch'])
+def test_przypomnienie_nie_dopelnia_listy_obcym_tematem(sk, nazwa):
+    notatka(sk, 'projekty/orion', nazwa, nazwa + ' Orion.')
+    ix = w.Indeks(sk)
+    try:
+        model = AtrapaWektorow()
+        ix.odswiez()
+        ix.odswiez_wektory(model)
+        przyp = w.notatki_przypomnienia(ix, nazwa, wektory=model)
+        assert [x['sciezka'] for x in przyp] == ['projekty/orion']
+        assert 'pojecia/kopie stron' in {x['sciezka'] for x in ix.szukaj(nazwa, wektory=model)}
+        synonim = w.notatki_przypomnienia(ix, 'jak odstraszyć automaty?', wektory=model)
+        assert synonim[0]['sciezka'] == 'agenci/jarvo-web/formularz bez spamu'
+    finally:
+        ix.zamknij()
+
+
 def test_sekcje_nie_maskuja_brakujacego_wektora(sk):
     ix = w.Indeks(sk)
     try:

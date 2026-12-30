@@ -862,13 +862,18 @@ def sekret_pamieci(tekst: str) -> str | None:
 
 
 # Treść w kodzie jest dosłowna. Poza nim podkreślenie ma parę i nie jest częścią ścieżki ani rozszerzenia.
-_WYROZNIENIE = re.compile(r"`([^`\n]+)`|(?<![\w/\\])(_{1,2})(?![\s_])([^`\n]+?)(?<![\s_])\2(?![\w/\\]|\.\w)|\*+|`")
+_WYROZNIENIE = re.compile(
+    r"(`[^`\n]+`)|(?<![\w/\\*_])(\*{1,2}|_{1,2})(?![\s*_])((?:[^`\n]|`[^`\n]+`)+?)(?<![\s*_])\2(?![\w/\\*_]|\.\w)")
+
+
+def _bez_wyroznien(s: str) -> str:
+    return _WYROZNIENIE.sub(lambda m: m[1] or m[3], s)
 
 
 def bez_markdown(s: str) -> str:
     s = LINK_RE.sub(lambda m: (m.group(3) or m.group(1)).strip(), s)
     s = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", s)
-    return _WYROZNIENIE.sub(lambda m: m[1] or (m[3] or "").replace("*", ""), s).strip()
+    return re.sub(r"`([^`\n]+)`|\*+|`", lambda m: m[1] or "", _bez_wyroznien(s)).strip()
 
 
 def zastap_blok(text: str, nazwa: str, tresc: str) -> str:
@@ -2018,6 +2023,10 @@ class Indeks:
         with self.db:
             wynik["usuniete"] = self.db.execute("DELETE FROM wektory WHERE model != ? OR sciezka NOT IN (SELECT sciezka FROM wpisy)",
                                                 (model,)).rowcount
+            # Starsze indeksy osadzały też znaczniki wyróżnień. Zachowaj wektory do czasu
+            # zastąpienia, a skrót tekstu sprawdź raz, również po przerwanym nadrabianiu.
+            if self.db.execute("INSERT OR IGNORE INTO meta VALUES ('tekst_wektora', 'bez_wyroznien')").rowcount:
+                self.db.execute("UPDATE wektory SET rozmiar = -1")
         stare = {r[0]: (r[1], r[2], r[3]) for r in self.db.execute("SELECT sciezka, mtime, rozmiar, hash FROM wektory")}
         szukane = [(r[0], r[1], r[2]) for r in self.db.execute("SELECT sciezka, mtime, rozmiar FROM wpisy")
                    if not r[0].startswith(POZA_WYSZUKIWANIEM)]
@@ -2169,7 +2178,9 @@ def zdania_zapytania(q: str) -> list[str]:
 
 def tekst_wektora(tytul: str, streszczenie: str, tresc: str) -> str:
     """Tekst notatki dla modelu e5 (prefiks „passage: ”): tytuł, streszczenie i początek treści z indeksu FTS."""
-    return f"passage: {tytul}. {streszczenie or ''} {(tresc or '')[:MAX_ZNAKOW_WEKTORA]}"
+    # W treści zachowaj linki, literały w kodzie i znaki działań, np. 3 * 5.
+    poczatek = _bez_wyroznien((tresc or '')[:MAX_ZNAKOW_WEKTORA])
+    return f"passage: {tytul}. {streszczenie or ''} {poczatek}"
 
 
 def wektor_do_bajtow(v) -> bytes:
@@ -2404,6 +2415,10 @@ def notatki_przypomnienia(ix: Indeks, q: str, limit: int = 5, wektory=None, siln
                                 r"errors?|fail\w*|crash\w*|debug\w*|broken|exception|timeout|not working)\b",
                                 bez_ogonkow(q).lower()))
     for t in wyniki:
+        # Tylko przy automatycznej hybrydzie: nie dopełniaj listy trafieniami
+        # czterokrotnie słabszymi od pierwszej dopuszczonej notatki.
+        if out and ix.silnik == "hybryda" and t["wynik"] * 4 <= out[0]["wynik"]:
+            break
         rel = t["sciezka"]
         if t["status"] in NIEPOTWIERDZONE or rel.startswith(("tematy/dziennik/", "fleet/arsenal#")) or rel == "fleet/arsenal":
             continue
