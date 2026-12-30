@@ -35,8 +35,12 @@ def os_(tmp_path, monkeypatch, request):
     (s.jarvo / "konfig" / "flota-maszyny.json").write_text(json.dumps({"maszyny": [
         {"id": f"f{i}", "nazwa": f"flota-0{i}", "ciezka": True, "rdzenie": 4} for i in range(1, 5)]
         + [{"id": "gpu", "nazwa": "GPU 7900 XTX"}]}), encoding="utf-8")
-    F.OBR._obok("flota_miejsce").zapisz(s.state / "flota-zdalne.json", {"at": t, "maszyny": {
+    miejsce = F.OBR._obok("flota_miejsce")
+    miejsce.zapisz(s.state / miejsce.PLIK_REZERWACJI, {"lista": [{"maszyna": "f1", "od": t, "rdzenie": 4}]})
+    miejsce.zapisz(s.state / "flota-zdalne.json", {"at": t, "maszyny": {
+        "f1": {"stan": "suspended", "at": t, "widziana": t},
         "f2": {"stan": "running", "cpu": 25, "rdzenie": 4, "at": t, "widziana": t},
+        "f3": {"stan": "running", "cpu": 0, "rdzenie": 4, "at": t, "widziana": t},
         "f4": {"stan": "error", "widziana": t}}})
     s.wiadomosc("a", "Zrób film świąteczny z Mikołajem", 4000, "pracuje", sesja_id="x")
     s.wiadomosc("o", "Napraw audyt kodu i sprawdź serwer", 3000, "pracuje", agent="s:op", watek="v")
@@ -162,9 +166,10 @@ def test_os_teraz(os_, jezyk, szerokosc):
         # maszyna z pracą ma wiersz, a „zajęte 25%” nie czyta się jak wolne miejsce; reszta jest w jednej linii
         f2 = st.inner_text('[data-zasob="f2"]')
         assert ("zajęte 25%" if pl else "25% used") in f2 and "Testy (Operator)" in f2 and ("od " if pl else "since ") in f2
-        assert st.locator("[data-zasob]").count() == 1
+        expect(st.locator('[data-zasob="f1"]')).to_contain_text("zarezerwowana" if pl else "reserved")
         bez = st.locator(".j-ost > .j-ost-zwin", has_text="Bez pracy" if pl else "Idle")
-        assert all(x in bez.inner_text() for x in ("Web", "2 maszyny" if pl else "2 machines", "GPU 7900 XTX"))
+        assert "flota-01" not in bez.inner_text()
+        assert all(x in bez.inner_text() for x in ("Web", "flota-03", "Bez świeżego pomiaru: GPU" if pl else "No recent reading: GPU"))
         assert ("Niedostępne: flota-04" if pl else "Unavailable: flota-04") in bez.inner_text()
         # pracuje pięciu: Jarvo, Operator, dwaj podagenci i pomocnik z modelem; sesja po turze i tunel się nie liczą
         assert ("PRACUJE 5" if pl else "5 WORKING") in tekst.upper()
@@ -188,6 +193,8 @@ def test_os_teraz(os_, jezyk, szerokosc):
         assert st.evaluate("document.documentElement.scrollWidth <= innerWidth")
         plik = Path(f"os-{jezyk}-{szerokosc}.png")
         st.screenshot(path=str(plik), full_page=True)
+        if katalog := os.environ.get("JARVO_ZRZUT"):
+            st.screenshot(path=str(Path(katalog) / plik), full_page=True, animations="disabled")
 
         # powrót z innego dnia: praca w toku dalej widoczna
         st.evaluate("location.hash = '#/os/2020-01-01'")
@@ -276,21 +283,27 @@ def test_przypomnienie_ponad_piec_minut_ma_wlasna_rozmowe_i_jeden_wynik(os_, sze
             b.close()
 
 
-def test_nie_wiem_po_odwolaniu(os_):
+@pytest.mark.parametrize("stan,jezyk", [("pytanie", "pl"), ("czeka", "pl"), ("czeka", "en")])
+def test_nie_wiem_po_odwolaniu(os_, stan, jezyk):
+    pl = jezyk == "pl"
     c = sqlite3.connect(os_.s.z.plik)
     c.execute("INSERT INTO zadania (id, rodzaj, agent, zlecil, kanal, tytul, stan, start_at, zmieniono_at) VALUES "
-              "('k:t_0abc', 'karta', 'jarvo-web', 'jarvo', 'lista', 'Strona', 'pytanie', ?, ?)", (time.time() - 60,) * 2)
+              "('k:t_0abc', 'karta', 'jarvo-web', 'jarvo', 'lista', 'Strona', ?, ?, ?)", (stan, time.time() - 60, time.time() - 60))
     c.commit()
     c.close()
     os_.runda()
     with sync_playwright() as pw:
         b = pw.chromium.launch(executable_path=shutil.which("chromium") or "/usr/bin/chromium")
-        st = b.new_page(viewport={"width": 390, "height": 800}, locale="pl-PL")
-        st.add_init_script("localStorage.setItem('hermes-locale', 'pl')")
+        st = b.new_page(viewport={"width": 390, "height": 800}, locale="pl-PL" if pl else "en-GB")
+        st.add_init_script(f"localStorage.setItem('hermes-locale', '{jezyk}')")
         st.goto(os_.adres + "#/os")
-        st.locator('[data-praca="karta:t_0abc"], [data-praca="k:t_0abc"]').locator("button").first.click()
-        st.get_by_role("button", name="Odwołaj zadanie").click()
+        wpis = (_wiersz(st, "k:t_0abc", "Strona") if stan == "czeka" else
+                st.locator('[data-praca="karta:t_0abc"], [data-praca="k:t_0abc"]'))
+        wpis.locator("button").first.click()
+        st.get_by_role("button", name="Odwołaj zadanie" if pl else "Cancel task").click()
         st.wait_for_timeout(600)
-        st.get_by_role("button", name="Na pewno odwołać?").click()
-        st.wait_for_selector("text=nie wiem, czy jego procesy jeszcze działają")
+        st.get_by_role("button", name="Na pewno odwołać?" if pl else "Really cancel?").click()
+        st.wait_for_selector("text=nie wiem, czy jego procesy jeszcze działają" if pl else "text=can't tell whether its processes are still running")
+        if katalog := os.environ.get("JARVO_ZRZUT"):
+            st.screenshot(path=str(Path(katalog) / f"odwolanie-{stan}-{jezyk}.png"), full_page=True, animations="disabled")
         b.close()

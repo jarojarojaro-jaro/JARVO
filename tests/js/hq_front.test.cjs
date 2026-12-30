@@ -1112,7 +1112,9 @@ test("Oś floty: szukanie bez wielkości liter i polskich znaków, podświetleni
   eq(s[0].trafienie, { pole: "prompt", tekst: "…sms…" });
   assert.strictEqual(osfOdswiez(wyniki, [{ id: "x", zmieniono_at: 900 }]), wyniki);
   assert.strictEqual(osfOdswiez(wyniki, undefined), wyniki);
-  // „Odwołaj zadanie”: tylko karta (k:t_…) w toku albo z pytaniem
+  // Odwołać można kartę z kolejki, w toku albo z pytaniem, ale nie wiadomość w kolejce rozmowy.
+  assert.ok(osfDoOdwolania({ id: "k:t_0a", stan: "czeka", rodzaj: "karta" }));
+  assert.ok(!osfDoOdwolania({ id: "p:q", stan: "czeka", rodzaj: "panel" }));
   eq([{ id: "k:t_5b554892", stan: "w_toku" }, { id: "k:t_5b554892", stan: "pytanie", rodzaj: "karta" },
     { id: "k:t_5b554892", stan: "gotowe" }, { id: "p:abc", stan: "w_toku" },
     { id: "k:t_5b554892", stan: "w_toku", rodzaj: "panel" }, { id: "k:../x", stan: "w_toku" }, { stan: "w_toku" },

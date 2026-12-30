@@ -14,6 +14,7 @@ Object.assign(SLOWNIK.pl, {
   "ost.z_zajeta": "Serwer jest zajęty. Najwięcej bierze {kto}: {ile}.",
   "ost.z_wolna": "Serwer ma wolne miejsce.", "ost.z_bez_kogo": "Serwer pracuje, ale nie dla floty.",
   "ost.n_pelna": "pełna", "ost.n_zajeta": "zajęta", "ost.n_wolna": "wolna", "ost.n_spi": "śpi", "ost.n_niedostepna": "niedostępna", "ost.n_nieznana": "bez świeżego pomiaru",
+  "ost.rezerwacja": "zarezerwowana",
   "ost.n_brak": "nikt z floty na niej nie pracuje", "ost.bez_pracy": "Bez pracy: {kto}", "ost.niedostepne": "Niedostępne: {kto}", "ost.nieznane": "Bez świeżego pomiaru: {kto}",
   "ost.maszyn": { one: "{n} maszyna", few: "{n} maszyny", many: "{n} maszyn", other: "{n} maszyny" }, "ost.w_pamieci": "w pamięci {ile}",
   "ost.czeka_w_tle": "czeka na swoje prace w tle", "ost.jednorazowa": "Jednorazowe polecenie", "ost.cpu": "{ile} CPU", "ost.n_zajete": "zajęte {ile}", "ost.czekasz": "czekasz na to", "ost.pytanie": "pyta Cię",
@@ -34,6 +35,7 @@ Object.assign(SLOWNIK.en, {
   "ost.z_zajeta": "The server is busy. {kto} takes the most: {ile}.",
   "ost.z_wolna": "The server has free capacity.", "ost.z_bez_kogo": "The server is busy, but not for the fleet.",
   "ost.n_pelna": "full", "ost.n_zajeta": "busy", "ost.n_wolna": "free", "ost.n_spi": "asleep", "ost.n_niedostepna": "unavailable", "ost.n_nieznana": "no recent reading",
+  "ost.rezerwacja": "reserved",
   "ost.n_brak": "nobody from the fleet is using it", "ost.bez_pracy": "Idle: {kto}", "ost.niedostepne": "Unavailable: {kto}", "ost.nieznane": "No recent reading: {kto}",
   "ost.maszyn": { one: "{n} machine", other: "{n} machines" }, "ost.w_pamieci": "{ile} in memory",
   "ost.czeka_w_tle": "waiting for its background jobs", "ost.jednorazowa": "One-off command", "ost.cpu": "{ile} CPU", "ost.n_zajete": "{ile} used", "ost.czekasz": "you are waiting for this", "ost.pytanie": "asking you",
@@ -94,7 +96,7 @@ function ostZasoby(d, prace) {
   const zajete = [], wolne = [];
   for (const m of maszyny.concat(urzadzenia.map((id) => ({ id, nazwa: osfNazwaZasobu(id) })))) {
     const kto = prace.filter((p) => (p.gdzie || []).includes(m.id));
-    if (kto.length || m.stan === "zajeta" || m.stan === "pelna") zajete.push({ id: m.id, nazwa: m.nazwa, od: od[m.id] || 0, kto, m });
+    if (kto.length || m.zarezerwowana || m.stan === "zajeta" || m.stan === "pelna") zajete.push({ id: m.id, nazwa: m.nazwa, od: od[m.id] || 0, kto, m });
     else wolne.push(m);
   }
   return { zajete, wolne };
@@ -178,7 +180,9 @@ function OstSerwer({ s, prace, reszta, kolor }) {
 // wiersz maszyny albo urządzenia, na którym ktoś pracuje: kto, od kiedy i jak bardzo je obciąża
 function OstZasob({ z, teraz }) {
   const kto = [...new Set(z.kto.map(ostKtoWinny))];
-  const zajete = z.m.zajete != null && z.m.stan !== "spi" ? T("ost.n_zajete", { ile: ostProcent(z.m.zajete, z.m.rdzenie) }) : "";
+  const zajete = z.m.stan === "niedostepna" || z.m.stan === "nieznana" ? T(`ost.n_${z.m.stan}`)
+    : z.m.zarezerwowana && !kto.length ? T("ost.rezerwacja")
+    : z.m.zajete != null && z.m.stan !== "spi" ? T("ost.n_zajete", { ile: ostProcent(z.m.zajete, z.m.rdzenie) }) : "";
   const od = z.od ? `${T("osf.od", { godz: Czas.godzina(z.od) })} · ${ostTrwa(teraz - z.od)}` : "";
   return html`<li class=${z.m.stan === "pelna" && "is-pelna"} data-zasob=${z.id}>
     <b>${z.nazwa}</b><em>${zajete}</em>
