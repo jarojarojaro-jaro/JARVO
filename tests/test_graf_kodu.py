@@ -34,6 +34,7 @@ def test_refuses_binary_with_wrong_checksum(monkeypatch, tmp_path):
         info.size = len(data)
         tar.addfile(info, io.BytesIO(data))
     monkeypatch.setattr(gk.sys, "platform", "linux")
+    monkeypatch.setattr(gk.platform, "machine", lambda: "x86_64")
     monkeypatch.setattr(gk.urllib.request, "urlopen", lambda url, timeout=0: io.BytesIO(buf.getvalue()))
     with pytest.raises(SystemExit, match="SHA-256"):
         gk.binary()

@@ -481,7 +481,9 @@ def test_zawieszony_pomiar_konczy_sie_razem_z_potomkami(tmp_path):
 def test_kto_pyta():
     obraz = {"prace": [{"id": "sesja:a", "klucze": ["sesja:b"], "nazwa": "jarvo"}]}
     sesje = {"op": {"panel": {"sesje": "~/sesje"}}, "zla": 3}
-    assert M.pytajacy({"HOME": "/d", "PI_SESSION_FILE": "/d/sesje/s/Testy.jsonl"}, sesje, obraz) == ("s:op/Testy", "Testy")
+    dom = Path.home() if os.name == "nt" else Path("/d")
+    env = {"HOME": str(dom), "PI_SESSION_FILE": str(dom / "sesje" / "s" / "Testy.jsonl")}
+    assert M.pytajacy(env, sesje, obraz) == ("s:op/Testy", "Testy")
     assert M.pytajacy({"HERMES_SESSION_ID": "b"}, {}, obraz) == ("sesja:a", "jarvo")
     assert M.pytajacy({"HERMES_KANBAN_TASK": "t_1", "HERMES_SESSION_ID": "b"}, {}, obraz) == ("karta:t_1", "t_1")
     assert M.pytajacy({}, {}, obraz) == ("", "")

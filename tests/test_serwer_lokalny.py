@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
 import pytest
@@ -836,8 +836,10 @@ def test_usluga_systemd_startuje_z_folderu_ze_spacja_i_procentem(tmp_path):
     prog = kat / "llama-server"
     prog.write_text("#!/bin/sh\n", encoding="utf-8")
     prog.chmod(0o755)
-    unit = LI.tresc_jednostki_systemd([str(prog), "-m", str(kat / "$x.gguf"), "--port", "8080"], kat, nazwa_modelu="M 50%")
-    zapis = str(kat).replace("%", "%%")
+    # Uruchamiamy generator jednostki linuksowej również na Windows, więc podajemy ścieżki systemd.
+    cel = PurePosixPath(kat.as_posix())
+    unit = LI.tresc_jednostki_systemd([str(cel / prog.name), "-m", str(cel / "$x.gguf"), "--port", "8080"], cel, nazwa_modelu="M 50%")
+    zapis = str(cel).replace("%", "%%")
     for linia in ("Description=Jarvo llama-server (M 50%%)", f"WorkingDirectory={zapis}",
                   f'Environment="LD_LIBRARY_PATH={zapis}"',
                   f'ExecStart="{zapis}/llama-server" -m "{zapis}/$$x.gguf" --port 8080'):
