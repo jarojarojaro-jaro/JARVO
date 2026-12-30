@@ -349,24 +349,28 @@ EKSPORT_KAWALEK = 64 * 1024        # ZIP wielu rozmów idzie do przeglądarki z 
 _ETYKIETY_EKSPORTU = {"system": "", "kompresja": "", "luka": "", "dostawa": "Wynik w tle: ", "budzenie": "Powrót z pracą: ",
                       "dopisano": "Dopisane do trwającej pracy: ", "obca": "Wiadomość spoza aplikacji: ",
                       "blad_tury": "Tura się nie udała: ", "przekazanie": "Przekazanie: "}
+_ETYKIETY_EKSPORTU_EN = {"dostawa": "Background result: ", "budzenie": "Resuming work: ",
+                         "dopisano": "Added during the run: ", "obca": "Message from outside the app: ",
+                         "blad_tury": "Turn failed: ", "przekazanie": "Handoff: "}
 
 
-def nazwa_pliku_eksportu(tytul: str) -> str:
+def nazwa_pliku_eksportu(tytul: str, *, en: bool = False) -> str:
     """„Strona dla piekarni Złoty Kłos” → „rozmowa-strona-dla-piekarni-zloty-klos.md” (ASCII, do 60 znaków: czytelna
     i bezpieczna na Windows, bez znaków zakazanych i nazw zastrzeżonych, bo zawsze z przedrostkiem „rozmowa”)."""
     s = unicodedata.normalize("NFKD", (tytul or "").replace("ł", "l").replace("Ł", "L"))
     s = "".join(c for c in s if not unicodedata.combining(c)).encode("ascii", "ignore").decode().lower()
     s = "-".join("".join(c if c.isalnum() else " " for c in s).split())[:60].strip("-")
-    return f"rozmowa-{s}.md" if s else "rozmowa.md"
+    prefiks = "conversation" if en else "rozmowa"
+    return f"{prefiks}-{s}.md" if s else f"{prefiks}.md"
 
 
-def nazwy_plikow_eksportu(tytuly: list[str]) -> list[str]:
+def nazwy_plikow_eksportu(tytuly: list[str], *, en: bool = False) -> list[str]:
     """Nazwy plików archiwum, każda raz (Windows nie odróżnia wielkości liter, a nazwy i tak są małymi): powtórka
     dostaje „-2”, „-3”…"""
     zajete: set[str] = set()
     out = []
     for t in tytuly:
-        baza = nazwa_pliku_eksportu(t)[:-3]
+        baza = nazwa_pliku_eksportu(t, en=en)[:-3]
         nazwa, i = f"{baza}.md", 2
         while nazwa in zajete:
             nazwa, i = f"{baza}-{i}.md", i + 1
@@ -410,8 +414,13 @@ def eksport_md(tytul: str, pozycje: list[dict], nazwy: dict[str, str], *, teraz:
     def kiedy(ts: float) -> str:
         return time.strftime("%Y-%m-%d %H:%M", time.localtime(float(ts or 0)))
 
-    rodzaj_ = " · zwykła rozmowa" if czat else ""
-    linie = [f"# {' '.join((tytul or 'Rozmowa').split())}", "", f"Eksport rozmowy z Jarva{rodzaj_} · {kiedy(teraz)}", ""]
+    etykiety = _ETYKIETY_EKSPORTU_EN if en else _ETYKIETY_EKSPORTU
+    czat_nazwa = "Regular chat" if en else "Zwykła rozmowa"
+    naglowek = "Jarvo conversation export" if en else "Eksport rozmowy z Jarva"
+    if czat:
+        naglowek += " · " + czat_nazwa.lower()
+    tytul = " ".join(tytul.split()) if tytul else ""
+    linie = ["# " + (tytul or ("Conversation" if en else "Rozmowa")), "", f"{naglowek} · {kiedy(teraz)}", ""]
     if luka:
         linie += ["**Incomplete export: part of the conversation history is unavailable.**" if en else
                   "**Niepełny eksport: część historii rozmowy jest niedostępna.**", ""]
@@ -421,11 +430,17 @@ def eksport_md(tytul: str, pozycje: list[dict], nazwy: dict[str, str], *, teraz:
     for p in pozycje:
         rodzaj, tekst = p.get("rodzaj"), (p.get("tekst") or "").strip()
         if rodzaj in ("wlasciciel", "agent", "rutyna"):
-            kto = "Ty" if rodzaj == "wlasciciel" else "Zwykła rozmowa" if p.get("czat") else \
-                nazwy.get(p.get("agent") or "", p.get("agent") or "Agent")       # tura zwykłej rozmowy jak w dymku
-            tryb = " · bezpośrednio" if p.get("tryb") == "bezposrednio" else ""
+            if rodzaj == "wlasciciel":
+                kto = "You" if en else "Ty"
+            elif p.get("czat"):
+                kto = czat_nazwa
+            else:
+                kto = nazwy.get(p.get("agent") or "", p.get("agent") or "Agent")
+            tryb = ""
             if rodzaj == "rutyna":
-                tryb = f" · {(p.get('rutyna') or {}).get('nazwa') or 'rutyna'}"
+                tryb = " · " + ((p.get("rutyna") or {}).get("nazwa") or ("routine" if en else "rutyna"))
+            elif p.get("tryb") == "bezposrednio":
+                tryb = " · direct" if en else " · bezpośrednio"
             linie += ["---", "", f"**{kto}** · {kiedy(p.get('ts'))}{tryb}", ""]
             if tekst:
                 linie += [tekst, ""]
@@ -434,12 +449,15 @@ def eksport_md(tytul: str, pozycje: list[dict], nazwy: dict[str, str], *, teraz:
                 if p.get("pliki"):
                     linie.append("")
         elif rodzaj == "kroki":
-            kroki = [k.get("verb") or k.get("narzedzie") or "" for k in p.get("kroki") or []]
+            kroki = p.get("kroki") or []
             if kroki:
-                reszta = f" i {len(kroki) - 12} więcej" if len(kroki) > 12 else ""
-                linie += [f"_Kroki: {' · '.join(x for x in kroki[:12] if x)}{reszta}_", ""]
+                reszta = ""
+                if len(kroki) > 12:
+                    reszta = f" and {len(kroki) - 12} more" if en else f" i {len(kroki) - 12} więcej"
+                opisy = ((k.get("verb_en") if en else None) or k.get("verb") or k.get("narzedzie") for k in kroki[:12])
+                linie += [("_Steps: " if en else "_Kroki: ") + " · ".join(x for x in opisy if x) + reszta + "_", ""]
         elif tekst:
-            linie += [f"_{_ETYKIETY_EKSPORTU.get(rodzaj, '')}{' '.join(tekst.split())[:2000]}_", ""]
+            linie += [f"_{etykiety.get(rodzaj, '')}{' '.join(tekst.split())[:2000]}_", ""]
     return utajnij("\n".join(linie).rstrip() + "\n")
 
 
@@ -1580,7 +1598,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             raise nie_ma
         return {"linie": ochrona.utajnij("\n".join(linie)).split("\n") if linie else []}
 
-    def md_watku(sil, w: dict) -> str:
+    def md_watku(sil, w: dict, en: bool) -> str:
         """Cała rozmowa jako Markdown (najwyżej EKSPORT_STRON stron osi, z jednego odczytu historii)."""
         stan = {}
         pozycje = m.scalanie.pozycje_eksportu(
@@ -1588,11 +1606,13 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             etykieta=core.tool_label, utajnij=ochrona.utajnij, plik=plik, stan=stan,
             omp_os=lambda r: omp_os(sil, r, eksport=True))
         return eksport_md(w.get("tytul") or "", pozycje, nazwy(), teraz=zegar(), utajnij=ochrona.utajnij,
-                          czat=bool(w.get("czat")), en=any(stan.values()) and sil.angielski(), **stan)
+                          czat=bool(w.get("czat")), en=en, **stan)
 
-    def plik_md(w: dict, tresc: str) -> Response:
+    def plik_md(sil, w: dict) -> Response:
+        en = sil.angielski()
+        tresc = md_watku(sil, w, en)
         return Response(tresc.encode("utf-8"), media_type="text/markdown; charset=utf-8", headers={
-            "Content-Disposition": f'attachment; filename="{nazwa_pliku_eksportu(w.get("tytul") or "")}"',
+            "Content-Disposition": f'attachment; filename="{nazwa_pliku_eksportu(w.get("tytul") or "", en=en)}"',
             "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
     @trasa("GET", "/rozmowy/{wid}/eksport")
@@ -1602,19 +1622,20 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         tylko_ta_strona(request)
         sil = s()
         w = await watek_lub_404(sil, wid)
-        return plik_md(w, await asyncio.to_thread(md_watku, sil, w))
+        return await asyncio.to_thread(plik_md, sil, w)
 
     def archiwum_eksportu(sil, watki: list[dict]):
         """ZIP z plikiem Markdown na rozmowę w pliku tymczasowym (na dysku, nie w pamięci; znika po zamknięciu):
         rozmowa po rozmowie, więc w pamięci jest naraz tylko jedna."""
         plik_zip = tempfile.TemporaryFile()
         try:
+            en = sil.angielski()
             with zipfile.ZipFile(plik_zip, "w", zipfile.ZIP_DEFLATED) as z:
-                for w, nazwa in zip(watki, nazwy_plikow_eksportu([w.get("tytul") or "" for w in watki])):
-                    z.writestr(nazwa, md_watku(sil, w).encode("utf-8"))
+                for w, nazwa in zip(watki, nazwy_plikow_eksportu([w.get("tytul") or "" for w in watki], en=en)):
+                    z.writestr(nazwa, md_watku(sil, w, en).encode("utf-8"))
             rozmiar = plik_zip.tell()
             plik_zip.seek(0)
-            return plik_zip, rozmiar
+            return plik_zip, rozmiar, en
         except BaseException:
             plik_zip.close()
             raise
@@ -1643,9 +1664,10 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         if not watki:
             return Response(status_code=204, headers={"Cache-Control": "no-store"})
         if len(watki) == 1:
-            return plik_md(watki[0], await asyncio.to_thread(md_watku, sil, watki[0]))
-        plik_zip, rozmiar = await asyncio.to_thread(archiwum_eksportu, sil, watki)
-        nazwa = f"rozmowy-jarvo-{time.strftime('%Y-%m-%d', time.localtime(zegar()))}.zip"
+            return await asyncio.to_thread(plik_md, sil, watki[0])
+        plik_zip, rozmiar, en = await asyncio.to_thread(archiwum_eksportu, sil, watki)
+        prefiks = "jarvo-conversations" if en else "rozmowy-jarvo"
+        nazwa = f"{prefiks}-{time.strftime('%Y-%m-%d', time.localtime(zegar()))}.zip"
         return StreamingResponse(kawalki(plik_zip), media_type="application/zip", headers={
             "Content-Disposition": f'attachment; filename="{nazwa}"', "Content-Length": str(rozmiar),
             "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})

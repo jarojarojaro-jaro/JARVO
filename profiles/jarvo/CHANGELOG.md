@@ -2,6 +2,10 @@
 
 ## Niewydane
 
+- Eksport rozmów obejmuje starsze odpowiedzi Operatora i Kernela, ostrzega o brakach lub osiągnięciu limitu i używa języka panelu.
+
+- Paczka misji zawiera tylko wyniki z bieżącej listy, bez wycofanych materiałów i prywatnych dodatków.
+
 - Raporty pomijają próby i prywatne rozmowy także po awarii mapy sesji, a zapis po zadaniu sprawdza jego właściwą tablicę.
 
 - Uszkodzone ustawienia nie wyłączają pytania o zgodę ani ochrony numeru telefonu, a panel chroni dane przeglądarki niezależnie od pisowni ich nazw.

@@ -248,10 +248,12 @@ def test_omp_panel_rozmowa(c):
     assert tg["zrodlo"] == "telegram"
 
 
-def test_eksport_omp_cala_aktywna_galaz_i_zip(c):
+@pytest.mark.parametrize("en", [False, True])
+def test_eksport_omp_cala_aktywna_galaz_i_zip(c, monkeypatch, en):
     import io
     import zipfile
 
+    monkeypatch.setattr(c.sil, "angielski", lambda: en)
     wid = c.wid("s:op")
     plik = c.home.parent / "op" / "sesje" / f"2026_{SESJA_OP}.jsonl"
     ramki = [{"type": "session", "version": 3, "id": SESJA_OP}]
@@ -286,15 +288,20 @@ def test_eksport_omp_cala_aktywna_galaz_i_zip(c):
     assert r.status_code == 200
     z = c.k.get(f"{P}/eksport/rozmowy", params={"rozmowcy": "s:op,s:gpu"})
     assert z.status_code == 200
+    nazwa = "conversation" if en else "rozmowa"
+    assert f'{nazwa}-operator.md' in r.headers["content-disposition"]
+    assert ("jarvo-conversations-" if en else "rozmowy-jarvo-") in z.headers["content-disposition"]
     with zipfile.ZipFile(io.BytesIO(z.content)) as pliki:
-        op = pliki.read("rozmowa-operator.md").decode()
-        kernel = pliki.read("rozmowa-kernel.md").decode()
+        op = pliki.read(f"{nazwa}-operator.md").decode()
+        kernel = pliki.read(f"{nazwa}-kernel.md").decode()
     for tekst in (r.text, op):
+        assert ("**You**" if en else "**Ty**") in tekst
+        assert ("Jarvo conversation export" if en else "Eksport rozmowy z Jarva") in tekst
         pary = ("pierwsze pytanie", "pierwsza odpowiedź", "uzupełnienie z innego silnika",
                 "ostatnie pytanie", "ostatnia odpowiedź")
         assert all(tekst.count(s) == 1 for s in pary)
         assert [tekst.index(s) for s in pary] == sorted(tekst.index(s) for s in pary)
-        assert "odrzucona gałąź" not in tekst and "Niepełny eksport" not in tekst
+        assert "odrzucona gałąź" not in tekst and "Niepełny eksport" not in tekst and "Incomplete export" not in tekst
     assert "odrzucona gałąź" in kernel and "pierwsza odpowiedź" not in kernel and "uzupełnienie" not in kernel
 
 

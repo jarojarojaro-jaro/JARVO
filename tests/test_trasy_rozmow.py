@@ -791,6 +791,17 @@ def test_szczegoly_kroku_hermesa(swiat):
         assert r.status_code == 404 and r.json()["blad"]["kod"] == "brak", (wid_, ref, r.status_code)
 
 
+def test_eksport_md_bez_ostrzezenia_w_jezyku_panelu():
+    poz = [{"rodzaj": "wlasciciel", "tryb": "bezposrednio", "tekst": "Nie tłumacz tej wiadomości."},
+           {"rodzaj": "kroki", "kroki": [{"verb": "Czyta", "verb_en": "Reading"}] * 14},
+           {"rodzaj": "dostawa", "tekst": "Wynik"}, {"rodzaj": "agent", "czat": True, "tekst": "OK"}]
+    t = T.trasy.eksport_md("", poz, {}, teraz=0, czat=True, en=True)
+    assert t.startswith("# Conversation\n") and "**You**" in t and "· direct" in t
+    assert "_Steps: Reading" in t and "and 2 more_" in t and "**Regular chat**" in t
+    assert "_Background result: Wynik_" in t and "Nie tłumacz tej wiadomości." in t
+    assert "Kroki:" not in t and "Czyta" not in t
+
+
 def test_eksport_md_czysty():
     tr = T.trasy
     poz = [{"rodzaj": "wlasciciel", "ts": 0, "tekst": "Hej", "tryb": "bezposrednio",
