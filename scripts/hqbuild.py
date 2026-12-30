@@ -644,6 +644,7 @@ def build_plugin(out: Path, fleet: fl.Fleet | None = None) -> Path:
     js, css = zapisz_pakiety(zasoby)
     (dash / "dist" / "index.js").write_text(loader_js(js, css), encoding="utf-8", newline="\n")
     (dash / "dist" / "start.js").write_text(start_js(zasoby, js, css), encoding="utf-8", newline="\n")
+    shutil.copy2(HQ / "web" / "powiadomienia.js", dash / "dist" / "powiadomienia.js")
     for k in KROJE_APLIKACJI:
         shutil.copy2(HQ / "web" / "fonts" / "tars" / k, zasoby / "kroje" / k)
     for k in ("Inter-latin.woff2", "Inter-latin-ext.woff2"):

@@ -287,10 +287,62 @@ function DokRozmowcow({ trasa }) {
   })}</nav>`;
 }
 
+// Android wymaga trwałego powiadomienia. Zakres rejestracji nie obejmuje ani panelu, ani jego API.
+const skryptPowiadomien = () => `${basePath()}/dashboard-plugins/jarvo-hq/dist/powiadomienia.js`;
+let rejestracjaPowiadomien;
+async function wlaczPowiadomienia() {
+  const skrypt = new URL(skryptPowiadomien(), location.href);
+  const rejestr = await navigator.serviceWorker.register(skrypt, { scope: new URL("powiadomienia/", skrypt) });
+  // serviceWorker.ready czekałoby na objęcie bieżącej strony zakresem, a to nigdy nie nastąpi.
+  if (rejestr.active?.state !== "activated") {
+    const sw = rejestr.active || rejestr.installing || rejestr.waiting;
+    if (!sw) throw new Error("No notification worker");
+    await new Promise((ok, blad) => {
+      const sprawdz = () => {
+        if (sw.state !== "activated" && sw.state !== "redundant") return;
+        sw.removeEventListener("statechange", sprawdz);
+        if (sw.state === "activated") ok(); else blad(new Error("Inactive notification worker"));
+      };
+      sw.addEventListener("statechange", sprawdz);
+      sprawdz();
+    });
+  }
+  return rejestr;
+}
+
+async function powiadomRozmowce(r, tytul, body, tag) {
+  if (navigator.serviceWorker) {
+    try {
+      if (!rejestracjaPowiadomien) rejestracjaPowiadomien = wlaczPowiadomienia();
+      const rejestr = await rejestracjaPowiadomien;
+      if (!sklep.stan().ustawienia.powiadomienia || Notification.permission !== "granted" || !Strumien.jestLiderem()) return;
+      if (document.visibilityState === "visible" && Trasa.biezaca().rozmowca === r.klucz) return;
+      const data = Trasa.zbuduj(trasaRozmowcy(r, sklep.stan().aplikacje));
+      await rejestr.showNotification(tytul, { body, tag, data });
+      return;
+    } catch (_) { rejestracjaPowiadomien = null; } // np. rejestracja zabroniona w trybie prywatnym
+  }
+  try {
+    const n = new Notification(tytul, { body, tag });
+    n.onclick = () => { window.focus(); otworzRozmowce(r, false); n.close(); };
+  } catch (_) { /* przeglądarka bez powiadomień w tym kontekście */ }
+}
+
 // Powiadomienia przeglądarki (centrum D9): „czeka na Ciebie” od razu, kolejka po 2 min (serwer: `powiadom`) i koniec
 // pracy dłuższej niż 2 min. Tylko karta lidera strumienia (jedno powiadomienie na przeglądarkę), tylko gdy właściciel
 // nie patrzy na tę rozmowę; klik otwiera rozmówcę.
 function usePowiadomieniaRozmowcow() {
+  useEffect(() => {
+    const sw = navigator.serviceWorker;
+    if (!sw) return;
+    const otworz = (e) => {
+      if (e.source?.scriptURL !== new URL(skryptPowiadomien(), location.href).href) return;
+      const trasa = e.data?.rozmowaJarva;
+      if (typeof trasa === "string" && /^#\/(o|app)\//.test(trasa)) Trasa.idz(trasa);
+    };
+    sw.addEventListener("message", otworz);
+    return () => sw.removeEventListener("message", otworz);
+  }, []);
   useEffect(() => Strumien.naZdarzenie("rozmowca.stan", (d) => {
     const s = sklep.stan();
     // poprzedni stan z poprzedniego zdarzenia (sklep ma już nowy: reduktor działa przed hakami)
@@ -305,10 +357,7 @@ function usePowiadomieniaRozmowcow() {
     else if (d.powiadom) tekst = T("rozm.powiadom_kolejka", { n: Math.max(1, d.czeka || 0) });
     else if (poprzedni === "pracuje" && d.stan === "wolny" && od && Date.now() / 1000 - od > 120) tekst = T("rozm.powiadom_koniec");
     if (!tekst || patrzy) return;
-    try {
-      const n = new Notification(`${nazwaRozmowcy(r)} · Jarvo`, { body: tekst, tag: `jarvo-${d.klucz}` });
-      n.onclick = () => { window.focus(); otworzRozmowce(r, false); n.close(); };
-    } catch (_) { /* przeglądarka bez powiadomień w tym kontekście */ }
+    powiadomRozmowce(r, `${nazwaRozmowcy(r)} · Jarvo`, tekst, `jarvo-${d.klucz}`);
   }), []);
   usePowiadomieniaKoncow();
 }
@@ -328,10 +377,7 @@ function usePowiadomieniaKoncow() {
       if (widziane.delete(slad) || patrzy(d.klucz) || !r) return;
       okno = zbierzKonce(okno, d, Date.now() / 1000);
       const jedna = okno.konce.every((k) => k.klucz === d.klucz);
-      try {
-        const n = new Notification(jedna ? `${nazwaRozmowcy(r)} · Jarvo` : "Jarvo", { body: trescKoncow(okno), tag: `jarvo-konce-${Math.round(okno.od)}` });
-        n.onclick = () => { window.focus(); otworzRozmowce(r, false); n.close(); };
-      } catch (_) { /* przeglądarka bez powiadomień w tym kontekście */ }
+      powiadomRozmowce(r, jedna ? `${nazwaRozmowcy(r)} · Jarvo` : "Jarvo", trescKoncow(okno), `jarvo-konce-${Math.round(okno.od)}`);
     };
     const wypisz = Strumien.naZdarzenie("rozmowca.koniec", (d) => {
       const slad = `${d.klucz}|${d.nazwa}|${d.at}`;

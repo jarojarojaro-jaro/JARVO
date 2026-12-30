@@ -515,6 +515,49 @@ def test_sami_podagenci_bez_osobnego_procesu(prace, jezyk, czeka, wolny, spoznio
         k.browser.close()
 
 
+@pytest.mark.parametrize("jezyk,stop,opis", [
+    ("pl", "stop", "skończył"), ("en", "stop", "finished"),
+    ("pl", "aborted", "zatrzymany"), ("en", "aborted", "stopped"),
+    ("pl", "error", "padł"), ("en", "error", "failed"),
+])
+def test_trwale_powiadomienie_o_koncu_na_telefonie(prace, jezyk, stop, opis):
+    """Odczyt rzeczywistych powiadomień Chrome. Na telefonie sam konstruktor Notification nie wystarcza."""
+    klucz = f"op-{jezyk}"
+    katalog = prace.pliki[klucz].with_suffix("")
+    with sync_playwright() as pw:
+        k = _kontekst(pw, prace, jezyk, 390, 844)
+        k.grant_permissions(["notifications"], origin=prace.panel.adres)
+        s = k.new_page()
+        with s.expect_response(lambda r: "/jarvo-hq/strumien?" in r.url and r.ok):
+            s.goto(f"{prace.panel.adres}/jarvo#/o/f:jarvo")
+        s.locator(".j-komp textarea").wait_for()
+        t = time.time()
+        dopisz(katalog / "PrzegladRaportu.jsonl",
+               wiadomosc("r11", "n11", t, "toolResult", [{"type": "text", "text": "OK"}], toolCallId="c11", toolName="bash"),
+               wiadomosc("k", "r11", t, "assistant", [{"type": "text", "text": "Raport 23."}], stopReason=stop))
+        def powiadomienia():
+            return s.evaluate("""async () => {
+              const reg = await navigator.serviceWorker.getRegistration('/dashboard-plugins/jarvo-hq/dist/powiadomienia/');
+              if (!reg?.active) return [];
+              return (await reg.getNotifications()).map(n => [n.title, n.body, n.data]);
+            }""")
+
+        [(tytul, tresc, trasa)] = czekaj(powiadomienia, opis=f"powiadomienie {stop} ({jezyk})")
+        assert tytul == f"Operator {jezyk} · Jarvo"
+        assert f"PrzegladRaportu: {opis}" in tresc
+        assert trasa == f"#/o/s:{klucz}"
+        s.goto(prace.panel.adres + "/jarvo" + trasa)
+        wpis = s.locator(".j-kp", has_text="PrzegladRaportu")
+        expect(wpis).to_have_count(1)
+        expect(wpis.locator(".j-kp-st")).to_contain_text(opis)
+        if stop == "stop":
+            wpis.locator(".j-kp-g").click()
+            expect(wpis.locator(".j-kp-w")).to_contain_text("Raport 23.")
+        if katalog_zrzutow := os.environ.get("JARVO_ZRZUT"):
+            s.screenshot(path=Path(katalog_zrzutow) / f"powiadomienie-{jezyk}-{stop}.png")
+        k.browser.close()
+
+
 def test_konce_z_kilku_sekund_to_jedno_powiadomienie(prace):
     """Dwaj podagenci kończą, gdy właściciel patrzy na inną rozmowę: drugi koniec podmienia pierwszy (ten sam `tag`),
     a stuknięcie otwiera ekran rozmówcy."""

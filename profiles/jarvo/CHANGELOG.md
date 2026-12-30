@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Po włączeniu powiadomień przeglądarki także na Androidzie dostaniesz wiadomość o zakończeniu pracy w tle z otwartego panelu.
+
 - Gdy przy tworzeniu nowej notatki model zamieni pojedyncze ustalenie na inny temat, do wyszukiwarki trafia potwierdzony fakt z rozmowy.
 
 - Aktualizacje zachowują przypomnienia i awarie po kolejnym raporcie, uwzględniają autora zasady oraz sprawdzają obie wersje językowe kart.

@@ -2487,7 +2487,8 @@ pracy. Bez potwierdzenia w transkrypcie ani kodu wyjścia panel pokazuje „wyni
 część odpowiedzi. Na macOS procesy jednej kolejki są rozpoznawane po numerach procesów i ich rodzicach. Koniec programu
 nie trafia do rozmowy. `meta` bazy (`konce:<rozmówca>`) pamięta, od kiedy szukać, katalog sesji i żywych agentów, więc po
 starcie panelu wpis dostaje też to, co skończyło się bez niego. Zdarzenie `rozmowca.koniec` daje jedno powiadomienie na
-końce z 30 s.
+końce z 30 s. Po udzieleniu zgody przeglądarka może zachować powiadomienie także po zamknięciu karty.
+Stuknięcie kieruje do rozmówcy w otwartym panelu albo otwiera nową kartę. Do odbierania kolejnych zdarzeń panel musi być otwarty.
 
 **Sesja w gotowości.** Otwarcie rozmowy, a potem pisanie (najwyżej raz na minutę) wysyła `POST /rozmowy/{wid}/obudz`:
 skrzynka uruchamia proces omp, zanim przyjdzie wiadomość. Po starcie panelu to samo dostają sesje, które odpowiadały

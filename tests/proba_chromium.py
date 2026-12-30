@@ -20,6 +20,7 @@ import pytest
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from playwright.sync_api import expect, sync_playwright
 
 from atrapa_bramy import baza_profilu
@@ -99,6 +100,7 @@ def uruchom_panel(tmp_path_factory, request):
         "react/umd/react.production.min.js", "react-dom/umd/react-dom.production.min.js"))
     app = FastAPI()
     app.include_router(api.router, prefix="/api/plugins/jarvo-hq")
+    app.mount("/dashboard-plugins/jarvo-hq/dist", StaticFiles(directory=dash / "dist"))
 
     @app.get("/jarvo")
     def strona():
