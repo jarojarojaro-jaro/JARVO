@@ -305,6 +305,7 @@ const Os = (() => {
         if (r) {                                   // wątek rozmówcy: licznik i podgląd w lewej kolumnie, nie w liście
           const zm = {};
           for (const k of ["nieprzeczytane", "podglad", "aktywnosc_at"]) if (k in w) zm[k] = w[k];
+          if ("podglad" in w && (w.podglad !== r.podglad || w.podglad_pracy)) zm.podglad_pracy = w.podglad_pracy;
           return { ...s, watki, rozmowcy: rozmowcyZmiana(s.rozmowcy, r.klucz, zm) };
         }
         return { ...s, lista: listaZmiana(s.lista, w), watki };

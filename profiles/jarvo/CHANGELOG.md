@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Lista rozmówców pokazuje imiona pracujących podagentów także w trakcie odpowiedzi i wyświetla wynik pracy w języku panelu.
 - Usuwanie rozmowy próbnej zachowuje sesje i zadania do potwierdzenia, że praca faktycznie się zakończyła.
 - Po opóźnionym połączeniu panel uzupełnia także wyniki prac zakończonych podczas otwierania rozmowy.
 - Rozmówca z aktywnym podagentem nie wyświetla „wolny”, a klawiatura nie zasłania najnowszego kroku ani nie przewija podglądu czytanego od początku.

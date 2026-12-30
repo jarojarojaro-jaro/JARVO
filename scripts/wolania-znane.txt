@@ -216,6 +216,7 @@ aread
 argmax
 argmin
 argsort
+aria_snapshot
 array_equal
 as_element
 as_pil_image
@@ -499,6 +500,7 @@ getuser
 getvalue
 gmtime
 go_back
+grant_permissions
 grid_report
 group_by
 groupdict
@@ -627,12 +629,14 @@ move_to_end
 multiply
 namelist
 ndim
+new_browser_cdp_session
 new_context
 new_event_loop
 nextafter
 nonzero
 normcase
 not_to_contain_text
+not_to_have_text
 notify_all
 ntohs
 nullcontext

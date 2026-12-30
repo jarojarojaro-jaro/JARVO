@@ -177,6 +177,18 @@ def test_zmien_tytul_i_pola(db):
         db.zmien(w["id"], koordynator="ktos")
 
 
+def test_podglad_pracy_nie_tlumaczy_tekstu_rozmowy_ani_dawnego_wyniku(db, zegar):
+    wid = db.utworz_watek()["id"]
+    tekst = "Ada: padł. Brak pliku"
+    dane = {"typ": "koniec_pracy", "nazwa": "Ada", "stan": "blad", "skrot": "Brak pliku", "wynik": "A" * 90000}
+    db.dodaj_raport(wid, klucz="pierwsza", tekst=tekst, dane=dane, at=zegar(), podglad=tekst, otwarty=True)
+    assert db.podglad_pracy(wid, tekst) == {"nazwa": "Ada", "stan": "blad", "skrot": "Brak pliku"}
+    db.aktywnosc(wid, at=zegar.plus(1), podglad="Dalsza odpowiedź")
+    assert db.podglad_pracy(wid, db.watek(wid)["podglad"]) is None
+    db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=tekst)
+    assert db.podglad_pracy(wid, tekst) is None
+
+
 def test_aktywnosc_nieprzeczytane_archiwum_ostatni_agenci(db, zegar):
     w = db.utworz_watek()
     db.zmien(w["id"], archiwum=True)

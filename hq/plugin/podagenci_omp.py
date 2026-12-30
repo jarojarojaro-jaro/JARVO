@@ -1664,8 +1664,9 @@ class Czujnik:
                                      at=at, podglad=f"{dane['nazwa']}: {co}. {skrot}"[:160], otwarty=otwarty)
         if watek:
             self.hub.nadaj("watek.os", {"watek_id": wid, "agent": klucz}, watek_id=wid)
-            self.hub.nadaj("watek.zmiana", {"watek": {x: watek.get(x) for x in ("id", "aktywnosc_at", "nieprzeczytane",
-                                                                                 "status", "podglad")}})
+            zmiana = {x: watek.get(x) for x in ("id", "aktywnosc_at", "nieprzeczytane", "status", "podglad")}
+            zmiana["podglad_pracy"] = {x: dane[x] for x in ("nazwa", "stan", "skrot")}
+            self.hub.nadaj("watek.zmiana", {"watek": zmiana})
             self.hub.nadaj("rozmowca.koniec", {"klucz": klucz, "nazwa": dane["nazwa"], "stan": k["stan"],
                                                "skrot": skrot or dane["opis"], "at": k["koniec"]})
         return True

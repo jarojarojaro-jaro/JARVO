@@ -971,6 +971,19 @@ class Rozmowy:
                 return None
             return self.aktywnosc(wid, at=at, nieprzeczytane_plus=0 if otwarty else 1, podglad=podglad)
 
+    def podglad_pracy(self, wid: str, podglad: str) -> dict | None:
+        """Tłumaczymy stan tylko gdy podgląd pochodzi z ostatniego raportu. Bez pobierania treści całej pracy."""
+        with self._odczyt() as c:
+            r = c.execute(
+                "SELECT substr(tekst,1,160), json_extract(dane,'$.nazwa'), json_extract(dane,'$.stan'), "
+                "substr(json_extract(dane,'$.skrot'),1,?) FROM "
+                "(SELECT rodzaj, tekst, dane FROM wpisy WHERE watek_id=? ORDER BY seq DESC LIMIT 1) "
+                "WHERE rodzaj='system' AND CASE WHEN json_valid(dane) THEN json_extract(dane,'$.typ')='koniec_pracy' END",
+                (PODGLAD_MAX, wid)).fetchone()
+        if r and r[1] and r[2] and podglad_z(r[0]) == podglad:
+            return {"nazwa": r[1], "stan": r[2], "skrot": r[3] or ""}
+        return None
+
     def wpis(self, eid: str) -> dict | None:
         with self._odczyt() as c:
             return _wiersz("wpisy", c.execute("SELECT * FROM wpisy WHERE id = ?", (eid,)).fetchone())

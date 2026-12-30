@@ -151,6 +151,9 @@ class Serwis:
                         "nieprzeczytane": (w or {}).get("nieprzeczytane", 0), "podglad": (w or {}).get("podglad", ""),
                         "aktywnosc_at": (w or {}).get("aktywnosc_at"),
                         **(self.podagenci.stan(r["klucz"]) if self.podagenci is not None and r["zaplecze"] == "omp" else {})})
+            if r["zaplecze"] == "omp" and w and w.get("podglad"):
+                if koniec := self.db.podglad_pracy(w["id"], w["podglad"]):
+                    out[-1]["podglad_pracy"] = koniec
         return out
 
     # ------------------------------------------------------------------------------------------- raporty rutyn

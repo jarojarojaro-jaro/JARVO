@@ -136,6 +136,8 @@ function slowoStanu(r, st = stanRozmowcy(r)) {
 }
 // Podgląd stoi przy nazwie rozmówcy, więc jej nie powtarza („Bigshort · BIGSHORT: …”, „s:gpu: …”), i jest samym tekstem
 function podgladRozmowcy(r) {
+  const k = r.podglad_pracy;
+  if (k) return `${k.nazwa}: ${T(`kp.${k.stan}`)}. ${bezZnakowMd(k.skrot)}`.trimEnd();
   let t = bezZnakowMd(r.podglad);
   const nazwy = [r.nazwa, r.nazwa_en, r.klucz].filter(Boolean).map((n) => n.toLowerCase());
   for (let n; (n = nazwy.find((x) => t.toLowerCase().startsWith(x) && /^(?::| ·)\s/.test(t.slice(x.length))));) t = t.slice(n.length).replace(/^[:\s·]+/, "");
@@ -152,7 +154,7 @@ function LiniaStanu({ r, podglad = true }) {
   const cz = [];
   if (st === "terminal" && r.czeka > 0) cz.push(T("rozm.czeka_n", { n: r.czeka }));
   if (st !== stanRozmowcy(r)) cz.push(T("rozm.obok", { n: r.inne }));
-  else if (st === "w_tle" && pracuja) cz.push(pracuja);
+  else if (pracuja && (st === "w_tle" || (podglad && st === "pracuje"))) cz.push(pracuja);
   else if ((st === "offline" || st === "w_tle") && r.powod) cz.push(tytulyPrac(r.powod));
   else if (podglad && r.podglad) cz.push(podgladRozmowcy(r));
   return html`<em class=${`j-st ${klasaStanu(st)}`}>${slowoStanu(r, st)}</em>${cz.length > 0 && html`<span>${cz.join(" · ")}</span>`}`;
