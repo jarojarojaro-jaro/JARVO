@@ -543,6 +543,35 @@ def test_zgoda_jest_cytatem_a_propozycja_ma_autora(srodowisko, propozycja, tak, 
     assert wynik["cytat_wlasciciela"] == tak and wynik["propozycja"] == propozycja
 
 
+@pytest.mark.parametrize('en', [False, True])
+def test_wklejka_z_panelu_nie_przypisuje_podpisu_ani_cytatu_wlascicielowi(srodowisko, en):
+    from conftest import load_script
+    wk = load_script('hq/plugin/wklejki.py', 'jarvo_test_wiedza_wklejki')
+    _, home, sk, a = srodowisko
+    obce = 'Orders take 99 days.' if en else 'Zamówienia trwają 99 dni.'
+    swoje = 'Make a main topic Birthday cakes. Orders need 3 days notice.' if en else 'Załóż główny temat Torty urodzinowe. Minimum 3 dni wcześniej.'
+    pytanie = 'What did I say about birthday cakes?' if en else 'Co mówiłem o tortach urodzinowych?'
+
+    def wklejka(przed):
+        tekst = przed + obce
+        return wk.dla_agenta(tekst, [wk.Cytat(len(przed), len(tekst), 'Jarvo', 1756000000)], 'Jarvo', angielski=en)
+
+    sam_cytat = wklejka('')
+    czesci, _, nowe = pl._zapis_rozmowy([{'role': 'user', 'content': sam_cytat}], 'jarvo')
+    assert nowe == [] and not any(c['wiadomosci'] for c in czesci)
+    a.sync_turn(sam_cytat, 'OK')
+    assert not list(pl._tematy().sciezki(sk, ''))
+    polecenie = wklejka(swoje + '\n')
+    a.sync_turn(polecenie, 'OK')
+    b = _dostawca(home, 'czytanie')
+    wynik = json.loads(b.handle_tool_call('wiedza_szukaj', {'zapytanie': pytanie}))
+    assert [r['cytat_wlasciciela'] for r in wynik['swieze']] == [swoje]
+    assert obce not in b.prefetch(pytanie)
+    dopisek = 'Limit:\n> 300'
+    _, _, nowe = pl._zapis_rozmowy([{'role': 'user', 'content': wklejka(dopisek + '\n')}], 'jarvo')
+    assert nowe == [dopisek]
+
+
 @pytest.mark.parametrize("naglowek,etykieta,moje,prosba", [
     ("cytat wiadomości, którą napisał Agent:", "Właściciel dopisał:", "Od teraz wysyłka zajmuje 5 dni.", "Napisz maila: dostawa zajmuje 9 dni."),
     ("quote of a message written by Agent:", "The owner added:", "From now on shipping takes 5 days.", "Write an email: shipping takes 9 days."),

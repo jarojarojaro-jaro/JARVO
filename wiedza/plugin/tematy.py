@@ -51,11 +51,17 @@ def czesci(tekst):
     tekst = re.split(r'^\[Wiadomość właściciela [\w-]+\]\s*$', tekst, flags=re.M)[-1]
     tekst = re.split(r'^\s*(?:\[Panel:|\(Ta sama wiadomość poszła też do:|Załączniki \(pliki na dysku floty\):)', tekst, flags=re.M)[0]
     wlasne, cytaty = [], []
+    # Wklejki.dla_agenta oddziela własny znak > jedną spacją i dodaje podpis także przed pierwszym cytatem.
+    panel = bool(re.search(r'^> (?:cytat (?:Twojej wiadomości z |wiadomości, którą napisał |z wcześniejszej rozmowy:)|'
+                           r'quote (?:of your message from |of a message written by |from an earlier conversation:))', tekst, re.M))
     for linia in tekst.splitlines():
         s = linia.strip()
-        if s.startswith('>'):
+        if panel and s in ('Właściciel napisał:', 'The owner wrote:', '(właściciel wkleił to bez dopisku)',
+                           '(the owner pasted this without a comment)'):
+            continue
+        if s.startswith('>') and not (panel and linia.startswith(' >')):
             s = s.lstrip('> ').strip()
-            if s and not re.match(r'(?:cytat (?:wiadomości|z )|quote (?:of |from ))', s, re.I):
+            if s and not re.match(r'(?:cytat (?:Twojej wiadomości|wiadomości|z )|quote (?:of |from ))', s, re.I):
                 cytaty.append(s)
         elif s:
             s = re.sub(r'^(?:Właściciel dopisał|The owner added):\s*', '', s, flags=re.I)
