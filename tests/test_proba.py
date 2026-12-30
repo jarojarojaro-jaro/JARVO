@@ -613,6 +613,53 @@ def test_trwajaca_praca_pyta_a_potem_znika_razem_z_rozmowa(swiat):
     assert swiat.brama.sesje_profilu("test-e2e-a") == set() and len(licznik) == 3
 
 
+def test_stop_przed_przyjeciem_tury_nie_pozwala_usunac_proby(swiat, monkeypatch):
+    wid = gotowa(swiat)
+    sid = f"jarvo_{wid}_test-e2e-a"
+    kid = karta(swiat, "Zachowaj do zatrzymania", sid)
+    brama = swiat.brama
+    zadanie = brama._zadanie
+    w_drodze = threading.Event()
+    przyjmij = T.asyncio.Event()
+
+    async def opoznione(metoda, sciezka, *args):
+        if metoda == "POST" and sciezka == "/v1/runs":
+            w_drodze.set()
+            await przyjmij.wait()
+        return await zadanie(metoda, sciezka, *args)
+
+    monkeypatch.setattr(brama, "_zadanie", opoznione)
+    monkeypatch.setattr(PROBA, "CZEKAJ_NA_TURY", 0)
+    try:
+        odp = swiat.wyslij(wid, "@teste2ea [wolno:30] zapis")
+        assert odp.status_code == 202 and w_drodze.wait(5)
+        pid = odp.json()["przebiegi"][0]["id"]
+        assert swiat.p(pid)["stan"] == "wysylanie"
+        r = usun(swiat, wid)
+        assert r.status_code == 503 and r.json()["blad"]["kod"] == "slady"
+        assert wid in lista(swiat) and not swiat.ramki("watek.usuniety")
+        assert karty_na_tablicy(swiat) == {kid} and not brama.usuniete
+        assert sid in brama.sesje_profilu("test-e2e-a")
+    finally:
+        brama.loop.call_soon_threadsafe(przyjmij.set)
+    swiat.do_stanu(pid, "zatrzymane")
+    assert usun(swiat, wid).status_code == 204
+    assert not karty_na_tablicy(swiat) and not brama.sesje_profilu("test-e2e-a")
+    assert len(swiat.ramki("watek.usuniety")) == 1
+
+
+def test_sam_nadzor_w_probie_wymaga_zatrzymania(swiat):
+    wid, pid = rozmowa(swiat, "@teste2ea [wolno:30] nadzór")
+    run = swiat.do_stanu(pid, "pracuje")["run_id"]
+    swiat.sil.db.zmien_przebieg(pid, zrodlo="nadzor")
+    r = usun(swiat, wid, None)
+    assert r.status_code == 409 and r.json()["blad"]["kod"] == "praca_trwa"
+    assert swiat.p(pid)["stan"] == "pracuje" and wid in lista(swiat)
+    assert usun(swiat, wid).status_code == 204
+    assert swiat.brama.przebiegi[run].status == "cancelled"
+    assert not swiat.brama.sesje_profilu("test-e2e-a") and wid not in lista(swiat)
+
+
 def test_dwa_klikniecia_naraz_to_jedno_usuniecie(swiat):
     wid = gotowa(swiat)
     kody = []

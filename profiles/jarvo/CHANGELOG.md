@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Usuwanie rozmowy próbnej zachowuje sesje i zadania do potwierdzenia, że praca faktycznie się zakończyła.
 - Po opóźnionym połączeniu panel uzupełnia także wyniki prac zakończonych podczas otwierania rozmowy.
 - Rozmówca z aktywnym podagentem nie wyświetla „wolny”, a klawiatura nie zasłania najnowszego kroku ani nie przewija podglądu czytanego od początku.
 - Lista prac uwzględnia też zadania rozpoczęte lub zakończone w chwili otwierania rozmowy.

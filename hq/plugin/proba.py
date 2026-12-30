@@ -265,7 +265,10 @@ class _Usuwanie:
     async def _cisza(self) -> None:
         """Po „Stop” tura kończy się sama; sesja przestaje się wtedy zmieniać i brama pozwala ją skasować."""
         do = time.monotonic() + CZEKAJ_NA_TURY
-        while time.monotonic() < do and self.db.przebiegi_watku(self.wid, aktywne=True):
+        while self.db.przebiegi_watku(self.wid, aktywne=True):
+            # „Stop” przed potwierdzeniem wysyłki tylko zapisuje zamiar. Brama może jeszcze utworzyć sesję.
+            if time.monotonic() >= do:
+                raise Nieudane("przebiegi")
             await asyncio.sleep(ODSTEP / 2)
 
     async def wykonaj(self) -> None:
