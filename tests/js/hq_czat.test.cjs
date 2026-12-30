@@ -1,5 +1,5 @@
 // Rozmowa i panel (hq/web/src): okno osi i zapas historii, powroty i rozmowa na zapas, zatrzymane i urwane tury,
-// zespół Jarva i „Wróć do zadań”, cytaty wklejek, lista rozmówców, podglądy i szczegóły kroku. Prawdziwe źródła w
+// zespół Jarva i pasek jego prac, cytaty wklejek, lista rozmówców, podglądy i szczegóły kroku. Prawdziwe źródła w
 // node:vm, bez przeglądarki. Uruchomienie: `node tests/js/hq_czat.test.cjs` (pytest: tests/test_panel_czat.py).
 "use strict";
 process.env.TZ = "Europe/Warsaw";
@@ -75,7 +75,11 @@ function oknoWatku(rozmowca, bezWolnychKlatek = false) {
   const watek = { nieprzeczytane: 0 }, trasa = { rozmowca };
   const stan = { os: { w: os }, watki: { w: watek }, lista: { wg_klucza: {} }, rozmowcy: [], przebiegi: {}, wysylane: {}, ustawienia: {} };
   const el = { scrollHeight: 2400, clientHeight: 600, scrollTop: 0, scrollTo() { this.scrollTop = 1800; },
-    querySelector: (s) => { const id = /data-zespol="(.+?)"/.exec(s)?.[1]; return narysowane.includes(id) ? dymek(id) : null; },
+    querySelector: (sel) => {
+      const i = wezly.findIndex((w) => `.${w.class}` === sel);
+      const pod = i >= 0 && wezly[i + 1]?.x;
+      return pod ? dymek(pod.id) : null;
+    },
     getBoundingClientRect: () => ({ top: 0, bottom: 600 }) };
   // układ: narysowane dymki jeden pod drugim, każdy po 60 px albo tyle, ile ma w `wysokosci`
   const wysokosci = {}, dymki = {};
@@ -138,7 +142,7 @@ function oknoWatku(rozmowca, bezWolnychKlatek = false) {
     sprzataj?.();
   };
   const schowaj = () => { sprzatanie.forEach((f) => f()); uklady.length = 0; };
-  return { os, watek, trasa, stan, okno: ctx.window, el, klasa, wezly: () => wezly, pasek: () => wezly.find((w) => w.nazwa === "PowrotDoZadan"), rysuj, miejsce, przewin, rosnie, gora, zapas, przeciecie, minelo, wskaznik, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj };
+  return { os, watek, trasa, stan, okno: ctx.window, el, klasa, wezly: () => wezly, pasek: () => wezly.find((w) => w.nazwa === "PasekZadan"), rysuj, miejsce, przewin, rosnie, gora, zapas, przeciecie, minelo, wskaznik, wysokosci, narysowane: () => narysowane, pobrania: () => pobrania, schowaj };
 }
 
 test("Oś po powrocie w trakcie doczytywania zachowuje separator nad pierwszą nieprzeczytaną odpowiedzią", () => {
@@ -792,53 +796,19 @@ test("Odpowiedź pisana na dole nie ściąga widoku po kliknięciu „Wcześniej
   }
 });
 
-// 27.12 właściciel: „jest jakiś dziwny wróć do zadań i to wraca randomowo do tekstu”
-test("Wróć do zadań: nagłówek bloku staje pod górną krawędzią i zostaje tam, gdy zmienia się treść nad nim i pod nim", () => {
-  for (const [ile, miejsceZ] of [[40, 3], [40, 26], [14, 3]]) {     // nad oknem osi, w oknie, krótka rozmowa z blokiem przy dole
-    const o = oknoWatku();
-    let t = 0;
-    const suma = () => o.narysowane().reduce((s, id) => s + (o.wysokosci[id] ?? 60), 0), dol = () => Math.max(0, suma() - 600);
-    Object.defineProperty(o.el, "scrollHeight", { get: suma });
-    Object.defineProperty(o.el, "scrollTop", { get: () => t, set: (v) => { t = Math.max(0, Math.min(v, dol())); } });
-    o.el.scrollTo = () => { t = dol(); };
-    o.os.pozycje.length = ile;
-    o.os.pozycje.splice(miejsceZ, 0, { id: "z", rodzaj: "zespol", karty: [], pidy: [] });
-    o.wysokosci.z = 36;
-    const zdarzenie = () => o.klasa("j-watek-s").onScroll({ currentTarget: o.el });
-    let otwarte = 0;
-    const otworz = () => { otwarte++; };
-    const skocz = () => o.pasek().pokazZespol("z", otworz);
-    o.rysuj(); o.rysuj();
-    zdarzenie();
-    skocz();
-    o.rysuj(); o.rysuj();
-    zdarzenie();
-    assert.strictEqual(otwarte, 1);
-    o.rosnie("z", 200);                                             // blok rozwija się dopiero po przewinięciu
-    zdarzenie();
-    // na samym początku narysowanej osi nad blokiem nie ma jeszcze czego odsłonić
-    const stoi = o.narysowane()[0] === "z" ? 0 : 24;
-    assert.strictEqual(o.miejsce("z"), stoi, `${ile}/${miejsceZ}`);
-    o.rosnie(o.narysowane().at(-1), 700);                           // agent pisze na dole
-    zdarzenie();
-    assert.strictEqual(o.miejsce("z"), stoi);
-    while (o.narysowane()[0] !== "m0") { o.gora(); o.rysuj(); zdarzenie(); }
-    assert.strictEqual(o.pobrania(), 0);                            // sam skok nie pobiera historii
-    o.os.laduje = true;
-    o.rysuj();
-    o.os.laduje = false;
-    o.os.pozycje.unshift(...Array.from({ length: 30 }, (_, i) => p(`s${i}`, { przebieg_id: `s${i}` })));
-    o.rysuj();
-    o.gora();
-    o.rysuj();
-    zdarzenie();
-    o.rosnie("s29", 340);                                           // obraz nad blokiem dostaje wysokość
-    zdarzenie();
-    assert.strictEqual(o.miejsce("z"), 24);
-    o.przewin(t + 90);                                              // właściciel przewija sam: skok już nie trzyma
-    o.rosnie(o.narysowane().at(-1), 900);
-    assert.strictEqual(o.miejsce("z"), -66);
-  }
+test("Pasek nie potrzebuje widocznego początku zlecenia ani przewijania rozmowy", () => {
+  const o = oknoWatku();
+  o.os.pozycje.splice(2, 0, { id: "z", rodzaj: "zespol", karty: [{ karta: { task_id: "a" } }], pidy: [] });
+  o.watek.karty = [
+    { task_id: "dawna", agent_zrodlo: "jarvo", ostatni_stan: "running" },
+    { task_id: "inna", agent_zrodlo: "web", ostatni_stan: "running" },
+    { task_id: "stara", agent_zrodlo: "jarvo", ostatni_stan: "completed" },
+  ];
+  o.rysuj(); o.rysuj();
+  assert.ok(!o.narysowane().includes("z"));
+  eq(o.pasek().grupy.map((x) => x.id), ["z"]);
+  eq(o.pasek().przekazane.map((x) => x.task_id), ["dawna"]);
+  assert.equal(o.pobrania(), 0);
 });
 
 function widokiRozmow() {
@@ -1710,70 +1680,19 @@ const NA_ZYWO = (() => {
   return { ...ctx.M, ...ctx.Z };
 })();
 
-test("Wróć do zadań: pasek tylko przy trwającym zadaniu poza widokiem, bez listy innych zleceń, skok do najnowszego", () => {
-  const htm = require(path.join(SRC, "..", "vendor", "htm.umd.js"));
-  const karty = {}, skoki = [];
-  const ctx = vm.createContext({ T, React: {}, SLOWNIK: { pl: {}, en: {} }, isPL: () => T.wymus !== "en", Zasoby: { daj() {} }, Os, Czas, nazwaAgenta: (a) => a,
-    L: (pl, en) => (T.wymus === "en" ? en : pl), useSklep: (f) => f({ karty, przebiegi: {} }), useEffect() {}, cx: (...a) => a.filter(Boolean).join(" "), Ikona: "i",
-    html: htm.bind((typ, props, ...dzieci) => ({ typ, props, dzieci })) });
-  Object.assign(SLOWNIK.pl, PODAGENTY.SLOWNIK.pl); Object.assign(SLOWNIK.en, PODAGENTY.SLOWNIK.en);
-  const { PowrotDoZadan } = vm.runInContext(["13-markdown.js", "35-karty.js", "37-podagenci-pasek.js", "37-zadania.js"].map(zrodloStartu).join("\n") + "\n;({ PowrotDoZadan })", ctx);
-  const grupy = ["a", "b", "c"].map((id, i) => ({ id, ts: i, pidy: [], karty: [{ karta: { task_id: id, agent: "jarvo", tytul: `Zlecenie ${id}` } }] }));
-  const pasek = (etapy, poza, strona = "up") => {
-    Object.assign(karty, Object.fromEntries(Object.entries(etapy).map(([id, e]) => [id, { agent: "jarvo", tytul: `Zlecenie ${id}`, ...(typeof e === "string" ? { etap: e } : e) }])));
-    const w = PowrotDoZadan({ grupy, watek: "w", delegacje: [], poza: new Map(poza.map((id) => [id, strona])), pokazZespol: (id) => skoki.push(id) });
-    if (!w) return null;
-    const teksty = (x) => (Array.isArray(x) ? x.flatMap(teksty) : typeof x === "string" ? [x] : x?.dzieci ? teksty(x.dzieci) : []);
-    const guziki = w.dzieci.filter((x) => x && x.typ), guzik = guziki[0];
-    return { strzalka: guzik.dzieci.find((x) => x.typ === "i").props.klasa || "", napis: teksty(guzik).join(" "), klik: guzik.props.onClick, ile: guziki.length };
-  };
-  const wszedzie = ["a", "b", "c"], gotowe = { a: "gotowe", b: "gotowe", c: "gotowe" };
-  try {
-    for (const [j, napis] of [["pl", "Wróć do zadań 1 zadanie: 1 w toku"], ["en", "Back to tasks 1 task: 1 in progress"]]) {
-      T.wymus = j;
-      // (a) nic nie trwa, stan nieznany, przeszkoda, którą zajmuje się zespół, albo blok na ekranie: nie ma paska
-      for (const etapy of [gotowe, { ...gotowe, b: "czeka" }, { ...gotowe, b: "zablokowana" }, { ...gotowe, b: null }]) assert.strictEqual(pasek(etapy, wszedzie), null);
-      assert.strictEqual(pasek({ ...gotowe, b: "pracuje" }, ["a", "c"]), null);
-      // (c) jeden trwający blok poza widokiem: sam pasek z jednym przyciskiem; skok do tego bloku
-      const jeden = pasek({ ...gotowe, b: "pracuje" }, wszedzie);
-      eq([jeden.napis, jeden.ile], [napis, 1]);
-      // strzałka pokazuje stronę, po której jest blok
-      eq([jeden.strzalka, pasek({ ...gotowe, b: "pracuje" }, wszedzie, "down").strzalka], ["", "is-w-dol"]);
-      jeden.klik();
-      assert.strictEqual(skoki.pop(), "b");
-      // (d) dwa trwające bloki poza widokiem: dalej jeden przycisk, prowadzi do najnowszego (28.12: lista innych zleceń zdjęta)
-      const dwa = pasek({ a: "pracuje", b: "gotowe", c: "pracuje" }, wszedzie);
-      eq([dwa.napis, dwa.ile], [napis, 1]);
-      dwa.klik();
-      assert.strictEqual(skoki.pop(), "c");
-      // najnowszy na ekranie: pasek prowadzi do starszego trwającego
-      pasek({ a: "pracuje", b: "gotowe", c: "pracuje" }, ["a", "b"]).klik();
-      assert.strictEqual(skoki.pop(), "a");
-    }
-  } finally { T.wymus = null; }
-});
-
-test("Wróć do zadań: strona bloku zmienia się także po skoku, który omija ekran", () => {
-  const o = oknoWatku();
-  o.os.pozycje.splice(38, 0, { id: "z", rodzaj: "zespol", karty: [{ karta: { task_id: "t" } }], pidy: [] });
-  o.rysuj(); o.rysuj();
-  const blok = () => o.wezly().find((x) => x.nazwa === "ZespolJarva"), okna = [];
-  let sprzataj, efekty = [];
-  const { ZespolJarva } = vm.runInNewContext(["37-zadania.js"].map(zrodloStartu).join("\n") + "\n;({ ZespolJarva })", {
-    SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, ListaPrac: 0, T, cx: () => "", html: () => null, CSS: { escape: (x) => x }, useEffect: (f) => efekty.push(f),
-    useSklep: (f) => f({ karty: { t: { etap: "pracuje", agent: "web", tytul: "Strona" } } }), kartaZadania: (x, k) => k, terazKarty: () => "", nazwaAgenta: (a) => a, tytulKarty: (t) => t, opisEtapu: () => "",
-    window: { IntersectionObserver: true }, IntersectionObserver: class { constructor(f, { rootMargin }) { Object.assign(this, { f, gora: parseFloat(rootMargin) }); okna.push(this); } observe() {} disconnect() {} } });
-  // przeglądarka woła obserwatora tylko wtedy, gdy zmienia się przecięcie; ekran ma 600 px, blok 100 px
-  const polozenie = (top) => { for (const io of okna) { const jest = top < 600 && top + 100 > -io.gora; if (io.jest !== jest) io.f([{ isIntersecting: io.jest = jest }]); } o.rysuj(); };
-  const strona = () => o.pasek().poza.get("z") || null;
-  ZespolJarva({ ...blok(), ctx: { watek: "w" }, delegacje: [] });
-  sprzataj = efekty[0]();
-  const wynik = [];
-  for (const top of [200, 700, -300, 900, 590, -90]) { polozenie(top); wynik.push(strona()); }
-  eq(wynik, [null, "down", "up", "down", null, "up"]);
-  sprzataj();
-  o.rysuj();
-  assert.strictEqual(strona(), null);
+test("Pasek: praca z kilku tur i spoza strony, raz na kartę, bez cudzej i zakończonej delegacji", () => {
+  const karty = { a: { etap: "pracuje", tytul: "Raport", od: 100 }, b: { etap: "czeka" },
+    c: { etap: "gotowe" }, d: { etap: "zablokowana" }, e: { etap: "porzucona" } };
+  const grupy = Object.keys(karty).map((id) => ({ karty: [{ karta: { task_id: id, agent: "jarvo", tytul: id } }], pidy: [] }));
+  const delegacje = ["w", "inny"].map((watek_id) => ({ watek_id, przebieg_id: "p", id: watek_id, start: 200,
+    zadania: [{ nr: 0, stan: "running", cel: "Zlecenie" }, { nr: 1, stan: "failed", koniec: true }] }));
+  const prace = () => PODAGENTY.aktywneZadania(grupy.slice(1), [{ task_id: "a", agent: "jarvo" }, { task_id: "b" }], karty, delegacje, "w");
+  eq(prace().map((p) => p.id), ["b", "a", "w:0"]);
+  karty.a.etap = "gotowe";
+  delegacje[0].koniec = true;
+  eq(prace().map((p) => p.id), ["b"]);
+  karty.b.etap = "porzucona";
+  eq(prace(), []);
 });
 
 test("Menu otwarte z doku staje nad swoim przyciskiem i mieści się w oknie", () => {
@@ -1822,20 +1741,20 @@ ASYNC_AKT.push(async () => {
   eq(grupy.map((g) => g.pidy), [["q", "r"], ["s"]]);
   const stan = { karty: {}, przebiegi: { q: { stan: "gotowe" }, r: { stan: "pracuje" }, s: { stan: "pracuje" } } };
   let serwer = [], pokazane, zapytania = 0, czekaja = 0, poprzednie = [], sprzataj;
-  const { PowrotDoZadan } = vm.runInNewContext(zrodloStartu("37-zadania.js") + "\n;({ PowrotDoZadan })", {
+  const { useDelegacje } = vm.runInNewContext(zrodloStartu("37-zadania.js") + "\n;({ useDelegacje })", {
     SLOWNIK: { pl: {}, en: {} }, Zasoby: { daj() {} }, Os, useSklep: (f) => f(stan),
     useEffect: (f, od) => { if (od.some((x, i) => x !== poprzednie[i])) { sprzataj?.(); poprzednie = od; sprzataj = f(); } },
     setTimeout: () => ++czekaja, clearTimeout() {}, zadanie: async () => { zapytania++; return { delegacje: serwer }; },
   });
   const rysuj = async () => {
-    PowrotDoZadan({ grupy, watek: "w1", delegacje: [], poza: new Map(), setDelegacje: (d) => { pokazane = d; } });
+    useDelegacje({ grupy, watek: "w1", setDelegacje: (d) => { pokazane = d; } });
     await new Promise(setImmediate);
   };
   await rysuj();
   await rysuj();
   eq([pokazane, zapytania, czekaja], [[], 1, 0]);
   stan.przebiegi.r = { stan: "gotowe" };                            // druga tura dalej trwa
-  serwer = [{ przebieg_id: "r", koniec: false, zadania: [] }, { przebieg_id: "obcy", koniec: false, zadania: [] }];
+  serwer = [{ watek_id: "w1", przebieg_id: "r", koniec: false, zadania: [] }, { watek_id: "w2", przebieg_id: "obcy", koniec: false, zadania: [] }];
   await rysuj();
   eq([pokazane.map((d) => d.przebieg_id), zapytania, czekaja], [["r"], 2, 1]);
   ile++;
@@ -1889,7 +1808,7 @@ function modulyPodagentow() {
   const kodPod = PRZED + "const L = (pl, en) => (isPL() ? pl : en); const haki = {}; const Strumien = { naZdarzenie(t, f) { haki[t] = f; } };\n"
     + POD.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n")
     + "\nconst krotkoTokeny = (n) => `${Math.round(n / 1e3)}k`;"
-    + "\n;({ T, SLOWNIK, sklep, haki, zadaniaZespolu, naglowekZadan, klasaZadan, klasaZadania, podagenciRozmowcy, trwajacePrace, tylkoSubagenci, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, krokiLogu, czesciOdpowiedzi, PodgladPomocnika, modelPodagenta, maPodglad, idPodagenta, zastojPodagenta, opisRazem, opisKonca, podpisLinku, zbierzKonce, trescKoncow });";
+    + "\n;({ T, SLOWNIK, sklep, haki, zadaniaZespolu, aktywneZadania, naglowekZadan, klasaZadan, klasaZadania, podagenciRozmowcy, trwajacePrace, tylkoSubagenci, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, krokiLogu, czesciOdpowiedzi, PodgladPomocnika, modelPodagenta, maPodglad, idPodagenta, zastojPodagenta, opisRazem, opisKonca, podpisLinku, zbierzKonce, trescKoncow });";
   return vm.runInContext(kodPod, vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console,
     Set, Map, encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp, html: (sz, ...v) => ({ sz: sz.join("§"), v }),
     TrescMd: "TrescMd", PracaTury: "PracaTury" }), { filename: "hq-podagenci.js" });

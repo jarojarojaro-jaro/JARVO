@@ -3965,8 +3965,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-os .j-po-l { overscroll-behavior: auto; }
 .j-os .j-po-kto { flex-wrap: wrap; gap: 0 10px; }
 .j-os .j-po-st { max-width: 100%; overflow-wrap: anywhere; }
-/* zadania Jarva (blok w rozmowie i „Wróć do zadań”) w kolorach stanów z listy rozmówców: w tle i w kolejce, gotowe jak
-   wolny; czerwień tylko przy błędzie (27.12: czerwony blok z pracą w toku wyglądał jak awaria) */
+/* Kolory prac w doku i wyników na osi odpowiadają stanom rozmówców. */
 .j-po.is-zadania, .j-po.is-zadania li { --po: var(--j-tekst-2); }
 .j-po.is-zadania:is(.is-w_tle, .is-kolejka), .j-po.is-zadania li:is(.is-w_tle, .is-kolejka) { --po: var(--j-terminal); }
 .j-po.is-zadania.is-gotowe, .j-po.is-zadania li.is-gotowe { --po: var(--j-wolny); }
@@ -3976,15 +3975,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-po.is-zadania .j-po-k { background: var(--po); }
 .j-po.is-zadania .j-po-t, .j-po.is-zadania .j-po-st { color: var(--po); }
 .j-po.is-zadania.is-w_tle .j-po-g .j-po-k, .j-po.is-zadania li.is-w_tle .j-po-k { animation: j-sygnal 2.8s ease-in-out infinite; }
-.j-os .j-po-l .j-karta { margin: 0; overflow: auto; }
-.j-dok > .j-po-powrot { flex-direction: row; }
-.j-po-powrot .j-po-g { flex: 1; min-width: 0; }
-.j-po-powrot .is-w-dol { transform: rotate(180deg); }      /* blok jest niżej */
-@media (max-width: 639px) {
-  .j-po-powrot .j-po-g { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; align-content: center; padding-block: 4px; }
-  .j-po-powrot .j-po-g .j-i { grid-row: span 2; }
-  .j-po-powrot .j-po-n { white-space: normal; }
-}
+.j-po.is-zadania .j-po-l .j-karta { margin: 0; overflow: auto; }
 /* @@pakiet reaktor */
 /* REACTOR obok rozmowy (42-reaktor.js; Kernel i rozmowy z modelem Local AI): styl panelu (tokeny motywu, ostre
    krawędzie, mono, bez poświaty), kolor tylko dla prędkości i ostrzeżeń; cała kolumna mieści się w wysokości okna bez

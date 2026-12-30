@@ -926,6 +926,12 @@ class Rejestr:
             dz = self._dzienniki[pid] = Dziennik()
         return dz
 
+    def kroki_delegacji(self, p: Mapping) -> list[dict]:
+        """Migawka tylko kroków zlecenia, bez tekstu generowanej odpowiedzi i bez zakładania dziennika."""
+        dz = self._dzienniki.get(p["id"])
+        kroki = dz.kroki if dz else p.get("kroki") or []
+        return [dict(k) for k in kroki if k.get("narzedzie") == "delegate_task"]
+
     @staticmethod
     def _profil_bramy(p: Mapping) -> str:
         """Profil Hermesa, pod którym biegnie ten przebieg (`jarvo-lekki` dla trybu lekkiego, inaczej `p['agent']`)."""

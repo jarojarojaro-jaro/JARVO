@@ -252,15 +252,15 @@ function ListaPrac({ klucz, watek, lista, etykieta, ctx, naDole }) {
   const wiersze = (l) => l.map((p) => html`<${WierszPracy} key=${`${watek}:${idPodagenta(p)}:${p.od ?? ""}`} p=${p} watek=${watek}
     teraz=${teraz} otwarty=${wiersz === idPodagenta(p)} przelacz=${przelacz} ctx=${ctx}/>`);
   return html`<section class=${cx("j-po", ctx ? `is-zadania ${klasaZadan(lista)}` : subagenci.length > 0 && "is-pracuje", otwarte && "is-otwarte")} aria-label=${etykieta}
-      data-zespol=${ctx && klucz} onClickCapture=${ctx && (() => { naDole.current = false; })}>
+      data-zespol=${naDole && klucz} onClickCapture=${naDole && (() => { naDole.current = false; })}>
     <button type="button" class="j-po-g" aria-expanded=${String(otwarte)} aria-controls=${id} onClick=${() => setOtwarte(!otwarte)}>
       <i class="j-po-k" aria-hidden="true"></i>
-      <b class="j-po-t" aria-live="polite">${ctx ? etykieta : naglowekPaska(lista)}</b>
+      <b class="j-po-t" aria-live="polite">${!ctx ? naglowekPaska(lista) : naDole ? etykieta : T("pod.zadania", { n: lista.length })}</b>
       ${otwarte ? html`<span class="j-po-zw">${T("pod.zwin")}</span>`
-        : html`<span class="j-po-n">${ctx ? lista[0].opis : (subagenci.length ? subagenci : reszta).map(nazwaPracy).join(", ")}</span>`}
+        : html`<span class="j-po-n">${ctx ? lista[naDole ? 0 : lista.length - 1].opis : (subagenci.length ? subagenci : reszta).map(nazwaPracy).join(", ")}</span>`}
       <${Ikona} n="down" r=${14} klasa="j-po-s"/>
     </button>
-    ${otwarte && (ctx ? html`<ul class="j-po-l" id=${id}>${wiersze(lista)}</ul>` : html`<${ListaWDoku} id=${id} ile=${lista.length}>
+    ${otwarte && (naDole ? html`<ul class="j-po-l" id=${id}>${wiersze(lista)}</ul>` : html`<${ListaWDoku} id=${id} ile=${lista.length}>
       ${(procesyOtwarte || !subagenci.length) && wiersze(reszta)}
       ${subagenci.length > 0 && reszta.length > 0 && html`<li key="procesy" class="j-po-procesy"><button type="button" aria-expanded=${String(procesyOtwarte)}
         onClick=${() => setProcesyOtwarte(!procesyOtwarte)}>${naglowekPaska(reszta)}<${Ikona} n="down" r=${14} klasa="j-po-s"/></button></li>`}

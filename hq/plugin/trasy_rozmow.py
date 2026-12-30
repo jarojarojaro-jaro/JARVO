@@ -1565,9 +1565,12 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         return {"sesja": await asyncio.to_thread(obudz)}
 
     async def delegacje_watku(sil, wid: str) -> list[dict]:
-        """Przebiegi wątku z ostatnich 24 h, których kroki niosą `deleg_…` (nowsze niż okno budzenia obserwatora)."""
-        return await asyncio.to_thread(sil.db.przebiegi_watku_z_podagentami, wid,
-                                       zegar() - m.obserwator.PODAGENCI_OKNO_S)
+        """Zarówno lista prac, jak i dziennik wymagają zlecenia z tej rozmowy."""
+        przebiegi = await asyncio.to_thread(sil.db.przebiegi_watku_z_podagentami, wid,
+                                            zegar() - m.obserwator.PODAGENCI_OKNO_S)
+        for p in przebiegi:
+            p["kroki"] = sil.rejestr.kroki_delegacji(p)
+        return przebiegi
 
     @trasa("GET", "/rozmowy/{wid}/podagenci")
     @obsluga
@@ -1577,8 +1580,11 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
         sil = s()
         await watek_lub_404(sil, wid)
         przeb = await delegacje_watku(sil, wid)
-        return {"delegacje": await asyncio.to_thread(m.obserwator.delegacje_przebiegow, sil.home, przeb,
-                                                     utajnij=ochrona.utajnij)}
+        delegacje = await asyncio.to_thread(m.obserwator.delegacje_przebiegow, sil.home, przeb,
+                                            utajnij=ochrona.utajnij)
+        for d in delegacje:
+            d["watek_id"] = wid
+        return {"delegacje": delegacje}
 
     @trasa("GET", "/rozmowy/{wid}/podagenci/{did}/{nr}")
     @obsluga

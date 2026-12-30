@@ -59,6 +59,27 @@ def test_trasa_podaje_delegacje_ze_stanem_zadan(swiat):
         (0, "Paczka 4", "completed", True), (1, "Paczka 5", "running", False), (2, "Paczka 6", "failed", True)]
 
 
+def test_praca_widoczna_przed_koncem_tury_tylko_w_macierzystej_rozmowie(swiat):
+    k = _manifest(swiat.home, DID, ["running", "completed"])
+    (k / "task-0.log").write_text("sprawdzam raport\n", encoding="utf-8")
+    db = swiat.sil.db
+    for narzedzie in ("delegate_task", "terminal"):
+        wid = db.utworz_watek(tytul="Gdzie jest zadanie?")["id"]
+        e = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="raport")
+        p = db.dodaj_przebieg(watek_id=wid, wpis_id=e["id"], agent="test-e2e-a", stan="pracuje",
+                              utworzony_at=time.time(), kroki=[])
+        swiat.sil.rejestr.dziennik(p["id"]).dodaj_krok({"narzedzie": narzedzie, "podglad": DID})
+        url = f"{P}/rozmowy/{wid}/podagenci"
+        lista = swiat.k.get(url).json()["delegacje"]
+        log = swiat.k.get(f"{url}/{DID}/0")
+        if narzedzie == "delegate_task":
+            (d,) = lista
+            assert (d["watek_id"], d["przebieg_id"], d["gotowe"], d["razem"]) == (wid, p["id"], 1, 2)
+            assert log.json() == {"linie": ["sprawdzam raport"]}
+        else:
+            assert lista == [] and log.status_code == 404
+
+
 def test_bez_manifestu_albo_starsza_niz_doba_brak_delegacji(swiat):
     wid, _ = _watek_z_delegacja(swiat)                                   # brak manifestu
     assert swiat.k.get(f"{P}/rozmowy/{wid}/podagenci").json() == {"delegacje": []}

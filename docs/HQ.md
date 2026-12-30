@@ -2495,11 +2495,9 @@ z pierwszym zdaniem, a do trwającej tury agenta Hermesa nie wchodzi, tylko czek
 
 ### Podagenci w tle (delegate_task)
 
-Zadania zlecone w jednej turze (podagenci `delegate_task` i karty dla agentów) stoją w jednym bloku pod wiadomością,
-która je zleciła (`37-zadania.js` `ZespolJarva`; `GET /rozmowy/{wid}/podagenci` co 3 s, dopóki któraś delegacja trwa):
-nagłówek z liczbą gotowych, wiersz na zadanie ze stanem, czasem i ostatnią czynnością albo wynikiem; klik pokazuje
-dziennik podagenta albo kartę pracy. Ponowiona karta zostaje w pierwszym zleceniu. Gdy blok z trwającą pracą jest poza
-widokiem, przycisk „Wróć do zadań” prowadzi prosto do niego. Serwer
+Bieżące zadania Jarva i podagenci Hermesa z otwartej rozmowy mają wspólny pasek nad polem pisania, także po
+przewinięciu i podczas odpowiedzi. Rozwiń pasek, żeby otworzyć kartę pracy albo dziennik podagenta. Wyniki,
+blokady i błędy są przy wiadomości zlecającej. Serwer
 (`obserwator.stan_delegacji`) czyta manifest Hermesa, dziennik `task-<n>.log` tylko od ostatniej pozycji
 (`postep_podagenta`: linie `tool`, `result … ERROR`, `think`, `final` z `duration` i `summary`) i pełne cele
 z `jarvo-cele.json`, który wtyczka jarvo-sesje zapisuje hakiem `post_tool_call` po `delegate_task` (manifest ucina cel

@@ -110,9 +110,12 @@ export async function sprawdzPanel(page, adres, szerokosc, jezyk, { mapa = true 
     const dymek = await menu.locator('.j-tip').boundingBox();
     if (!dymek || dymek.x < 0 || dymek.x + dymek.width > szerokosc + 1) problemy.push('Podpowiedź menu rozmowy poza ekranem');
   }
-  const podsumowanie = page.locator('.j-po-powrot:visible .j-po-n');
-  if (await podsumowanie.isVisible() && await podsumowanie.evaluate(e => e.scrollWidth > e.clientWidth + 1)) {
-    problemy.push('Nie widać całego stanu zadań nad polem wiadomości');
+  for (const t of await page.locator('.j-dok > .j-po.is-zadania:visible .j-po-t').all()) {
+    if (await t.evaluate(e => {
+      const r = e.getBoundingClientRect(), pole = e.closest('.j-dok').querySelector('[data-kompozytor]');
+      return e.scrollWidth > e.clientWidth + 1 || r.left < 0 || r.right > innerWidth || r.top < 0
+        || r.bottom > (pole ? pole.getBoundingClientRect().top : innerHeight);
+    })) problemy.push('Nie widać całego stanu zadań nad polem wiadomości');
   }
   const kroki = page.locator('.j-watek-s:visible .j-kroki-b[aria-expanded=false]').last();
   if (await kroki.isVisible()) {

@@ -1240,8 +1240,9 @@ class Rozmowy:
                                (od, proba.META))
 
     def przebiegi_watku_z_podagentami(self, wid: str, od: float) -> list[dict]:
-        """Przebiegi wątku zlecone od `od` (także trwające), których kroki niosą `deleg_…`: pasek podagentów w panelu."""
-        return self._przebiegi("watek_id = ? AND utworzony_at >= ? AND kroki LIKE '%deleg\\_%' ESCAPE '\\'", (wid, od))
+        """Kandydaci do odczytu delegacji. Trwający przebieg może mieć kroki tylko w dzienniku bramy."""
+        return self._przebiegi(f"watek_id = ? AND utworzony_at >= ? AND ({SQL_AKTYWNE} OR "
+                               "kroki LIKE '%deleg\\_%' ESCAPE '\\')", (wid, od))
 
     # ------------------------------------------------------------------------------------------- karty, meta
     def karty_watku(self, wid: str) -> list[dict]:

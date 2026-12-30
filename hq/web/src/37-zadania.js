@@ -1,7 +1,5 @@
-// Zadania zlecone w rozmowie (pakiet „podagenci”): karty przekazane przez Jarva i podagenci Hermesa z jednej tury stoją
-// w jednym zwijanym bloku pod wiadomością, która je zapowiada (Os.widok, rodzaj „zespol”). Wiersz otwiera kartę pracy
-// (35-karty.js) albo dziennik podagenta. Lista i wiersz są te same co w pasku prac (37-podagenci-pasek.js). Gdy bloku
-// z trwającym zadaniem nie widać, nad polem wiadomości stoi „Wróć do zadań” i prowadzi do najnowszego takiego bloku.
+// Prace w toku i w kolejce z całego wątku są w doku. Po zakończeniu zostają przy zleceniu na osi.
+// Oba widoki otwierają tę samą kartę pracy albo dziennik podagenta Hermesa.
 
 Object.assign(SLOWNIK.pl, {
   "pod.zadania": { one: "{n} zadanie", few: "{n} zadania", many: "{n} zadań", other: "{n} zadania" },
@@ -9,14 +7,12 @@ Object.assign(SLOWNIK.pl, {
   "pod.blokada": { one: "{n} zablokowane", few: "{n} zablokowane", many: "{n} zablokowanych", other: "{n} zablokowanego" },
   "pod.blad": { one: "{n} nieudane", few: "{n} nieudane", many: "{n} nieudanych", other: "{n} nieudanego" },
   "pod.trwa": "{n} w toku", "pod.kolejka": "{n} w kolejce", "pod.odczyt": "sprawdzam stan ({n})",
-  "pod.powrot": "Wróć do zadań",
 });
 Object.assign(SLOWNIK.en, {
   "pod.zadania": { one: "{n} task", other: "{n} tasks" },
   "pod.gotowe": { one: "{n} done", other: "{n} done" },
   "pod.blokada": { one: "{n} blocked", other: "{n} blocked" }, "pod.blad": { one: "{n} failed", other: "{n} failed" },
   "pod.trwa": "{n} in progress", "pod.kolejka": "{n} queued", "pod.odczyt": "checking status ({n})",
-  "pod.powrot": "Back to tasks",
 });
 
 // Hermes: identyfikator karty przeżywa ponowienie; podagent w tle ma numer tylko w obrębie delegacji.
@@ -40,7 +36,7 @@ function zadaniaZespolu(grupa, karty, delegacje) {
   for (const d of delegacje) {
     if (!grupa.pidy.includes(d.przebieg_id)) continue;
     for (const z of d.zadania) {
-      const stan = z.stan === "completed" ? "gotowe" : z.koniec ? "blad" : "pracuje";
+      const stan = z.stan === "completed" ? "gotowe" : z.koniec || STAN_PODAGENTA[z.stan] ? "blad" : "pracuje";
       const [pl, en] = STAN_PODAGENTA[z.stan] || (z.koniec ? [z.stan, z.stan] : ["pracuje", "working"]);
       lista.push({ id: `${d.id}:${z.nr}`, did: d.id, z, stan, etap: L(pl, en),
         nazwa: z.etykieta || L(`Podagent ${z.nr + 1}`, `Subagent ${z.nr + 1}`), opis: z.cel || d.cel_wspolny,
@@ -88,68 +84,51 @@ function DziennikPodagenta({ watek, p }) {
   </div>`;
 }
 
-function ZespolJarva({ grupa, ctx, delegacje, naDole, scroller, setNaEkranie }) {
+const wPracy = (p) => p.stan === "pracuje" || p.stan === "kolejka";
+
+function ZespolJarva({ grupa, ctx, delegacje, naDole }) {
   const karty = useSklep((s) => s.karty);
-  const lista = zadaniaZespolu(grupa, karty, delegacje);
-  // „Wróć do zadań” pokazuje się tylko, gdy bloku nie widać; pas pod wygaszoną górną krawędzią osi się nie liczy
-  useEffect(() => {
-    const el = scroller.current && scroller.current.querySelector(`[data-zespol="${CSS.escape(grupa.id)}"]`);
-    if (!el || !window.IntersectionObserver) return undefined;
-    const ustaw = (pole, jest) => setNaEkranie((s) => ({ ...s, [grupa.id]: { ...s[grupa.id], [pole]: jest } }));
-    const pilnuj = (pole, gora) => {
-      const io = new IntersectionObserver((w) => ustaw(pole, w[w.length - 1].isIntersecting), { root: scroller.current, rootMargin: `${gora}px 0px 0px 0px` });
-      io.observe(el);
-      return io;
-    };
-    // drugi obserwator sięga daleko nad ekran: nie widzi tylko bloku, który jest niżej. Strony nie da się odczytać z samego
-    // zniknięcia, bo skok na dół rozmowy przenosi blok spod ekranu nad ekran bez zdarzenia pierwszego obserwatora.
-    const haki = [pilnuj("widac", -24), pilnuj("nieNizej", 1e6)];
-    return () => { haki.forEach((io) => io.disconnect()); setNaEkranie((s) => ({ ...s, [grupa.id]: undefined })); };
-  }, [grupa.id, !lista.length]);
+  const lista = zadaniaZespolu(grupa, karty, delegacje).filter((p) => !wPracy(p) && p.stan !== "odczyt");
   if (!lista.length) return null;
   return html`<${ListaPrac} klucz=${grupa.id} watek=${ctx.watek} lista=${lista} ctx=${ctx} naDole=${naDole} etykieta=${naglowekZadan(lista)}/>`;
 }
 
-// Jeden odczyt delegacji dla wszystkich zleceń wątku. Kartami, także w zwiniętych grupach, zajmuje się useKartyWatku.
-// Pasek jest tylko wtedy, gdy zadanie trwa, a jego bloku nie widać (27.12 właściciel: „jest
-// jakiś dziwny wróć do zadań, po co to”). Prowadzi do najnowszego takiego bloku; listy pozostałych zleceń nie ma
-// (28.12 właściciel: „co to są za inne zadania, do wywalenia”).
-function PowrotDoZadan({ grupy, watek, delegacje, setDelegacje, poza, pokazZespol }) {
-  const karty = useSklep((s) => s.karty);
+function aktywneZadania(grupy, przekazane, karty, delegacje, watek) {
+  const kartyWatku = new Map();
+  for (const g of grupy) for (const x of g.karty) kartyWatku.set(x.karta.task_id, x);
+  for (const karta of przekazane) if (!kartyWatku.has(karta.task_id)) kartyWatku.set(karta.task_id, { karta });
+  const moje = delegacje.filter((d) => d.watek_id === watek && !d.koniec);
+  const grupa = { karty: [...kartyWatku.values()], pidy: moje.map((d) => d.przebieg_id) };
+  return kolejnoscPrac(zadaniaZespolu(grupa, karty, moje).filter(wPracy));
+}
+
+// Pierwszy odczyt może wyprzedzić zapis manifestu Hermesa. Koniec tury wymusza odczyt także po ostatnim kroku.
+function useDelegacje({ watek, grupy, zleca, starsze, setDelegacje }) {
   const klucz = grupy.flatMap((g) => g.pidy).join(",");
-  // serwer zna delegację tury dopiero po jej końcu (kroki zapisuje razem z nim), więc koniec każdej tury to nowy odczyt
   const trwajace = useSklep((s) => klucz.split(",").filter((pid) => s.przebiegi[pid] && !Os.KONCOWE.has(s.przebiegi[pid].stan)).join(","));
   useEffect(() => {
-    if (!klucz) return undefined;
-    const pidy = new Set(klucz.split(","));
+    if (!klucz && !zleca && !starsze) return undefined;
     let zyje = true, t = null;
     const pobierz = () => zadanie("GET", `/rozmowy/${encodeURIComponent(watek)}/podagenci`)
       .then((d) => {
         if (!zyje) return;
-        const moje = d.delegacje.filter((x) => pidy.has(x.przebieg_id));
+        const moje = d.delegacje.filter((x) => x.watek_id === watek);
         setDelegacje(moje);
-        if (moje.some((x) => !x.koniec)) t = setTimeout(pobierz, 3000);
+        if (zleca || moje.some((x) => !x.koniec)) t = setTimeout(pobierz, 3000);
       })
       .catch(() => { if (zyje) t = setTimeout(pobierz, 10000); });
     pobierz();
     return () => { zyje = false; clearTimeout(t); };
-  }, [watek, klucz, trwajace]);
-  const zywe = grupy.filter((g) => poza.has(g.id)).map((g) => ({ id: g.id, ts: g.ts, zadania: zadaniaZespolu(g, karty, delegacje) }))
-    .filter((g) => g.zadania.some((p) => p.stan === "pracuje"));
-  const cel = zywe.pop();
-  if (!cel) return null;
-  const skocz = (id) => pokazZespol(id, () => {
-    const b = document.querySelector(`[data-zespol="${CSS.escape(id)}"] > .j-po-g`);
-    if (!b) return;
-    if (b.getAttribute("aria-expanded") !== "true") b.click();
-    b.focus({ preventScroll: true });
-  });
-  return html`<div class=${cx("j-po j-po-powrot is-zadania", klasaZadan(cel.zadania))}>
-    <button type="button" class="j-po-g" onClick=${() => skocz(cel.id)}>
-      <${Ikona} n="up" r=${14} klasa=${poza.get(cel.id) === "down" ? "is-w-dol" : undefined}/><b class="j-po-t">${T("pod.powrot")}</b>
-      <span class="j-po-n">${naglowekZadan(cel.zadania)}</span>
-    </button>
-  </div>`;
+  }, [watek, klucz, trwajace, zleca, starsze]);
 }
 
-Zasoby.daj({ ZespolJarva, PowrotDoZadan });
+function PasekZadan(props) {
+  const { grupy, przekazane, delegacje, ctx, watek } = props;
+  useDelegacje(props);
+  const karty = useSklep((s) => s.karty);
+  const lista = aktywneZadania(grupy, przekazane, karty, delegacje, watek);
+  if (!lista.length) return null;
+  return html`<${ListaPrac} klucz=${`zadania-${watek}`} watek=${watek} lista=${lista} ctx=${ctx} etykieta=${naglowekZadan(lista)}/>`;
+}
+
+Zasoby.daj({ ZespolJarva, PasekZadan });

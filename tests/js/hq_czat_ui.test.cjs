@@ -83,7 +83,7 @@ function dane(pl) {
     { id: "e1", rodzaj: "wlasciciel", ts: T0 + 1, tekst: S("Sprawdź sprzedaż", "Check the sales"), wpis: { id: "e1", seq: 1, rodzaj: "wlasciciel", utworzony_at: T0 + 1, dane: {} } },
     { id: "e2", rodzaj: "wlasciciel", ts: T0 + 3, tekst: `${cytat} ${dopisek}`, wpis: { id: "e2", seq: 2, rodzaj: "wlasciciel", utworzony_at: T0 + 3,
       dane: { cytaty: [{ od: 0, do: cytat.length, kto: "Web", kiedy: T0 }], wlasne: dopisek } } },
-    agent(1, S("Zlecam dwie rzeczy.", "Handing off two things."), { id: "a1", ts: T0 + 19, przebieg_id: "t1", przebiegi: ["t1"], pliki: [obraz(1), obraz(2), obraz(3)] }),
+    agent(1, S("Zlecam dwie rzeczy.", "Handing off two things."), { id: "a1", ts: T0 + 19, przebieg_id: "t1", przebiegi: ["t1"], kroki: [{ ...krok(1), narzedzie: "delegate_task" }], pliki: [obraz(1), obraz(2), obraz(3)] }),
     zlecenie("t_0001", S("Strona sklepu", "Shop page")), zlecenie("t_0002", S("Cennik", "Price list"))];
   const stop = { id: "p_stop", watek_id: B, wpis_id: "e1", agent: "jarvo", rola: "rozmowa", stan: "zatrzymane", powod: "", utworzony_at: T0 + 1, zakonczony_at: T0 + 2, mozna_ponowic: false };
   return { S, agent, krok, osie: { [A]: osA, [B]: osB, [K]: [agent(1, "Kernel")] }, zatrzymane: { [B]: [stop] }, cytat, dopisek, krokTekst: S("wynik kroku siódmego", "result of step seven"), plikTekst: S("Treść raportu z pliku", "The report text from the file") };
@@ -129,8 +129,11 @@ async function swiat(browser, lang, telefon, siec = SIEC_MS) {
     pobrane.push(`${req.method} ${p.replace(/^\/api\/plugins\/jarvo-hq/, "")}${u.search}`);
     if (co === "app") return json({ gotowosc: { brama: "ok" }, wlasciciel: { imie: "Ada" }, profil_wlasciciela: true, agenci: [{ name: "jarvo", nazwa: "Jarvo" }, { name: "jarvo-web", nazwa: "Web" }, { name: "jarvo-kernel", nazwa: "Kernel" }], rozmowcy, aplikacje: [] });
     if (co === "rozmowy" && req.method === "GET") return json({ watki: q.get("filtr") === "archiwum" ? [{ ...watki[2], id: "w_" + "d".repeat(21), tytul: S("Stara sprawa", "Old matter"), archiwum: true }] : watki });
-    if (co === "karty") return json({ karty: { t_0001: { task_id: "t_0001", agent: "jarvo-web", tytul: S("Strona sklepu", "Shop page"), etap: "pracuje", od: T0 }, t_0002: { task_id: "t_0002", agent: "jarvo-web", tytul: S("Cennik", "Price list"), etap: "gotowe", od: T0, koniec: T0 + 60, podsumowanie: "OK" } } });
-    if (co === "podagenci") return json({ delegacje: [] });
+    if (co === "karty") return json({ karty: { t_0001: { task_id: "t_0001", agent: "jarvo-web", tytul: S("Strona sklepu", "Shop page"), etap: d.koniec ? "gotowe" : "pracuje", od: T0 }, t_0002: { task_id: "t_0002", agent: "jarvo-web", tytul: S("Cennik", "Price list"), etap: "gotowe", od: T0, koniec: T0 + 60, podsumowanie: "OK" } } });
+    if (p.endsWith("/podagenci/deleg_12345678/0")) return json({ linie: [S("Odczytuję wyniki", "Reading the results")] });
+    if (co === "podagenci") return json({ delegacje: p.includes(B) ? [{ watek_id: B, id: "deleg_12345678", przebieg_id: "t1", start: T0 + 1,
+      koniec: !!d.koniec, zadania: [{ nr: 0, etykieta: "Atlas", cel: S("Pomiar", "Measurement"),
+        stan: d.koniec ? "completed" : "running", koniec: !!d.koniec, narzedzia: 3 }] }] : [] });
     if (co === "ponow") { ponowione.push(p); return json({ przebieg: {} }); }
     if (co === "file" || co === "plik") return p.includes("raport") || (q.get("path") || "").includes("raport") ? wyslij("text/plain", `# ${d.plikTekst}`)
       : wyslij("image/svg+xml", `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#${(q.get("path") || "").includes("o1") ? "a33" : "373"}"/></svg>`);
@@ -282,18 +285,33 @@ async function zachowanie(browser, lang, telefon) {
     await page.keyboard.press("ArrowLeft");
     await okno.getByRole("img", { name: "o2.png" }).waitFor();
     await page.keyboard.press("Escape");
-    // zespół: jeden blok, a po przewinięciu poza ekran „Wróć do zadań” prowadzi do niego
-    const zespol = page.locator("[data-zespol]");
-    assert.equal(await zespol.count(), 1);
-    await zespol.getByText(S("2 zadania: 1 w toku, 1 gotowe", "2 tasks: 1 in progress, 1 done")).waitFor();
-    if (ZRZUT && lang === "pl") await page.screenshot({ path: ZRZUT.replace(".png", telefon ? "-telefon.png" : ".png") });
+    const zespol = page.locator(".j-os [data-zespol]"), prace = page.locator(".j-dok > .j-po.is-zadania");
+    await zespol.getByText(S("1 zadanie: 1 gotowe", "1 task: 1 done")).waitFor();
+    await prace.getByText(S("2 zadania", "2 tasks"), { exact: true }).waitFor();
+    assert.equal(await zespol.getByText(S("Strona sklepu", "Shop page")).count(), 0);
+    await prace.locator(".j-po-g").tap();
+    const karta = prace.locator("button.j-po-w").filter({ hasText: S("Strona sklepu", "Shop page") });
+    await karta.tap();
+    await prace.locator('[data-karta="t_0001"]').waitFor();
+    await prace.locator("button.j-po-w").filter({ hasText: "Atlas" }).tap();
+    await prace.getByText(S("Odczytuję wyniki", "Reading the results")).waitFor();
+    if (ZRZUT) await page.screenshot({ path: ZRZUT.replace(".png", `-prace-${lang}-${telefon ? "telefon" : "desktop"}.png`) });
+    await prace.locator(".j-po-g").tap();
     for (let i = 0; i < 30; i++) d.osie[B].push({ ...d.agent(100 + i, `${S("Dalej", "Next")} ${i}`), id: `n${i}`, ts: T0 + 100 + i });
     s.zdarzenie("watek.os", { watek_id: B });
     await page.locator(dymek("n29")).waitFor();
-    const wroc = page.getByRole("button", { name: S("Wróć do zadań", "Back to tasks") });
-    await wroc.click();
-    await wroc.waitFor({ state: "detached" });
-    assert.equal(await zespol.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), true);
+    for (const y of [0, 1e6]) {
+      await skroluj(y);
+      assert.ok(await prace.evaluate((el) => {
+        const r = el.getBoundingClientRect(), pole = el.parentElement.querySelector("[data-kompozytor]").getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= pole.top && r.bottom <= innerHeight && el.contains(document.elementFromPoint(r.left + 20, r.top + r.height / 2));
+      }), "praca pozostaje pod palcem nad polem pisania");
+    }
+    d.koniec = true;
+    s.zdarzenie("watek.os", { watek_id: B });
+    await prace.waitFor({ state: "detached" });
+    await skroluj(0);
+    await zespol.getByText(S("3 zadania: 3 gotowe", "3 tasks: 3 done")).waitFor();
     // wysłanie z miejsca wyżej nie zabiera na dół
     await skroluj(0);
     await page.waitForTimeout(150);
@@ -323,7 +341,7 @@ async function dlugiSzkic(browser, lang) {
     d.osie[A].splice(1011, 3, ...d.osie[B].slice(2).map((w, i) => ({ ...w, ts: T0 + 1011 + i, pliki: [] })));
     await page.goto(`${s.url}#/o/f:jarvo`);
     await page.locator(dymek("m1019")).waitFor();
-    await page.locator(".j-po-powrot button").waitFor();
+    await page.locator(".j-dok > .j-po.is-zadania .j-po-g").waitFor();
     const pole = page.locator(".j-komp-pole:visible"), watek = page.locator(".j-watek-s:visible");
     const tekst = Array.from({ length: 7 }, (_, i) => `${i + 1} 1234567890 1234567890 1234567890`).join("\n") + " END";
     await pole.tap();
@@ -331,7 +349,7 @@ async function dlugiSzkic(browser, lang) {
     await page.keyboard.type(" END");
     await pole.press("PageUp");
     await page.locator(".j-dodolu:visible").waitFor();
-    await page.locator(".j-po-powrot button").waitFor();
+    await page.locator(".j-dok > .j-po.is-zadania .j-po-g").waitFor();
     await page.waitForFunction(() => {
       const p = document.activeElement;
       return p.matches("textarea") && p.scrollHeight > p.clientHeight && p.scrollHeight - p.clientHeight - p.scrollTop < 2;
