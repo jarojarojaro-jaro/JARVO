@@ -705,6 +705,41 @@ def test_jedna_krotka_wiadomosc_z_faktem(srodowisko, monkeypatch, wiadomosc, fak
     assert (len(m.wolania), len(szkice(sk))) == ((1, 1) if fakt else (0, 0))
 
 
+@pytest.mark.parametrize("jezyk, pytanie, fakt, obce", [
+    ("pl", "Dokąd przenosimy magazyn?", "Magazyn przenosimy do Opola. Transport prowadzi Nowak.",
+     "W sobotę magazyn jest zamknięty."),
+    ("en", "Where will the warehouse move?", "The warehouse moves to Opole. Nowak handles transport.",
+     "The warehouse is closed on Saturday."),
+])
+def test_jeden_fakt_z_rozmowy_nie_traci_drugiego_zdania_ani_nie_zyskuje_zmyslonych_danych(
+        srodowisko, monkeypatch, jezyk, pytanie, fakt, obce):
+    _, _, sk, p = srodowisko
+    sk.zapisz_plik("user/USER", "# USER\n\n- Language: " + ("English" if jezyk == "en" else "Polski"))
+    cytat = fakt.split(". ")[0] + "."
+    ustaw_model(monkeypatch, f'## Owner’s rules\n- {obce} | quote: “{cytat}” | applies to: everyone\n'
+                             f'## Facts\n- {cytat}\n- {obce}\n## Files\n- /warehouse\nTitle: {obce}')
+    p.sync_turn(pytanie, "OK")
+    p.sync_turn(fakt, "OK")
+    p._obieg_ciszy(time.time() + PO_CISZY)
+    for folder in ("zrodla/rozmowy", "skrzynka"):
+        plik, = (sk.root / folder).glob("*.md")
+        tekst = plik.read_text(encoding="utf-8")
+        assert fakt in tekst and obce not in tekst and "/warehouse" not in tekst
+        assert ("## Facts" if jezyk == "en" else "## Fakty") in tekst
+        assert "## Owner's rules" not in tekst and "## Zasady właściciela" not in tekst
+
+
+@pytest.mark.parametrize("tekst, odpowiedz", [
+    ("Napisz maila, że magazyn przenosimy do Opola. Transport prowadzi Nowak.", "OK"),
+    ("The warehouse moves to Opole. Please write an email about it.", "OK"),
+    ("Od teraz zawsze wybieram dostawę kurierem.", "OK"),
+    ("The warehouse moves to Opole.", "I confirmed the pickup time with the carrier."),
+])
+def test_nie_zamienia_prosby_zasady_ani_wyniku_pracy_w_sam_fakt(tekst, odpowiedz):
+    czesci, _, _ = pl._zapis_rozmowy([{"role": "user", "content": tekst}, {"role": "assistant", "content": odpowiedz}], "jarvo")
+    assert not pl._pojedynczy_fakt(czesci[0], "## Facts\n- " + tekst)
+
+
 def test_dwie_krotkie_wiadomosci_z_ustaleniem(srodowisko, monkeypatch):
     _, _, sk, p = srodowisko
     m = ustaw_model(monkeypatch, "## Fakty\n- Kurier to InPost, a magazyn jest w Opolu.\nTytuł: Kurier i magazyn")

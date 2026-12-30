@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Gdy jedynym ustaleniem jest krótki fakt podany przez właściciela, Jarvo zachowuje go w całości bez dopisków modelu.
+
 - Jarvo przypomina konkretną odpowiedź także z krótkiej notatki, gdy jej streszczenie powtarza tylko tytuł.
 
 - Poranny brief sprawdza skalę kwot, terminy i autora pytania, a aktualizacja jednej sprawy nie chowa pozostałych decyzji.

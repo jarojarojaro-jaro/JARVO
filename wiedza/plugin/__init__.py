@@ -793,6 +793,8 @@ def _zapis_rozmowy(messages: List[Dict[str, Any]], agent: str, od_tury: int = 0,
         # Cytowane etykiety w treści nie zaczynają nowej wypowiedzi.
         naglowek = (f"[{czas}] " if czas else "") + f"{autor}: "
         nowe_tury[-1]["linie"].append(naglowek + "\n  ".join(tekst.splitlines()))
+        if autor != "WŁAŚCICIEL" and (autor != kto or not re.fullmatch(r"(?:ok|okay|przyjąłem|noted|got it)[.!]?", tekst, re.I)):
+            nowe_tury[-1]["inne_dane"] = True
 
     for m in messages:
         rola, tresc = m.get("role"), m.get("content")
@@ -847,6 +849,8 @@ def _zapis_rozmowy(messages: List[Dict[str, Any]], agent: str, od_tury: int = 0,
             dlugosc += len(tekst) + 1
         c["do"], c["data"] = t["nr"], t["data"] or c["data"]
         c["wiadomosci"] += t["wiadomosci"]
+        if t.get("inne_dane"):
+            c["inne_dane"] = True
     for c in czesci:
         c["zapis"] = "\n".join(c.pop("teksty"))
     return czesci, tury, nowe
@@ -890,6 +894,32 @@ def _slowa_wiadomosci(cytat: str, teksty: List[str]) -> Optional[str]:
             if zgodne >= ZGODNOSC_CYTATU * n:
                 return t[pierwszy.a:koniec]
     return None
+
+
+def _pojedynczy_fakt(czesc: dict, wyciag: str) -> str:
+    """Jeżeli jedynym źródłem faktów jest krótka wypowiedź właściciela, zachowaj ją w całości.
+
+    Model musi wskazać co najmniej jedno jej zdanie. Nie rozszerzamy poleceń, decyzji, tekstu z ekranu
+    ani cytatu z rozmowy, w której agent lub narzędzie również wniosło informację.
+    """
+    if czesc.get("inne_dane"):
+        return ""
+    fakt = ""
+    wy, tematy = _wyciagi(), _tematy()
+    for kto, tekst in czesc["wiadomosci"]:
+        if kto != "WŁAŚCICIEL":
+            return ""
+        zdania = wy.zdania(tekst)
+        if all(z.endswith("?") for z in zdania):
+            continue
+        if (fakt or len(tekst) > MIN_ZNAKOW_TURY or "\n" in tekst or not tematy.stwierdzenie(tekst)
+                or tematy.DECYZJA.search(tekst) or tematy.COFNIECIE.search(tekst) or tematy.PROPOZYCJA.search(tekst)
+                or re.search(r"\b(?:zawsze|nigdy|pamiętaj|always|never|remember)\b", tekst, re.I)
+                or any(tematy.PROSBA.match(z) for z in zdania) or wy.fakt_i_prosba(_lib(), tekst, MIN_CYTATU)[1]
+                or not any(len(z) >= MIN_CYTATU and z in wyciag for z in zdania)):
+            return ""
+        fakt = tekst
+    return fakt
 
 
 def _kontrola_decyzji(wyciag, wiadomosci, en=False):
@@ -2329,9 +2359,15 @@ class SkarbiecProvider(MemoryProvider):
                 if len(wyciag) < 40 or lib.sekret_pamieci(wyciag):
                     wynik["blad"] = "tresc"
                     break
-                tytul, tresc = _tytul_z_wyciagu(wyciag, f"{wy.ROZMOWA[en]} {self._agent} {data}")
-                tresc = _kontrola_decyzji(wy.w_jezyku(tresc, en), c["wiadomosci"], en)
-                tresc = _kontrola_zasad(tresc, c["wiadomosci"], en)
+                domyslny = f"{wy.ROZMOWA[en]} {self._agent} {data}"
+                tytul, tresc = _tytul_z_wyciagu(wyciag, domyslny)
+                if fakt := _pojedynczy_fakt(c, tresc):
+                    tresc = f"## {wy.SEKCJE[en][2]}\n- {fakt}"
+                    if tytul != domyslny and not _tematy().rdzenie(lib, tytul) <= _tematy().rdzenie(lib, fakt):
+                        tytul = domyslny
+                else:
+                    tresc = _kontrola_decyzji(wy.w_jezyku(tresc, en), c["wiadomosci"], en)
+                    tresc = _kontrola_zasad(tresc, c["wiadomosci"], en)
                 if not any(l.strip() and not l.startswith("## ") for l in tresc.splitlines()):      # były w nim same prośby
                     wynik["wyciagnieto"] = c["do"]
                     continue
