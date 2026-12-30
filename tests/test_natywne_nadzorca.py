@@ -249,6 +249,41 @@ def test_inne_kody_rosnaca_przerwa_z_sufitem(u, tmp_path):
     assert przerwy[0] >= 0.1 and przerwy[1] >= 0.2 and przerwy[2] >= 0.4 and przerwy[3] >= 0.4
 
 
+def test_aktualizacja_szybko_rozpoznaje_niewstajacy_panel_ale_nie_przyspiesza_bramy(u, tmp_path):
+    from jarvo import aktualizacja, instalator
+
+    u.jarvo_dane.mkdir(parents=True, exist_ok=True)
+    u.stan.mkdir(parents=True, exist_ok=True)
+    plik = tmp_path / "panel.jsonl"
+    n = nowy(u, [Usluga("panel", atrapa(plik, "1")), Usluga("brama", atrapa(tmp_path / "b.jsonl", "1"))],
+             przerwa_min=5, przerwa_max=300)
+    aktualizacja.zapisz_panel(u, state="updating", started_at=time.time())
+    with przenosne.Zamek(u.stan / aktualizacja.ZAMEK), dziala(n):
+        def do_wycofania():
+            p = usluga(n, "panel")
+            return p.get("stan") == "ponowienie" and p["bledy_z_rzedu"] >= instalator.PADNIEC_PANELU
+
+        czekaj(do_wycofania, limit=12, opis="instalator może wycofać wersję po czterech nieudanych startach")
+        assert len(starty(plik)) == instalator.PADNIEC_PANELU
+    przerwy = przerwy_z_dziennika(u, "panel")
+    assert all(0 < x <= 1 for x in przerwy[:-1]) and przerwy[-1] >= 5
+    assert przerwy_z_dziennika(u, "brama")[0] == 5
+
+
+@pytest.mark.parametrize("sprawdzanie", [False, True])
+def test_stary_wpis_aktualizacji_lub_samo_sprawdzenie_nie_przyspiesza_panelu(u, tmp_path, sprawdzanie):
+    from contextlib import nullcontext
+    from jarvo import aktualizacja
+
+    u.jarvo_dane.mkdir(parents=True, exist_ok=True)
+    u.stan.mkdir(parents=True, exist_ok=True)
+    aktualizacja.zapisz_panel(u, state="checking" if sprawdzanie else "updating", started_at=time.time())
+    n = nowy(u, [Usluga("panel", atrapa(tmp_path / "p.jsonl", "1"))], przerwa_min=5, przerwa_max=300)
+    with przenosne.Zamek(u.stan / aktualizacja.ZAMEK) if sprawdzanie else nullcontext(), dziala(n):
+        czekaj(lambda: usluga(n, "panel").get("stan") == "ponowienie")
+    assert przerwy_z_dziennika(u, "panel")[0] == 5
+
+
 def test_przerwa_zeruje_sie_po_dlugim_dzialaniu(u, tmp_path):
     plik = tmp_path / "a.jsonl"
     n = nowy(u, [Usluga("a", atrapa(plik, "1-po", 0.25))], przerwa_min=0.1, przerwa_max=5, reset_po=0.15)

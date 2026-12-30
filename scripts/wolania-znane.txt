@@ -354,6 +354,7 @@ execvpe
 exif_transpose
 expandvars
 expect_download
+expect_event
 expect_page
 expect_request
 expect_response
@@ -421,6 +422,7 @@ get_attribute
 get_attribute_by_unique_id
 get_auth_status
 get_bitmap
+get_by_placeholder
 get_by_role
 get_by_text
 get_by_title

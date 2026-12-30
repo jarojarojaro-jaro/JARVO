@@ -57,7 +57,8 @@ Usługi (uslugi_jarva; flagi i zmienne sprawdzone w kodzie Hermesa f97608f):
 Pętla (c2): start w kolejności (panel czeka na gotowość bramy, najdłużej `limit_kolejnosci`); kod 75 = restart po
 ok. 5 s, ale kolejne szybkie wyjścia 75 (przed 60 s działania) podwajają przerwę aż do 5 min, a przy usłudze z portem
 powód w stanie mówi, kto go trzyma („port 9119 zajęty przez inny program (PID 1234, python.exe)”); kod 78 = postój;
-inne kody = ponowienie z rosnącą przerwą 5 s → 5 min (zeruje ją 10 min działania). Gotową usługę sprawdzamy dalej
+inne kody = ponowienie z rosnącą przerwą 5 s → 5 min (zeruje ją 10 min działania). Przy próbie nowej wersji starty
+panelu dzieli najwyżej sekunda do decyzji instalatora o powrocie. Gotową usługę sprawdzamy dalej
 co 30 s, ale tylko do raportu (własne strażniki ma Hermes). Stan (pid, od kiedy, restarty, ostatni kod, gotowość,
 powód) w `<stan>/nadzorca.json`, zapisywany atomowo przy każdej zmianie i co najmniej co 30 s (pole `zapisano` to
 puls nadzorcy). Czyta go `jarvo status`: WMIC zniknął z Windows 11, więc PID-y zna tylko nadzorca (N03).
@@ -102,6 +103,7 @@ UTC), więc nie zależy od środowiska wołającego (launchd bez LANG kontra ter
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import http.client
 import json
@@ -1893,8 +1895,23 @@ class Nadzorca:
         self._log(f"{s.u.nazwa}: start (pid {s.pid})" + (f", restart nr {s.restarty}" if s.restarty else ""))
         self._brudny = True
 
-    def _przerwa(self, bledy: int) -> float:
-        return min(self.przerwa_min * 2 ** min(max(bledy - 1, 0), 30), self.przerwa_max)
+    def _przerwa(self, s: _Stan) -> float:
+        zwykla = min(self.przerwa_min * 2 ** min(max(s.bledy - 1, 0), 30), self.przerwa_max)
+        if s.u.nazwa != "panel" or s.gotowa_od is not None or zwykla <= 1:
+            return zwykla
+        from . import aktualizacja, instalator
+
+        # Nie czekaj 5 + 10 + 20 s przed odtworzeniem poprzedniej wersji. Sam stary wpis
+        # „updating” ani sprawdzanie dostępności wersji nie oznacza próby nowego panelu.
+        if s.bledy < instalator.PADNIEC_PANELU:
+            stan = aktualizacja.stan_panelu(self.u)
+            start = stan.get("started_at")
+            if (stan.get("state") == "updating" and isinstance(start, (int, float))
+                    and self._od is not None and 0 < start <= self._od):
+                with contextlib.suppress(OSError):
+                    if aktualizacja.trwa(self.u):
+                        return 1.0
+        return zwykla
 
     def _ponow(self, s: _Stan, przerwa: float) -> None:
         s.stan, s.nastepny = "ponowienie", time.monotonic() + przerwa
@@ -1902,7 +1919,7 @@ class Nadzorca:
 
     def _nieudany_start(self, s: _Stan, powod: str) -> None:
         s.proces, s.bledy = None, s.bledy + 1
-        przerwa = self._przerwa(s.bledy)
+        przerwa = self._przerwa(s)
         self._ponow(s, przerwa)
         s.powod = f"{powod}; ponowienie za {przerwa:g} s"
         self._log(f"{s.u.nazwa}: {s.powod}")
@@ -1952,7 +1969,7 @@ class Nadzorca:
             if czas >= self.reset_po:
                 s.bledy = 0
             s.bledy += 1
-            przerwa = self._przerwa(s.bledy)
+            przerwa = self._przerwa(s)
             self._ponow(s, przerwa)
             s.powod = f"kod {_kod_tekst(kod)} po {czas:.0f} s działania; ponowienie za {przerwa:g} s"
         self._log(f"{s.u.nazwa}: {s.powod}")

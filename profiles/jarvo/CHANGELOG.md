@@ -2,6 +2,9 @@
 
 ## Niewydane
 
+- Gdy panel nowej wersji nie startuje, Jarvo szybciej wraca do poprzedniej wersji, nadal sprawdzając cztery nieudane starty.
+- W kalendarzu Aktualizacji oznaczenia dotyczą wybranego filtra, a spóźniona odpowiedź nie zmienia oglądanego dnia.
+- Po przerwaniu zapisu w edytorze filmu można odzyskać szkic lub pobrać go osobno, gdy projekt ma już nowszą wersję.
 - W nowej rozmowie można ustawić wysiłek myślenia już dla pierwszej odpowiedzi, a ponowienie wiadomości zachowuje wybrany model i wysiłek.
 - Po awarii podczas zapisywania gotowej odpowiedzi Operator i Kernel zachowują ją razem z dopiskami bez ponownego wykonywania zlecenia.
 - Po przerwaniu próby na Androidzie kolejne przerwanie nie zatrzymuje przywracania ustawień telefonu.

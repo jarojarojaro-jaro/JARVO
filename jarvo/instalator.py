@@ -136,7 +136,7 @@ PIERWSZE = ("uv", "python313", "python312", "git", "node")
 OPISY = {"uv": "uv", "python313": "Python 3.13", "python312": "Python 3.12", "git": "git i Git Bash",
          "node": "Node.js i npm"}
 CZAS_PANELU = 180.0             # pierwszy start panelu (import Hermesa, bazy) trwa kilkanaście–kilkadziesiąt sekund
-PADNIEC_PANELU = 4               # tyle padnięć panelu z rzędu (nadzorca ponawia po 5, 10 i 20 s) = już nie wstanie
+PADNIEC_PANELU = 4               # tyle nieudanych startów panelu z rzędu kończy próbę wersji
 CZAS_TUR = 1800.0               # po tym czasie odraczamy restart, nie przerywamy odpowiedzi
 PRZERWIJ_PRACE = "JARVO_UPDATE_PRZERWIJ_PRACE"  # klucze z jawnego --mimo-kart, tylko dla instalatora
 WERSJA_NAKLADKI = "JARVO_UPDATE_NAKLADKA"  # tylko do budowy profili, nie do uruchamianych usług
@@ -1118,7 +1118,7 @@ def czekaj_na_panel(u: Uklad, ot: Otoczenie, log: Callable[[str], None], limit: 
                                      "przyczynę, potem `jarvo down` i `jarvo up`.")
             padl = int(panel.get("bledy_z_rzedu") or 0)
             if padl >= PADNIEC_PANELU and panel.get("stan") == "ponowienie":
-                # aktualizacja wraca do poprzedniej wersji po ok. 40 s zamiast po całym limicie
+                # Nie skracamy czasu na rozruch działającego procesu.
                 raise BladInstalacji(f"panel nie wstaje ({padl} razy z rzędu: {panel.get('powod') or 'bez powodu'}). "
                                      "Zobacz `jarvo logs panel`, popraw przyczynę, potem `jarvo down` i `jarvo up`.")
         minelo = teraz - start
