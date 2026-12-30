@@ -579,9 +579,8 @@ def _sprobuj_zamek(f) -> bool | None:
 class Blokada:
     """Jeden piszący skarbca (kompilacja: wątek bramy, przycisk w panelu, `jarvo wiedza kompiluj`). Blokada systemu
     (msvcrt.locking, fcntl.flock) na state/wiedza.zamek wyklucza drugi przebieg także w tym samym procesie (każde
-    `wez()` ma własny uchwyt) i znika sama, gdy proces padnie. Znacznik state/wiedza.lock („PID czas”) widzi zasiew
-    z scripts/install_fleet.py, który blokady systemu nie zna: czeka na żywy znacznik i stawia własny. Dlatego po
-    wzięciu blokady żywy, świeży znacznik innego właściciela (wdrożenie w toku) też oznacza „zajęte”."""
+    `wez()` ma własny uchwyt) i znika sama, gdy proces padnie. Ten sam zamek bierze zasiew instalatora.
+    Znacznik state/wiedza.lock („PID czas”) nadal chroni przed równoległym zapisem ze starszych wersji."""
 
     def __init__(self, stan: str | Path, czekaj_s: float = 0.0):
         self.stan = Path(stan)
@@ -589,8 +588,11 @@ class Blokada:
         self._f = None
         self._moj = ""
         self.powod = ""
+        self.zajeta = False
 
     def wez(self) -> bool:
+        self.zajeta = False
+        self.powod = ""
         try:
             self.stan.mkdir(parents=True, exist_ok=True)
             f = open(self.stan / PLIK_ZAMKA, "a+b")
@@ -609,13 +611,15 @@ class Blokada:
         while wynik is False and time.monotonic() < koniec:
             time.sleep(0.05)
             wynik = _sprobuj_zamek(f)
-        if wynik is False:
+        if wynik is not True:
             f.close()
-            self.powod = "inna kompilacja trwa"
+            self.zajeta = wynik is False
+            self.powod = "inna kompilacja trwa" if self.zajeta else "nie można założyć blokady systemowej skarbca"
             return False
         self._f = f
         z = znacznik_blokady(self.stan)
         if z and z["aktualny"]:
+            self.zajeta = True
             self._zwolnij_zamek()
             self.powod = f"skarbiec zajęty (proces {z['pid']}, np. zasiew przy wdrożeniu)"
             return False

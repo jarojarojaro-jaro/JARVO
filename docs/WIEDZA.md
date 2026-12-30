@@ -482,7 +482,7 @@ pilnuje, żeby z ośmiu profili kompilował jeden; ręcznie: `jarvo wiedza kompi
    huba albo pliku własnego formatu w `brands/`, `inspiracje/` i `user/` (bez `typ` we frontmatterze, np. brand kit
    `BRAND.md`) = nowa notatka obok; zły folder = folder z typu;
    szkic agenta biznesowego: notatki tylko w `brands/<marka>/` albo `agenci/<agent>/`, §4a.
-Cała partia to jedna transakcja: blokada `state/wiedza.lock`, zapis do plików `.tmp` → rename, na końcu `git add -A && git commit`
+Zasiew i kompilacja wykluczają się na `state/wiedza.zamek`; `state/wiedza.lock` podaje proces i czas. Pliki są zapisywane przez `.tmp` → rename, na końcu `git add -A && git commit`
 w skarbcu (punkt zapisu; `wiedza.py cofnij` przywraca poprzedni; automatyczne porządki gita po commicie biegną od razu,
 nie w odłączonym procesie, więc po poleceniu nic nie zmienia skarbca w tle). Limity na przebieg: 40 szkiców, 60 notatek dotkniętych,
 1 model; reszta czeka na następny przebieg. Błąd samego wywołania modelu (przekroczony czas, niedostępny dostawca, sieć)
