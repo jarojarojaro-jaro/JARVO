@@ -28,6 +28,8 @@ Karta „złożenie” ma rodziców: karty merytoryczne misji, już przyjęte w 
    ```
    Skrypt zbiera `*/out/` wszystkich kart, kopiuje do `out/pakiet/<rola>/`, liczy pliki i wagi, zapisuje
    `out/pakiet/MANIFEST.json` i robi `out/pakiet.zip`.
+   ZIP zawiera tylko manifest i wymienione w nim pliki. Nie wysyłaj całego katalogu `pakiet/`: mogą tam
+   zostać materiały wycofane. Aktualny INDEX przekaż osobno, również po ponownym złożeniu.
 3. **INDEX.md** (`out/pakiet/INDEX.md`), pisany dla użytkownika, nie dla agentów:
    - 3–5 zdań: co powstało w tej misji i jak z tego korzystać,
    - sekcja na każdą rolę: najważniejsze pliki (z krótkim opisem), kluczowe liczby z raportów (np. Lighthouse, liczba źródeł),
