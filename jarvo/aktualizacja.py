@@ -1267,7 +1267,7 @@ class _Aktualizacja:
                                       f"{_bez_klucza(str(e), self.klucz)[:200]}; pełny opis w {u.logi / LOG})", stara,
                                       self.opcje, self.migawka)
         except KeyboardInterrupt:         # także w trakcie powrotu do poprzedniej wersji
-            self._przerwana()
+            self._przerwana(stara)
             raise
         finally:
             self._stop_pulsu()
@@ -1383,37 +1383,21 @@ class _Aktualizacja:
         u = self.u
         self.zainstalowana = None
         self.log(f"BŁĄD: {powod}")
-        zmienione = any((p.read_bytes() if p.is_file() else None) != tresc for p, tresc in migawka.items())
         wynik, opis = "blad", f"Aktualizacja się nie udała: {powod}."
-        if wycofaj and zmienione:
-            self.log(f"[Powrót do wersji {self.wynik['wersja_przed']}]")
-            try:
-                kod = self._instalator(stara, opcje)
-            except Exception as e:        # noqa: BLE001 - powrót też zawiódł: zostaje awaryjny current.json niżej
-                self.slad()
-                self.podlog(f"BŁĄD: instalator poprzedniej wersji: {type(e).__name__}: {str(e)[:200]}")
-                kod = 1
-            if kod == 0 and instalator.ten_sam_katalog(str(srodowisko.biezace(u).get("app") or ""), stara):
-                self._stale_sciezki()
-                wynik, opis = "wycofano", (f"Aktualizacja się nie udała ({powod}), więc wróciła poprzednia wersja "
-                                           f"{self.wynik['wersja_przed']} (current.poprzedni.json, jej instalatorem).")
-            else:
-                self._awaryjnie(migawka)
-                opis = (f"Aktualizacja się nie udała ({powod}), a instalator poprzedniej wersji też (kod {kod}). "
-                        f"Wróciłem do current.json sprzed aktualizacji. Sprawdź `jarvo doctor` i uruchom polecenie "
-                        f"instalacji jeszcze raz.")
-        elif not zmienione:
-            opis += f" Działa dalej wersja {self.wynik['wersja_przed']} (nic się nie przełączyło)."
-        self._zapisz_wynik(wynik, opis, self.wynik["wersja_przed"])     # każda gałąź kończy się na wersji sprzed
+        if wycofaj:
+            przywrocono, stan = self._powrot(stara, opcje, migawka)
+            if przywrocono:
+                wynik = "wycofano"
+            opis += " " + stan
+        else:
+            opis += " Instalator nie wystartował, nic się nie przełączyło."
+        self._zapisz_wynik(wynik, opis, self.wynik["wersja_przed"])
         self._stop_pulsu()
-        zapisz_panel(u, state="failed", finished_at=time.time(), log="\n".join(self.ogon), error=powod[:300])
+        zapisz_panel(u, state="failed", finished_at=time.time(), log="\n".join(self.ogon), error=opis[:500])
         return self._koniec(wynik, opis, kod=1)
 
-    def _przerwana(self) -> None:
-        """Ctrl+C, zamknięte okno albo SIGTERM: programy tego przebiegu już nie działają (jarvo/proces.py). Gdy
-        instalator nie skończył, wraca current.json sprzed aktualizacji (bez instalatora poprzedniej wersji: właściciel
-        nie czeka kilku minut na koniec) i rusza serwis, jeśli działał. Wersja zainstalowana w całości zostaje: flota
-        jest już z niej."""
+    def _przerwana(self, stara: Path) -> None:
+        """Przerwanie po zmianie wersji wymaga odtworzenia floty i polecenia, nie tylko current.json."""
         if self.wynik["wersja_po"] and self.zainstalowana:
             # Po udanej diagnozie sprzątanie nie może zmienić wyniku aktualizacji.
             self.log("Aktualizacja zakończona. Sprzątanie dokończy następna aktualizacja.")
@@ -1422,16 +1406,16 @@ class _Aktualizacja:
         self._stop_pulsu()
         if self.zainstalowana:
             wersja = self.zainstalowana
-            opis = (f"Przerwano po instalacji. Działa nowa wersja {wersja}, bez diagnozy: sprawdź ją poleceniem "
-                    "jarvo doctor.")
+            opis = f"Przerwano po instalacji wersji {wersja}, bez diagnozy: sprawdź ją poleceniem jarvo doctor."
         else:
             wersja = self.wynik["wersja_przed"]
+            opis = "Aktualizację przerwano."
             if self.migawka:
-                self._awaryjnie(self.migawka)
-            opis = f"Aktualizację przerwano. Działa wersja {wersja}. Ponów: jarvo update"
+                _, stan = self._powrot(stara, self.opcje, self.migawka)
+                opis += " " + stan
         self._zapisz_wynik("przerwano", opis, wersja)
         zapisz_panel(self.u, state="failed", finished_at=time.time(), log="\n".join(self.ogon),
-                     error="aktualizację przerwano (Ctrl+C)")
+                     error=("aktualizację przerwano (Ctrl+C). " + opis)[:500])
         self._koniec("przerwano", opis, kod=130)
 
     def _zapisz_wynik(self, wynik: str, opis: str, wersja: str, **pola) -> None:
@@ -1441,25 +1425,65 @@ class _Aktualizacja:
         zapisz_stan(self.u, wynik=wynik, kiedy=time.strftime("%Y-%m-%dT%H:%M:%S"), opis=opis[:500], wersja=wersja,
                     poprzednia=self.wynik["wersja_przed"], cel=self.wynik["zdalna"], **pola)
 
-    def _awaryjnie(self, migawka: dict) -> None:
-        """Ostatnia deska: current.json i narzedzia.json sprzed aktualizacji, stałe ścieżki na nie, potem start
-        serwisu, jeśli działał (działający z nowej wersji albo właśnie zatrzymywany przez instalator: od nowa)."""
-        zmienione = any((p.read_bytes() if p.is_file() else None) != tresc for p, tresc in migawka.items())
-        for p, tresc in migawka.items():
-            if tresc is not None:
-                with contextlib.suppress(OSError):
+    def _powrot(self, stara: Path, opcje: list[str], migawka: dict) -> tuple[bool, str]:
+        """Pełny powrót tylko po udanej instalacji i potwierdzeniu stanu. Brak zmiany wskaźnika nie dowodzi pracy usługi."""
+        wersja = self.wynik["wersja_przed"]
+        try:
+            zmienione = any((p.read_bytes() if p.is_file() else None) != tresc for p, tresc in migawka.items())
+        except OSError:
+            zmienione = True  # nie potrafimy potwierdzić, że stan pozostał nietknięty
+        if not zmienione:
+            stan = f"Pozostała wersja {wersja} (nic się nie przełączyło)."
+            return False, stan + self._wznow_serwis()
+
+        self.log(f"[Powrót do wersji {wersja}]")
+        try:
+            kod = self._instalator(stara, opcje)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, KeyboardInterrupt) as exc:
+            self.podlog(f"BŁĄD: instalator poprzedniej wersji: {type(exc).__name__}")
+            kod = 130 if isinstance(exc, KeyboardInterrupt) else 1
+        if kod == 0 and instalator.ten_sam_katalog(str(srodowisko.biezace(self.u).get("app") or ""), stara):
+            sciezki_ok = self._stale_sciezki()
+            serwis = self._wznow_serwis()
+            if sciezki_ok and not serwis:
+                return True, f"Po ponownej instalacji wróciła poprzednia wersja {wersja}."
+            return False, f"Nie potwierdzono pełnego powrotu do wersji {wersja}. Sprawdź `jarvo doctor`." + serwis
+
+        # Gdy zawiódł też poprzedni instalator, nie ogłaszaj przywrócenia profili i polecenia startowego.
+        try:
+            for p, tresc in migawka.items():
+                if tresc is not None:
                     przenosne.zapisz_atomowo(p, tresc)
+        except OSError as exc:
+            self.podlog(f"BŁĄD odtwarzania {p.name}: {type(exc).__name__}")
+            return False, "Nie udało się odtworzyć plików stanu. Sprawdź `jarvo doctor` i ponów instalację."
         self._stale_sciezki()
+        return False, (f"Instalator poprzedniej wersji też zawiódł (kod {kod}). Odtworzono wskaźniki sprzed aktualizacji, "
+                       "nie potwierdzono profili i polecenia jarvo. Sprawdź `jarvo doctor` i ponów instalację."
+                       + self._wznow_serwis(restart=True))
+
+    def _wznow_serwis(self, *, restart: bool = False) -> str:
+        """Nie uruchamia instalacji, która była wyłączona. Samo otrzymanie PID nie potwierdza powrotu nadzorcy."""
         if not self.dzialal:
-            return
-        with contextlib.suppress(Exception):
+            return ""
+        try:
             if instalator.stan_serwisu(self.u, self.ot)[0] is not None:
-                if not zmienione and instalator.zatrzymanie(self.u) is None:
-                    return                        # serwis poprzedniej wersji działa bez przerwy
+                if not restart and instalator.zatrzymanie(self.u) is None:
+                    return ""
                 instalator.zatrzymaj_serwis(self.u, self.ot, "powrót do poprzedniej wersji")
             instalator.uruchom_serwis(self.u, self.ot, self.podlog)
+            koniec = self.ot.zegar() + instalator.CZAS_NADZORCY
+            while True:
+                if instalator.stan_serwisu(self.u, self.ot)[0] is not None:
+                    return ""
+                if self.ot.zegar() >= koniec:
+                    break
+                self.ot.czekaj(1.0)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            self.podlog(f"BŁĄD wznowienia serwisu: {type(exc).__name__}")
+        return " Nie potwierdzono uruchomienia serwisu. Sprawdź `jarvo status` i `jarvo up`."
 
-    def _stale_sciezki(self) -> None:
+    def _stale_sciezki(self) -> bool:
         """Stałe ścieżki (`app/current`, `venvs/narzedzia`) na wersję z current.json i narzedzia.json po powrocie:
         instalator poprzedniej wersji mógł ich nie znać (M5), więc zostałyby na nowej, wycofanej."""
         try:
@@ -1470,6 +1494,7 @@ class _Aktualizacja:
             self.podlog(f"stała ścieżka {opis}")
         for blad in bledy:
             self.podlog(f"uwaga: stała ścieżka {blad}")
+        return not bledy
 
     def _sprzatanie(self, app: Path | None = None) -> None:
         """Sprzątanie starych wersji; błąd to tylko uwaga (nigdy powód do wycofania udanej aktualizacji)."""

@@ -652,6 +652,60 @@ def test_blad_przed_przelaczeniem_zostawia_stara_wersje(tmp_path):
     assert stara.is_dir() and aktualizacja.stan_panelu(u)["state"] == "failed"
 
 
+@pytest.mark.parametrize("start", ["ok", "bez_kanalu", "odmowa", "wylaczony"])
+def test_blad_po_zatrzymaniu_przed_zmiana_wskaznika(tmp_path, monkeypatch, start):
+    u, stara = _instalacja(tmp_path)
+    n = Nadzorca(dziala=start != "wylaczony")
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},
+             moduly={"nadzorca": n, "autostart": Autostart()})
+    starty = []
+
+    def zatrzymal(*args, **kw):
+        n.dziala = False
+        return 1
+
+    def uruchom(u, ot, log):
+        starty.append(srodowisko.biezace(u)["app"])
+        if start == "odmowa":
+            raise PermissionError
+        n.dziala = start == "ok"
+        return "w tle (PID 100)"
+
+    monkeypatch.setattr(instalator, "uruchom_serwis", uruchom)
+    kod, raport, log = _aktualizuj(u, ot, _zaplecze(strumien=zatrzymal, przechwyc=Doctor()))
+    assert kod == 1 and raport["wynik"] == "blad" and "Działa dalej" not in log
+    assert n.dziala == (start == "ok") and starty == ([] if start == "wylaczony" else [str(stara)])
+    for opis in (aktualizacja.stan(u)["opis"], aktualizacja.stan_panelu(u)["error"]):
+        assert ("Nie potwierdzono uruchomienia" in opis) == (start in ("odmowa", "bez_kanalu"))
+
+
+def test_przerwanie_po_zmianie_polecenia_przywraca_takze_profile(tmp_path):
+    u, stara = _instalacja(tmp_path)
+    ot = _ot(tmp_path, env={aktualizacja.FAKE: str(_kod(tmp_path / "zrodlo", SHA_NOWA))},
+             moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
+    komenda, profil = tmp_path / "polecenie", tmp_path / "profil"
+    zapis = tmp_path / "wiadomosc"
+    inst = Instalator(u)
+
+    def z_poleceniem(argv, **kw):
+        kod = inst(argv, **kw)
+        app = Path(argv[5]).parent.parent
+        komenda.write_text(str(app / "jarvo/start.py"), encoding="utf-8")
+        profil.write_text(app.name, encoding="utf-8")
+        if app != stara:
+            zapis.write_text("Wiadomość po zmianie wersji", encoding="utf-8")
+            raise KeyboardInterrupt
+        return kod
+
+    with pytest.raises(KeyboardInterrupt):
+        _aktualizuj(u, ot, _zaplecze(strumien=z_poleceniem, przechwyc=Doctor()))
+    assert srodowisko.biezace(u)["app"] == str(stara)
+    assert Path(komenda.read_text(encoding="utf-8")) == stara / "jarvo/start.py"
+    assert profil.read_text(encoding="utf-8") == stara.name
+    assert zapis.read_text(encoding="utf-8") == "Wiadomość po zmianie wersji"
+    assert aktualizacja.stan(u)["wynik"] == "przerwano"
+
+
 def test_blad_po_przelaczeniu_wraca_instalatorem_poprzedniej_wersji(tmp_path):
     u, stara = _instalacja(tmp_path)
     inst = Instalator(u, kody=(1, 0), przelacz=(True, True))
@@ -2432,7 +2486,8 @@ def test_ctrl_c_w_instalatorze_zostawia_stara_wersje_i_serwis(tmp_path):
              moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
     with pytest.raises(KeyboardInterrupt):
         _aktualizuj(u, ot, _zaplecze(strumien=przerwany, przechwyc=Doctor()))
-    assert len(prawdziwy.wywolania) == 1 and (u.program / "current.json").read_bytes() == cur and stara.is_dir()
+    assert (u.program / "current.json").read_bytes() == cur and stara.is_dir()
+    assert "nie potwierdzono profili" in aktualizacja.stan(u)["opis"]
     assert aktualizacja.stan(u)["wynik"] == "przerwano"
     panel = aktualizacja.stan_panelu(u)
     assert panel["state"] == "failed" and "przerwano" in panel["error"]
