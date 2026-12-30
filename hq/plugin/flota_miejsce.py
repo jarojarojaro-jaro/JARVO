@@ -420,7 +420,7 @@ def swiezy_obraz(stan: Path, konf: Konfiguracja, teraz: float) -> dict:
         if (o := pomiar.zmierz(reguly)) is not None:
             maszyny.append(serwer_json(o, konf.limit))
             prace = [{"id": k, "nazwa": re.sub(r"^.*[:/]|\.(service|scope)$", "", k), "cpu": round(z.cpu, 2),
-                      "rodzaj": "system" if k == "system" else "tlo" if k == "silnik" else "usluga" if k.startswith("j:")
+                      "rodzaj": "system" if k == "system" else "tlo" if k == "silnik" or not z.procesy else "usluga" if k.startswith("j:")
                       else "rozmowa"} for k, z in o.prace.items()]
     if not maszyny and (pomiar is not None or byl_pomiar):
         # Brak liczników na tym systemie to co innego niż awaria dotychczasowego pomiaru.

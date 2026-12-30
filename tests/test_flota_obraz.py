@@ -184,6 +184,11 @@ def test_kolejka_i_odlozone_zadanie_czekaja(s):
     assert "karta:t_3" not in _runda(s, 220)[1]
     stany = s.stany(221)
     assert stany["k:t_3"] == stany["k:t_0"] == ("przerwane", 220)
+    z = OBR._obok("flota_zuzycie")
+    zostal = z.Zuzycie(0.2, procesy=[{"pid": 78, "polecenie": "render", "cpu": 0.2, "pamiec": 0}])
+    _teraz(s, pomiar=z.Obraz(rdzenie=4, zajete=0.4, prace={"karta:t_3": zostal, "karta:t_obca": zostal}))
+    prace = _runda(s, 230)[1]
+    assert prace["karta:t_3"]["agent"] == "jarvo-web" and prace["karta:t_obca"]["agent"] == ""
 
 
 def test_usunieta_rozmowa_zamyka_wpis(s):
@@ -629,11 +634,34 @@ def test_po_pracy_model_z_wlasnego_watku(s):
     for watek, model in (("staly", "flash"), ("w_ab12", "astra")):
         s.db.ustaw_model_czlonka(watek, "jarvo", {"model": model, "provider": "openai-codex"})
     z = OBR._obok("flota_zuzycie")
+    def dziala(pid):
+        return z.Zuzycie(0.5, procesy=[{"pid": pid, "polecenie": "python", "cpu": 0.5, "pamiec": 0}])
+
     _teraz(s, pomiar=z.Obraz(rdzenie=4, zajete=1, prace={
-        "sesja:jarvo_w_ab12_jarvo": z.Zuzycie(0.5), "sesja:jarvo_r_jarvo": z.Zuzycie(0.5)}))
+        "sesja:jarvo_w_ab12_jarvo": dziala(21), "sesja:jarvo_r_jarvo": dziala(22)}))
     p = _runda(s, 110)[1]
     assert {(x["id"], x["stan"], x["model"]) for x in p.values() if x["rodzaj"] == "rozmowa"} == {
         ("sesja:jarvo_w_ab12_jarvo", "po_pracy", "astra"), ("sesja:jarvo_r_jarvo", "po_pracy", "flash")}
+
+
+def test_koniec_procesu_zostawia_srednia_ale_nie_cudza_prace(s):
+    s.sesja_omp()
+    z = OBR._obok("flota_zuzycie")
+    lista = [{"id": "p:77:1:10", "nazwa": "Raport", "stan": "pracuje", "od": T + 10}]
+    pomiar = z.Obraz(rdzenie=4, zajete=1.5, prace={
+        "w:op/77": z.Zuzycie(0.5, procesy=[{"pid": 78, "polecenie": "raport", "cpu": 0.5, "pamiec": 0}]),
+        "s:op/Inspect": z.Zuzycie(0.4), "sesja:jarvo_r_jarvo-web": z.Zuzycie(0.3), "karta:t_4": z.Zuzycie(0.3)})
+    _teraz(s, {"op": lista}, pomiar)
+    assert _runda(s, 100)[1]["w:op/77"]["stan"] == "pracuje"
+    lista.clear()
+    d, prace = _runda(s, 110)
+    p = prace["w:op/77"]
+    assert (p["agent"], p["rodzaj"], p["stan"], p["rodzic"]) == ("op", "praca", "po_pracy", "s:op")
+    assert d["maszyny"][0]["kto"] == ["w:op/77"] and prace["zakonczone"]["cpu"] == 1
+    pomiar.prace["w:op/77"].procesy.clear()
+    d, prace = _runda(s, 120)
+    assert not d["maszyny"][0]["kto"] and all("agent" not in p for p in prace.values())
+    assert prace["zakonczone"]["rodzaj"] == "tlo" and sum(p["cpu"] for p in prace.values()) == 1.5
 
 
 def test_czas_budowy_odswieza_sie_po_udanych_biegach(s):

@@ -62,7 +62,7 @@ def os_(tmp_path, monkeypatch, request):
          "model": "gpt-6.3-astra", "rodzic": "s:op/Testy"}],
         pomiar=Zuz.Obraz(rdzenie=4, zajete=3.1, pamiec_razem=32 * GB, pamiec_zajeta=8 * GB, jarvo_czeka=0.02, prace={
             "sesja:x": z(0.6), "s:op/Testy": z(1.9, "f2", polecenie="pytest -q"), "w:op/77": z(0.0), "silnik": z(0.2),
-            "system": z(0.2), "s:op": z(0.0), "profil:jarvo-web": z(0.1)}))
+            "system": z(0.2), "s:op": z(0.0), "profil:jarvo-web": z(0.1), "w:op/99": Zuz.Zuzycie(0.1)}))
     stan.pomiar.prace["profil:jarvo-web"].pamiec = 900 << 20
     obraz = F._teraz(s, None, stan.pomiar)
     obraz.zegar = s.z.zegar = time.time
@@ -173,6 +173,8 @@ def test_os_teraz(os_, jezyk, szerokosc):
         assert ("Niedostępne: flota-04" if pl else "Unavailable: flota-04") in bez.inner_text()
         # pracuje pięciu: Jarvo, Operator, dwaj podagenci i pomocnik z modelem; sesja po turze i tunel się nie liczą
         assert ("PRACUJE 5" if pl else "5 WORKING") in tekst.upper()
+        expect(st.locator(".j-ost-reszta")).to_contain_text("Ostatnio zakończone prace" if pl else "Recently finished work")
+        expect(st.locator('[data-praca="w:op/99"]')).to_have_count(0)
         wiersze = st.locator(".j-ost-w")
         assert [w.get_attribute("data-praca") for w in wiersze.all()] == ["sesja:x", "s:op/Testy", "s:op", "s:op/Neon", "w:op/88"]
         assert "Astra" in st.inner_text('[data-praca="w:op/88"]') and "Recenzent" in st.inner_text('[data-praca="w:op/88"]')

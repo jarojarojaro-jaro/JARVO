@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Oś floty odróżnia średnią z zakończonej pracy od działających procesów i nie przypisuje ich Jarvowi po zamknięciu zadania innego agenta.
 - W Aktualizacjach zbyt długa odpowiedź zostaje w polu, a zamknięcie karty nie wymaga przesyłania wpisanego tekstu dwukrotnie.
 - Poufna ścieżka albo nazwa raportu nie trafia do pamięci i nie odbiera zadaniu jawnego podsumowania.
 - Przy ponownym wklejeniu długiego tekstu Jarvo szybciej rozpoznaje cytat, a przy długim poleceniu szuka narzędzia do ukrywania danych raz na analizę.

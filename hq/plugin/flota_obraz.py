@@ -332,6 +332,10 @@ class Teraz:
             if kto == "system":
                 continue
             przedrostek, _, reszta = kto.partition(":")
+            # Po wyjściu ostatniego procesu zostaje średnia CPU, ale nie ma już wykonawcy ani zajętego urządzenia.
+            if not z.procesy and kto != "silnik":
+                tlo.setdefault("zakonczone", self.z.Zuzycie()).cpu += z.cpu
+                continue
             usluga = przedrostek == "j"
             widac = z.cpu >= WIDOCZNA_USLUGA if usluga else z.cpu >= WIDOCZNE_CPU or z.pamiec >= WIDOCZNA_PAMIEC
             if kto == "silnik" or kto == self.z.KROTKIE or not widac:
@@ -342,6 +346,13 @@ class Teraz:
                                  "wlasciciel": False, "gdzie": []}
             if usluga:
                 p.update(rodzaj="usluga", agent="", nazwa=self._nazwa_uslugi(reszta, wpisy))
+            elif przedrostek == "w":
+                agent, _, pid = reszta.partition("/")
+                p.update(rodzaj="praca", agent=agent, nazwa=f"PID {pid}", rodzic=f"s:{agent}")
+            elif przedrostek == "karta":
+                karta = zb._stary(f"k:{reszta}")
+                agent = karta["agent"] if karta else ""
+                p.update(rodzaj="karta", agent=agent, nazwa=agent or reszta)
             elif przedrostek == "s":
                 agent, _, podagent = reszta.partition("/")
                 sesja = wpisy.get(agent)
