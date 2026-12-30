@@ -346,8 +346,7 @@ def _blad_http(e: Exception, co: str, klucz: str | None) -> BladAktualizacji:
 
 
 def zdalna_wersja(ref: str, klucz: str | None, env: dict) -> str:
-    """Pełny SHA refu: z JARVO_FAKE_KOD (próby), wprost (ref to pełny SHA) albo z API `commits/<ref>`. Repo bez gałęzi
-    stabilnej (prywatna kopia): domyślny ref schodzi na gałąź pracy."""
+    """Pełny SHA wybranego refu. Brak wersji stabilnej nie jest zgodą na instalację gałęzi pracy."""
     fake = env.get(FAKE)
     if fake:
         sha = wersja_kodu(Path(fake))
@@ -362,7 +361,8 @@ def zdalna_wersja(ref: str, klucz: str | None, env: dict) -> str:
             sha = odp.read(200).decode("ascii", "replace").strip().lower()
     except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
         if ref == REF_DOMYSLNY and isinstance(e, urllib.error.HTTPError) and e.code in (404, 422):
-            return zdalna_wersja(REF_PRACY, klucz, env)
+            raise BladAktualizacji(f"Nie można potwierdzić wersji stabilnej (HTTP {e.code}). "
+                                    "Nie zmieniono kanału / Stable release unavailable. Update channel unchanged.") from None
         raise _blad_http(e, f"sprawdzenie wersji {ref}", klucz) from None
     if not _SHA.fullmatch(sha):
         raise BladAktualizacji(f"API GitHuba nie podało SHA dla {ref!r}.")
@@ -370,16 +370,28 @@ def zdalna_wersja(ref: str, klucz: str | None, env: dict) -> str:
 
 
 def wyprzedza(obecna: str | None, cel: str, klucz: str | None, env: dict) -> bool:
-    """Czy zainstalowana wersja `obecna` jest nowsza od `cel` i go zawiera (API `compare/<cel>...<obecna>`: status
-    `ahead`). Instalacja z gałęzi pracy nie cofa się wtedy do starszej wersji stabilnej. Błąd albo brak danych:
-    False (aktualizacja idzie jak dotąd)."""
-    if env.get(FAKE) or not obecna or obecna == cel:
+    """Porównaj cel z zainstalowaną wersją. Przy różnych wersjach tylko `behind` pozwala iść do przodu."""
+    if env.get(FAKE) or obecna == cel:
         return False
+    if not obecna:
+        raise BladAktualizacji("Nieznana wersja instalacji / Installed version unknown.")
     try:
         with _otworz(f"{API}/repos/{REPO_GH}/compare/{cel}...{obecna}", klucz=klucz) as odp:
-            return json.loads(odp.read(8 << 20).decode("utf-8")).get("status") == "ahead"
-    except (urllib.error.URLError, OSError, ValueError, AttributeError, http.client.HTTPException):
-        return False
+            dane = json.loads(odp.read(8 << 20))
+    except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
+        raise BladAktualizacji("Nie można porównać wersji / Cannot compare versions. "
+                                + str(_blad_http(e, "porównanie wersji", klucz))) from None
+    status = dane.get("status") if isinstance(dane, dict) else None
+    if status not in ("ahead", "behind"):
+        raise BladAktualizacji("Nie potwierdzono kolejności wersji / Could not verify release order.")
+    return status == "ahead"
+
+
+def _sprawdz_cel(ref: str, obecna: str | None, skrot: str, klucz: str | None, env: dict) -> tuple[str, bool, bool]:
+    zdalna = zdalna_wersja(ref, klucz, env)
+    ta_sama = zdalna == obecna or (obecna is None and skrot == zdalna[:12])
+    nowsza = not ta_sama and ref == REF_DOMYSLNY and wyprzedza(obecna, zdalna, klucz, env)
+    return zdalna, ta_sama or nowsza, nowsza
 
 
 def nowe_zmiany(baza: str | None, cel: str, klucz: str | None, env: dict) -> tuple[int, list[dict], bool]:
@@ -1177,16 +1189,14 @@ class _Aktualizacja:
             self.log(f"Jarvo update: {u.root}")
             self.podlog(f"wersja {self.wynik['wersja_przed']} (ref {ref})" + (", klucz do prywatnej kopii: jest"
                                                                              if self.klucz else ""))
-            zdalna = zdalna_wersja(ref, self.klucz, self.ot.env)
+            zdalna, aktualne, nowsza = _sprawdz_cel(ref, przed, str(self.biez.get("wersja") or ""), self.klucz, self.ot.env)
         except BladAktualizacji as e:
-            zapisz_panel(u, error=str(e)[:300], checked_at=time.time(), state=_stan_po_sprawdzeniu(u))
+            zapisz_panel(u, error=str(e)[:300], checked_at=time.time(), state=_stan_po_sprawdzeniu(u),
+                         behind=None, latest=None, commits=[])
             return self._koniec("blad", f"BŁĄD: {e}", kod=1)
         if self.ref_jawny:
             zapamietaj_ref(u, ref)
         self.wynik["zdalna"] = zdalna[:12]
-        aktualne = zdalna == przed or (przed is None and str(self.biez.get("wersja") or "") == zdalna[:12])
-        nowsza = not aktualne and ref == REF_DOMYSLNY and wyprzedza(przed, zdalna, self.klucz, self.ot.env)
-        aktualne = aktualne or nowsza
         # ta sama wersja kodu, ale nowa prywatna nakładka: instalacja od nowa z kodem, który działa
         nakladka = zmiany_nakladki(u, self.ot.env) if aktualne else []
         aktualne = aktualne and not nakladka
@@ -1628,13 +1638,11 @@ def sprawdz_dla_panelu(u: Uklad, ot: Otoczenie, magazyn: Callable[[Uklad], str |
     try:
         ref = ustal_ref(u, ot.env)
         klucz = klucz_github(u, ot.env, magazyn)
-        zdalna = zdalna_wersja(ref, klucz, ot.env)
+        zdalna, aktualne, _ = _sprawdz_cel(ref, przed, str(biez.get("wersja") or ""), klucz, ot.env)
     except BladAktualizacji as e:
         zapisz_panel(u, error=str(e)[:300], checked_at=time.time(), state=_stan_po_sprawdzeniu(u),
-                     updater_pid=os.getpid())
+                     behind=None, latest=None, commits=[], updater_pid=os.getpid())
         return stan_panelu(u)
-    aktualne = zdalna == przed or (przed is None and str(biez.get("wersja") or "") == zdalna[:12])
-    aktualne = aktualne or (ref == REF_DOMYSLNY and wyprzedza(przed, zdalna, klucz, ot.env))
     nakladka = zmiany_nakladki(u, ot.env) if aktualne else []
     aktualne = aktualne and not nakladka
     if nakladka:

@@ -259,21 +259,27 @@ function Aktualizacja() {
     await akcje.wczytajAktualizacje();
     setTrwa(false);
     const st = sklep.stan().aktualizacja || {};
+    if (st.error && st.behind === null) return;
     if (((st.praca || {}).aktywne || 0) > 0) sklep.ustaw({ okno_aktualizacji: true });
     else teraz();
   };
   const odwolaj = async () => { setTrwa(true); await akcje.aktualizuj("cancel"); setTrwa(false); };
   const aktualizuje = a.state === "updating" || (a.pending && !["done", "stalled", "failed"].includes(a.state));
   const zrobiona = a.state === "done" && (a.finished_at || 0) > ZALADOWANO_S;
+  const brakWyniku = a.error && a.behind === null;
+  const sprawdz = async () => { setTrwa(true); await akcje.aktualizuj("check"); setTrwa(false); };
   let stan, akcjeSekcji = null;
-  if (aktualizuje) stan = html`<p class="j-akt-stan is-trwa" role="status"><${Spinner}/><span>${T("akt.trwa")}</span></p>`;
+  if (aktualizuje) stan = html`<p class="j-akt-stan is-trwa" role="status"><${Spinner}/><span>${T(brakWyniku ? "akt.sprawdzam" : "akt.trwa")}</span></p>`;
   else if (a.po_pracy) {
     stan = html`<p class="j-akt-stan is-czeka" role="status"><${Ikona} n="alert" r=${16}/><span>${T("akt.czeka", { n: praca.aktywne })}</span></p>
       <p class="j-sz-uwaga">${T("akt.czeka_opis")}</p>`;
     akcjeSekcji = html`<${Przycisk} data-akcja="teraz" disabled=${trwa} onClick=${teraz}>${T("akt.teraz")}</${Przycisk}>
       <${Przycisk} rodzaj="cichy" data-akcja="nie" disabled=${trwa} onClick=${odwolaj}>${T("akt.anuluj_czekanie")}</${Przycisk}>`;
   } else if (zrobiona) stan = html`<p class="j-akt-stan is-ok" role="status"><${Ikona} n="check" r=${16}/><span>${T("akt.zrobiona", { wersja: a.current || "" })}</span></p>`;
-  else if (a.state === "stalled" || a.state === "failed") {
+  else if (brakWyniku && a.online) {
+    stan = html`<p class="j-akt-stan is-zle" role="status"><${Ikona} n="alert" r=${16}/><span>${T("akt.brak_wyniku")}</span></p>`;
+    akcjeSekcji = html`<${Przycisk} data-akcja="sprawdz" disabled=${trwa || a.pending} onClick=${sprawdz}>${T("akt.sprawdz_ponownie")}</${Przycisk}>`;
+  } else if (a.state === "stalled" || a.state === "failed") {
     stan = html`<p class="j-akt-stan is-zle" role="status"><${Ikona} n="alert" r=${16}/><span>${a.state === "stalled"
       ? T("akt.utknela", { min: Math.round((a.silent_for || 0) / 60) }) : T("akt.nieudana")}</span></p>
       ${a.state === "stalled" && html`<${RadaPomocnika} rada=${a.rada}/>`}`;

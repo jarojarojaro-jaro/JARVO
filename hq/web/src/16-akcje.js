@@ -155,7 +155,7 @@ const akcje = {
       const praca = ((sklep.stan().aktualizacja || {}).praca || {}).aktywne || 0;
       // POST /update może odpowiedzieć {gdy: "wolne", powod: "karty"}: karta z tablicy w toku, aktualizacja czeka
       const czeka = gdy === "wolne" || (r && r.gdy === "wolne");
-      Komunikaty.pokaz(T(action === "cancel" ? "akt.odwolana" : r && r.powod === "karty" ? "akt.czeka_karty"
+      Komunikaty.pokaz(T(action === "check" ? "akt.sprawdzam" : action === "cancel" ? "akt.odwolana" : r && r.powod === "karty" ? "akt.czeka_karty"
         : czeka ? "akt.po_pracy_ok" : praca ? "akt.zlecona_praca" : "akt.zlecona"));
       if (action === "update" && !czeka) sklep.ustaw((s) => ({ ...s, aktualizacja: { ...(s.aktualizacja || {}), pending: true } }));
       return true;

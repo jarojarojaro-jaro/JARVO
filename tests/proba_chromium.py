@@ -121,6 +121,49 @@ def uruchom_panel(tmp_path_factory, request):
     brama.zamknij()
 
 
+@pytest.mark.parametrize("jezyk,szer", [("pl", 390), ("en", 1366)])
+def test_nieznana_wersja_ponawia_tylko_sprawdzenie(panel, jezyk, szer):
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.environ.get("CHROME") or None)
+        ctx = browser.new_context(viewport={"width": szer, "height": 844}, has_touch=szer == 390, locale=jezyk,
+                                  storage_state={"cookies": [], "origins": [{"origin": panel.adres, "localStorage": [
+                                      {"name": "hermes-locale", "value": jezyk},
+                                      {"name": "jarvo.poznanie.pominiete.v1", "value": "true"}]}]})
+        s = ctx.new_page()
+        akcje = []
+        def aktualizacja(route):
+            if route.request.method == "POST":
+                akcje.append(route.request.post_data_json)
+                route.fulfill(json={"ok": True, "action": "check"})
+            else:
+                route.fulfill(json={"online": True, "state": "idle", "behind": 0 if akcje else None,
+                                    "error": None if akcje else "HTTP 404"})
+        s.route("**/jarvo-hq/update", aktualizacja)
+        s.goto(f"{panel.adres}/jarvo#/ustawienia/system")
+        karta = s.locator(".j-karta.j-akt")
+        expect(karta).to_contain_text("HTTP 404")
+        expect(karta.locator(".is-ok")).to_have_count(0)
+        expect(karta.locator('[data-akcja="aktualizuj"]')).to_have_count(0)
+        s.wait_for_function("""() => {
+            let b = document.querySelector('.j-karta.j-akt [data-akcja="sprawdz"]');
+            if (!b) return false;
+            const r = b.getBoundingClientRect();
+            if (!b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) return false;
+            for (let e = b; e; e = e.parentElement) if (Number(getComputedStyle(e).opacity) < 0.99) return false;
+            return true;
+        }""", timeout=5000)
+        if katalog := os.environ.get("JARVO_ZRZUT"):
+            s.screenshot(path=Path(katalog) / f"sprawdzenie-{jezyk}.png")
+        przycisk = karta.get_by_role("button", name="Sprawdź ponownie" if jezyk == "pl" else "Check again")
+        if szer == 390:
+            przycisk.tap()
+        else:
+            przycisk.click()
+        expect(karta.locator(".is-ok")).to_be_visible()
+        assert akcje == [{"action": "check"}]
+        browser.close()
+
+
 @pytest.mark.parametrize("jezyk,szer", [("pl", 390), ("en", 1280)])
 def test_nieudana_proba_nie_przechodzi_do_nowej_rozmowy(panel, jezyk, szer):
     t = TEKSTY[jezyk]

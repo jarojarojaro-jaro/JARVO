@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Gdy nie da się potwierdzić wersji stabilnej lub kolejności wydań, Jarvo nie zmienia kanału ani programu, a przycisk w ustawieniach ponawia tylko sprawdzenie.
+
 - Aktualizacja narzędzi zachowuje poprzednią kompilację o tym samym numerze, a przy braku programu naprawia instalację pomimo zapisanego potwierdzenia pobrania.
 
 - Zatrzymanie Jarva czeka na zakończenie zapisu skarbca i zmian rutyn przed przekazaniem instalacji kolejnej wersji.

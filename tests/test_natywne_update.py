@@ -442,22 +442,45 @@ def test_zdalna_wersja_z_api_z_kluczem_tylko_w_naglowku(github):
     assert len(github.zapytania) == n
 
 
-def test_galaz_stabilna_domyslna_bez_cofania_i_z_zejsciem_na_main(github):
-    """Obce instalacje biorą gałąź `stabilna` (wgrana u autorów i zielona na trzech systemach), nie `main`: 9.12 na
-    `main` trafił na 2 minuty niedokończony commit. Repo bez tej gałęzi (prywatna kopia) schodzi na `main`, a
-    instalacja z nowszą wersją z `main` nie cofa się do starszej stabilnej."""
+def test_galaz_stabilna_domyslna_bez_cofania_i_bez_zmiany_kanalu(github):
     github.refy.update({"main": SHA_NOWA})
-    assert aktualizacja.zdalna_wersja("stabilna", None, {}) == SHA_NOWA            # brak gałęzi: gałąź pracy
+    with pytest.raises(aktualizacja.BladAktualizacji):
+        aktualizacja.zdalna_wersja("stabilna", None, {})
+    assert aktualizacja.zdalna_wersja("main", None, {}) == SHA_NOWA
     github.refy.update({"stabilna": SHA_STARA})
     assert aktualizacja.zdalna_wersja("stabilna", None, {}) == SHA_STARA
     with pytest.raises(aktualizacja.BladAktualizacji):
         aktualizacja.zdalna_wersja("inna-galaz", None, {})                         # jawny ref nie schodzi na main
     github.porownania = {(SHA_STARA, SHA_NOWA): "ahead", (SHA_STARA, SHA_INNA): "diverged"}
     assert aktualizacja.wyprzedza(SHA_NOWA, SHA_STARA, None, {}) is True           # zainstalowana nowsza od stabilnej
-    assert aktualizacja.wyprzedza(SHA_INNA, SHA_STARA, None, {}) is False
     assert aktualizacja.wyprzedza(SHA_STARA, SHA_STARA, None, {}) is False
-    assert aktualizacja.wyprzedza(None, SHA_STARA, None, {}) is False
-    assert aktualizacja.wyprzedza(SHA_NOWA, SHA_INNA, None, {}) is False           # GitHub nie zna porównania: bez zmian
+    for obecna, cel in [(SHA_INNA, SHA_STARA), (None, SHA_STARA), (SHA_NOWA, SHA_INNA)]:
+        with pytest.raises(aktualizacja.BladAktualizacji):
+            aktualizacja.wyprzedza(obecna, cel, None, {})
+
+
+@pytest.mark.parametrize("awaria", ["brak_galezi", "brak_porownania", "diverged", "nieznany"])
+def test_niepotwierdzona_aktualizacja_nie_zmienia_kanalu_i_nie_uruchamia_instalatora(tmp_path, github, awaria):
+    u, app = _instalacja(tmp_path)
+    github.refy["main"] = SHA_NOWA
+    if awaria != "brak_galezi":
+        github.refy["stabilna"] = SHA_NOWA
+    if awaria in ("diverged", "nieznany"):
+        github.porownania = {(SHA_NOWA, SHA_STARA): awaria}
+    github.archiwa[SHA_NOWA] = _archiwum(SHA_NOWA)
+    ot = _ot(tmp_path, moduly={"nadzorca": Nadzorca(), "autostart": Autostart()})
+    aktualizacja.zapisz_panel(u, behind=4, latest="stare", commits=[{"subject": "dawne"}])
+    panel = aktualizacja.sprawdz_dla_panelu(u, ot, magazyn=lambda _u: None)
+    assert panel.get("error") and panel["behind"] is None and not panel["commits"] and not panel["latest"]
+    inst = Instalator(u)
+    kod, raport, _ = _aktualizuj(u, ot, _zaplecze(strumien=inst, przechwyc=Doctor()))
+    assert kod and raport["wynik"] == "blad" and not inst.wywolania
+    assert aktualizacja.wersja_kodu(app) == SHA_STARA and not (u.program / "app" / SHA_NOWA[:12]).exists()
+    assert not any(z["sciezka"].endswith("/commits/main") or "/tarball/" in z["sciezka"] for z in github.zapytania)
+    github.refy["stabilna"] = SHA_NOWA
+    github.porownania = {(SHA_NOWA, SHA_STARA): "behind"}
+    panel = aktualizacja.sprawdz_dla_panelu(u, ot, magazyn=lambda _u: None)
+    assert panel["error"] is None and panel["behind"] > 0 and panel["latest"] == SHA_NOWA[:7]
 
 
 def test_zdalna_wersja_bledy_po_polsku_bez_klucza(github):
@@ -977,7 +1000,8 @@ def test_sprawdz_tylko_sprawdza(tmp_path):
 def test_klucz_nigdy_w_wyjsciu_logu_stanie_ani_otoczeniu(tmp_path, github):
     """Prywatna kopia przez API z kluczem z JARVO_TOKEN: klucz idzie tylko w nagłówku do API."""
     u, _ = _instalacja(tmp_path)
-    github.refy["main"] = SHA_NOWA
+    github.refy["stabilna"] = SHA_NOWA
+    github.porownania = {(SHA_NOWA, SHA_STARA): "behind"}
     github.lista = [{"sha": SHA_NOWA, "commit": {"message": "Nowa"}}, {"sha": SHA_STARA, "commit": {"message": "x"}}]
     github.archiwa[SHA_NOWA] = _archiwum(SHA_NOWA)
     inst, doc = Instalator(u), Doctor()
