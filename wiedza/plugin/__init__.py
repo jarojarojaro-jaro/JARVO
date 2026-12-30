@@ -2452,10 +2452,13 @@ def karta_zamknieta(task_id: str = "", profile_name: str = "", board: str = "", 
                 except OSError as e:                      # jeden nieczytelny raport nie zabiera szkicu karty
                     logger.warning("jarvo-wiedza: raport karty %s nieczytelny: %s", task_id, type(e).__name__)
                     continue
-                if lib.sekret_pamieci(raport):
+                if lib.sekret_pamieci(raport) or lib.sekret_pamieci(p.stem):
                     tajne += 1
                     continue
                 cel = f"zrodla/karty/{lib.dzis()}-{ident}-{lib.slug_ascii(p.stem, 30)}"
+                if lib.sekret_pamieci(cel):
+                    tajne += 1
+                    continue
                 if cel in pliki:                          # ta sama nazwa w dwóch katalogach
                     cel += f"-{len(pliki) + 1}"
                 if marka:
@@ -2467,10 +2470,13 @@ def karta_zamknieta(task_id: str = "", profile_name: str = "", board: str = "", 
                   (("Podsumowanie", summary), ("Wynik", karta.get("result"))) if t]
         jawne = [z[:1500] for z in zdania if not lib.sekret_pamieci(z)]
         tajne += len(zdania) - len(jawne)
+        katalog = f"Katalog roboczy: `{ws}`" if ws else ""
+        if katalog and lib.sekret_pamieci(katalog):
+            katalog = ""
         tresc = "\n".join(x for x in (
             f"**Zamknięta karta `{task_id}` agenta `{agent}`: {tytul}.**", *jawne,
             ("Raporty: " + ", ".join(f"[[{p}]]" for p in pliki)) if pliki else "",
-            f"Katalog roboczy: `{ws}`" if ws else "",
+            katalog,
             f"Pominięte, bo są w nich dane logowania (zostają w karcie): {tajne}." if tajne else "",
         ) if x)
         lib.zapisz_szkic(sk, "projekt", f"Karta: {tytul[:60]}", tresc, f"karta {ident}", agent, ["karta"], skad=f"kanban {board or ''} {run_id or ''}".strip(),
