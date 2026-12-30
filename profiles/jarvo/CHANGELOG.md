@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Odpowiedź na kartę Aktualizacji nie zleca tej samej pracy dwa razy po odświeżeniu lub zmianie urządzenia i nie nadpisuje nowszej decyzji z drugiego ekranu.
+
 - Po użyciu Stop Jarvo nie wysyła ponownie zlecenia i ostrzega, gdy brama nie potwierdzi zatrzymania pracy.
 
 - Mózg chroni szkice przy zmianie widoku i powrocie w przeglądarce, pamięta także drugi konflikt i nie pozwala zgubić tekstu w czasie wysyłania uwagi.

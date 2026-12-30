@@ -19,6 +19,7 @@ Testy: tests/test_aktualizacje.py, tests/test_redaktor.py, tests/aktualizacje_ch
 
 import asyncio
 import contextlib
+import hashlib
 import importlib.util
 import json
 import math
@@ -31,7 +32,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 
 
 def _modul(nazwa: str):
@@ -139,6 +140,25 @@ def _temat_wyciszony(k: dict) -> str:
 
 class InnePytanie(Exception):
     """Karta nie ma już pytania, które właściciel widział: redaktor zmienił je w międzyczasie."""
+
+
+class WysylkaKarty(NamedTuple):
+    profil: str
+    znaczniki: tuple[str, ...]
+    zapisana: bool
+
+
+class NieaktualnaDecyzja(Exception):
+    """Termin, adresat lub odpowiedź zmieniły się od wyświetlenia karty."""
+
+
+def _znacznik(sprawa: dict, pytanie: dict | None) -> str:
+    """Jeden identyfikator na pytanie, niezależnie od karty przeglądarki i od grupowania pytań."""
+    k = sprawa["karta"]
+    czesc = ([pytanie["pl"], pytanie["od"], pytanie["odp_at"], pytanie["odp"]] if pytanie is not None
+             else [k["rodzaj"], k["zrodla"]])
+    dane = json.dumps([sprawa["id"], sprawa["od"], czesc], ensure_ascii=False).encode()
+    return "aktualizacje:" + hashlib.sha256(dane).hexdigest()
 
 
 class Aktualizacje(bd.BriefDnia):
@@ -644,9 +664,28 @@ class Aktualizacje(bd.BriefDnia):
         s = next((s for s in bd.sprawy(db, 0.0) if s["id"] == id_), None)
         if s is None:
             raise LookupError(id_)
-        if (zmiana["akcja"] == "odpowiedz" and not self._byla(s, zmiana)
-                and not set(zmiana["pytanie"]) <= {p["pl"] for p in s["karta"]["pytania"]}):
-            raise InnePytanie
+        if self._byla(s, zmiana):
+            return s
+        k = s["karta"]
+        if zmiana["akcja"] == "odpowiedz":
+            pytania = {p["pl"]: p for p in k["pytania"]}
+            if not set(zmiana["pytanie"]) <= pytania.keys():
+                raise InnePytanie
+            if zmiana.get("klucz"):
+                teraz = self.zegar()
+                for i, tekst in enumerate(zmiana["pytanie"]):
+                    p = pytania[tekst]
+                    if p["termin"] is not None and p["termin"] < teraz:
+                        raise NieaktualnaDecyzja
+                    if "widziane" in zmiana:
+                        if zmiana["widziane"][i] != [p["od"], p["en"], p["termin"], p["odp"], p["odp_at"]]:
+                            raise NieaktualnaDecyzja
+                    elif p["odp"] is not None:
+                        raise NieaktualnaDecyzja
+                    if p["odp"] == zmiana["odp"] or (s["stan"] == "zalatwiona" and p["odp"] is None):
+                        raise NieaktualnaDecyzja
+        elif zmiana.get("klucz") and s["stan"] == "zalatwiona":
+            raise NieaktualnaDecyzja
         return s
 
     @staticmethod
@@ -655,26 +694,31 @@ class Aktualizacje(bd.BriefDnia):
         klucz = zmiana.get("klucz")
         return klucz is not None and any(p["klucz"] == klucz for p in s["karta"]["praca"])
 
-    def cytat_briefu(self, id_: int, zmiana: dict, angielski: bool = False) -> str:
-        """Linia cytatu z numerem pozycji porannego briefu, gdy pytanie karty pochodzi z niego: po „B-…/n” skarbiec dopisuje
-        odpowiedź do tabeli decyzji (profiles/jarvo/scripts/briefy.py). Pusto przy innych kartach. Sprawdza też, czy karta
-        przyjmie tę zmianę, zanim wiadomość pójdzie do agenta."""
+    def przygotuj_wysylke(self, id_: int, zmiana: dict, angielski: bool) -> tuple[str, WysylkaKarty]:
+        """Treść cytatu i adresata ustalamy z tego samego odczytu karty."""
         with self._lock:
             db = self._baza()
-            k = self._sprawa(db, id_, zmiana)["karta"]
-            tresci = zmiana.get("pytanie") or []
-            pytane = {**k, "zdania": [], "dawne": [], "pytania": [p for p in k["pytania"] if p["pl"] in tresci]}
-            if len(tresci) != 1:                 # jedna odpowiedź na kilka pytań nie należy do jednego wiersza tabeli
-                return ""
-            z_karty = {(r["wpis"], r["pytanie"]) for r in db.execute(
-                "SELECT wpis, pytanie FROM pytania_kart WHERE sprawa = ?", (id_,))}
-            for z in reversed(k["zrodla"]):
-                r = db.execute("SELECT ts, tekst FROM raporty WHERE id = ? AND rodzaj = ? AND profil = 'jarvo'",
-                               (z, raporty.RODZAJ_GLOWNY)).fetchone()
-                numer = raporty.numer_pytania(r["tekst"], lambda t, z=z: ((z, t) in z_karty and len(k["pytania"]) == 1)
-                                              or wyn.na_karcie(pytane, t, []) is not None) if r else None
-                if numer:
-                    return f"> {'Morning' if angielski else 'Poranny'} brief {numer} · {red.chwila(r['ts'])}\n"
+            s = self._sprawa(db, id_, zmiana)
+            k = s["karta"]
+            pytane = [p for p in k["pytania"] if p["pl"] in zmiana.get("pytanie", ())]
+            karta = WysylkaKarty(k["profil"], tuple(_znacznik(s, p) for p in pytane or [None]), self._byla(s, zmiana))
+            return self.cytat_briefu(db, id_, k, zmiana, angielski), karta
+
+    def cytat_briefu(self, db, id_: int, k: dict, zmiana: dict, angielski: bool) -> str:
+        """Numer porannego pytania dla tabeli decyzji w skarbcu, bez numeru przy innych kartach."""
+        tresci = zmiana.get("pytanie") or []
+        pytane = {**k, "zdania": [], "dawne": [], "pytania": [p for p in k["pytania"] if p["pl"] in tresci]}
+        if len(tresci) != 1:                 # jedna odpowiedź na kilka pytań nie należy do jednego wiersza tabeli
+            return ""
+        z_karty = {(r["wpis"], r["pytanie"]) for r in db.execute(
+            "SELECT wpis, pytanie FROM pytania_kart WHERE sprawa = ?", (id_,))}
+        for z in reversed(k["zrodla"]):
+            r = db.execute("SELECT ts, tekst FROM raporty WHERE id = ? AND rodzaj = ? AND profil = 'jarvo'",
+                           (z, raporty.RODZAJ_GLOWNY)).fetchone()
+            numer = raporty.numer_pytania(r["tekst"], lambda t, z=z: ((z, t) in z_karty and len(k["pytania"]) == 1)
+                                          or wyn.na_karcie(pytane, t, []) is not None) if r else None
+            if numer:
+                return f"> {'Morning' if angielski else 'Poranny'} brief {numer} · {red.chwila(r['ts'])}\n"
         return ""
 
     def zmien_sprawe(self, id_: int, zmiana: dict) -> None:
@@ -725,6 +769,12 @@ def czytaj_zmiane(cialo: bytes) -> dict:
         if odp is not None and (not isinstance(odp, str) or not odp.strip() or len(odp) > 4000):
             raise ValueError
         out.update(pytanie=pytania, odp=odp and odp.strip())
+        if "widziane" in d:
+            przed = d["widziane"]
+            if (not isinstance(przed, list) or len(przed) != len(pytania)
+                    or not all(isinstance(p, list) and len(p) == 5 for p in przed)):
+                raise ValueError
+            out["widziane"] = przed
     elif akcja == "odloz":
         if d.get("do") is not None and (isinstance(d["do"], bool) or not isinstance(d["do"], (int, float))
                                         or not math.isfinite(d["do"])):
@@ -734,6 +784,8 @@ def czytaj_zmiane(cialo: bytes) -> dict:
     if isinstance(klucz, str) and KLUCZ.fullmatch(klucz) and akcja in ("odpowiedz", "zalatwione"):
         out["klucz"] = klucz
     if w is not None:
+        if akcja == "odpowiedz" and (odp is None or len(set(pytania)) != len(pytania)):
+            raise ValueError
         if (not isinstance(w, dict) or "klucz" not in out or not isinstance(w.get("watek"), str)
                 or not isinstance(w.get("tekst"), str) or not 0 < len(w["tekst"]) <= 20_000):
             raise ValueError
@@ -744,7 +796,7 @@ def czytaj_zmiane(cialo: bytes) -> dict:
 
 
 def przekaz(sil, wid: str | None, tekst: str, klucz: str, *, agent: str | None = None, wlasne: str | None = None,
-            naglowek: str = "") -> None:
+            naglowek: str = "", karta: WysylkaKarty | None = None) -> str:
     """Na pętli silnika: wiadomość do rozmowy agenta i zlecenie, raz na klucz. `wid`: rozmowa z karty; bez niej polecenie
     idzie do rozmowy agenta `agent`, a gdy jej nie ma, przez Jarva. `naglowek`: linia nad wiadomością, którą przed
     ponowieniem mógł zmienić nowszy brief. LookupError bez rozmowy."""
@@ -761,13 +813,35 @@ def przekaz(sil, wid: str | None, tekst: str, klucz: str, *, agent: str | None =
         r = db.rozmowca_watku(wid)
         if not r or r["usuniety_at"]:
             raise LookupError(wid)
+        if karta:
+            odbiorca = db.rozmowca(f"f:{karta.profil}") or db.rozmowca(f"s:{karta.profil}")
+            if not odbiorca or odbiorca["usuniety_at"] or not odbiorca["watek_id"]:
+                odbiorca = db.rozmowca("f:jarvo")
+            if not odbiorca or odbiorca["watek_id"] != wid:
+                raise NieaktualnaDecyzja
     nowe = []
     with db.zapis_wysylki():
-        jest = db.wpis_po_kluczu(wid, klucz)
+        # Obie bazy nie mają wspólnej transakcji. Pokwitowanie żyje z wpisem i pracą, nigdy przed nimi.
+        # Drugi telefon może mieć inny klucz. Po awarii zapisu karty kończy tę samą operację.
+        znaczniki = karta.znaczniki if karta else ()
+        byla = karta is not None and karta.zapisana
+        klucze = {db.meta(z) for z in znaczniki} if not byla else set()
+        if len(klucze) > 1:
+            raise NieaktualnaDecyzja       # tylko część grupy była już wysłana
+        poprzedni = next(iter(klucze), None)
+        jest = db.wpis_po_kluczu(wid, poprzedni or klucz)
         if jest is not None:
-            if not jest["tekst"].endswith(tekst):
+            dane = jest.get("dane") or {}
+            if (not dane.get("aktualizacje") or dane.get("wlasne") != wlasne
+                    or not (jest["tekst"] == tekst or jest["tekst"].partition("\n")[2] == tekst)):
+                if poprzedni and poprzedni != klucz:
+                    raise NieaktualnaDecyzja
                 raise ValueError("klucz innej wiadomości")
-            return
+            return poprzedni or klucz
+        if poprzedni or byla:
+            raise NieaktualnaDecyzja       # nigdy nie odtwarzaj usuniętej lub przeniesionej wiadomości
+        for z in znaczniki:
+            db.ustaw_meta(z, klucz)
         tekst = naglowek + tekst
         w = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=tekst, tresc=tekst, adresaci=[r["cel"]],
                           tryb="jarvo" if r["cel"] == "jarvo" else "bezposrednio",
@@ -778,6 +852,7 @@ def przekaz(sil, wid: str | None, tekst: str, klucz: str, *, agent: str | None =
         db.aktywnosc(wid, at=w["utworzony_at"], podglad=f"Ty: {wlasne}" if wlasne else tekst[:200])
     sil.hub.nadaj("watek.wpis", {"watek_id": wid, "wpis": w}, watek_id=wid)
     sil.rejestr.oglos_zlecenia(wid, nowe)
+    return klucz
 
 
 class Petla:
@@ -964,11 +1039,15 @@ def dolacz(router, *, archiwum: Aktualizacje, hub=None, log: Callable[[str], Non
                 if sil is None:
                     return blad(503, "silnik", "Rozmowy chwilowo nie działają. Spróbuj ponownie.",
                                 "Conversations are not available right now. Try again.")
-                naglowek = await asyncio.to_thread(archiwum.cytat_briefu, id_, zmiana, w["tekst"].startswith("> quote "))
-                await sil.wykonaj_fn(lambda: przekaz(sil, w["watek"], w["tekst"], zmiana["klucz"],
-                                                     wlasne=zmiana.get("odp"), naglowek=naglowek))
+                naglowek, karta = await asyncio.to_thread(archiwum.przygotuj_wysylke, id_, zmiana,
+                                                          w["tekst"].startswith("> quote "))
+                zmiana["klucz"] = await sil.wykonaj_fn(lambda: przekaz(sil, w["watek"], w["tekst"], zmiana["klucz"],
+                                                                       wlasne=zmiana.get("odp"), naglowek=naglowek, karta=karta))
                 wyslana = True
             return await asyncio.to_thread(po_zmianie, archiwum.zmien_sprawe, id_, zmiana)
+        except NieaktualnaDecyzja:
+            return blad(409, "nieaktualna_decyzja", "Decyzja jest już w rozmowie albo karta się zmieniła. Sprawdź rozmowę i odśwież kartę.",
+                        "The decision is already in the conversation or the card changed. Check the conversation and refresh the card.")
         except InnePytanie:
             if w and not wyslana:                # ponowienie: wiadomość mogła dojść za pierwszym razem
                 wyslana = await sil.wykonaj_fn(sil.db.wpis_po_kluczu, w["watek"], zmiana["klucz"]) is not None

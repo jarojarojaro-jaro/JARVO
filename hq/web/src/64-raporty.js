@@ -515,7 +515,9 @@ const Odpowiedzi = (() => {
         wiadomosc: { watek, tekst: tekstOdpowiedzi(k, nry && nry.map((i) => k.pytania[i]), odp) } };
     }
     // jedno żądanie: panel sprawdza kartę, wysyła wiadomość i zapisuje odpowiedź, także gdy ta karta już się zamknęła
-    const poszla = await zmienSprawe(k.id, { ...(nry ? { akcja: "odpowiedz", pytanie: nry.map((i) => k.pytania[i].pl), odp } : { akcja: "zalatwione" }),
+    const pytania = nry && nry.map((i) => k.pytania[i]);
+    const poszla = await zmienSprawe(k.id, { ...(pytania ? { akcja: "odpowiedz", pytanie: pytania.map((q) => q.pl), odp,
+      widziane: pytania.map((q) => [q.od, q.en, q.termin, q.odp, q.odp_at]) } : { akcja: "zalatwione" }),
       klucz: p.klucz, wiadomosc: p.wiadomosc });
     if (poszla) nieudane.delete(klucz); else nieudane.set(klucz, p);
     if (!poszla && nry && odp !== "tak" && odp !== "nie") SzkiceAkt.set(klucz, odp);     // wpisana treść wraca do pola

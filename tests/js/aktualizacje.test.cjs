@@ -80,7 +80,7 @@ const odpowiedziAkt = () => {
   return w;
 };
 ASYNC_AKT.push(async () => {
-  const k = { id: 7, tytul: { pl: "Faktura" }, pytania: [{ pl: "Zapłacić 49 zł?", powod: "platnosc" }, { pl: "Jakie miasto?", dane: true }] }, r = { watek_id: "w_1", cel: "jarvo-web" };
+  const k = { id: 7, tytul: { pl: "Faktura" }, pytania: [{ pl: "Zapłacić 49 zł?", en: "Pay 49?", od: 123, termin: 456, odp: null, odp_at: null, powod: "platnosc" }, { pl: "Jakie miasto?", dane: true }] }, r = { watek_id: "w_1", cel: "jarvo-web" };
   const postep = odpowiedziAkt();
   await postep.ctx.api.aktualizacje.brief({ dzien: "2026-12-24", krok: 3, koniec: false });
   await postep.ctx.api.aktualizacje.obejrzane([[7, 42]]);
@@ -106,6 +106,7 @@ ASYNC_AKT.push(async () => {
   w.schowaj(); await w.chwila();
   assert.deepStrictEqual(w.zadania.map((z) => [z.url.split("jarvo-hq")[1], z.keepalive]), [["/aktualizacje/7", true]]);
   eq(w.zadania[0].cialo, { akcja: "odpowiedz", pytanie: ["Zapłacić 49 zł?"], odp: "tak", klucz: "karta-0001",
+    widziane: [[123, "Pay 49?", 456, null, null]],
     wiadomosc: { watek: "w_1", tekst: "> cytat z wcześniejszej rozmowy:\n> Aktualizacje: Faktura\n> Zapłacić 49 zł?\n\nTak." } });
   // „Napraw to” też jednym żądaniem, a „Cofnij” nie wysyła nic
   w = odpowiedziAkt();

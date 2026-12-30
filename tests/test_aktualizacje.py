@@ -147,7 +147,9 @@ class Panel:
     def odpowiedz(self, k, odp="tak", klucz="klucz-0001", pytania=None, tekst="Tak.", profil=None):
         pytania = pytania or [k["pytania"][0]["pl"]]
         cytat = "".join(f"> {p}\n" for p in pytania)
-        return self.zmien(k["id"], akcja="odpowiedz", pytanie=pytania, odp=odp, klucz=klucz, wiadomosc={
+        znane = {q["pl"]: q for q in k["pytania"]}
+        stan = [[znane.get(t, {}).get(x) for x in ("od", "en", "termin", "odp", "odp_at")] for t in pytania]
+        return self.zmien(k["id"], akcja="odpowiedz", pytanie=pytania, widziane=stan, odp=odp, klucz=klucz, wiadomosc={
             "watek": self.watek(profil or k["profil"]),
             "tekst": f"> cytat z wcześniejszej rozmowy:\n> Aktualizacje: {k['tytul']['pl']}\n{cytat}\n{tekst}"})
 
@@ -210,6 +212,69 @@ def test_odpowiedz_ponowiona_po_bledzie_idzie_do_agenta_raz(p, monkeypatch, awar
     # ten sam klucz z inną treścią to nie powtórka
     assert p.odpowiedz(k, tekst="Nie.", odp="nie", klucz="klucz-0001").json()["blad"]["kod"] == "klucz_zajety"
     assert len(p.wpisy("jarvo-web")) == 1
+
+
+@pytest.mark.parametrize("awaria", ["karta", "ogloszenie"])
+def test_po_awarii_nowy_klucz_uzupelnia_karte_bez_nowej_pracy(p, monkeypatch, awaria):
+    k = z_faktura(p)
+
+    def przerwij(*_a, **_kw):
+        raise sqlite3.OperationalError("blokada")
+
+    with monkeypatch.context() as m:
+        m.setattr(*((bd, "zapisz_sprawe") if awaria == "karta" else (p.rejestr, "oglos_zlecenia")), przerwij)
+        assert p.odpowiedz(k).status_code == 503
+    p.otworz()
+    p.teraz += GODZ
+    nadal, = p.lista()["wierzch"]
+    sprzeczna = p.odpowiedz(nadal, odp="nie", tekst="Nie.", klucz="druga-karta")
+    assert sprzeczna.status_code == 409 and sprzeczna.json()["blad"]["komunikat_en"]
+    assert p.odpowiedz(nadal, klucz="ponowienie-z-telefonu").status_code == 200
+    wpis, = p.wpisy("jarvo-web")
+    praca, = p.przebiegi("jarvo-web")
+    zapisana, = p.lista()["w_toku"]
+    assert zapisana["pytania"][0]["odp"] == "tak"
+    assert zapisana["praca"][0]["klucz"] == wpis["klucz"] == "klucz-0001" and praca["wpis_id"] == wpis["id"]
+
+
+@pytest.mark.parametrize("druga", ["tak", "nie"])
+def test_dwie_karty_jedno_zlecenie_nawet_z_roznymi_kluczami(p, druga):
+    k = z_faktura(p)
+    with ThreadPoolExecutor(max_workers=2) as watki:
+        proby = [watki.submit(p.odpowiedz, k, odp=odp, tekst=odp + ".", klucz=f"z-telefonu-{n}")
+                 for n, odp in enumerate(("tak", druga))]
+        kody = sorted(r.result().status_code for r in proby)
+    assert kody in ([200, 409], [200, 200]) and (druga == "tak" or kody == [200, 409])
+    wpis, = p.wpisy("jarvo-web")
+    praca, = p.przebiegi("jarvo-web")
+    zapisana, = p.lista()["w_toku"]
+    assert praca["wpis_id"] == wpis["id"]
+    assert zapisana["pytania"][0]["odp"] == wpis["dane"]["wlasne"]
+    assert len(zapisana["praca"]) == 1
+
+
+def test_odpowiedz_nie_idzie_do_innego_agenta_ani_po_terminie(p):
+    k = z_faktura(p)
+    assert p.odpowiedz(k, profil="jarvo-hacker").status_code == 409
+    with p.a._lock, p.a._baza() as db:
+        s, = bd.sprawy(db, 0)
+        s["karta"]["pytania"][0]["termin"] = p.teraz + 10
+        bd.zapisz_sprawe(db, s)
+    k, = p.lista()["wierzch"]
+    p.teraz += 11
+    assert p.odpowiedz(k).status_code == 409
+    for profil in ("jarvo-hacker", "jarvo-web"):
+        assert not p.wpisy(profil) and not p.przebiegi(profil)
+
+
+def test_wersja_pytania_chroni_takze_przed_zmiana_tylko_po_angielsku(p):
+    k = z_faktura(p)
+    with p.a._lock, p.a._baza() as db:
+        s, = bd.sprawy(db, 0)
+        s["karta"]["pytania"][0]["en"] = "Use the other plan?"
+        bd.zapisz_sprawe(db, s)
+    assert p.odpowiedz(k).status_code == 409
+    assert not p.wpisy("jarvo-web") and not p.przebiegi("jarvo-web")
 
 
 def test_odpowiedz_trafia_do_pytania_ktore_widzial(p):
@@ -708,12 +773,16 @@ def test_nowa_odpowiedz_na_tej_samej_karcie_nie_zmienia_porannej_historii(p):
     p.krok(0).raise_for_status()
     p.odpowiedz(k, odp="nie", tekst="Nie.").raise_for_status()
     p.teraz += 60
-    p.odpowiedz(k, klucz="klucz-0002").raise_for_status()
+    assert p.odpowiedz(k, klucz="inna-karta").status_code == 409
+    aktualna, = p.lista()["w_toku"]
+    assert aktualna["pytania"][0]["odp"] == "nie"
+    p.odpowiedz(aktualna, klucz="klucz-0002").raise_for_status()
     p.teraz = czas(12)
     nowe = "Zapłacić fakturę hostingu 490 zł?"
     p.raport("Do decyzji:\n1. " + nowe, "jarvo-web")
     p.redaguj(decyzja(nowe, sprawa=k["id"]))
-    p.odpowiedz(k, klucz="klucz-0003", pytania=[nowe]).raise_for_status()
+    nowa = next(karta for karta in p.lista()["wierzch"] if any(q["pl"] == nowe for q in karta["pytania"]))
+    p.odpowiedz(nowa, klucz="klucz-0003", pytania=[nowe]).raise_for_status()
     p.otworz()
     b = p.brief()
     assert [(o["pytanie"]["pl"], o["odp"]) for o in b["odpowiedzi"]] == [(HOSTING, "nie")]
