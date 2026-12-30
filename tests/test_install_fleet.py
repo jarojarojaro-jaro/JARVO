@@ -272,6 +272,37 @@ def test_pierwszy_przebieg_instaluje_flote(dwa_przebiegi):
     assert ["--force" in x for x in instalacje] == [False, True]
 
 
+def test_zasiew_i_kompilacja_nie_pisza_razem_nawet_bez_znacznika(tmp_path):
+    from jarvo.wiedza_cli import wiedza_lib
+    lib = wiedza_lib(REPO)
+    f = flota_na(tmp_path / "dane", tmp_path / "build", "--czekaj-na-skarbiec", "0")
+    stan = f.jd / "state"
+    znacznik = stan / lib.ZNACZNIK_BLOKADY
+    with lib.Blokada(stan) as kompilacja:
+        assert kompilacja
+        znacznik.unlink()  # kompilator ma już zamek systemowy, a pliku z PID jeszcze nie widać
+        with f.blokada_skarbca() as zasiew:
+            assert not zasiew and not znacznik.exists()
+    with f.blokada_skarbca() as zasiew:
+        assert zasiew
+        znacznik.unlink()
+        with lib.Blokada(stan) as kompilacja:
+            assert not kompilacja and not znacznik.exists()
+    with lib.Blokada(stan) as po:
+        assert po and znacznik.is_file()
+
+
+def test_zasiew_bez_blokady_systemowej_odmawia_zamiast_pisac(tmp_path, monkeypatch):
+    from jarvo.wiedza_cli import wiedza_lib
+    lib = wiedza_lib(REPO)
+    f = flota_na(tmp_path / "dane", tmp_path / "build", "--czekaj-na-skarbiec", "0")
+    monkeypatch.setattr(lib, "_sprobuj_zamek", lambda _plik: None)
+    with pytest.raises(install_fleet.BladFloty, match="blokady systemowej"):
+        with f.blokada_skarbca():
+            pytest.fail("zasiew nie ma wyłączności")
+    assert not (f.jd / "state" / lib.ZNACZNIK_BLOKADY).exists()
+
+
 def test_zasiej_pamiec_nie_rusza_istniejacej(tmp_path):
     """22.11: Translator i Jarodev bez memories/, więc lustro i Mózg ich nie widziały. Instalacja zakłada puste
     MEMORY.md i USER.md (format Hermesa: zero wpisów), a istniejącej pamięci nie zmienia ani o bajt."""

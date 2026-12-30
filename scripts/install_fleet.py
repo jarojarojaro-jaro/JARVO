@@ -18,7 +18,7 @@ Kroki:
       misji, USER.md, brands/_szablon),
   1b. skarbiec wiedzy (K02): `wiedza.py zasiej` (huby z build/wiedza, docs repo, nowe notatki księgi błędów z
       wiedza/bledy, indeks, punkt zapisu git) pod
-      blokadą kompilacji `state/wiedza.lock` (ten sam plik i format co wiedza/kompilacja.py: PID i czas), w niej
+      blokadą systemową `state/wiedza.zamek` wspólną z kompilacją skarbca, w niej
       lint informacyjny (`lint --json`; błędy idą do logu i podsumowania, nie zatrzymują instalacji),
   2.  profil hosta: scalenie config.yaml (merge_host_config.py; --first-run wymusza model floty), SOUL.md, host.env,
   3.  profile agentów: `hermes profile install` albo `profile update`, potem config z buildu z modelem i zgodami
@@ -110,7 +110,6 @@ SEKRET = re.compile(r"TOKEN|KEY|SECRET|PASS|HASLO|KLUCZ|AUTH|COOKIE", re.I)   # 
 BEZ_HERMESA = {"HERMES_HOME", "PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP", "VIRTUAL_ENV", "HERMES_YOLO_MODE"}
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 CZAS_INSTALACJI = re.compile(r"^installed_at:.*$", re.M)   # Hermes stawia go przy każdym install i update
-BLOKADA_STARA_S = 2 * 3600                          # jak wiedza/kompilacja.py: starsza blokada to resztka po awarii
 CZAS_HERMESA = 900                                  # s na jedno polecenie Hermesa (profile update kopiuje skille)
 ODCISKI_SOUL = "odciski-soul.json"                  # <dane>/jarvo/state: {profil: sha256 SOUL.md, który znają rozmowy}
 
@@ -376,35 +375,6 @@ def _kopiuj_plik(zrodlo: Path, cel: Path) -> bool:
         return False
     przenosne.zapisz_atomowo(cel, zrodlo.read_bytes())
     return True
-
-
-def _zyje(pid: int) -> bool:
-    """Czy proces o tym PID-zie jeszcze działa (blokada skarbca bez żywego właściciela to resztka po awarii)."""
-    if pid <= 0:
-        return False
-    if not WINDOWS:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return False
-        except PermissionError:
-            return True
-        return True
-    import ctypes
-    from ctypes import wintypes
-    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    k32.OpenProcess.restype = wintypes.HANDLE
-    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    k32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-    k32.CloseHandle.argtypes = [wintypes.HANDLE]
-    uchwyt = k32.OpenProcess(0x1000, False, pid)              # PROCESS_QUERY_LIMITED_INFORMATION
-    if not uchwyt:
-        return ctypes.get_last_error() == 5                   # odmowa dostępu: proces jest, tylko cudzy
-    try:
-        kod = wintypes.DWORD()
-        return bool(k32.GetExitCodeProcess(uchwyt, ctypes.byref(kod))) and kod.value == 259    # STILL_ACTIVE
-    finally:
-        k32.CloseHandle(uchwyt)
 
 
 def _bez_sterujacych(x: object, n: int = 120) -> str:
@@ -692,36 +662,13 @@ class Flota:
 
     @contextlib.contextmanager
     def blokada_skarbca(self) -> Iterator[bool]:
-        """Blokada kompilacji skarbca (state/wiedza.lock: PID i czas, jak wiedza/kompilacja.py). Czeka do
-        --czekaj-na-skarbiec s, aż kompilacja skończy; blokada bez żywego procesu albo starsza niż 2 h to resztka."""
-        plik = self.jd / "state" / "wiedza.lock"
-        koniec = time.monotonic() + self.czekaj_skarbiec
-        ostatni = 0.0
-        while True:
-            try:
-                tresc = plik.read_text(encoding="utf-8").split()
-                wiek = time.time() - plik.stat().st_mtime
-            except (OSError, ValueError):
-                break
-            pid = int(tresc[0]) if tresc and tresc[0].isdigit() else 0
-            if wiek >= BLOKADA_STARA_S or not _zyje(pid):
-                break
-            if time.monotonic() >= koniec:
-                yield False
-                return
-            if time.monotonic() - ostatni >= 30:
-                self.log("  czekam, aż skończy się kompilacja skarbca (state/wiedza.lock)…")
-                ostatni = time.monotonic()
-            time.sleep(2)
-        moja = f"{os.getpid()} {int(time.time())}\n"
-        plik.parent.mkdir(parents=True, exist_ok=True)
-        plik.write_text(moja, encoding="utf-8", newline="\n")
-        try:
-            yield True
-        finally:
-            with contextlib.suppress(OSError):
-                if plik.read_text(encoding="utf-8") == moja:
-                    plik.unlink()
+        """Zasiew i kompilacja mają jednego piszącego, także gdy znacznik PID jeszcze nie powstał."""
+        from jarvo.wiedza_cli import wiedza_lib
+        blok = wiedza_lib(self.repo).Blokada(self.jd / "state", czekaj_s=self.czekaj_skarbiec)
+        with blok as wzieta:
+            if not wzieta and not blok.zajeta:
+                raise BladFloty(f"Nie zabezpieczę zasiewu skarbca: {blok.powod}")
+            yield wzieta
 
     def zasiej_skarbiec(self) -> None:
         """Skarbiec wiedzy (docs/WIEDZA.md): huby agentów z buildu, SCHEMA, INDEX, docs repo jako źródła, indeks i punkt
@@ -731,7 +678,7 @@ class Flota:
         baza = [sys.executable, wiedza, "--skarbiec", self.jd / "knowledge", "--stan", self.jd / "state"]
         with self.blokada_skarbca() as wzieta:
             if not wzieta:
-                self.skarbiec = {"zasiany": False, "powod": "trwa kompilacja skarbca (state/wiedza.lock)"}
+                self.skarbiec = {"zasiany": False, "powod": "trwa kompilacja skarbca (state/wiedza.zamek)"}
                 self.uwaga("kompilacja skarbca trwa dłużej niż limit: zasiew pominięty, zrobi go następne wdrożenie")
                 return
             kod, ogon = self.uruchom([*baza, "zasiej", "--fleet", self.build / "wiedza" / "fleet.json",
