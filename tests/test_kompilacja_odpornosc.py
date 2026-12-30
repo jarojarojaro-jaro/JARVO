@@ -1,5 +1,6 @@
 """Wiedza z rozmów nie ginie: przerwany proces, dwie sesje naraz, awaria i limit dostawcy, nieczytelny plik, szkic bez
 śladu w notatkach, krótka wiadomość z faktem, Jarvo po angielsku i raport karty z hasłem. Model jest podstawiony."""
+import contextlib
 import json
 import os
 import sqlite3
@@ -53,10 +54,11 @@ def dostawcy(monkeypatch):
             raise dzialanie[kto]
         return odpowiedz(dzialanie[kto])
 
-    monkeypatch.setitem(sys.modules, "agent.auxiliary_client", types.SimpleNamespace(call_llm=call_llm))
+    klient = types.SimpleNamespace(call_llm=call_llm, aux_progress_hook=contextlib.nullcontext)
+    monkeypatch.setitem(sys.modules, "agent.auxiliary_client", klient)
     monkeypatch.setitem(sys.modules, "hermes_cli.config", types.SimpleNamespace(load_config_readonly=lambda: cfg))
-    return types.SimpleNamespace(cfg=cfg, dzialanie=dzialanie, wolania=wolania,
-                                 pytaj=lambda: w.zadanie_z_zapasem("jarvo_wiedza", messages=[])["choices"][0]["message"]["content"])
+    model = k.model_hermes()
+    return types.SimpleNamespace(cfg=cfg, dzialanie=dzialanie, wolania=wolania, pytaj=lambda: model("system", "szkic"))
 
 
 def test_model_w_tle_nie_mysli_a_po_ciszy_pyta_nastepnego(dostawcy):
@@ -70,7 +72,10 @@ def test_model_w_tle_nie_mysli_a_po_ciszy_pyta_nastepnego(dostawcy):
     d.cfg["auxiliary"]["jarvo_wiedza"] = {"provider": "nowy", "model": "z", "reasoning_effort": "high"}
     d.cfg["fallback_providers"] = []
     d.dzialanie["nowy"] = "od nowego"
-    assert d.pytaj() == "od nowego" and d.wolania == [("nowy", {"messages": []})]
+    assert d.pytaj() == "od nowego"
+    (kto, kw), = d.wolania
+    assert kto == "nowy" and "extra_body" not in kw and "timeout" not in kw
+    assert kw["messages"] == [{"role": "system", "content": "system"}, {"role": "user", "content": "szkic"}]
 
 
 @pytest.mark.parametrize("provider,wysilek", [("commandcode", "off"), ("ollama", "none")])
@@ -123,6 +128,52 @@ def test_limit_konta_wychodzi_mimo_bledu_zapasowego(dostawcy):
 
 # ---------------------------------------------------------------- kompilacja
 
+def sprawdz_szkic(sk, rel, raport, *, potwierdzony=True):
+    assert not raport["bledy"] and raport.get("odlozone", 0) == int(not potwierdzony)
+    assert not sk.istnieje(rel)
+    nazwa = rel.rsplit("/", 1)[-1]
+    assert sk.istnieje(f"skrzynka/zrobione/{nazwa}") == potwierdzony
+    assert sk.istnieje(f"skrzynka/odrzucone/{nazwa}") != potwierdzony
+
+
+@pytest.mark.parametrize("pierwszy,drugi,duplikat", [
+    ("Magazyn jest zamknięty w sobotę.", "W sobotę magazyn jest zamknięty.", True),
+    ("Z magazynu paczki odbiera kurier.", "Kurier odbiera paczki z magazynu.", True),
+    ("The owner moved the warehouse to Opole.", "I moved the warehouse to Opole.", True),
+    ("The warehouse opens on Saturday.", "A warehouse opens on Saturday.", True),
+    ("The store does not accept returns.", "The store doesn't accept returns.", True),
+    ("The store won’t accept returns.", "The store will not accept returns.", True),
+    ("2026-10-01: Sklep nie przyjmuje zwrotów.", "2026-10-01: Sklep zwrotów nie przyjmuje.", True),
+    ("Dostawa przypada 2026-10-01.", "Dostawa przypada 2026-10-02.", False),
+    ("2026-10-01: Dostawa z magazynu.", "2026-10-02: Dostawa z magazynu.", False),
+    ("Magazyn realizuje plan A.", "Magazyn realizuje plan B.", False),
+    ("A: Warehouse closed today.", "B: Warehouse closed today.", False),
+    ("The warehouse holds 20 pallets.", "The warehouse holds 21 pallets.", False),
+    ("Magazyn działa w soboty.", "Magazyn nie działa w soboty.", False),
+    ("The store doesn't accept returns.", "The store accepts returns.", False),
+])
+def test_aktualizacja_porownuje_fakt_pod_data(sk, pierwszy, drugi, duplikat):
+    cel = "projekty/magazyn"
+    notatka(sk, cel, "Magazyn", "Budowa nowej hali.", typ="projekt")
+
+    def aktualizuj(fakt):
+        rel = szkic(sk, "fakt", "Magazyn", fakt)
+        odp = wynik(decyzja="aktualizacja", sciezka=cel, typ="projekt", tytul="Magazyn", tresc=fakt)
+        raport = k.Kompilacja(sk, model_z([odp])).uruchom()
+        sprawdz_szkic(sk, rel, raport)
+        return raport["aktualizacje"]
+
+    assert aktualizuj(pierwszy) == 1
+    przed = sk.wczytaj(cel).tresc
+    assert pierwszy in przed
+    assert aktualizuj(drugi) == (0 if duplikat else 1)
+    po = sk.wczytaj(cel).tresc
+    if duplikat:
+        assert po == przed
+    else:
+        assert pierwszy in po and drugi in po
+
+
 def test_szkic_bez_sladu_zostaje_a_powtorka_po_30_dniach_znika(sk):
     notatka(sk, "projekty/magazyn", "Magazyn", FAKT, typ="projekt", linki=["projekty/_hub-projekty"])
     znany = szkic(sk, "fakt", "Magazyn w Opolu", "Od 14 marca 2027 magazyn jest w Opolu, umowę podpisuje Nowak.")
@@ -173,11 +224,16 @@ def test_czesciowe_potwierdzenie_nie_pozwala_usunac_oryginalu(sk, drugi, komplet
     ("Magazyn w Opolu nie działa w soboty.", "Magazyn w Opolu działa w soboty."),
     ("The Opole store does not accept returns.", "The Opole store does accept returns."),
     ("Transport kosztuje 250 zł.", "Transport kosztuje 1 250 zł."),
+    ("Dostawa przypada 2026-10-01.", "Dostawa przypada 2026-10-02."),
+    ("Magazyn realizuje plan A.", "Magazyn realizuje plan B."),
+    ("The store doesn’t accept returns.", "The store accepts returns."),
+    ("-12 stopni w magazynie.", "12 stopni w magazynie."),
 ])
 def test_podobny_zapis_o_innym_znaczeniu_nie_pozwala_usunac_zrodla(sk, ustalenie, omylka):
     rel = szkic(sk, "fakt", "Zwroty", ustalenie)
     odp = wynik(typ="projekt", tytul="Przesyłki", sciezka="projekty/przesyłki", tresc=omylka)
-    k.Kompilacja(sk, model_z([odp])).uruchom()
+    raport = k.Kompilacja(sk, model_z([odp])).uruchom()
+    sprawdz_szkic(sk, rel, raport, potwierdzony=False)
     plik = sk.root / "skrzynka" / "odrzucone" / (rel.rsplit("/", 1)[-1] + ".md")
     assert ustalenie in plik.read_text(encoding="utf-8")
 
@@ -349,10 +405,12 @@ def test_nowy_fakt_w_notatce_firmy_ma_wlasne_pytania(sk, pelny):
         o_piecu["pytania"].extend(f"czy dostali czesc {i}" for i in range(w.MAX_PYTAN_KLUCZY - len(o_piecu["pytania"])))
         o_piecu["slowa"].extend(f"czesc{i}" for i in range(w.MAX_SLOW_KLUCZY - len(o_piecu["slowa"])))
     w.zapisz_klucze(sk, {cel: o_piecu})
-    szkic(sk, "fakt", "Wigilia do 13", "W Wigilię piekarnia Zakwas i spółka jest otwarta do 13:00.")
-    k.Kompilacja(sk, model_z([wynik(decyzja="aktualizacja", sciezka=cel, typ="podmiot", tytul="Zakwas i spółka",
-                                    tresc="W Wigilię piekarnia jest otwarta do 13:00.", pytania=["do ktorej w swieta"],
-                                    slowa=["boze narodzenie"])])).uruchom()
+    rel = szkic(sk, "fakt", "Wigilia do 13", "W Wigilię piekarnia Zakwas i spółka jest otwarta do 13:00.")
+    odp = wynik(decyzja="aktualizacja", sciezka=cel, typ="podmiot", tytul="Zakwas i spółka",
+                tresc="W Wigilię piekarnia jest otwarta do 13:00.", pytania=["do ktorej w swieta"], slowa=["boze narodzenie"])
+    raport = k.Kompilacja(sk, model_z([odp])).uruchom()
+    assert raport["aktualizacje"] == 1 and "2026-09-30: W Wigilię piekarnia jest otwarta do 13:00." in sk.wczytaj(cel).tresc
+    sprawdz_szkic(sk, rel, raport)
     zapis = w.czytaj_klucze(sk)[cel]
     assert zapis["pytania"][:len(o_piecu["pytania"])] == o_piecu["pytania"]
     assert zapis["slowa"][:len(o_piecu["slowa"])] == o_piecu["slowa"]
@@ -382,22 +440,30 @@ def test_najnowsze_okreslenia_po_wielu_zmianach_sa_ograniczone_i_bez_sekretow(sk
     assert w.czytaj_klucze(sk)[cel] == zapis
 
 
-def test_notatki_po_angielsku(sk):
+@pytest.mark.parametrize("pelna_tresc", [False, True])
+def test_notatki_po_angielsku(sk, pelna_tresc):
     sk.zapisz_plik("user/USER", "# USER\n\n- Language: English\n")
     notatka(sk, "podmioty/bakery", "Bakery", "The bakery closes at 5 pm.", typ="podmiot", linki=["podmioty/_hub-podmioty"])
-    szkic(sk, "fakt", "Bakery hours", "The bakery does not close at 5 pm, it closes at 3 pm.")
+    godziny = "The bakery does not close at 5 pm, it closes at 3 pm."
+    strona = "The website says the bakery closes at 4 pm."
+    rel = szkic(sk, "fakt", "Bakery hours", godziny)
     systemy = []
+    # Skróty modelu nie potwierdzają całego zdania: osobno „not 5” i „3”, a na stronie nie wiadomo, co jest o 4.
     odp = [wynik(decyzja="aktualizacja", sciezka="podmioty/bakery", typ="podmiot", tytul="Bakery", koryguje=True,
-                 streszczenie="The bakery closes at 3 pm", tresc="The bakery does not close at 5 pm."),
+                 streszczenie="The bakery closes at 3 pm", tresc=godziny if pelna_tresc else "The bakery does not close at 5 pm."),
            wynik(decyzja="sprzecznosc", sciezka="podmioty/bakery", typ="podmiot", tytul="Bakery", streszczenie="It closes at 4 pm",
-                 tresc="The website says 4 pm.")]
+                 tresc=strona if pelna_tresc else "The website says 4 pm.")]
 
     def model(system, _user):
         systemy.append(system)
         return json.dumps(odp[len(systemy) - 1])
-    k.Kompilacja(sk, model).uruchom()
-    szkic(sk, "fakt", "Bakery web", "The website says the bakery closes at 4 pm.", zrodlo="https://bakery.example")
-    k.Kompilacja(sk, model).uruchom()
+    raport = k.Kompilacja(sk, model).uruchom()
+    assert raport["aktualizacje"] == 1
+    sprawdz_szkic(sk, rel, raport, potwierdzony=pelna_tresc)
+    rel = szkic(sk, "fakt", "Bakery web", strona, zrodlo="https://bakery.example")
+    raport = k.Kompilacja(sk, model).uruchom()
+    assert raport["sprzeczne"] == 1
+    sprawdz_szkic(sk, rel, raport, potwierdzony=pelna_tresc)
     tresc = sk.wczytaj("podmioty/bakery").tresc
     assert all("JĘZYK WŁAŚCICIELA: ANGIELSKI" in s for s in systemy)
     assert "Previously: The bakery closes at 5 pm" in tresc and "does not close at 5 pm" in tresc
