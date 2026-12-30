@@ -183,7 +183,7 @@ class NadzorcaZatrzymany(BladNadzorcy):
 class Usluga:
     """Proces pod nadzorem.
 
-    `gotowa()` -> bool: czy usługa już obsługuje (None: gotowa od startu). `kolejnosc`: mniejsze startują pierwsze,
+    `gotowa(pidy)` sprawdza bieżące procesy usługi (None: gotowa od startu). `kolejnosc`: mniejsze startują pierwsze,
     następne czekają na ich gotowość. `przed_stopem(pidy)` dostaje PID-y właściwych procesów (na Windows dzieci
     launchera) tuż przed łagodnym zatrzymaniem. `powod_postoju()` dopowiada powód kodu 78. `launcher`: czy argv[0]
     uruchamia właściwy proces jako swoje dziecko (None: rozpoznaj `Scripts\\python.exe` venvu; tylko Windows).
@@ -197,7 +197,7 @@ class Usluga:
     argv: list[str]
     cwd: str | Path | None = None
     env: dict[str, str] | None = None
-    gotowa: Callable[[], bool] | None = None
+    gotowa: Callable[[list[int]], bool] | None = None
     kolejnosc: int = 0
     przed_stopem: Callable[[list[int]], None] | None = None
     powod_postoju: Callable[[], str | None] | None = None
@@ -1168,14 +1168,25 @@ def port_api_bramy(dane: Path) -> int | None:
         return 8642
 
 
-def brama_gotowa(dane: Path) -> bool:
+def brama_gotowa(dane: Path, pidy: list[int] | None = None) -> bool:
     """Brama tego HERMES_HOME odpowiada na `identify` (dowód życia, bez zgadywania po PID-ach), a gdy ma włączone API,
     także GET /health: po restarcie brama łączy platformy kilka sekund i dopiero potem API słucha (CI natywnie: doctor
-    w tej przerwie widział „nikt nie odpowiada”)."""
-    if zapytaj_brame(dane) is None:
+    w tej przerwie widział „nikt nie odpowiada”). Nadzorca wymaga także tożsamości własnego procesu. Przy szukaniu
+    bramy działającej poza nadzorcą nie ma listy oczekiwanych procesów."""
+    kto = zapytaj_brame(dane)
+    if kto is None:
+        return False
+    if pidy is not None and not brama_nalezy_do(kto, dane, pidy):
         return False
     port = port_api_bramy(dane)
     return port is None or http_gotowa(f"http://127.0.0.1:{port}/health")
+
+
+def brama_nalezy_do(kto: dict, dane: Path, pidy: list[int]) -> bool:
+    """Ten sam port i katalog może obsługiwać inny proces uruchomiony na żądanie przez Hermesa."""
+    pid, dom = kto.get("pid"), kto.get("hermes_home")
+    return (type(pid) is int and pid > 0 and pid in pidy and isinstance(dom, str) and bool(dom)
+            and _ta_sama_sciezka(dom, dane))
 
 
 _BEZ_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -1283,7 +1294,7 @@ def usluga_wektorow(u: Uklad, env: dict[str, str], app: str | Path | None) -> Us
     stan = u.jarvo_dane / "state"
     argv = [python, "-I", "-X", "utf8", str(skrypt), "serwuj", "--model", model, "--stan", str(stan),
             "--skarbiec", str(u.jarvo_dane / "knowledge"), "--watki", WATKI_WEKTOROW]
-    return Usluga(WEKTORY, argv, cwd=u.stan, env=env, gotowa=partial(wektory_gotowe, app, stan), kolejnosc=3,
+    return Usluga(WEKTORY, argv, cwd=u.stan, env=env, gotowa=lambda _: wektory_gotowe(app, stan), kolejnosc=3,
                   limit_stopu=LIMIT_STOPU_WEKTOROW)
 
 
@@ -1306,7 +1317,7 @@ def usluga_komputera(u: Uklad, env: dict[str, str], app: str | Path | None) -> U
     except OSError:
         pass                              # bez zapisu zostaje poprzednia; `jarvo komputer on` zapisze ją ponownie
     argv = [str(python_jarva(u)), "-I", "-X", "utf8", str(skrypt), "--korzen", str(u.root), "--zastap"]
-    return Usluga(KOMPUTER, argv, cwd=u.stan, env=env, gotowa=partial(komputer_gotowy, u), kolejnosc=2,
+    return Usluga(KOMPUTER, argv, cwd=u.stan, env=env, gotowa=lambda _: komputer_gotowy(u), kolejnosc=2,
                   limit_stopu=LIMIT_STOPU_KOMPUTERA, wlaczona=partial(komputer.do_startu, u, env))
 
 
@@ -1334,7 +1345,7 @@ def usluga_llama(u: Uklad, env: dict[str, str]) -> Usluga | None:
             env_l["LD_LIBRARY_PATH"] = d["katalog"] + (":" + env_l["LD_LIBRARY_PATH"] if env_l.get("LD_LIBRARY_PATH") else "")
         return {"argv": d["argv"], "cwd": d["katalog"], "env": env_l}
 
-    def gotowa() -> bool:
+    def gotowa(_pidy: list[int]) -> bool:
         stan_u = lokalny_instalator.wczytaj_stan_uslugi(u)
         adres = str(stan_u.get("adres") or lokalny_instalator.ADRES)
         silnik = str(stan_u.get("silnik") or "llama")
@@ -1388,10 +1399,10 @@ def uslugi_jarva(u: Uklad, env: dict[str, str]) -> list[Usluga]:
                    env=env_bramy, gotowa=partial(brama_gotowa, dane), kolejnosc=0,
                    przed_stopem=partial(_znacznik_planowanego_stopu, python, env_bramy),
                    powod_postoju=partial(_powod_bramy, dane), limit_stopu=LIMIT_STOPU_BRAMY)
+    adres = f"http://127.0.0.1:{port}/api/status"
     panel = Usluga("panel", _argv_hermesa(checkout, "dashboard", "--host", "127.0.0.1", "--port", str(port),
                                           "--no-open", "--skip-build"),
-                   cwd=katalog, env=env_panelu, gotowa=partial(panel_gotowy, f"http://127.0.0.1:{port}/api/status",
-                                                               dane),
+                   cwd=katalog, env=env_panelu, gotowa=lambda _: panel_gotowy(adres, dane),
                    kolejnosc=1, limit_stopu=LIMIT_STOPU_PANELU, port=port)
     komputer = usluga_komputera(u, env, biez.get("app"))
     pomocnik = usluga_pomocnika(u, env, biez.get("app"))
@@ -2092,11 +2103,11 @@ class Nadzorca:
         if teraz - s.ostatnia_sonda < (self.co_ile_zycie if s.gotowa else self.co_ile_gotowosc):
             return
         s.ostatnia_sonda = teraz
-        generacja, sprawdz = s.generacja, s.u.gotowa
+        generacja, sprawdz, pidy = s.generacja, s.u.gotowa, s.pidy
 
         def praca() -> None:
             try:
-                ok = bool(sprawdz())
+                ok = bool(sprawdz(pidy))
             except Exception:
                 ok = False
             s.wynik_sondy = (generacja, ok)

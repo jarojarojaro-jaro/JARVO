@@ -1285,8 +1285,8 @@ def _nadzor_bramy(u: Uklad, brama: dict) -> dict:
     if type(pid) is not int or pid <= 0:
         return _wynik(nazwa, "blad", _w_jezyku("Brama nie potwierdziła tożsamości.",
                                                 "The gateway did not confirm its identity."), rada)
-    if (brama.get("stan") != "dziala" or (pid != brama.get("pid") and pid not in (brama.get("pidy") or []))
-            or not nadzorca._ta_sama_sciezka(kto.get("hermes_home") or "", u.dane)):
+    pidy = brama.get("pidy") or [brama.get("pid")]
+    if brama.get("stan") != "dziala" or not nadzorca.brama_nalezy_do(kto, u.dane, pidy):
         return _wynik(nazwa, "blad", _w_jezyku(f"Brama (PID {pid}) działa poza nadzorcą tej instalacji.",
                                                 f"The gateway (PID {pid}) runs outside this installation's supervisor."), rada)
     return _wynik(nazwa, "ok", _w_jezyku(f"Brama (PID {pid}) działa pod nadzorcą.",

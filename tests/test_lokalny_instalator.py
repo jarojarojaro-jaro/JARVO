@@ -1039,7 +1039,7 @@ def test_a2_samonaprawa_obniza_kandydata_z_limitem_10_min_i_nadzorca_llama(tmp_p
     u.logi.mkdir(parents=True, exist_ok=True)
     with open(u.logi / "llama.log", "a", encoding="utf-8") as f:
         f.write(_MAC_LOG_BACKEND_ERROR)
-    assert usl.gotowa() is False
+    assert usl.gotowa([]) is False
     powod = usl.samonaprawa()
     assert powod is not None and "okno" in powod
     stan_po = LI.wczytaj_stan_uslugi(u)
@@ -1047,7 +1047,7 @@ def test_a2_samonaprawa_obniza_kandydata_z_limitem_10_min_i_nadzorca_llama(tmp_p
     # druga samonaprawa od razu po pierwszej nie przechodzi
     with open(u.logi / "llama.log", "a", encoding="utf-8") as f:
         f.write(_MAC_LOG_BACKEND_ERROR)
-    assert usl.gotowa() is False
+    assert usl.gotowa([]) is False
     assert usl.samonaprawa() is None
 
 

@@ -290,7 +290,7 @@ def test_kod_75_po_dluzszym_dzialaniu_zawsze_krotka_przerwa(u, tmp_path):
 
 def test_kolejnosc_startu_czeka_na_gotowosc(u, tmp_path):
     pa, pb, gotowa = tmp_path / "a.jsonl", tmp_path / "b.jsonl", tmp_path / "a.gotowa"
-    a = Usluga("a", atrapa(pa, "gotowa-po", 0.5, gotowa), gotowa=gotowa.exists, kolejnosc=0)
+    a = Usluga("a", atrapa(pa, "gotowa-po", 0.5, gotowa), gotowa=lambda _: gotowa.exists(), kolejnosc=0)
     b = Usluga("b", atrapa(pb, "spi"), kolejnosc=1)
     n = nowy(u, [b, a])                                   # kolejność z pola, nie z listy
     with dziala(n):
@@ -303,7 +303,7 @@ def test_kolejnosc_startu_czeka_na_gotowosc(u, tmp_path):
 
 def test_kolejnosc_po_limicie_startuje_mimo_braku_gotowosci(u, tmp_path):
     pa, pb = tmp_path / "a.jsonl", tmp_path / "b.jsonl"
-    n = nowy(u, [Usluga("a", atrapa(pa, "spi"), gotowa=lambda: False), Usluga("b", atrapa(pb, "spi"), kolejnosc=1)],
+    n = nowy(u, [Usluga("a", atrapa(pa, "spi"), gotowa=lambda _: False), Usluga("b", atrapa(pb, "spi"), kolejnosc=1)],
              limit_kolejnosci=0.4)
     przed = time.time()
     with dziala(n):
@@ -318,7 +318,7 @@ def test_gotowosc_przez_http_jak_panel(u, tmp_path):
     port = wolny_port()
     adres = f"http://127.0.0.1:{port}/api/status"
     n = nowy(u, [Usluga("panel", atrapa(tmp_path / "p.jsonl", "http", port, 0.3),
-                        gotowa=partial(nadzorca.http_gotowa, adres))])
+                        gotowa=lambda _: nadzorca.http_gotowa(adres))])
     with dziala(n):
         s = czekaj(lambda: (x := usluga(n, "panel")).get("gotowa") is True and x, opis="panel gotowy")
         assert s["stan"] == "dziala"
@@ -990,13 +990,11 @@ def test_uslugi_jarva_argv_srodowisko_i_limity_hermesa(tmp_path):
     assert brama.env["HERMES_HOME"] == str(u.dane) and Path(brama.cwd) == u.dane == Path(panel.cwd)
     assert "HERMES_WEB_DIST" not in panel.env                         # dist bez index.html nie istnieje
     # gotowość panelu: /api/status z hermes_home tej instalacji; limity jak TimeoutStopSec Hermesa (70 s) i 30 s
-    assert panel.gotowa.func is nadzorca.panel_gotowy
-    assert panel.gotowa.args == ("http://127.0.0.1:19123/api/status", u.dane)
     assert (brama.limit_stopu, panel.limit_stopu) == (nadzorca.LIMIT_STOPU_BRAMY, nadzorca.LIMIT_STOPU_PANELU)
     assert nadzorca.LIMIT_STOPU_BRAMY == 70 and nadzorca.LIMIT_STOPU_PANELU == 30
     assert nadzorca.CZAS_ZATRZYMANIA >= nadzorca.LIMIT_STOPU_BRAMY + 10
     assert (brama.port, panel.port) == (None, 19123)
-    assert brama.gotowa() is False and brama.przed_stopem is not None and brama.powod_postoju() is None
+    assert brama.gotowa([]) is False and brama.przed_stopem is not None and brama.powod_postoju() is None
     (u.dane / "gateway_state.json").write_text(json.dumps({"gateway_state": "startup_failed",
                                                            "exit_reason": "token collision with profile x"}),
                                                encoding="utf-8")
@@ -1068,10 +1066,10 @@ def test_uslugi_jarva_z_usluga_wektorow(tmp_path):
     assert wek.argv == [str(venv_py), "-I", "-X", "utf8", str(app / "wiedza" / "wektory.py"), "serwuj", "--model",
                         str(model), "--stan", str(stan), "--skarbiec", str(u.jarvo_dane / "knowledge"), "--watki", "2"]
     assert wek.limit_stopu == nadzorca.LIMIT_STOPU_WEKTOROW == 10 and Path(wek.cwd) == u.stan and wek.port is None
-    assert wek.env["JARVO_ROOT"] == str(u.root) and wek.gotowa() is False                  # usługa jeszcze nie wstała
+    assert wek.env["JARVO_ROOT"] == str(u.root) and wek.gotowa([]) is False                # usługa jeszcze nie wstała
     with usluga_atrapy(stan):
-        assert wek.gotowa() is True
-    assert wek.gotowa() is False
+        assert wek.gotowa([]) is True
+    assert wek.gotowa([]) is False
     venv_py.unlink()
     assert nadzorca.WEKTORY not in [x.nazwa for x in nadzorca.uslugi_jarva(u, env)]
 
@@ -1145,7 +1143,9 @@ def atrapa_kontroli_bramy(dane: Path, odpowiedz: dict):
     """Serwer jak gateway/control_socket.py Hermesa: jedna linia JSON tam i z powrotem na połączenie."""
     petla = asyncio.new_event_loop()
     gotowe, zamknij, sprzatnij = threading.Event(), [], []
-    linia = json.dumps(odpowiedz).encode("utf-8") + b"\n"
+
+    def linia():
+        return json.dumps(odpowiedz).encode("utf-8") + b"\n"
 
     async def start():
         if WINDOWS:
@@ -1156,7 +1156,7 @@ def atrapa_kontroli_bramy(dane: Path, odpowiedz: dict):
                 def data_received(self, dane_):
                     self.bufor += dane_
                     if b"\n" in self.bufor:
-                        self.t.write(linia)
+                        self.t.write(linia())
                         self.t.close()
 
             serwery = await petla.start_serving_pipe(Protokol, nadzorca.potok_bramy(dane))
@@ -1164,7 +1164,7 @@ def atrapa_kontroli_bramy(dane: Path, odpowiedz: dict):
         else:
             async def obsluz(czytnik, pisarz):
                 await czytnik.readline()
-                pisarz.write(linia)
+                pisarz.write(linia())
                 await pisarz.drain()
                 pisarz.close()
 
@@ -1199,6 +1199,25 @@ def atrapa_kontroli_bramy(dane: Path, odpowiedz: dict):
         petla.close()
         for k in sprzatnij:
             shutil.rmtree(k, ignore_errors=True)
+
+
+def test_odpowiedz_innego_procesu_nie_oznacza_gotowosci_bramy(u, tmp_path):
+    u.dane.mkdir(parents=True, exist_ok=True)
+    brama = Usluga("brama", atrapa(tmp_path / "proces.jsonl", "spi"),
+                   gotowa=partial(nadzorca.brama_gotowa, u.dane), launcher=False)
+    n = nowy(u, [brama], co_ile_gotowosc=0.05, co_ile_zycie=0.05)
+    with dziala(n):
+        pid = czekaj(lambda: usluga(n, "brama").get("pid"), opis="start bramy")
+        kto = {"pid": pid, "hermes_home": str(u.dane)}
+        with atrapa_kontroli_bramy(u.dane, {"ok": True, "protocol": 1, "result": kto}):
+            czekaj(lambda: usluga(n, "brama")["gotowa"], opis="rozpoznana własna brama")
+            kto["pid"] = os.getpid()
+            assert nadzorca.brama_gotowa(u.dane)  # kanał nadal odpowiada
+            czekaj(lambda: usluga(n, "brama")["gotowa"] is False, limit=2, opis="utrata nadzoru")
+            kto["pid"] = pid
+            czekaj(lambda: usluga(n, "brama")["gotowa"], opis="odzyskanie nadzoru")
+            kto["hermes_home"] = str(tmp_path / "druga-instalacja")
+            czekaj(lambda: usluga(n, "brama")["gotowa"] is False, limit=2, opis="obca instalacja")
 
 
 def test_zapytaj_brame_przez_potok_sterujacy(tmp_path):
