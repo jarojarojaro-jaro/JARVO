@@ -147,7 +147,7 @@ class Teraz:
 
         def mierz() -> None:
             try:
-                self.m.odswiez_zdalne(self.stan, konf, ZDALNE_CO_S)
+                self.m.odswiez_zdalne(self.stan, konf, ZDALNE_CO_S, zegar=self.zegar)
             except Exception as exc:
                 self.log(f"jarvo-hq: pomiar maszyn: {type(exc).__name__}")
             finally:
@@ -254,6 +254,9 @@ class Teraz:
                     for m in konf.maszyny]
         d = {"at": teraz, "maszyny": maszyny, "prace": prace, "zajete_od": self.zajete_od(prace, teraz)}
         self.m.doloz_zdalne(self.stan, konf, d, teraz)
+        for m in maszyny:
+            if m["id"] != self.m.SERWER and any(r.get("maszyna") == m["id"] for r in rezerwacje):
+                m["zarezerwowana"] = True
         return d
 
     def _z_osi(self, wpisy: dict, zb, teraz: float) -> list[dict]:

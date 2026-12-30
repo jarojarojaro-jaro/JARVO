@@ -26,6 +26,7 @@ NAGLOWEK_EN = "The fleet right now (other tasks; do not touch a busy device):"
 TWOJE = {"sesja": "twoja inna rozmowa", "karta": "twoja karta"}
 TWOJE_EN = {"sesja": "your other conversation", "karta": "your card"}
 OBRAZ_S = 60.0                       # starszy obraz panelu nic już nie mówi o zajętości serwera
+SWIEZE_ZDALNE_S = 300.0              # jak flota_miejsce: pomiar maszyny starzeje się niezależnie od obrazu panelu
 
 
 def _angielski(skarbiec: Path) -> bool:
@@ -100,8 +101,17 @@ def maszyna(obraz: Path, wlasne: set[str], teraz: float, en: bool = False) -> st
     inne = sorted((p for p in prace if p.get("rodzaj") not in ("tlo", "system") and _liczba(p.get("cpu")) >= 0.2
                    and not wlasne & {p.get("id"), *(p.get("klucze") or ())}), key=lambda p: -_liczba(p.get("cpu")))
     kto = ", ".join(f"{p.get('nazwa') or '?'} {_liczba(p.get('cpu')) / rdzenie * 100:.0f}%" for p in inne[:3])
-    wolne = ", ".join(str(m.get("nazwa") or m.get("id")) for m in maszyny if m.get("ciezka") is True and not m.get("kto")
-                      and m.get("stan") in (None, "spi", "wolna"))
+
+    def wolna(m):
+        if m.get("ciezka") is not True or m.get("kto") or m.get("zarezerwowana") or _liczba(m.get("rdzenie")) <= 0:
+            return False
+        at = _liczba(m.get("pomiar_at"))
+        if not at or not 0 <= teraz - at < SWIEZE_ZDALNE_S:
+            return False
+        cpu = m.get("zajete")
+        return m.get("stan") == "spi" or (m.get("stan") == "wolna" and type(cpu) in (int, float) and 0 <= cpu < m["rdzenie"])
+
+    wolne = ", ".join(str(m.get("nazwa") or m.get("id")) for m in maszyny if wolna(m))
     zajete = f"{(_liczba(s.get('zajete')) + _liczba(s.get('zabrane'))) / rdzenie * 100:.0f}%"
     if en:
         return (f"The server is {zajete} busy" + (f": {kto}" if kto else "") + (f". Free machines: {wolne}" if wolne else "")

@@ -803,6 +803,31 @@ def test_zajety_serwer_mierzy_maszyny_takze_bez_otwartej_osi(s, zajete, mierzy):
     s.z.runda()
     assert t._zdalne.acquire(timeout=20)                                # koniec pomiaru w tle
     assert (s.state / "flota-zdalne.json").exists() is mierzy
+    if mierzy:
+        d, _ = _runda(s, 110)
+        assert (d["maszyny"][1]["stan"], d["maszyny"][1]["pomiar_at"]) == ("spi", T + 100)
+
+
+def test_zdalny_plan_nie_jest_wolna_maszyna_przed_tura(s):
+    (s.jarvo / "konfig").mkdir(parents=True)
+    (s.jarvo / "konfig" / "flota-maszyny.json").write_text(json.dumps({"maszyny": [
+        {"id": "a", "nazwa": "Box A", "ciezka": True, "rdzenie": 4},
+        {"id": "b", "nazwa": "Box B", "ciezka": True, "rdzenie": 4}]}), encoding="utf-8")
+    z = OBR._obok("flota_zuzycie")
+    t = _teraz(s, pomiar=z.Obraz(rdzenie=4, zajete=4, prace={}))
+    t.m.zapisz(s.state / t.m.PLIK_ZDALNYCH, {"at": T, "maszyny": {"a": {"stan": "running", "cpu": 1, "widziana": T}}})
+    _runda(s, 100)
+    konf = t.m.Konfiguracja.wczytaj(s.jarvo / "konfig")
+    assert t.m.zapytaj(s.state, konf, t.m.Prosba(rdzenie=4), zegar=t.zegar).wynik == "idz"
+    _runda(s, 170)
+    for en in (True, False):
+        blok = TERAZ.maszyna(t.plik, set(), T + 171, en)
+        assert "jarvo flota miejsce" in blok and "Box" not in blok
+    _runda(s, 200)
+    assert "Wolne maszyny: Box A." in TERAZ.maszyna(t.plik, set(), T + 201)
+    assert "Free machines: Box A." in TERAZ.maszyna(t.plik, set(), T + 201, True)
+    _runda(s, 295)
+    assert "Box" not in TERAZ.maszyna(t.plik, set(), T + 300)
 
 
 def test_trasa_teraz(s):
@@ -842,6 +867,8 @@ def test_od_licznikow_do_bloku_przed_tura(s, monkeypatch):
                                 {"id": "f3", "nazwa": "flota-03", "ciezka": True}]}), encoding="utf-8")
     t = _teraz(s, {"op": [{"nazwa": "Build", "stan": "pracuje", "od": T, "model": "opus"}]})
     t.pomiar = t.z.Pomiar.nowy(cgroup=sys_.cg, proc=sys_.proc)
+    t.m.zapisz(s.state / t.m.PLIK_ZDALNYCH, {"at": T, "maszyny": {
+        "f3": {"stan": "running", "cpu": 5, "rdzenie": 4, "widziana": T}}})
     _runda(s, 100)
     assert OS.wpis(s.z.plik, _a("Build", T))["zasoby"] == ["model:opus"]
     sys_.czas += 10
@@ -876,7 +903,11 @@ def test_blok_mowi_kto_zajmuje_serwer_i_gdzie_isc(tmp_path):
         baza.with_name("flota-teraz.json").write_text(json.dumps({"at": T, "maszyny": [
             {"id": "serwer", "rdzenie": 4, "zajete": 3.0, "zabrane": 0.2, "stan": stan},
             {"id": "f1", "nazwa": "flota-01", "ciezka": True, "stan": "zajeta", "kto": []},
-            {"id": "f3", "nazwa": "flota-03", "ciezka": True, "stan": "spi", "kto": []},
+            {"id": "f3", "nazwa": "flota-03", "ciezka": True, "rdzenie": 4, "stan": "spi", "pomiar_at": T, "kto": []},
+            {"id": "brak", "ciezka": True, "rdzenie": 4},
+            {"id": "stara", "ciezka": True, "rdzenie": 4, "stan": "spi", "pomiar_at": T - 299},
+            {"id": "przyszla", "ciezka": True, "rdzenie": 4, "stan": "wolna", "pomiar_at": T + 60, "zajete": 0},
+            {"id": "bez_cpu", "ciezka": True, "rdzenie": 4, "stan": "wolna", "pomiar_at": T},
             {"id": "f4", "nazwa": "flota-04", "ciezka": True, "stan": "nieznana", "kto": []}], "prace": [
             {"id": "s:op/Testy", "nazwa": "Testy", "rodzaj": "podagent", "cpu": 1.6},
             {"id": "sesja:x", "klucze": ["sesja:moja"], "nazwa": "Jarvo", "rodzaj": "rozmowa", "cpu": 0.8},

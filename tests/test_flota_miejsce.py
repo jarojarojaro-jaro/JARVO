@@ -31,7 +31,7 @@ def _obraz():
     return {"at": T, "maszyny": [
         {"id": "serwer", "rdzenie": 4, "zajete": 3.7, "zabrane": 0.3},
         {"id": "flota-01", "zajete": 3.4, "pomiar_at": T - 20, "kto": ["HarnessGoose"]},
-        {"id": "flota-03", "stan": "spi", "kto": []}], "prace": [
+        {"id": "flota-03", "stan": "spi", "pomiar_at": T, "kto": []}], "prace": [
         {"id": "sesja:x", "nazwa": "Jarvo", "opis": "film", "rodzaj": "rozmowa", "cpu": 0.9, "wlasciciel": True,
          "klucze": ["sesja:y"]},
         {"id": "s:op/HarnessPi", "nazwa": "HarnessPi", "opis": "egzamin", "rodzaj": "podagent", "cpu": 1.3, "od": T - 600},
@@ -58,7 +58,19 @@ def test_swieza_rezerwacja_zajmuje_miejsce_zanim_widac_ja_w_pomiarze():
     assert _r(pusty, p).wynik == "wolne"
     odp = _r(pusty, p, [r])
     assert odp.wynik == "czekaj" and (odp.zajete["kto"], odp.zajete["do"]) == ("A", T + 600)
-    assert _r(pusty, p, [{**r, "od": T - 90}]).wynik == "wolne"            # po rozpędzie mówi sam pomiar
+    proces = {**r, "pid": 42, "od": T - M.ROZPED_S - 1}
+    assert _r(pusty, p, [proces]).wynik == "wolne"     # pomiar po rozpędzie zastępuje plan
+    assert _r({**pusty, "at": T - 5}, p, [proces]).wynik == "czekaj"  # pomiar sprzed końca rozpędu
+
+
+def test_plany_sesji_nie_dostaja_ponownie_tego_samego_cpu():
+    obraz = _serwer(zajete=1, prace=[{"id": "sesja:x", "klucze": ["sesja:y"], "cpu": 1.0}])
+    r = {"kto": "sesja:x", "maszyna": "serwer", "rdzenie": 1.0, "od": T - 1}
+    p = M.Prosba(kto="sesja:x", rdzenie=1.5)
+    assert _r(obraz, p, [r]).wynik == "czekaj"         # plan bez procesu to nie działająca praca sesji
+    assert _r(obraz, p, [{**r, "pid": 10}]).wynik == "wolne"
+    assert _r(obraz, p, [{**r, "pid": 10}, {**r, "pid": 11, "kto": "sesja:y"}]).wynik == "czekaj"
+    assert _r(obraz, p, [{**r, "pid": 10, "od": T}]).wynik == "czekaj"
 
 
 @pytest.mark.parametrize("rdzenie,ile", [(2, 2), (2, 1.6), (4, 3.2), (4, 4), (4, 64), (1, 1), (4, 2)])
@@ -72,7 +84,7 @@ def test_zajety_komputer_nie_puszcza(rdzenie, zajete, ile):
 
 
 def test_praca_za_duza_dla_komputera_idzie_na_maszyne_ktora_ja_wezmie():
-    z_flota = _serwer(2, inne=[{"id": "flota-03", "stan": "spi", "kto": []}])
+    z_flota = _serwer(2, inne=[{"id": "flota-03", "stan": "spi", "pomiar_at": T, "kto": []}])
     assert _r(z_flota, M.Prosba(rdzenie=2)).wynik == "idz"
     assert _r(z_flota, M.Prosba(rdzenie=8)).wynik == "wolne"               # żadna maszyna nie ma ośmiu rdzeni
     niedostepna = _serwer(2, inne=[{"id": "flota-03", "stan": "niedostepna", "kto": []}])
@@ -87,8 +99,12 @@ def _tlo(cpu, **kw):
 def test_prosba_o_caly_komputer_rusza_przy_zwyklym_tle_ale_nie_obok_cudzej_pracy():
     caly = M.Prosba(rdzenie=4)
     assert _r(_tlo(0.4, zajete=0.4), caly).wynik == "wolne"                  # panel i system 10%, nikt nie pracuje
-    praca = {"id": "s:op/X", "nazwa": "X", "rodzaj": "podagent", "cpu": 0.5}
-    assert _r(_tlo(0.4, zajete=0.9, prace=[praca]), caly).wynik == "czekaj"
+    for ile in (2.5, 3.0, 4.0):
+        assert _r(_tlo(0.8, zajete=0.8), M.Prosba(rdzenie=ile)).wynik == "wolne"
+    praca = {"id": "s:op/X", "nazwa": "X", "rodzaj": "podagent", "cpu": 0.3}
+    assert _r(_tlo(0.4, zajete=0.7, prace=[praca]), caly).wynik == "czekaj"
+    plan = {"kto": "a", "maszyna": "serwer", "rdzenie": 0.3, "od": T - 1}
+    assert _r(_tlo(0.4, zajete=0.4), caly, [plan]).wynik == "czekaj"
     assert _r(_tlo(1.6, zajete=1.6), caly).wynik == "czekaj"                 # tło ponad ćwierć limitu to już obciążenie
     # rezerwacja całego komputera zajmuje cały, a nie tyle, ile było wolne
     r = {"kto": "a", "maszyna": "serwer", "rdzenie": 4.0, "od": T - 1}
@@ -97,11 +113,14 @@ def test_prosba_o_caly_komputer_rusza_przy_zwyklym_tle_ale_nie_obok_cudzej_pracy
 
 def test_prosba_o_caly_komputer_idzie_na_pusta_maszyne_tej_samej_wielkosci():
     def odp(ile=4, rez=(), **maszyna):
-        return _r(_serwer(zajete=2.0, inne=[{"id": "flota-03", "stan": "wolna", "kto": [], **maszyna}]), M.Prosba(rdzenie=ile), rez)
+        m = {"id": "flota-03", "stan": "wolna", "kto": [], "zajete": 0.4, "pomiar_at": T - 20, **maszyna}
+        return _r(_serwer(zajete=2.0, inne=[m]), M.Prosba(rdzenie=ile), rez)
     assert (odp().wynik, odp().maszyna.id) == ("idz", "flota-03")
     assert odp(zajete=1.0, pomiar_at=T - 20).wynik == "czekaj"
     assert odp(rez=[{"kto": "a", "maszyna": "flota-03", "rdzenie": 4.0, "od": T - 1}]).wynik == "czekaj"
     assert odp(ile=5).wynik == "czekaj"
+    assert odp(rdzenie=2).wynik == "czekaj"    # pomiar ma pierwszeństwo przed opisem maszyny
+    assert odp(kto=["a"]).wynik == "czekaj"
     assert odp(ile=1.5, stan="nieznana").wynik == "czekaj"                  # nikt nie wie, co się na niej dzieje
 
 
@@ -110,7 +129,9 @@ def test_bez_pomiaru_licza_sie_rdzenie_i_rezerwacje(monkeypatch):
     monkeypatch.setattr(M.os, "cpu_count", lambda: 4)
     r = {"kto": "budowa", "nazwa": "budowa", "maszyna": "serwer", "od": T - 3000, "rdzenie": 3.0}
     for obraz in ({}, {"maszyny": [], "prace": []}):
-        assert _r(obraz, M.Prosba(rdzenie=1)).wynik == "wolne"
+        odp = _r(obraz, M.Prosba(rdzenie=1))
+        assert odp.wynik == "wolne" and M.w_json(odp)["pomiar"] is False
+        assert "bez pomiaru CPU" in M.zdanie(odp) and "without a CPU measurement" in M.zdanie(odp, en=True)
         assert _r(obraz, M.Prosba(rdzenie=1), [r]).wynik == "czekaj"
         assert _r(obraz, M.Prosba(rdzenie=1), [{**r, "rdzenie": 1.0}]).wynik == "wolne"
 
@@ -121,7 +142,28 @@ def test_zepsuty_obraz_i_konfiguracja_nie_wywracaja_pytania():
                              "pomiar": "polecenie"})
     assert (konf.limit, [m.id for m in konf.maszyny], konf.pomiar) == (0.8, ["a"], ())
     obraz = {"maszyny": [7, {"id": "serwer", "rdzenie": 4, "zajete": "?"}], "prace": [None, {"id": "x", "cpu": None}]}
-    assert _r(obraz, M.Prosba(), konf=konf).wynik == "wolne"
+    assert _r({**obraz, "at": T}, M.Prosba(), konf=konf).wynik == "czekaj"
+
+
+def test_serwer_bez_okna_pomiaru_nie_udaje_pustego(tmp_path, monkeypatch):
+    z = M._obok("flota_zuzycie")
+    monkeypatch.setattr(z.Pomiar, "nowy", lambda: types.SimpleNamespace(zmierz=lambda reguly: None))
+    monkeypatch.setattr(M.time, "sleep", lambda s: None)
+    M.zapisz(tmp_path / M.PLIK_OBRAZU, {"at": T, "maszyny": []})
+    assert M.zapytaj(tmp_path, M.Konfiguracja(), M.Prosba(), zegar=lambda: T).wynik == "czekaj"
+    assert M.rezerwacje(tmp_path, T) == []
+
+
+def test_znikniecie_licznikow_nie_oznacza_wolnego_serwera(tmp_path, monkeypatch):
+    monkeypatch.setattr(M._obok("flota_zuzycie").Pomiar, "nowy", lambda: None)
+    M.zapisz(tmp_path / M.PLIK_OBRAZU, _serwer(zajete=4))
+    assert M.zapytaj(tmp_path, M.Konfiguracja(), M.Prosba(), zegar=lambda: T + M.SWIEZY_S).wynik == "czekaj"
+
+
+def test_zabrane_rdzenie_nie_sa_wolne_nawet_dla_wlasciciela():
+    obraz = _serwer(zajete=0.5)
+    obraz["maszyny"][0]["zabrane"] = 2.5
+    assert _r(obraz, M.Prosba(wlasciciel=True)).wynik == "czekaj"
 
 
 def test_stan_serwera_i_przeciazenie():
@@ -177,10 +219,49 @@ def test_dwa_takie_same_pytania_bez_polecenia_to_dwie_prace(tmp_path, kto):
     def pytaj(**kw):
         return M.zapytaj(tmp_path, M.Konfiguracja(), M.Prosba(kto=kto, rdzenie=2, **kw)).wynik
     assert [pytaj(), pytaj()] == ["wolne", "czekaj"]
-    # polecenie po własnym pytaniu bierze jego miejsce; nieznany pytający nie dowodzi, że to ta sama praca
-    assert pytaj(opis="pytest", pid=os.getpid()) == ("wolne" if kto else "czekaj")
+    # Ani tożsamość sesji, ani pusty opis nie dowodzą, że polecenie jest kontynuacją tego planu.
+    assert pytaj(opis="pytest", pid=os.getpid()) == "czekaj"
     assert len(M.rezerwacje(tmp_path, time.time())) == 1
     assert pytaj() == "czekaj"
+
+
+def test_polecenie_zastepuje_tylko_swoj_plan(tmp_path):
+    _panel(tmp_path)
+
+    def pytaj(ile, pid=None):
+        p = M.Prosba(kto="sesja:a", opis="testy", rdzenie=ile, pid=pid)
+        return M.zapytaj(tmp_path, M.Konfiguracja(), p).wynik
+    assert pytaj(2) == "wolne"
+    assert pytaj(1.5, os.getpid()) == "czekaj"
+    assert pytaj(2, os.getpid()) == "wolne"
+    assert [r["pid"] for r in M.rezerwacje(tmp_path, time.time())] == [os.getpid()]
+
+
+@pytest.mark.parametrize("zdalnie", [True, False])
+def test_plan_trzyma_miejsce_przez_pelne_90_sekund(tmp_path, zdalnie):
+    konf = KONF if zdalnie else M.Konfiguracja()
+
+    def pytaj(s, pid=None):
+        M.zapisz(tmp_path / M.PLIK_OBRAZU, {**_serwer(zajete=4 if zdalnie else 0), "at": T + s})
+        p = M.Prosba(kto="sesja:a", opis="testy", rdzenie=2, pid=pid)
+        return M.zapytaj(tmp_path, konf, p, zegar=lambda: T + s)
+    M.zapisz(tmp_path / M.PLIK_ZDALNYCH, {"at": T, "maszyny": {"flota-03": {"stan": "running", "cpu": 0, "widziana": T}}})
+    wynik = "idz" if zdalnie else "wolne"
+    assert pytaj(0).wynik == wynik
+    if zdalnie:
+        assert pytaj(1, os.getpid()).wynik == "czekaj"  # lokalne polecenie nie zwalnia miejsca na innej maszynie
+    assert pytaj(M.ROZPED_S + 1).wynik == "czekaj"
+    assert pytaj(M.BEZ_PROCESU_S).wynik == wynik
+
+
+def test_bez_panelu_za_maly_serwer_pyta_o_wieksza_maszyne(tmp_path, monkeypatch):
+    monkeypatch.setattr(M._obok("flota_zuzycie").Pomiar, "nowy", lambda: None)
+    monkeypatch.setattr(M.os, "cpu_count", lambda: 2)
+    konf = M.Konfiguracja.z({"maszyny": [{"id": "f3", "ciezka": True}], "pomiar": [
+        sys.executable, "-c", """print('{"f3": {"stan": "running", "cpu": 5, "rdzenie": 4}}')"""]})
+    odp = M.zapytaj(tmp_path, konf, M.Prosba(rdzenie=2), zegar=lambda: T)
+    assert (odp.wynik, odp.maszyna and odp.maszyna.id) == ("idz", "f3")
+    assert [r["maszyna"] for r in M.rezerwacje(tmp_path, T)] == ["f3"]
 
 
 def test_przegrany_wyscig_o_serwer_idzie_na_wolna_maszyne(tmp_path, monkeypatch):
@@ -215,7 +296,7 @@ def test_stary_pomiar_maszyny_nie_mowi_o_teraz(tmp_path):
         assert po(60)["stan"] == ("pelna" if cpu == 90 else "wolna")
         assert (po(1800)["stan"], po(1800)["zajete"], po(1800)["pomiar_at"]) == ("nieznana", None, None)
     bez = M.Konfiguracja.z({"maszyny": [{"id": "a", "rdzenie": 4, "ciezka": True}]})
-    assert po(1800, bez).get("stan") is None            # polecenie pomiaru zdjęte: maszyna bez pomiaru, a nie nieznana
+    assert po(1800, bez)["stan"] == "nieznana"
 
 
 def test_milczaca_i_usunieta_maszyna_nie_zatrzymuje_pozostalych(tmp_path):
@@ -241,7 +322,7 @@ def test_milczaca_i_usunieta_maszyna_nie_zatrzymuje_pozostalych(tmp_path):
     assert (d["a"]["stan"], d["a"]["pomiar_at"], d["b"]["stan"], d["b"]["pomiar_at"]) == ("pelna", 1000.0, "pelna", 1060.0)
     zegar[0] += M.MILCZY_S
     d = mierz({"b": {**pelna, "stan": "suspended"}})
-    assert (d["a"]["stan"], d["b"]["stan"]) == ("niedostepna", "spi")
+    assert (d["a"]["stan"], d["b"]["stan"], d["c"]["stan"]) == ("niedostepna", "spi", "niedostepna")
     zegar[0] += 60
     assert set(mierz({"b": pelna}, M.Konfiguracja.z({"maszyny": [{"id": "b"}], "pomiar": list(konf.pomiar)}))) == {"b"}
 
@@ -254,6 +335,30 @@ def test_widoczna_maszyna_bez_wiarygodnego_cpu_nie_dostaje_pracy(tmp_path, odczy
     obraz = _serwer(zajete=4)
     M.doloz_zdalne(tmp_path, konf, obraz, T)
     assert _r(obraz, M.Prosba(rdzenie=2), konf=konf).wynik == "czekaj"
+
+
+@pytest.mark.parametrize("pomiar", [[], [sys.executable, "-c", "print('{}')"],
+    [sys.executable, "-c", """print('{"a":{"stan":"running","cpu":0}}'); raise SystemExit(1)"""]])
+def test_nie_wysyla_na_maszyne_bez_pomiaru(tmp_path, pomiar):
+    konf = M.Konfiguracja.z({"maszyny": [{"id": "a", "rdzenie": 4, "ciezka": True}], "pomiar": pomiar})
+    M.zapisz(tmp_path / M.PLIK_OBRAZU, _serwer(zajete=4, inne=[{"id": "a", "stan": "wolna", "zajete": 0, "pomiar_at": T}]))
+    assert M.zapytaj(tmp_path, konf, M.Prosba(), zegar=lambda: T).wynik == "czekaj"
+    assert M.rezerwacje(tmp_path, T) == []
+
+
+@pytest.mark.parametrize("stan,at", [("suspended", T - 300), ("paused", T + 1), ("stopped", T), ("running", "x")])
+def test_martwy_lub_nieaktualny_stan_nie_daje_miejsca(tmp_path, stan, at):
+    z = {"stan": stan, "cpu": 0, "widziana": T, "at": at}
+    M.zapisz(tmp_path / M.PLIK_ZDALNYCH, {"at": T, "maszyny": {"flota-03": z}})
+    obraz = _serwer(zajete=4)
+    M.doloz_zdalne(tmp_path, KONF, obraz, T)
+    assert _r(obraz, M.Prosba()).wynik == "czekaj"
+
+
+@pytest.mark.parametrize("wiek", [-1, 300])
+def test_rozstrzygniecie_sprawdza_wiek_takze_po_czekaniu_na_zamek(wiek):
+    z = {"id": "flota-03", "stan": "wolna", "zajete": 0, "pomiar_at": T - wiek}
+    assert _r(_serwer(zajete=4, inne=[z]), M.Prosba()).wynik == "czekaj"
 
 
 @pytest.mark.posix_only
