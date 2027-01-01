@@ -219,8 +219,11 @@ def _odczyty_z_historii(dane: dict) -> list[dict]:
             continue
         dostawca = str(w.get("provider") or "")
         reset, konto = w.get("resetsAt"), konto_omp(w)
-        o = _okno_do_porownania(str(w.get("limitId") or "").removeprefix(f"{dostawca}:"), w,
-                                reset / 1000 if isinstance(reset, (int, float)) else None)
+        oid = str(w.get("limitId") or "").removeprefix(f"{dostawca}:")
+        # W historii Codex primary może oznaczać tydzień, a secondary nawet godzinę.
+        if dostawca == "openai-codex" and oid in ("primary", "secondary"):
+            oid = {"7 days": "7d", "5 hours": "5h"}.get(str(w.get("windowLabel") or "").lower(), "")
+        o = _okno_do_porownania(oid, w, reset / 1000 if isinstance(reset, (int, float)) else None)
         if o and konto:
             t = w["recordedAt"] / 1000
             odczyty.setdefault((t, dostawca, konto), {"t": t, "dostawca": dostawca, "konto": konto, "okna": []})["okna"].append(o)
@@ -307,13 +310,17 @@ def zapisz_resety(plik: Path, raporty: dict, historia: Callable[[], dict | None]
     stan = _stan_resetow(plik)
     if stan is None and not nowe:
         return []
-    zalegla = stan.get("historia") if stan else {"po": 0.0, "pierwsze": nowe}
+    zalegla = stan.get("historia") if stan else None
+    if not zalegla and not (stan or {}).get("historia_codex"):
+        zalegla = {"po": 0.0, "pierwsze": nowe}
     h = historia() if zalegla and teraz >= zalegla["po"] else None
     dawne = _odczyty_z_historii(h) if h is not None else None
     try:
         with _zamek_resetow(plik):
             stan = _stan_resetow(plik) or {"ostatnie": {}, "resety": [], "historia": zalegla}
             przed = json.dumps(stan, ensure_ascii=False)
+            if not stan.get("historia_codex") and not stan.get("historia"):
+                stan["historia"] = zalegla
             ostatnie, resety = stan["ostatnie"], stan["resety"]
             for o in nowe:
                 _porownaj_odczyt(ostatnie, resety, o)
@@ -328,6 +335,7 @@ def zapisz_resety(plik: Path, raporty: dict, historia: Callable[[], dict | None]
                     (x["dostawca"], x["konto"]) == (r["dostawca"], r["konto"]) and abs(x["kiedy"] - r["kiedy"]) < RESET_TEN_SAM_S
                     for x in resety)]
                 stan["historia"] = None
+                stan["historia_codex"] = True
             elif stan.get("historia") and teraz >= stan["historia"]["po"]:
                 stan["historia"]["po"] = teraz + HISTORIA_PONOW_S
             stan["resety"] = [r for r in resety if teraz - r["kiedy"] < RESET_PAMIEC_S]

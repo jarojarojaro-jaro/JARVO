@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Po instalacji i aktualizacji panel odzyskuje wcześniejszy reset tygodnia ChatGPT również z historii oznaczonej jako „primary”.
+
 - Podczas dyktowania Jarvo czeka na zatwierdzenie słowa, chroni szkice z kluczem API i lepiej odróżnia podziękowania od pytań w dwóch językach.
 - Dopisek po załączniku zachowuje cel rozmowy, a krótkie poprawki tekstu Jarvo oddaje sam w rozmowie.
 

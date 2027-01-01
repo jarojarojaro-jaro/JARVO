@@ -768,6 +768,30 @@ def test_zwykla_odnowa_i_zaokraglenie_to_nie_reset(tmp_path, monkeypatch):
         assert "reset_uzyty" not in l.pobierz()["paski"]["omp"][0]
 
 
+@pytest.mark.parametrize("stary_stan", [True, False])
+@pytest.mark.parametrize("termin", [None, 604800])
+def test_reset_codex_z_historii_primary_po_odnowie(tmp_path, monkeypatch, stary_stan, termin):
+    omp = Omp(monkeypatch)
+    plik = limity.plik_resetow(tmp_path)
+    if stary_stan:
+        plik.parent.mkdir(parents=True)
+        plik.write_text('{"historia":null,"ostatnie":{},"resety":[]}', encoding="utf-8")
+    def wpis(t, proc, odnowa, okno="7 days"):
+        return {"recordedAt": t * 1000, "provider": "openai-codex", "email": "wl@x.pl",
+                "limitId": "openai-codex:primary", "windowLabel": okno, "usedFraction": proc / 100,
+                "resetsAt": odnowa and odnowa * 1000}
+    omp.historia = {"entries": [wpis(T0 - 600, 0, termin and T0 + termin),
+                                wpis(T0 - 800, 0, None, "1 hour"), wpis(T0 - 3600, 99, T0 + 50000)]}
+    omp.raport = {"reports": [omp.konto("wl@x.pl", ("7d", 2, T0 + 604800), dostawca="openai-codex")]}
+    l = omp.limity(tmp_path)
+    assert l.pobierz()["paski"]["omp"][0]["reset_uzyty"] == {"kiedy": T0 - 600, "okolo": True}
+    omp.czas += 60
+    l.pobierz()
+    assert sum("--history" in a for a in omp.wolane) == 1
+    reset, = limity.wczytaj_resety(plik)
+    assert reset["okna"][0]["id"] == "7d" and reset["okna"][0]["po"] == 0
+
+
 def test_reset_sprzed_instalacji_z_historii_z_przyblizona_godzina(tmp_path, monkeypatch):
     """Pierwszy odczyt nadrabia historię (godzinowe migawki): chwilę resetu wyznacza początek nowego okna 5 h, z „ok.”."""
     omp = Omp(monkeypatch)
