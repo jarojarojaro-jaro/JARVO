@@ -43,6 +43,8 @@ Punkty:
      (render_html.cjs: playwright-core z NODE_PATH, Google Chrome z systemu, PNG w dokładnych wymiarach)
      i podgląd 3D warsztatu (cad.py `stan` = podgląd przez Node, `podglad` sześcianu GLB: Three.js z node-floty, bez
      silnika CAD i bez pobierania)
+  10. ONNX w Pythonie narzędzi: wyszukanie polskiej i angielskiej notatki po znaczeniu oraz wykrycie twarzy przy
+      pomiarze koloru na zdjęciu NASA i brak twarzy na pustej klatce. Raport rozróżnia platformę procesu i maszyny.
 Każdy punkt w raporcie: ok, blad, uwaga (błąd dopuszczony przez --dopusc z powodem) albo pominiete (z powodem) i czas
 w sekundach. Kod wyjścia: 0 = żaden punkt nie ma stanu blad, 1 = jest błąd albo nie ma instalacji, 2 = złe argumenty;
 raport JSON na stdout i w <wyniki>/raport.json (ślady błędów w <wyniki>/punkt-<nr>-slad.txt).
@@ -657,6 +659,14 @@ def punkt_glos_bramy(p: Proba) -> dict:
             "tts_s": wynik["tts_s"]}
 
 
+def punkt_onnx(p: Proba) -> dict:
+    python = p.narz["venv-narzedzia"]["python"]
+    model = p.narz["model-e5-small"]["katalog"]
+    r = p.uruchom([python, "-I", "-X", "utf8", Path(__file__).with_name("natywnie_onnx.py"),
+                   p.env["JARVO_REPO"], p.skrypty, model, p.kat])
+    return {"system": sciezki.platforma(), **json.loads(r.stdout)}
+
+
 PUNKTY = [("1", "lektor jarvo-tts: trzy głosy (Matcha męski i damski, Paradee) jednym wsadem", punkt_lektor),
           ("2", "jarvo-stt na nagraniu z polską nazwą (modele z manifestu z sumą)", punkt_stt),
           ("3", "krótki film: render z lektorem PL i EN i napisami ASS z krojem Inter z instalacji", punkt_film),
@@ -667,7 +677,8 @@ PUNKTY = [("1", "lektor jarvo-tts: trzy głosy (Matcha męski i damski, Paradee)
           ("8", "głos bramy kodem Hermesa: głosówka przez HERMES_LOCAL_STT_COMMAND, odpowiedź przez tts.providers.matcha",
            punkt_glos_bramy),
           ("9", "narzędzia npm floty: Lighthouse, grafika HTML Studia (playwright-core), podgląd 3D (Three.js) przez Node",
-           punkt_npm_floty)]
+           punkt_npm_floty),
+          ("10", "ONNX: wyszukiwanie znaczeniowe i twarz w pomiarze koloru", punkt_onnx)]
 
 
 def dopuszczenia(tekst: str) -> dict[str, str]:

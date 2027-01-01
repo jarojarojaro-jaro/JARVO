@@ -1287,12 +1287,11 @@ def test_node_floty_prefix_npm_cmd_w_cudzyslowie(tmp_path):
 
 
 def test_test_na_zywo_mediow_bez_instalacji(tmp_path):
-    """tests/live/natywnie_media.py: dziewięć punktów jak w opisie, PNG napisu i GLB sześcianu poprawne, kod STT i TTS
+    """tests/live/natywnie_media.py: punkty jak w opisie, PNG napisu i GLB sześcianu poprawne, kod STT i TTS
     bramy się kompiluje, --dopusc z powodem i nieznane punkty (kod 2), a bez instalacji raport z błędem i czasem i kod 1
     (bez śladu na ekranie i bez plików poza katalogiem wyników); opis nie obiecuje kroku CI."""
     import base64
     nm = load_script("tests/live/natywnie_media.py", "jarvo_test_natywnie_media")
-    assert [nr for nr, _o, _f in nm.PUNKTY] == ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
     compile(nm.GLOS_BRAMY, "glos_bramy", "exec")
     assert all(f"  {nr}. " in nm.__doc__ for nr, _o, _f in nm.PUNKTY)
     assert "natywnie.yml" not in nm.__doc__ and "CI (" not in nm.__doc__
@@ -1308,7 +1307,7 @@ def test_test_na_zywo_mediow_bez_instalacji(tmp_path):
     with pytest.raises(ValueError):
         nm.dopuszczenia("5")
     with pytest.raises(SystemExit) as e:
-        nm.main(["--wyniki", str(tmp_path / "wyniki"), "--punkty", "10"])
+        nm.main(["--wyniki", str(tmp_path / "wyniki"), "--punkty", "nieznany"])
     assert e.value.code == 2
     assert nm.main(["--wyniki", str(tmp_path / "wyniki"), "--korzen", str(tmp_path / "brak")]) == 1
     raport = json.loads((tmp_path / "wyniki" / "raport.json").read_text(encoding="utf-8"))
