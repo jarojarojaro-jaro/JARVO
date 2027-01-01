@@ -2,6 +2,7 @@
 
 ## Niewydane
 
+- Limit 30 sekund dla AppleScript obejmuje polecenia w tle, a samo słowo w tekście nie skraca innej pracy.
 - Po aktualizacji podagent kończy pracę po wyniku ostatniego polecenia w tle, a stara wersja zwalnia wtedy sesję.
 - Gdy na innej maszynie rusza zadanie, Oś floty nie pokazuje wolnego procesora na podstawie pomiaru sprzed jego startu.
 - W angielskiej rozmowie Operator i Kernel dostają wskazówki do dopisku po angielsku, a odpowiedź nadal widać poza listą kroków.

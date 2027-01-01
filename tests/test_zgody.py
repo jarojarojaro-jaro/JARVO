@@ -1855,6 +1855,54 @@ def test_applescript_najwyzej_30_s_na_pierwszym_planie():
     assert z.krotkie_osascript("terminal", None, lambda a: a) is None
 
 
+@pytest.mark.parametrize("polecenie", [
+    "env LANG=C /usr/bin/osascript -e 'return 1'", "ssh -o BatchMode=yes mac 'osascript -e \"return 2\"'",
+    "bash -c 'osascript -e 3'", "echo $(osascript -e 4)", "ssh mac <<'EOF'\nosascript -e 5\nEOF",
+])
+def test_applescript_limit_dla_programu(polecenie):
+    assert z.krotkie_osascript("terminal", {"command": polecenie, "timeout": 90}, lambda a: a["timeout"]) == 30
+
+
+@pytest.mark.parametrize("polecenie", [
+    "echo osascript", "rg osascript .", "ssh mac 'cat osascript.txt'", "git commit -m 'popraw osascript'",
+    "command -v osascript", "cat <<'EOF'\nosascript -e 1\nEOF",
+])
+def test_wzmianka_o_applescript_nie_skraca_innej_pracy(polecenie):
+    assert z.krotkie_osascript("terminal", {"command": polecenie, "timeout": 90}, lambda a: a["timeout"]) == 90
+
+
+@pytest.mark.skipif(not HERMES_SRC or WINDOWS, reason="wymaga Hermesa i procesów POSIX")
+def test_applescript_w_tle_zatrzymuje_tylko_swoj_proces(tmp_path):
+    kod = """
+import importlib.util, json, os, sys, time
+from terminal_backends.process_registry import process_registry as r
+spec = importlib.util.spec_from_file_location('jarvo_zgody_osa', sys.argv[1])
+z = importlib.util.module_from_spec(spec); sys.modules[spec.name] = z; spec.loader.exec_module(z)
+z.OSASCRIPT_S = 1
+prace = []
+def start(args):
+    p = r.spawn_local(args['command'], cwd=os.getcwd())
+    prace.append(p)
+    return json.dumps(dict(pid=p.pid, session_id=p.id, error=None))
+try:
+    for cmd, bg in [('echo osascript; sleep 40', True), ('./osascript 40', True), ('./osascript 40', False)]:
+        z.krotkie_osascript('terminal', dict(command=cmd, timeout=90, background=bg), start)
+    end = time.monotonic() + 8
+    while not all(p.exited for p in prace[1:]) and time.monotonic() < end:
+        time.sleep(0.05)
+    assert [p.exited for p in prace] == [False, True, True]
+    assert all(p.exit_code != 0 for p in prace[1:])
+finally:
+    for p in prace:
+        if not p.exited:
+            r.kill_process(p.id)
+"""
+    (tmp_path / "osascript").symlink_to("/bin/sleep")
+    subprocess.run([HERMES_PY or sys.executable, "-c", kod, str(REPO / "zgody/plugin/__init__.py")],
+                   env=dict(os.environ, PYTHONPATH=HERMES_SRC, HERMES_HOME=str(tmp_path)), cwd=tmp_path,
+                   check=True, timeout=45)
+
+
 @pytest.mark.skipif(not HERMES_SRC, reason="ustaw JARVO_TEST_HERMES_SRC, aby czytać wzorce zgód Hermesa")
 def test_zgoda_na_applescript_nie_przepuszcza_innego_groznego_polecenia(tmp_path):
     """297/5 na prawdziwym Hermesie: przy stałej zgodzie na AppleScript samo `osascript` nie pyta, a `sudo`, sekret, brama

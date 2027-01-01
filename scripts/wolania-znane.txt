@@ -592,6 +592,7 @@ iterdir
 itertext
 ix_
 json_response
+kill_process
 lambda_eval
 ldexp
 lexists

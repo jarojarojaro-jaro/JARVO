@@ -6030,16 +6030,80 @@ def osascript_nie_zaslania() -> bool:
 OSASCRIPT_S = 30
 
 
-def krotkie_osascript(tool_name="", args=None, next_call=None, **_):
-    """AppleScript potrafi wisieć do limitu narzędzia (pytanie Maca o uprawnienia, wypisanie całego okna), a dopisek
-    właściciela dochodzi dopiero po końcu polecenia: na pierwszym planie najwyżej OSASCRIPT_S sekund."""
-    if (tool_name == "terminal" and isinstance(args, dict) and "osascript" in str(args.get("command"))
-            and not args.get("background")):
+def _wywoluje_osascript(kod: str, poziom: int = 0) -> bool:
+    """Rozpoznaj wykonanie lokalnie lub przez SSH, nie np. szukanie słowa w plikach."""
+    if "osascript" not in kod or poziom > _MAX_ZAGNIEZDZEN or len(kod) > _MAX_POLECENIA:
+        return False
+    try:
+        polecenia, _ = _rozbierz(kod)
+    except _Skladnia:
+        return False
+    for p in polecenia:
+        for s in p.slowa:
+            for rodzaj, tekst in s.czesci:
+                if rodzaj == "x" and tekst.startswith(("`", "$(")):
+                    if _wywoluje_osascript(tekst[1 if tekst.startswith("`") else 2:-1], poziom + 1):
+                        return True
+        slowa = [s.surowe() for s in p.slowa]
+        i = 0
+        while i < len(slowa) and (_PRZYPISANIE.match(slowa[i]) or slowa[i] in _KLUCZOWE):
+            i += 1
+        if i == len(slowa):
+            continue
+        prog, argi, _, _ = _bez_owijek(_nazwa_programu(slowa[i]), [_Arg(t, t) for t in slowa[i + 1:]], None, _dom())
+        if prog == "osascript":
+            return True
+        if prog == "ssh":
+            host, _ = _pomin_opcje(argi, "BbcDEeFIiJLlmOoPpQRSWw", ())
+            zdalne = " ".join(a.plaski for a in argi[host + 1:])
+            if _wywoluje_osascript(zdalne, poziom + 1):
+                return True
+            if not zdalne and any(_wywoluje_osascript(t, poziom + 1) for t in _kod_z_wejscia(p)):
+                return True
+        if prog in _POWLOKI and any(_wywoluje_osascript(a.plaski or "", poziom + 1) for a in _kod_powloki(argi, p)):
+            return True
+    return False
+
+
+def _pilnuj_osascript(wynik: Any, limit: int) -> None:
+    """Hermes nie przekazuje timeoutu do procesu w tle. Dotyczy też oddania pierwszego planu w trakcie pracy."""
+    if isinstance(wynik, str):
         try:
-            args = {**args, "timeout": min(int(args.get("timeout") or OSASCRIPT_S), OSASCRIPT_S)}
-        except (TypeError, ValueError):
-            pass                                       # zły timeout odrzuca samo narzędzie
-    return next_call(args)
+            wynik = json.loads(wynik)
+        except ValueError:
+            return
+    if not isinstance(wynik, dict) or wynik.get("error") or not wynik.get("session_id") or not wynik.get("pid"):
+        return
+    from terminal_backends.process_registry import process_registry
+
+    ident = wynik["session_id"]
+    sesja = process_registry.get(ident)
+    if sesja is None or sesja.id != ident or sesja.pid != wynik["pid"] or sesja.exited:
+        return
+
+    def zatrzymaj():
+        if not sesja.exited and process_registry.get(ident) is sesja:
+            process_registry.kill_process(ident, source="jarvo-osascript", consume_output=False)
+
+    pozostalo = max(0, sesja.started_at + limit - time.time())
+    zegar = threading.Timer(pozostalo, contextvars.copy_context().run, args=(zatrzymaj,))
+    zegar.daemon = True
+    zegar.start()
+
+
+def krotkie_osascript(tool_name="", args=None, next_call=None, **_):
+    """Jedno wywołanie AppleScript trwa najwyżej OSASCRIPT_S sekund, także w tle."""
+    if tool_name != "terminal" or not isinstance(args, dict) or not _wywoluje_osascript(str(args.get("command"))):
+        return next_call(args)
+    try:
+        limit = min(int(args.get("timeout") or OSASCRIPT_S), OSASCRIPT_S)
+    except (TypeError, ValueError):
+        return next_call(args)                         # zły timeout odrzuca samo narzędzie
+    if not args.get("background"):
+        args = {**args, "timeout": limit}
+    wynik = next_call(args)
+    _pilnuj_osascript(wynik, limit)
+    return wynik
 
 
 def register(ctx) -> None:
