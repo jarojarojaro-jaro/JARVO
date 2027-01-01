@@ -163,7 +163,7 @@ OKNA = (262144, 131072, KONTEKST_MIN)
 _TYPY_KV = (("q4_0", 4.5 / 16), ("q8_0", 8.5 / 16), ("f16", 1.0))
 _RANGA_KV = {"f16": 2, "q8_0": 1, "q4_0": 0}
 _UDZIAL_KV = dict(_TYPY_KV)
-_FLAGI_OKNA = {"-c": 1, "-ctk": 1, "-ctv": 1, "-nkvo": 0, "--override-kv": 1}     # flaga → ile wartości po niej
+_FLAGI_OKNA = {"-c": 1, "-ctk": 1, "-ctv": 1, "-nkvo": 0, "--override-kv": 1, "--no-repack": 0}
 # błędy braku pamięci / zepsutego backendu w logu `llama-server` (Metal/CUDA/Vulkan/CPU) i w odpowiedzi HTTP
 _BLAD_PAMIECI_LOG_RE = re.compile(
     r"insufficient memory|kiogpucommandbuffercallbackerroroutofmemory|command buffer[^\n]*failed|"
@@ -1306,11 +1306,14 @@ def kandydaci_okna(meta: dict[str, Any], rozmiar_bajty: int, sprzet: Sprzet, *, 
         # model trenowany na mniejszym oknie: serwer przycina okno do liczby z pliku, więc dostaje ją nadpisaną
         szersze = (["--override-kv", f"{meta['architektura']}.context_length=int:{okno}"]
                    if meta.get("architektura") and 0 < (meta.get("okno_treningu") or 0) < okno else [])
-        _b, zapas = budzet_dla(okno)
-        return {"kontekst": okno, "kv": kv, "pamiec_gib": round(pamiec_kv_gib(meta, okno, udzial, rozm_gib), 2),
+        budzet, zapas = budzet_dla(okno)
+        pamiec = round(pamiec_kv_gib(meta, okno, udzial, rozm_gib), 2)
+        # Repack na CPU to dodatkowa kopia wag poza mapowaniem GGUF. Na ciasnej maszynie wypiera model z RAM.
+        bez_kopii = sprzet.gpu_typ == "brak" and rozm_gib > 0 and pamiec + rozm_gib > budzet
+        return {"kontekst": okno, "kv": kv, "pamiec_gib": pamiec,
                 "zapas_gib": round(zapas, 2), "miesci_sie": miesci,
                 "flagi": ["-c", str(okno), *(["-ctk", kv, "-ctv", kv] if kv != "f16" else []), *szersze,
-                          *(["-nkvo"] if nkvo else [])]}
+                          *(["-nkvo"] if nkvo else []), *(["--no-repack"] if bez_kopii else [])]}
 
     # najpierw domyślne q4_0 od największego okna (plus -nkvo na karcie); q8_0 i f16 tylko jako rezerwa
     najmniejsze = wpis(okna[-1], *typy[0])
@@ -1350,7 +1353,7 @@ def kv_z_argv(argv: list[str]) -> str:
 
 
 def bez_flag_okna(parametry: list[str]) -> list[str]:
-    """Polecenie albo lista flag bez `-c`, `-ctk`, `-ctv`, `-nkvo` i `--override-kv` (razem z ich wartościami)."""
+    """Polecenie bez ustawień okna i pamięci wyliczanych dla każdego kandydata."""
     wynik, i = [], 0
     while i < len(parametry):
         if parametry[i] in _FLAGI_OKNA:
@@ -3835,6 +3838,25 @@ def _przelicz_okno_mlx(u: Uklad, d: dict[str, Any], argv: list[str]) -> tuple[di
     return nowy_stan, nowe_argv
 
 
+def _dopasuj_kopie_wag(d: dict, argv: list[str]) -> list[str]:
+    """Także po aktualizacji: zachowaj wybrane okno i typ KV, również po wcześniejszej samonaprawie."""
+    if d.get("wersja") != WERSJA_LLAMA or "-ngl" not in argv or any(
+            x in argv for x in ("--no-repack", "-nr", "--repack")):
+        return argv
+    i = argv.index("-ngl") + 1
+    if i >= len(argv) or argv[i] != "0":
+        return argv
+    okno, kv = okno_z_argv(argv), kv_z_argv(argv)
+    model, rozmiar = _rozmiar_modelu_z_argv(argv)
+    if not model or not rozmiar or not okno or kv not in _UDZIAL_KV:
+        return argv
+    ram = _ram_gb({"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux"))
+    gib = rozmiar / 1024 ** 3
+    if ram and 2 * gib + pamiec_kv_gib(metadane_gguf(model), okno, _UDZIAL_KV[kv], gib) + 0.5 > ram * 0.70:
+        return [*argv, "--no-repack"]
+    return argv
+
+
 def przygotuj_usluge(u: Uklad) -> dict[str, Any]:
     """Polecenie usługi `llama` tuż przed startem przez nadzorcę: `{argv, katalog, silnik, env}` z
     `<stan>/llama-server.json`. Dla `silnik == "mlx"` przechodzi ze starego uruchamiacza/ustawień na
@@ -3880,7 +3902,7 @@ def przygotuj_usluge(u: Uklad) -> dict[str, Any]:
                     local_ai._zapisz(u, ust, {str(d["model_id"]): {"context_length": int(k["kontekst"])}})
                 except Exception:
                     pass
-    return {"argv": argv, "katalog": str(d.get("katalog") or (Path(argv[0]).parent if argv else "")),
+    return {"argv": _dopasuj_kopie_wag(d, argv), "katalog": str(d.get("katalog") or (Path(argv[0]).parent if argv else "")),
             "silnik": "llama", "env": {}}
 
 
@@ -3926,6 +3948,8 @@ def uruchom_zainstalowany(u: Uklad, *, limit_s: float = 90.0,
 
     byl_wlaczony = bool(d.get("wlaczony"))
     for _proba in range(10):
+        if silnik != "mlx":
+            argv = _dopasuj_kopie_wag(d, argv)
         if silnik != "mlx" and "--log-file" not in argv:
             argv = [*argv, "--log-file", str(log_plik)]
         katalog = Path(str(d.get("katalog") or binarka.parent))

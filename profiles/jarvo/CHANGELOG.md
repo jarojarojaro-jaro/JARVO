@@ -2,6 +2,7 @@
 
 ## Niewydane
 
+- Przy małej ilości pamięci model na procesorze działa bez dodatkowej kopii wag i zachowuje pełne okno rozmowy.
 - Limit 30 sekund dla AppleScript obejmuje polecenia w tle, a samo słowo w tekście nie skraca innej pracy.
 - Po aktualizacji podagent kończy pracę po wyniku ostatniego polecenia w tle, a stara wersja zwalnia wtedy sesję.
 - Gdy na innej maszynie rusza zadanie, Oś floty nie pokazuje wolnego procesora na podstawie pomiaru sprzed jego startu.

@@ -739,6 +739,21 @@ def test_hq_lokalne_kroki_predkosc_i_kolejnosc_po_sukcesie(tmp_path):
     assert st["wynik"]["rozmiar_tekst"] == "5,9 GB"
 
 
+def test_ponowny_start_cpu_nie_wypiera_wag_z_ram_i_nie_zmienia_okna(tmp_path, monkeypatch):
+    u = _uklad(tmp_path)
+    plik = tmp_path / "model" / "qwen.gguf"
+    _gguf(plik, {"block_count": 36, "embedding_length": 2560, "attention.head_count": 32,
+                 "attention.head_count_kv": 8, "attention.key_length": 128, "attention.value_length": 128},
+          arch="qwen3")
+    monkeypatch.setattr(LI, "_rozmiar_modelu_z_argv", lambda _a: (plik, LI.KATALOG_MODELI["qwen3-4b"]["rozmiar"]))
+    monkeypatch.setattr(LI, "_ram_gb", lambda _s: 7.8)
+    stary = ["llama-server", "-m", str(plik), "-ngl", "0", "-c", "65536", "-ctk", "q4_0", "-ctv", "q4_0"]
+    for argv in (stary, [*stary, "--no-repack"], [*stary, "--repack"]):
+        LI.zapisz_stan_uslugi(u, {"wersja": LI.WERSJA_LLAMA, "argv": argv, "wlaczony": True})
+        nowy = LI.przygotuj_usluge(u)["argv"]
+        assert nowy == (argv if "--repack" in argv else [*stary, "--no-repack"])
+
+
 def test_qwen3_4b_i_1_7b_na_cpu_7_8gb_i_nizszym_ram(tmp_path):
     """Zadanie A1: Qwen3 4B ma `attention.key_length = 128` (nie `2560 // 32 = 80`), z KV q4_0 mieści się w 7,8 GB RAM
     bez GPU; przy niższym RAM dobór schodzi do katalogowego `qwen3-1-7b`, a polecenie zawiera `-fit off` i `--log-file`."""
@@ -762,6 +777,10 @@ def test_qwen3_4b_i_1_7b_na_cpu_7_8gb_i_nizszym_ram(tmp_path):
     assert plan78["mozliwy"] is True and plan78["model"]["id"] == "qwen3-4b"
     k78 = LI.kandydaci_okna(meta, rozm_4b, cpu78)
     assert k78[0]["miesci_sie"] is True and k78[0]["kontekst"] == LI.KONTEKST_MIN and k78[0]["kv"] == "q4_0"
+    assert "--no-repack" in k78[0]["flagi"]
+    for sprzet in (LI.Sprzet("linux", "x64", "linux-x64", 16, "brak"),
+                   LI.Sprzet("windows", "x64", "windows-x64", 8, "nvidia", "RTX", 8)):
+        assert "--no-repack" not in LI.kandydaci_okna(meta, rozm_4b, sprzet)[0]["flagi"]
 
     # 7.0 GB RAM bez GPU: Qwen3 4B nie mieści się z oknem 65 536 nawet w q4_0 -> dobór wybiera Qwen3 1.7B
     cpu70 = LI.Sprzet("linux", "x64", "linux-x64", 7.0, "brak")
