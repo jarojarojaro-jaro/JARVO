@@ -75,7 +75,8 @@ def test_dopisz_gdy_tura_konczy_sie_w_trakcie_steera(swiat):
     assert r.status_code == 200, r.text
     q = r.json()["przebieg"]["id"]
     assert swiat.do_stanu(q, "wlaczony")["dopisany_do"] == pid
-    assert any(d["id"] == q for _t, d in swiat.ramki("przebieg.koniec"))
+    # Zapis stanu w bazie poprzedza nadanie ramki na pętli silnika.
+    czekaj(lambda: any(d["id"] == q for _t, d in swiat.ramki("przebieg.koniec")), 5, "koniec dopisku")
     w = swiat.k.get(f"{P}/rozmowy/{wid}").json()["watek"]
     assert w["status"] != "pracuje" and not w["przebiegi_aktywne"]
 
