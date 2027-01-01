@@ -201,6 +201,37 @@ def test_zmiana_wersji_czeka_na_polecenie_po_odpowiedzi_ale_nie_po_wyniku(w):  #
     assert not so.podagenci_pracuja(w)
 
 
+def test_chwilowy_blad_odczytu_nie_konczy_sesji_z_podagentem(w, monkeypatch):  # noqa: F811
+    sesja = w.sesje / f"2027_{w.sesja}.jsonl"
+    sesja.write_text("{}\n")
+    p = sesja.with_suffix("") / "Raport.jsonl"
+    wpis_podagenta(p, NARZEDZIE, wiek=300)
+    def niedostepny(*args):
+        raise PermissionError("plik chwilowo niedostępny")
+    with monkeypatch.context() as m:
+        m.setattr(so, "_podagent_w_trakcie", niedostepny)
+        assert so.podagenci_pracuja(w)
+    wpis_podagenta(p, ODPOWIEDZ, wiek=180)
+    assert not so.podagenci_pracuja(w)
+
+
+def test_zmiana_wersji_czeka_na_prace_sesji_glownej_po_odpowiedzi(w, at, czuwa, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(so, "KOD_SPRAWDZ_S", 0.05)
+    monkeypatch.setattr(so, "kod_nieaktualny", lambda *_a: True)
+    sygnal = at / "praca_po_odpowiedzi"
+    sygnal.touch()
+    om.wyslij(w, "a", "k1")
+    watek = w_tle(w)
+    try:
+        czekaj(lambda: om.przebieg(w, "k1")["stan"] == "gotowe", opis="widoczna odpowiedź")
+        time.sleep(0.6)
+        assert om.proces_skrzynki(w) and "wgrano nową wersję" not in log(w)
+    finally:
+        sygnal.unlink()
+        watek.join(10)
+    assert not watek.is_alive() and "wgrano nową wersję" in log(w)
+
+
 def test_wgranie_nowej_wersji_czeka_na_podagenta(w, at, czuwa, monkeypatch):  # noqa: F811
     """Skrzynka ze starym kodem zamykała proces omp razem z pracującymi podagentami."""
     monkeypatch.setattr(so, "KOD_SPRAWDZ_S", 0.1)

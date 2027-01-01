@@ -115,8 +115,12 @@ def dostarcz(dopiski):
 
 def koniec(id_, status, **reszta):
     e(type="agent_end", messages=[], isTerminal=True, yielded=True)
+    tlo = (k / "praca_po_odpowiedzi").exists()
     if id_:
-        e(type="prompt_result", id=id_, agentInvoked=True, status=status, sessionSettled=True, **reszta)
+        e(type="prompt_result", id=id_, agentInvoked=True, status=status, sessionSettled=not tlo, **reszta)
+    if tlo:
+        while (k / "praca_po_odpowiedzi").exists() and not stan["abort"].wait(0.02):
+            pass
     e(type="session_settled")
     stan["tura"] = None
 

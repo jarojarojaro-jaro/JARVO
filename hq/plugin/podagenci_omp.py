@@ -10,7 +10,7 @@ transkryptu, czytanych od ostatniego przeczytanego bajtu:
 - `custom` `tool_execution_start` (`data.toolName`) = pracuje, narzędzie w toku (`faza: narzedzie`);
 - `message` z rolą `toolResult`, `user`, `developer`, asystent ze `stopReason: toolUse` i `custom_message` (dopisek
   od rodzica) = pracuje, model myśli (`faza: model`);
-- asystent ze `stopReason: stop` = gotowe (oddał wynik; omp trzyma go jeszcze ok. 7 min na dopiski, potem
+- asystent ze `stopReason: stop` = gotowe po ostatnim `job_result` dla poleceń w tle (omp czeka ok. 7 min na dopiski, potem
   `session_exit` `dispose`), `aborted` = przerwany, `error` = błąd;
 - `custom` `session_exit` (`kind`: normal | signal | process_exit) w trakcie pracy = przerwany (restart omp);
   wznowiony podagent (dopisek, omp po restarcie) dopisuje dalej, więc kolejny wpis pracy = znów pracuje.
@@ -216,7 +216,7 @@ class Podagent:
                 self._krok(przod, ruch)
                 self._powtorka(ln)
             elif rodzaj == b"job_result" and self.zadania_tla:
-                self._koniec_tla(ln, _kiedy(przod, ruch))
+                self._koniec_tla(ln, ruch)
             elif rodzaj == b"session_exit" and self.stan == "pracuje":
                 self._koniec("przerwany", _kiedy(ln if len(ln) <= TYL else przod, ruch))
                 if self.bieg_ruszyl:
@@ -269,12 +269,13 @@ class Podagent:
             self._ciag_dalszy(_kiedy(przod, ruch))
             self._pracuje("model")
 
-    def _koniec_tla(self, ln: bytes, kiedy: float) -> None:
+    def _koniec_tla(self, ln: bytes, ruch: float) -> None:
         """Po automatycznym przejściu narzędzia w tło omp zapisuje wynik już po odpowiedzi podagenta."""
         try:
-            dane = json.loads(ln).get("data")
+            wpis = json.loads(ln)
         except ValueError:
             return
+        dane = wpis.get("data")
         ident = dane.get("toolCallId") if isinstance(dane, dict) else None
         if not isinstance(ident, str) or ident not in self.zadania_tla:
             return
@@ -282,14 +283,18 @@ class Podagent:
         details = wynik.get("details") if isinstance(wynik, dict) else None
         tlo = details.get("async") if isinstance(details, dict) else None
         stan = tlo.get("state") if isinstance(tlo, dict) else None
-        if not stan or stan == "running":
+        blad = isinstance(wynik, dict) and wynik.get("isError")
+        if not blad and (not stan or stan == "running"):
             return
         self.zadania_tla.remove(ident)
         if self.odlozony_wynik is None:
             return  # agent nadal pracuje i sam oceni wynik
-        if stan != "completed" or wynik.get("isError"):
+        if self.stan_tla != "blad" and (stan != "completed" or blad):
             self.stan_tla = "przerwany" if stan in ("cancelled", "canceled", "aborted") else "blad"
         if not self.zadania_tla:
+            # Czas jest za danymi wyniku. Mtime zmienia się przy kolejnych dopiskach, a czas identyfikuje powiadomienie.
+            czas = wpis.get("timestamp")
+            kiedy = (_epoka(czas.encode()) if isinstance(czas, str) else None) or ruch
             tekst = self.odlozony_wynik if self.stan_tla == "gotowe" else ""
             self._koniec(self.stan_tla, kiedy)
             self.wynik = tekst
@@ -410,6 +415,7 @@ class Podagent:
 
     def _pracuje(self, faza: str, narzedzie: str | None = None) -> None:
         self.odlozony_wynik = None
+        self.stan_tla = "gotowe"
         self.stan, self.faza, self.koniec, self.zauwazony = "pracuje", faza, None, 0.0
         self.wynik = ""
         if narzedzie is not None:
@@ -511,7 +517,7 @@ def odswiez(p: Podagent) -> bool:
         s = os.fstat(f.fileno())
         rozmiar = s.st_size
         dopisany = p.syg is not None and s.st_ino == p.syg[0] and rozmiar > p.syg[1]
-        if dopisany and p.pelny and rozmiar - p.bajt <= OKNO_MAKS:
+        if dopisany and (p.pelny or p.syg[1] > CALY_MAKS) and rozmiar - p.bajt <= OKNO_MAKS:
             f.seek(p.syg[1] - len(p.granica))
             dopisany = f.read(len(p.granica)) == p.granica
         else:
@@ -548,16 +554,58 @@ def _od_konca(p: Podagent, f, rozmiar: int, ruch: float) -> Podagent:
     for okno in (OKNO_START, OKNO_MAKS):
         start = max(0, rozmiar - okno)
         f.seek(start)
-        linie, ile = _linie(f.read(rozmiar - start), start > 0)
+        dane = f.read(rozmiar - start)
+        linie, ile = _linie(dane, start > 0)
         # Za długą odpowiedzią może już stać session_exit; sam wycinek z końcem sesji nie rozstrzyga, czy podagent
         # oddał wynik.
         if start == 0 or any(_ROLA.search(ln[:PRZOD]) or b"tool_execution_start" in ln[:PRZOD] for ln in linie):
             break
     nowy.pelny = start == 0
+    if start:
+        # Sam stop w ogonie nie dowodzi końca. Odtwórz rozpoczęte wcześniej zadania bez zbierania starych powiadomień.
+        _wczesniejsze_tlo(nowy, f, start + dane.find(b"\n") + 1)
     for ln in linie:
         nowy.linia(ln, ruch)
     nowy.bajt = start + ile
     return nowy
+
+
+def _wczesniejsze_tlo(p: Podagent, f, do: int) -> None:
+    """Przy pierwszym odczycie szukamy tylko operacji asynchronicznych, nie liczymy całej historii od nowa."""
+    f.seek(0)
+    # Duży wynik bez żadnego polecenia w tle nie wymaga rozbijania go na linie ani wczytywania w całości.
+    znacznik = b'"async"'
+    pozycja = poczatek = 0
+    ogon = b""
+    while pozycja < do:
+        blok = f.read(min(256 * 1024, do - pozycja))
+        if not blok:
+            return
+        if znacznik in blok or znacznik in ogon + blok[:len(znacznik)]:
+            break
+        if (i := blok.rfind(b"\n")) >= 0:
+            poczatek = pozycja + i + 1
+        ogon = blok[-len(znacznik):]
+        pozycja += len(blok)
+    else:
+        return
+    f.seek(poczatek)
+    stan = None
+    for ln in f:
+        poczatek += len(ln)
+        if poczatek > do or not ln.endswith(b"\n"):
+            break
+        if stan is None:
+            if b'"toolResult"' not in ln[:PRZOD] or znacznik not in ln:
+                continue
+            stan = Podagent(p.nazwa, p.sciezka)
+        stan.linia(ln, p.ruch)
+        if not stan.zadania_tla:
+            stan = None
+    if stan is not None:
+        p.zadania_tla = stan.zadania_tla
+        p.odlozony_wynik, p.stan_tla = stan.odlozony_wynik, stan.stan_tla
+        p.stan, p.faza, p.bieg_ruszyl = stan.stan, stan.faza, stan.bieg_ruszyl
 
 
 def _od_poczatku(p: Podagent, f, rozmiar: int, ruch: float) -> Podagent:

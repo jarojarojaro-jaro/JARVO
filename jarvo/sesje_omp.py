@@ -420,11 +420,16 @@ def podagenci_pracuja(w, teraz: float | None = None) -> bool:
             for e in it:
                 if not e.name.endswith(".jsonl") or e.name == "changes.jsonl":
                     continue
-                stat = e.stat(follow_symlinks=False)
-                cisza = teraz - stat.st_mtime
-                if cisza < PODAGENCI_PO_KONCU_S or (cisza < PODAGENCI_RUCH_S and _podagent_w_trakcie(
-                        e.path, stat.st_ino, stat.st_size, stat.st_mtime_ns)):
-                    return True
+                try:
+                    stat = e.stat(follow_symlinks=False)
+                    cisza = teraz - stat.st_mtime
+                    if cisza < PODAGENCI_PO_KONCU_S or (cisza < PODAGENCI_RUCH_S and _podagent_w_trakcie(
+                            e.path, stat.st_ino, stat.st_size, stat.st_mtime_ns)):
+                        return True
+                except FileNotFoundError:
+                    continue
+                except OSError:
+                    return True  # nie uznawaj prac za skończone po chwilowym błędzie odczytu
     except OSError:
         pass
     return False
@@ -1414,6 +1419,7 @@ class Sesja:
         self.statystyki_odmowa = False             # odmowa w tej przerwie bez pracy: następne pytanie po kolejnej turze
         self.czuwa_do = 0.0                        # do kiedy nie sprawdzać znowu, czy proces może zostać w gotowości
         self.kod_spr = 0.0                         # ostatnie sprawdzenie, czy wgrano nową wersję
+        self.praca_po_odpowiedzi = False
         self.stan_id: str | None = None            # id oczekującego get_state
         self.model, self.okno = "", 0
         self.myslenie, self.fast = "", None        # z get_state procesu (do licznika panelu)
@@ -1472,6 +1478,7 @@ class Sesja:
 
     def _bez_procesu(self) -> None:
         self.rpc = None
+        self.praca_po_odpowiedzi = False
         self.statystyki = self.stan_id = None
         self.zliczony = self.statystyki_odmowa = False
         rdzen.zapisz_stan(self.w, rpc=None)
@@ -1508,6 +1515,10 @@ class Sesja:
 
     def obsluz(self, e: dict) -> None:
         typ = e.get("type")
+        if typ == "prompt_result" and "sessionSettled" in e:
+            self.praca_po_odpowiedzi = not e["sessionSettled"]
+        elif typ == "session_settled":
+            self.praca_po_odpowiedzi = False
         if typ == "response" and not e.get("id"):
             return                                 # starszy omp odmawia nieznanej komendy bez `id`: to nie nasza odpowiedź
         if typ == "koniec_procesu":
@@ -1706,12 +1717,15 @@ class Sesja:
         t.prompt_id = rpc.wyslij("prompt", message=tresc, **({"images": img} if img else {}))
         self.tura = t
 
+    def _praca_w_tle(self) -> bool:
+        return self.praca_po_odpowiedzi or podagenci_pracuja(self.w)
+
     def silnik_tury(self) -> str:
         """Silnik następnej tury (silnik.json); zmiana na obcy czeka, póki żywy omp ma pracujących podagentów."""
         nazwa = rdzen.silnik_skrzynki(self.w)["silnik"]
         if nazwa == "omp" or nazwa not in silniki.REJESTR:
             return "omp"
-        if self.rpc is not None and getattr(self.rpc, "nazwa", "omp") == "omp" and podagenci_pracuja(self.w):
+        if self.rpc is not None and getattr(self.rpc, "nazwa", "omp") == "omp" and self._praca_w_tle():
             log(self.w, f"silnik {nazwa} czeka: podagenci omp pracują, ta tura idzie jeszcze na omp")
             return "omp"
         return nazwa
@@ -2031,7 +2045,7 @@ class Sesja:
                 stary = time.time() - self.kod_spr >= KOD_SPRAWDZ_S and kod_nieaktualny()
                 if stary:
                     self.kod_spr = time.time()
-                if stary and not podagenci_pracuja(self.w):
+                if stary and not self._praca_w_tle():
                     # 9.12: skrzynka Operatora chodziła od 19:47 na kodzie sprzed ośmiu wgrań (ani razu 5 minut bez
                     # wiadomości), więc poprawki kanału `jarvo oddaj` do niej nie doszły; między turami ustępuje
                     log(self.w, "wgrano nową wersję: skrzynka kończy, następna tura ruszy na nowym kodzie")
@@ -2043,7 +2057,7 @@ class Sesja:
                     self.licz()
                 if bez_pracy >= self.bezczynna_s and time.time() >= self.czuwa_do \
                         and (self.statystyki is None or bez_pracy >= self.bezczynna_s + 10):
-                    if podagenci_pracuja(self.w):
+                    if self._praca_w_tle():
                         # 29.11: proces zamknięty po 5 min bez tury zabił podagenta (ChromeStable), który pracował dalej
                         log(self.w, "proces omp bez tury, ale podagenci pracują: zostaje")
                         self.ruch = time.time() - self.bezczynna_s + PODAGENCI_SPRAWDZ_S

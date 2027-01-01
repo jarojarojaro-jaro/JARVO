@@ -112,6 +112,51 @@ def test_podagent_czeka_na_oba_polecenia_po_odpowiedzi_i_oddaje_raz(katalog):
     assert not p.wez_konce(T0 + 190)
 
 
+def _tlo(id_, stan, t=T0 + 5, wypelnienie=0):
+    dane = {"toolCallId": id_, "details": {"async": {"state": stan}}}
+    if stan == "running":
+        d = {"type": "message", "message": {"role": "toolResult", **dane}}
+    else:
+        d = {"type": "custom", "customType": "job_result",
+             "data": {"toolCallId": id_, "result": {**dane, "content": "x" * wypelnienie}}}
+    return json.dumps({**d, "timestamp": iso(t)}) + "\n"
+
+
+@pytest.mark.parametrize("duzy", [True, False])
+def test_wznowienie_odtwarza_oczekiwanie_i_czas_duzego_wyniku(katalog, monkeypatch, duzy):
+    if duzy:
+        monkeypatch.setattr(po, "CALY_MAKS", po.OKNO_START)
+    plik = nowy(katalog, "Pomiar", T0)
+    dopisz(plik, _tlo("a", "running"), linia("wynik", T0 + 6, dlugosc=po.OKNO_START * 2),
+           linia("asystent", T0 + 7, stop="stop", tekst="Wysłano."))
+    p = po.Podagent("Pomiar", str(plik))
+    po.odswiez(p)
+    assert p.stan == "pracuje"
+    p.konce_od = T0
+    dopisz(plik, _tlo("a", "completed", T0 + 40, 10000))
+    po.odswiez(p)
+    assert [(r["koniec"], r["wynik"]) for r in p.wez_konce(T0 + 41)] == [(T0 + 40, "Wysłano.")]
+    dopisz(plik, linia("wyjscie", T0 + 100))
+    po_restarcie = po.Podagent("Pomiar", str(plik), konce_od=T0 + 41)
+    po.odswiez(po_restarcie)
+    assert po_restarcie.stan == "gotowe" and not po_restarcie.wez_konce(T0 + 101)
+
+
+@pytest.mark.parametrize("pierwszy,drugi", [("failed", "cancelled"), ("cancelled", "failed")])
+def test_blad_tla_niezalezny_od_kolejnosci_i_nie_przechodzi_na_korekte(katalog, pierwszy, drugi):
+    for korekta in (False, True):
+        plik = nowy(katalog, str(korekta), T0)
+        dopisz(plik, _tlo("a", "running"), _tlo("b", "running"), linia("asystent", T0 + 6, stop="stop"),
+               _tlo("a", pierwszy, T0 + 8))
+        if korekta:
+            dopisz(plik, linia("dopisek", T0 + 9), linia("asystent", T0 + 10, stop="stop", tekst="Korekta"))
+        dopisz(plik, _tlo("b", "completed" if korekta else drugi, T0 + 12))
+        p = po.Podagent(plik.stem, str(plik), konce_od=T0)
+        po.odswiez(p)
+        assert [(r["stan"], r["wynik"]) for r in p.wez_konce(T0 + 20)] == [
+            ("gotowe", "Korekta") if korekta else ("blad", "")]
+
+
 def nazwy(k) -> list[str]:
     return [p["nazwa"] for p in k.lista()]
 
