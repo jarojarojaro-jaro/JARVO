@@ -270,6 +270,54 @@ def test_cisza_ponad_5s_odpytuje_metryki_dla_lokalnego_i_milczy_dla_chmury(tmp_p
     asyncio.run(_chmura())
 
 
+def test_lokalne_tury_nie_dziedzicza_cudzych_tokenow_ani_tempa_po_narzedziu(tmp_path):
+    zegar = [500.0]
+    licznik = {"tokeny": 2, "sekundy": 1}
+    _, db, hub, rej = _rejestr(tmp_path, zegar=lambda: zegar[0], metryki=lambda _: licznik)
+    model = {"provider": "custom:local-ai", "model": "qwen"}
+    _, a = _utworz_pracujacy(db, rej, model=model, t=zegar[0])
+
+    async def proba():
+        await rej._zapamietaj_baze_metryk(a, "qwen")
+        _, b = _utworz_pracujacy(db, rej, model=model, t=zegar[0])
+        licznik.update(tokeny=702, sekundy=8)
+        zegar[0] += 7
+        await rej.kontrola()
+        assert not any(d.get("postep", {}).get("tokeny") for typ, d in hub.ramki if typ == "przebieg.postep")
+        rej._zdarzenie(b, {"event": "run.prefill", "processed": 512, "total": 2400})
+        zegar[0] += 10
+        await rej.kontrola()
+        assert rej.widok(db.przebieg(b))["postep"]["prefill_n"] == 512
+        assert rej.widok(db.przebieg(a))["postep"] == {"lokalny": True, "czyta": True}
+        rej._zdarzenie(b, {"event": "tool.generating", "tool": "terminal"})
+        rej._zdarzenie(b, {"event": "run.tempo", "tokeny": 72, "tps": 11.5})
+        assert rej.widok(db.przebieg(b))["postep"]["tps"] == 11.5
+        rej._zdarzenie(b, {"event": "tool.started", "tool": "terminal"})
+        rej._zdarzenie(b, {"event": "tool.completed", "tool": "terminal", "duration": .01})
+        assert rej.widok(db.przebieg(b))["postep"] is None
+        rej._koniec(db.przebieg(b), "gotowe")
+        zegar[0] += 8
+        await rej.kontrola()
+        assert "tokeny" not in rej.widok(db.przebieg(a))["postep"]
+
+    asyncio.run(proba())
+
+
+def test_terminal_bez_startu_i_przerwany_domyka_kod_bez_powtorki(tmp_path):
+    _, db, hub, rej = _rejestr(tmp_path, zegar=lambda: 100.0)
+    _, pid = _utworz_pracujacy(db, rej)
+    for i in range(2):
+        rej._zdarzenie(pid, {"event": "tool.generating", "tool": "terminal"})
+        rej._zdarzenie(pid, {"event": "tool.args", "tool": "terminal", "slot": f"{i}.0", "delta": f"echo {i} SEKR"})
+        rej._zdarzenie(pid, {"event": "tool.args", "tool": "terminal", "slot": f"{i}.0", "delta": "ET_123"})
+        if not i:
+            rej._zdarzenie(pid, {"event": "tool.completed", "tool": "terminal", "duration": .1})
+            widok = rej.widok(db.przebieg(pid))["kroki_dotad"]
+            assert len(widok) == 1 and not widok[0].get("generuje") and widok[0]["czas_ms"] == 100
+    rej._koniec(db.przebieg(pid), "przerwane")
+    assert [d["kod"] for t, d in hub.ramki if t == "przebieg.krokd"] == ["echo 0 [ukryte]", "echo 1 [ukryte]"]
+
+
 def test_chmura_przed_pierwszym_slowem_mowi_ze_czyta_rozmowe_i_ile(tmp_path):
     """16.12 JARO: Jarvo 3 min bez śladu w panelu (rozmowa 622 tys. tokenów, pamięć podręczna dostawcy wygasła).
     Cisza >= 5 s przed pierwszym słowem tury chmury: `przebieg.postep` {czyta, kontekst}, rozmiar liczony raz;
@@ -402,6 +450,8 @@ def test_tempo_tury_ze_strumienia_zostaje_przy_deltach_a_cisza_nie_pyta_metrics(
         rej._zdarzenie(pid, {"event": "message.delta", "delta": "Tekst", "timestamp": 500.6})
         postepy = [d["postep"] for t, d in hub.ramki if t == "przebieg.postep"]
         assert postepy == [{"lokalny": True, "strumien": True, "tokeny": 120, "tps": 248.3}]
+        czas[0] = 501.5
+        assert rej.widok(db.przebieg(pid))["wiek_tempa"] == 1.5
         czas[0] = 507.0
         await rej.kontrola()
         assert [d["postep"] for t, d in hub.ramki if t == "przebieg.postep"][-1] == {"lokalny": True}

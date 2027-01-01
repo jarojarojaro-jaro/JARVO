@@ -147,14 +147,15 @@ function PasekNaZywo({ przebiegi, watek }) {
     const mysli = Os.trwaMysl(q.kroki);
     return {
       mysli, gen: Os.postepGenerowania(q, teraz),
+      skrot: q.postep?.prefill_total && Os.czekaNaOdczyt(q)
+        ? `${Math.floor(100 * q.postep.prefill_n / q.postep.prefill_total)}%` : Os.tempoPaska(q, teraz),
       krok: !mysli && q.stan === "pracuje" ? Os.krokiPodsumowanie(q.kroki).ostatni : null,
     };
   }, plytko);
   const krok = zywy && zywy.krok;
   const postepCzytania = useSklep((s) => {
-    if (!p || p.stan !== "pracuje" || (zywy && zywy.mysli) || !s.reaktor || !s.reaktor.ok || Date.now() - s.reaktor.ts > 5000) return null;
-    const lok = Boolean((watek && s.lokalne && s.lokalne[watek]) || (s.gotowosc && s.gotowosc.model && s.gotowosc.model.dostawca === "local-ai"));
-    return lok ? Os.postepCzytania(s.reaktor.llm) : null;
+    if (!p || !s.reaktor?.ok || Date.now() - s.reaktor.ts > 5000 || !Os.mozeCzytacReaktor(s.przebiegi[p.id])) return null;
+    return Os.postepCzytania(s.reaktor.llm);
   });
   // sama prośba o zgodę: karta w wątku mówi wszystko, pasek by ją powtarzał (Esc Esc dalej zatrzymuje)
   if (!przebiegi.length || przebiegi.every((x) => x.stan === "czeka_na_zgode")) return null;
@@ -162,7 +163,8 @@ function PasekNaZywo({ przebiegi, watek }) {
   const trwa = !!(krok && krok.czas_ms == null);
   const krokEl = krok && html`<b>${czasownik(krok)}</b>`;
   const tekstPaska = trwa ? (krok.generuje && gen ? html`${krokEl} · ${gen}` : krokEl) : (postepCzytania || gen || krokEl || stanPracy(p));
-  const tytulPaska = trwa ? czasownik(krok) : postepCzytania || gen || undefined;
+  const skrot = gen && (!trwa || krok.generuje) && zywy.skrot;
+  const tytulPaska = trwa ? [czasownik(krok), gen].filter(Boolean).join(" · ") : postepCzytania || gen || undefined;
   const od = p.przyjety_at || p.utworzony_at;
   const czas = Czas.trwanie(teraz - od);
   let wKolejce = 0;
@@ -176,7 +178,9 @@ function PasekNaZywo({ przebiegi, watek }) {
   return html`<div class="j-zywo" role="group" aria-label=${T("zywo.etykieta")}>
     <span class="j-zywo-z"><${ZnakDo} n=${p.czat ? DO_CZAT : p.agent} r=${22}/></span>
     <b class="j-zywo-n">${nazwaTury(p.agent, p.czat)}</b>
-    <span class="j-zywo-t" title=${tytulPaska}>${tekstPaska}${inne ? ` · ${T("zywo.i_inni", { n: inne })}` : ""}${wKolejce ? ` · ${T("zywo.w_kolejce", { n: wKolejce })}` : ""}</span>
+    <span class="j-zywo-t" title=${tytulPaska}>
+      ${skrot ? html`<span class="j-zywo-opis">${tekstPaska}</span><b class="j-zywo-tempo">${skrot}</b>` : tekstPaska}${inne ? ` · ${T("zywo.i_inni", { n: inne })}` : ""}${wKolejce ? ` · ${T("zywo.w_kolejce", { n: wKolejce })}` : ""}
+    </span>
     ${od ? html`<span class="j-zywo-c">${Os.czekaWiadomosc(p) ? czas : T("zywo.czas_tury", { czas })}</span>` : null}
     <${PrzyciskNaZywo} urz=${urzadzenie}/>
     <${Przycisk} maly rodzaj="cichy" ikona="stop" disabled=${zatrzymuje} onClick=${zatrzymaj} podpowiedz=${T("zywo.esc")}>

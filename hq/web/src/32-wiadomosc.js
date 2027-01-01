@@ -422,7 +422,8 @@ function PodgladKroku({ tekst }) {
 // Kod, który model pisze w argumentach narzędzia (write_file, patch): blok kodu z Markdownu (części układu, przewijanie
 // za nowymi liniami, póki czytelnik jest na dole), podpisany nazwą pliku.
 function KodKroku({ k, zywy }) {
-  const plik = String(k.detail || "").trim().split(/[\\/]/).pop();
+  const plik = k.narzedzie === "terminal" ? "shell" : k.narzedzie === "execute_code" ? "python"
+    : String(k.detail || "").trim().split(/[\\/]/).pop();
   return html`<div class="j-kroki-kod"><${BlokKodu} jezyk=${plik} kod=${k.kod} zywy=${zywy}/></div>`;
 }
 
@@ -711,12 +712,9 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
   const trescRef = useRef(tresc);
   trescRef.current = tresc;
   const kopia = useCallback(() => trescRef.current, []);
-  const lokalny = useSklep((s) => Boolean(
-    (ctx.watek && s.lokalne && s.lokalne[ctx.watek])
-    || (s.gotowosc && s.gotowosc.model && s.gotowosc.model.dostawca === "local-ai")
-  ));
   const czekaNaSlowo = trwa && !tresc && !zgoda && p.stan !== "kolejka" && !Os.trwaMysl(kroki);
-  const postepCzytania = usePostepLokalny(czekaNaSlowo && lokalny) || (czekaNaSlowo && !lokalny ? Os.czytaRozmowe(p.postep) : null);
+  const postepCzytania = usePostepLokalny(czekaNaSlowo && Os.mozeCzytacReaktor(p))
+    || (czekaNaSlowo && Os.czekaNaOdczyt(p) ? Os.czytaRozmowe(p.postep) : null);
   const oczekiwanie = czekaNaSlowo && poDopisku && Os.odpowiedzNaDopisek(p);
   return html`<article class=${cx("j-msg j-msg-ag", trwa && "is-zywy")} data-przebieg=${ostatni ? p.id : undefined} data-agent=${p.agent} aria-busy=${String(trwa)}>
     <h3 class="j-sr">${nazwaTury(p.agent, p.czat)}, ${Czas.godzina(godzina)}</h3>

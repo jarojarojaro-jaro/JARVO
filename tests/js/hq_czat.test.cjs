@@ -1795,7 +1795,10 @@ test("Hermes: w trakcie myślenia widać tekst kroku i tempo, nie licznik genero
       assert.ok(rozwin(praca).includes(mysl));
       assert.ok(!dymek.dzieci.some((x) => x?.props?.class === "j-pisze-wrap"));
       const pasek = PasekNaZywo({ przebiegi: [p], watek: "w" });
-      eq(pasek.dzieci.find((x) => x?.props?.class === "j-zywo-t").dzieci[0], `${stan} · ${tempo} t/s`);
+      const opis = pasek.dzieci.find((x) => x?.props?.class === "j-zywo-t");
+      assert.ok(rozwin(opis).includes(`${stan} · ${tempo} t/s`));
+      assert.ok(rozwin(opis).includes(`${tempo} t/s`));
+      assert.strictEqual(Os.tempoPaska(p, p.postep_at + 6), null);
       z("przebieg.narzedzie", { faza: "zmiana", krok: { ...k, trwa: false, komentarz: mysl }, ostatnie_at: p.postep_at }, "e.4");
       eq(Os.postepGenerowania(s.przebiegi.p, p.postep_at + 6), jezyk === "pl" ? "Generuje · 0:06" : "Generating · 0:06");
     }

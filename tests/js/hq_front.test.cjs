@@ -323,6 +323,17 @@ test("Os.osWpis: nowy wpis na koniec, znany podmieniony", () => {
 });
 
 // ------------------------------------------------------------------------------------------------ przebiegi
+test("Migawka po otwarciu nie traci postępu przez starszy stan ani nie odmładza tempa", () => {
+  const postep = { lokalny: true, czyta: true, prefill_n: 512, prefill_total: 2400 };
+  const m = Os.zMigawki({ id: "p", stan: "pracuje", seq: "e.12", postep });
+  const pr = Os.przebieg({ p: m }, "przebieg.stan", { przebieg: { id: "p", postep: null, stan: "przyjety" } }, "e.11");
+  eq(pr.p.stan, "pracuje");
+  eq(Os.postepGenerowania(pr.p, 1), Os.czytaRozmowe(postep));
+  const odczyt = (wiek_tempa) => Os.zMigawki({ id: "p", stan: "pracuje", wiek_tempa, postep: { strumien: true, tps: 12, tokeny: 45 } });
+  eq(Os.tempoPaska(odczyt(1), Date.now() / 1000), "12 t/s");
+  eq(Os.tempoPaska(odczyt(6), Date.now() / 1000), null);
+});
+
 test("Os.zMigawki i przebieg: delty tylko po kursorze migawki", () => {
   const m = Os.zMigawki({ id: "p1", watek_id: W, agent: "jarvo", stan: "pracuje", tekst_dotad: "Ala", kroki_dotad: [], seq: "e1.10" });
   eq([m.tekst, m._kursor, "tekst_dotad" in m], ["Ala", "e1.10", false]);
@@ -331,7 +342,7 @@ test("Os.zMigawki i przebieg: delty tylko po kursorze migawki", () => {
   eq(pr.p1.tekst, "Ala");
   pr = Os.przebieg(pr, "przebieg.delta", { id: "p1", tekst: " kota" }, "e1.11");
   eq(pr.p1.tekst, "Ala kota");
-  pr = Os.przebieg(pr, "przebieg.stan", { przebieg: { id: "p1", stan: "czeka_na_zgode" } }, "e1.5");
+  pr = Os.przebieg(pr, "przebieg.stan", { przebieg: { id: "p1", stan: "czeka_na_zgode" } }, "e1.11");
   eq(pr.p1.stan, "czeka_na_zgode");
   pr = Os.przebieg(pr, "przebieg.narzedzie", { id: "p1", faza: "start", krok: { narzedzie: "terminal", ts: 7, czas_ms: null } }, "e1.12");
   pr = Os.przebieg(pr, "przebieg.narzedzie", { id: "p1", faza: "koniec", krok: { narzedzie: "terminal", ts: 7, czas_ms: 40 } }, "e1.13");
@@ -1232,6 +1243,20 @@ test("REACTOR: rModel dla bezpośredniego llama-server bez llama-swap i postęp 
   eq(SLOWNIK.pl["blad.uruchom_model"], "Uruchom model");
   eq(SLOWNIK.en["blad.uruchom_model"], "Start model");
 
+  for (const [lang, text] of [["pl", "Model czyta rozmowę: 512 z 2 400 tokenów"],
+                               ["en", "Model is reading the conversation: 512 of 2,400 tokens"]]) {
+    T.wymus = lang;
+    const p = { stan: "przyjety", lokalny: true, przyjety_at: 20, tekst: "", kroki: [] };
+    const g = { lokalny: true, czyta: true, prefill_n: 512, prefill_total: 2400 };
+    eq(Os.postepGenerowania({ ...p, postep: g }, 21), text);
+    eq(Os.czytaRozmowe(g), text);
+    assert.ok(Os.mozeCzytacReaktor(p));
+    for (const zmiana of [{ lokalny: false }, { wspolne_metryki: true }, { postep: g }, { tekst: "OK" },
+                          { kroki: [{ narzedzie: "terminal", generuje: true, czas_ms: null }] },
+                          { postep: { strumien: true, tokeny: 45, tps: 9 } }]) {
+      assert.ok(!Os.mozeCzytacReaktor({ ...p, ...zmiana }));
+    }
+  }
   // postęp czytania promptu w rozmowie (PL i EN)
   T.wymus = "pl";
   eq(Os.postepCzytania({ phase: "prefill", prefill_n: 12400, prefill_total: 46700 }),

@@ -787,6 +787,7 @@ class Dziennik:
         self.metryki_baza: tuple[float, float, float | None] | None = None
         self.metryki_ost: tuple[float, float, float | None] | None = None
         self.metryki_sprawdzone_at = 0.0
+        self.wspolne_metryki = False              # po nałożeniu tur licznik całej maszyny nie jest już miarą tej tury
         self.postep: dict | None = None           # postęp generowania podczas ciszy >= CISZA_POSTEP_S
         self.kontekst: int | None = None           # rozmiar rozmowy w tokenach, którą model chmury czyta przed 1. słowem
         self.kid = 0                               # numer kroków na żywo w przebiegu (`kid` dla `przebieg.krokd` i `zmiana`)
@@ -959,7 +960,11 @@ class Rejestr:
         out["tryb"] = str((p.get("payload") or {}).get("tryb") or "pelny")
         out["ostatnie_zdarzenie_at"] = (dz.ostatnie_at if dz and dz.ostatnie_at else p.get("ostatnie_zdarzenie_at"))
         out["postep"] = dict(dz.postep) if dz and dz.postep else None
+        out["lokalny"] = bool(dz and dz.lokalny)
+        out["wspolne_metryki"] = bool(dz and dz.wspolne_metryki)
         if tekst:
+            if dz and dz.tempo_at is not None and dz.postep and dz.postep.get("strumien"):
+                out["wiek_tempa"] = max(0, self.zegar() - dz.tempo_at)
             # Czekający tekst przyjdzie jako `przebieg.delta` z seq > `seq`. Kroki mogą jeszcze zmienić się w miejscu.
             out["tekst_dotad"] = (dz.tekst[:-len(dz.oczekuje)] if dz.oczekuje else dz.tekst) if dz else ""
             out["kroki_dotad"] = [self._z_kodem(dz, k) for k in dz.kroki] if dz else list(p.get("kroki") or [])
@@ -1042,6 +1047,21 @@ class Rejestr:
             zm.setdefault("ostatnie_zdarzenie_at", dz.ostatnie_at)
             zm.setdefault("ostatnie_zdarzenie", dz.ostatnie)
         nowy = self.db.zmien_przebieg(pid, **zm)
+        if stan in ("przyjety", "pracuje") and nowy.get("zaplecze") != "omp" and (dz is None or dz.lokalny is None):
+            dz = self.dziennik(pid)
+            dz.lokalny = czy_lokalny(self._dostawca_przebiegu(nowy))
+            if dz.lokalny:
+                for ident, inny in self._dzienniki.items():
+                    if ident == pid or not inny.lokalny or inny.koniec_at is not None:
+                        continue
+                    dz.wspolne_metryki = True
+                    if not inny.wspolne_metryki:
+                        inny.wspolne_metryki = True
+                        if inny.postep and not (inny.postep.get("strumien") or inny.postep.get("czyta")):
+                            inny.postep = None
+                        drugi = self.db.przebieg(ident)
+                        if drugi and drugi["stan"] not in STANY_KONCOWE:
+                            self._nadaj_stan(drugi)
         if stan != stary or (powod is not None and powod != biezacy.get("powod")):
             ms = int((self.zegar() - float(biezacy.get("utworzony_at") or self.zegar())) * 1000)
             self.log(f"jarvo-hq: przebieg {pid} {biezacy['agent']} {stary}→{stan}"
@@ -2114,14 +2134,23 @@ class Rejestr:
     def _zdarzenie(self, pid: str, ev: Mapping) -> bool:
         """Jedno zdarzenie `/v1/runs`; True = zdarzenie końcowe (słuchacz kończy)."""
         typ = str(ev.get("event") or "")
-        if typ in ("tool.args", "run.tempo"):        # wtyczka jarvo-sesje: kod pisany w argumentach i tempo tej tury
+        if typ in ("tool.args", "run.tempo", "run.prefill"):
             p = self.db.przebieg_strumienia(pid)
             if p is None or p["stan"] in STANY_KONCOWE:
                 return True
             if p["stan"] in ("przyjety", "czeka_na_ture"):  # spóźniona paczka nie zdejmuje prośby o zgodę
                 p = self._do_pracy(self.db.przebieg(pid))
             # bez `ostatnie_at`, listy zdarzeń i zapisu do bazy: cisza dalej liczy się od kroków i tekstu
-            (self._kod_na_zywo if typ == "tool.args" else self._tempo_tury)(p, self.dziennik(pid), ev)
+            dz = self.dziennik(pid)
+            if typ == "tool.args":
+                self._kod_na_zywo(p, dz, ev)
+            elif typ == "run.prefill":
+                ile, razem = ev.get("processed"), ev.get("total")
+                if dz.lokalny and type(ile) is int and type(razem) is int and 0 <= ile <= razem and razem > 0:
+                    dz.postep = {"czyta": True, "lokalny": True, "prefill_n": ile, "prefill_total": razem}
+                    self._nadaj(p, "przebieg.postep", {"postep": dict(dz.postep)})
+            else:
+                self._tempo_tury(p, dz, ev)
             return False
         # Nie buforuj stanu: Stop i zgoda obowiązują już przy kolejnej delcie.
         if typ in ("message.delta", "reasoning.delta", "omp.mysl_delta", "tool.output"):
@@ -2135,7 +2164,7 @@ class Rejestr:
         dz = self.dziennik(pid)
         dz.ostatnie_at, dz.ostatnie = float(ev.get("timestamp") or self.zegar()), typ
         dz.zdarzenia.append({"event": typ, "ts": dz.ostatnie_at, **({"tool": ev["tool"]} if ev.get("tool") else {})})
-        if dz.postep is not None and not dz.postep.get("strumien"):    # tempo strumienia tury zostaje do następnego
+        if dz.postep is not None and (not dz.postep.get("strumien") or typ in ("tool.started", "tool.completed")):
             dz.postep = None
             self._nadaj(p, "przebieg.postep", {"ostatnie_at": dz.ostatnie_at, "postep": None})
         if typ == "message.delta":
@@ -2228,11 +2257,14 @@ class Rejestr:
         elif typ == "tool.completed":
             p = self._do_pracy(p)
             nazwa = str(ev.get("tool") or "?")
-            kolejka = dz.otwarte.get(nazwa)
+            kolejka = dz.otwarte.get(nazwa) or dz.generowane.get(nazwa)
             krok = kolejka.popleft() if kolejka else None
             if krok is None:
                 krok = self._krok(ev)
                 dz.dodaj_krok(krok)
+            elif krok.get("kid"):
+                krok.pop("generuje", None)
+                self._domknij_kod(p, dz, krok["kid"])
             try:
                 krok["czas_ms"] = int(round(float(ev.get("duration") or 0) * 1000))
             except (TypeError, ValueError):
@@ -3023,7 +3055,7 @@ class Rejestr:
 
     async def _zapamietaj_baze_metryk(self, pid: str, model: str) -> None:
         """Punkt odniesienia liczników `/metrics` serwera lokalnego na starcie przebiegu (bez blokowania pętli)."""
-        if self.metryki_lokalne is None:
+        if self.metryki_lokalne is None or self.dziennik(pid).wspolne_metryki:
             return
         try:
             m = await self._w_tle(self.metryki_lokalne, model)
@@ -3045,7 +3077,7 @@ class Rejestr:
         if p["stan"] not in ("przyjety", "pracuje") or (p["stan"] == "przyjety" and p.get("powod")):
             return
         dz = self.dziennik(p["id"])
-        if any(dz.otwarte.values()):
+        if any(dz.otwarte.values()) or (dz.postep and dz.postep.get("prefill_total")):
             return
         ost = dz.ostatnie_at or p.get("przyjety_at") or p.get("wyslany_at") or p.get("utworzony_at")
         if not ost or teraz - float(ost) < CISZA_POSTEP_S:
@@ -3066,7 +3098,10 @@ class Rejestr:
             if not dz.kroki and not dz.tekst and dz.mysl is None:
                 await self._czyta_rozmowe(p, dz, float(ost))
             return
-        if self.metryki_lokalne is None:
+        if self.metryki_lokalne is None or dz.wspolne_metryki:
+            if not dz.tekst and not dz.kroki and dz.postep is None:
+                dz.postep = {"lokalny": True, "czyta": True}
+                self._nadaj(p, "przebieg.postep", {"postep": dict(dz.postep)})
             return
         if teraz - dz.metryki_sprawdzone_at < METRYKI_ODSTEP_S:
             return
@@ -3076,7 +3111,8 @@ class Rejestr:
         except Exception:
             return
         p_akt = self.db.przebieg(p["id"])
-        if p_akt is None or p_akt["stan"] in STANY_KONCOWE or any(dz.otwarte.values()):
+        if (p_akt is None or p_akt["stan"] in STANY_KONCOWE or any(dz.otwarte.values())
+                or dz.wspolne_metryki or dz.tempo_at is not None or (dz.postep and dz.postep.get("prefill_total"))):
             return
         ost_teraz = dz.ostatnie_at or p_akt.get("przyjety_at") or p_akt.get("wyslany_at") or p_akt.get("utworzony_at")
         if not ost_teraz or self.zegar() - float(ost_teraz) < CISZA_POSTEP_S:
@@ -3110,11 +3146,11 @@ class Rejestr:
                         tps = round(float(m["tempo"]), 1)
                 if dtok > 0:
                     dz.metryki_ost = (teraz, tok, sec)
-        elif isinstance(m, Mapping) and m.get("tempo") and float(m["tempo"]) > 0:
-            tps = round(float(m["tempo"]), 1)
         nowy: dict[str, Any] = {"lokalny": True, "cisza_s": int(max(0.0, teraz - float(ost_teraz)))}
         if wygenerowane > 0:
             nowy["tokeny"] = wygenerowane
+        elif not dz.kroki and not dz.tekst:
+            nowy["czyta"] = True
         if tps > 0:
             nowy["tps"] = tps
         if dz.postep is None or (dz.postep.get("tokeny"), dz.postep.get("tps")) != (nowy.get("tokeny"), nowy.get("tps")):
@@ -3345,6 +3381,8 @@ class Rejestr:
         if dz is not None:
             if dz.mysl is not None:
                 self._zamknij_mysl(p, dz)
+            for kid in list(dz.pisane_ogon):
+                self._domknij_kod(p, dz, kid)
             for q_gen in dz.generowane.values():
                 for k in q_gen:
                     k.pop("generuje", None)

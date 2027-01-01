@@ -101,7 +101,6 @@ def wycisz_budzenia_panelu(modul: Any = None) -> bool:
 ZNACZNIK_STRUMIEN = "_jarvo_panel_strumien"
 MYSL_KOALESCENCJA_S = 0.032
 ARGUMENTY_KOALESCENCJA_S = 0.032     # kod pisany narzędziem: najwyżej ok. 30 paczek na sekundę
-ARGUMENTY_MIN_ZWLOKA_S = 0.004       # paczka kodu nigdy przed `tool.generating` tego narzędzia (oba idą przez pętlę)
 TEMPO_ODSTEP_S = 1.0                 # `run.tempo` najwyżej raz na sekundę
 TEMPO_OKNO_S = 2.0                   # t/s liczone z kawałków ostatnich 2 s
 TEMPO_MIN_S = 0.25                   # t/s z okna co najmniej 0,25 s (dwa kawałki w jednym pakiecie dawały tysiące t/s)
@@ -396,7 +395,7 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
             if arg_zaplanowane[0]:
                 return
             arg_zaplanowane[0] = True
-            zwloka = max(ARGUMENTY_KOALESCENCJA_S - (time.monotonic() - arg_ostatnie_t[0]), ARGUMENTY_MIN_ZWLOKA_S)
+            zwloka = max(ARGUMENTY_KOALESCENCJA_S - (time.monotonic() - arg_ostatnie_t[0]), 0.0)
         try:
             loop.call_soon_threadsafe(loop.call_later, zwloka, _fluszuj_argumenty)
         except Exception:
@@ -405,8 +404,7 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
     orig_reasoning = getattr(agent, "reasoning_callback", None)
     orig_tool_gen = getattr(agent, "tool_gen_callback", None)
     orig_stream = getattr(agent, "stream_delta_callback", None)
-    postep = "tool_start_callback" if getattr(run, "admission", None) else "tool_progress_callback"
-    orig_progress = getattr(agent, postep, None)
+    postepy = {}
 
     def _na_mysl(delta: Any) -> None:
         if callable(orig_reasoning):
@@ -433,20 +431,31 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
                 _fluszuj()
 
     def _na_narzedzie(tool_name: Any) -> None:
+        nazwa = str(tool_name or "").strip()
+        if nazwa:
+            _fluszuj()
+            _wyslij({"event": "tool.generating", "run_id": run_id, "timestamp": time.time(), "tool": nazwa})
+            # Hermes wywołuje callback po feed(). Nazwa i początek kodu mogą przyjść w tej samej delcie.
+            pierwszy = getattr(_WATEK_STRUMIENIA, "pierwszy", None)
+            if pierwszy is not None:
+                _WATEK_STRUMIENIA.pierwszy = None
+                _na_argumenty(*pierwszy)
         if callable(orig_tool_gen):
             try:
                 orig_tool_gen(tool_name)
             except Exception:
                 pass
-        nazwa = str(tool_name or "").strip()
-        if not nazwa:
-            return
-        _fluszuj()
-        _wyslij({"event": "tool.generating", "run_id": run_id, "timestamp": time.time(), "tool": nazwa})
+
+    def _czyta(dane: dict) -> None:
+        ile, razem = dane.get("processed"), dane.get("total")
+        if type(ile) is int and type(razem) is int and 0 <= ile <= razem and razem > 0:
+            _wyslij({"event": "run.prefill", "run_id": run_id, "timestamp": time.time(),
+                     "processed": ile, "total": razem})
 
     agent.reasoning_callback = _na_mysl
     agent.tool_gen_callback = _na_narzedzie
     agent._jarvo_argumenty = _na_argumenty
+    agent._jarvo_czyta = _czyta
     agent._jarvo_przebieg = (run, loop)
     if callable(orig_stream):
         def _tekst_po_mysli(delta: Any) -> Any:
@@ -457,12 +466,18 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
                     _pilnuj_petli("tekst", delta)
             return orig_stream(delta)
         agent.stream_delta_callback = _tekst_po_mysli
-    if callable(orig_progress):
+    def _przed_startem(callback):
         def _postep_po_mysli(*a: Any, **kw: Any) -> Any:
             _fluszuj()
-            _fluszuj_argumenty()                # narzędzie rusza po pełnych argumentach: cały kod przed `tool.started`
-            return orig_progress(*a, **kw)
-        setattr(agent, postep, _postep_po_mysli)
+            _fluszuj_argumenty()
+            return callback(*a, **kw)
+        return _postep_po_mysli
+
+    for pole in ("tool_start_callback", "tool_progress_callback"):
+        callback = getattr(agent, pole, None)
+        if callable(callback):
+            postepy[pole] = callback
+            setattr(agent, pole, _przed_startem(callback))
 
     def _odlacz() -> None:
         # Hermes może uruchomić kolejną turę na tym agencie poza panelem.
@@ -470,9 +485,9 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
         agent.tool_gen_callback = orig_tool_gen
         if callable(orig_stream):
             agent.stream_delta_callback = orig_stream
-        if callable(orig_progress):
-            setattr(agent, postep, orig_progress)
-        del agent._jarvo_argumenty, agent._jarvo_przebieg
+        for pole, callback in postepy.items():
+            setattr(agent, pole, callback)
+        del agent._jarvo_argumenty, agent._jarvo_przebieg, agent._jarvo_czyta
         _fluszuj()
         _fluszuj_argumenty()
     return _odlacz
@@ -520,18 +535,39 @@ def wlacz_argumenty_na_zywo(modul: Any = None, klasy: Any = None) -> bool:
                 numer = self.__dict__["_jarvo_nr"] = next(_NUMERY_AKUMULATOROW)
             wpis = (getattr(self, "acc", None) or {}).get(slot) or {}
             try:
-                odbiorca(f"{numer}.{slot}", str((wpis.get("function") or {}).get("name") or ""), kawalek)
+                klucz = f"{numer}.{slot}"
+                if nazwa is not None:
+                    _WATEK_STRUMIENIA.pierwszy = (klucz, nazwa, kawalek)
+                else:
+                    odbiorca(klucz, str((wpis.get("function") or {}).get("name") or ""), kawalek)
             except Exception:
                 logger.debug("jarvo-sesje: kawałek argumentów narzędzia nie doszedł do panelu", exc_info=True)
             return nazwa
 
     def _cc_owiniety(self: Any, *a: Any, **kw: Any) -> Any:
         poprzedni = getattr(_WATEK_STRUMIENIA, "odbiorca", None)
+        pierwszy = getattr(_WATEK_STRUMIENIA, "pierwszy", None)
+        _WATEK_STRUMIENIA.pierwszy = None
         _WATEK_STRUMIENIA.odbiorca = getattr(getattr(self, "agent", None), "_jarvo_argumenty", None)
         try:
             return oryg_cc(self, *a, **kw)
         finally:
             _WATEK_STRUMIENIA.odbiorca = poprzedni
+            _WATEK_STRUMIENIA.pierwszy = pierwszy
+
+    pobierz = getattr(wolanie, "_take_chunk", None)
+    if callable(pobierz):
+        def _paczka(self, diag, chunk, llamacpp):
+            # Hermes rozpoznaje ramki postępu po nazwie dostawcy. Local AI ma własną nazwę.
+            czyta = getattr(self.agent, "_jarvo_czyta", None)
+            extra = getattr(chunk, "model_extra", None)
+            if czyta and isinstance(extra, dict) and "prompt_progress" in extra:
+                if pobierz(self, diag, chunk, True):
+                    czyta(self.prompt_progress["progress"])
+                    return True
+                return False
+            return pobierz(self, diag, chunk, llamacpp)
+        wolanie._take_chunk = _paczka
 
     _AkumulatorPanelu.__name__ = _AkumulatorPanelu.__qualname__ = oryg.__name__
     setattr(_AkumulatorPanelu, ZNACZNIK_STRUMIEN, True)

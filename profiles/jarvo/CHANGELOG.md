@@ -2,6 +2,7 @@
 
 ## Niewydane
 
+- Przy równoczesnych rozmowach na modelu lokalnym każda pokazuje własny postęp czytania i tempo pisania, a końcówka polecenia zostaje widoczna także po przerwaniu.
 - Przy długiej rozmowie Jarvo prosi lokalny serwer llama.cpp o postęp czytania, aby nie wysyłać ponownie pytania w trakcie pracy.
 - Przy małej ilości pamięci model na procesorze działa bez dodatkowej kopii wag i zachowuje pełne okno rozmowy.
 - Limit 30 sekund dla AppleScript obejmuje polecenia w tle, a samo słowo w tekście nie skraca innej pracy.

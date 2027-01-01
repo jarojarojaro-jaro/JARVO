@@ -161,7 +161,8 @@ const Os = (() => {
   // ------------------------------------------------------------------------------------------- przebiegi
   // migawka GET /przebiegi/{id}: tekst i kroki do chwili `seq`; późniejsze zdarzenia dochodzą po kursorze
   const zMigawki = (p) => {
-    const { tekst_dotad, kroki_dotad, seq, ...reszta } = p;
+    const { tekst_dotad, kroki_dotad, seq, wiek_tempa, ...reszta } = p;
+    if (p.postep?.strumien && Number.isFinite(wiek_tempa)) reszta.postep_at = Date.now() / 1000 - wiek_tempa;
     return { ...reszta, tekst: tekst_dotad || "", kroki: kroki_dotad || [], _kursor: seq || null };
   };
   const swiezy = (p, kursor) => !p || !p._kursor || !kursor || porownaj(kursor, p._kursor) > 0;
@@ -209,7 +210,8 @@ const Os = (() => {
     const id = typ === "przebieg.stan" ? d.przebieg && d.przebieg.id : d.id;
     if (!id) return przebiegi;
     const p = przebiegi[id];
-    if (typ !== "przebieg.stan" && typ !== "przebieg.koniec" && !swiezy(p, kursor)) return przebiegi;
+    // Migawka zawiera też stan. Starsze „pracuje” potrafiło wyzerować nowszy postęp czytania.
+    if (typ !== "przebieg.koniec" && !swiezy(p, kursor)) return przebiegi;
     const b = p || { ...pusty(id), watek_id: d.watek_id, agent: d.agent };
     // postęp z ciszy znika przy każdym zdarzeniu; tempo z własnego strumienia tury (`strumien`) zostaje do następnego
     const zywy = { ostatnie_zdarzenie_at: d.ostatnie_at || Date.now() / 1000, postep: b.postep && b.postep.strumien ? b.postep : null };
@@ -630,7 +632,7 @@ const Os = (() => {
   // sama tura omp partią) i części sprzed ostatniego cięcia dopiskiem, z granicami tekstu (odcinki nad dopiskami, także
   // zaczęte wiadomością oddaną w trakcie tury; już się nie zmieniają).
   const ZNAK_KROKU = Object.freeze({ ts: Infinity, znacznik: true });
-  const ZMIENNE = new Set(["tekst", "kroki", "granice", "postep", "ostatnie_zdarzenie_at", "_kursor"]);
+  const ZMIENNE = new Set(["tekst", "kroki", "granice", "postep", "postep_at", "ostatnie_zdarzenie_at", "_kursor"]);
   function szkielet(p) {
     if (KONCOWE.has(p.stan)) return p;
     const c = p.ciecia || [], tekst = p.tekst || "", kroki = p.kroki || [];
@@ -1015,6 +1017,22 @@ const Os = (() => {
   // TEMPO_SWIEZE (s): tempo z własnego strumienia tury (`run.tempo`, model lokalny) pokazywane od razu, póki świeże;
   // bez niego (chmura, cisza) jak wcześniej: po 5 s ciszy postęp z liczników albo sam czas
   const TEMPO_SWIEZE = 3;
+  function swiezeTempo(p, teraz) {
+    return p.postep?.strumien && p.postep_at && (teraz || 0) - p.postep_at < TEMPO_SWIEZE;
+  }
+  function tempoPaska(p, teraz) {
+    const g = p.postep;
+    return g?.tps > 0 && (!g.strumien || swiezeTempo(p, teraz)) ? `${tempo(Number(g.tps))} t/s` : null;
+  }
+  function czekaNaOdczyt(p) {
+    return !!p && (p.stan === "pracuje" || (p.stan === "przyjety" && !p.powod)) && !p.zgoda &&
+      !p.postep?.strumien && !p.postep?.tokeny && !trwaMysl(p.kroki) &&
+      !(p.kroki || []).some((k) => k.komentarz == null && k.czas_ms == null) &&
+      (p.postep?.czyta || (!p.tekst && !p.kroki?.length));
+  }
+  function mozeCzytacReaktor(p) {
+    return !!(p?.lokalny && !p.wspolne_metryki && !p.postep?.prefill_total && czekaNaOdczyt(p));
+  }
   function trwaMysl(kroki) {
     const k = kroki && kroki[kroki.length - 1];
     return !!(k && k.mysl && k.trwa);
@@ -1022,10 +1040,11 @@ const Os = (() => {
   function postepGenerowania(p, teraz) {
     if (!p || (p.stan !== "pracuje" && !(p.stan === "przyjety" && !p.powod))) return null;
     const g = p.postep;
-    const swieze = g && g.strumien && p.postep_at && (teraz || 0) - p.postep_at < TEMPO_SWIEZE;
+    const swieze = swiezeTempo(p, teraz);
     if (trwaMysl(p.kroki)) return swieze && g.tps > 0 ? T("przebieg.mysli_tps", { tps: tempo(Number(g.tps)) }) : T("przebieg.mysli");
     if (p.kroki && p.kroki.some((k) => k.komentarz == null && !k.generuje && k.czas_ms == null)) return null;
     if (swieze && g.tokeny > 0) return tekstTokenow(g);
+    if (g?.lokalny && g.czyta && czekaNaOdczyt(p)) return czytaRozmowe(g);
     const ost = p.ostatnie_zdarzenie_at || p.przyjety_at || p.utworzony_at;
     const cisza = ost ? Math.floor((teraz || 0) - ost) : 0;
     if (cisza < 5) return null;
@@ -1036,6 +1055,7 @@ const Os = (() => {
   // model chmury przed pierwszym słowem tury (`postep.czyta` z rejestru): czyta rozmowę, z jej rozmiarem, gdy znany
   function czytaRozmowe(g) {
     if (!g || !g.czyta) return null;
+    if (g.lokalny) return postepCzytania({ ...g, phase: "prefill" });
     const n = Number(g.kontekst) || 0;
     return n >= 1000 ? T("przebieg.czyta_rozmowe", { ile: formatLiczbe(Math.round(n / 1000)) }) : T("przebieg.czyta_mysli");
   }
@@ -1052,7 +1072,7 @@ const Os = (() => {
 
   const probna = (id, w) => !!(id?.startsWith("wp_") || w?.proba);
   return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, jestDalej, dalszyCiag, osWpis, probna,
-    ponowioneTury, stanPonowien, urwanaTura, poczatekOkna, trwaMysl, pyta,
+    ponowioneTury, stanPonowien, urwanaTura, poczatekOkna, trwaMysl, czekaNaOdczyt, mozeCzytacReaktor, tempoPaska, pyta,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
     noweOdTad, ryzyko, rodzajZgody, opisPlatnosci, prosby, bezProsby, dodajOdpowiedz, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,

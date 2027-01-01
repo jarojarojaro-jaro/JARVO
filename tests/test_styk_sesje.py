@@ -65,6 +65,7 @@ async def proba(pole):
                 wywolanie = _StreamingCall(self, {'model': self.model}, None)
                 wywolanie._chat_stream_created = Mock()
                 def strumien(_):
+                    yield NS(choices=[], model_extra={"prompt_progress": {"processed": 12, "total": 31}})
                     for d in delty:
                         yield NS(choices=[NS(delta=NS(**d), finish_reason=None)])
                     yield NS(choices=[NS(delta=NS(), finish_reason=koniec)])
@@ -124,6 +125,8 @@ async def proba(pole):
         def tekst(typ):
             return ''.join(e['delta'] for e in zdarzenia if e['event'] == typ)
         assert 'reasoning.delta' in typy, DIAGNOZA
+        assert typy.index('run.prefill') < typy.index('reasoning.delta')
+        assert [(e['processed'], e['total']) for e in zdarzenia if e['event'] == 'run.prefill'][0] == (12, 31)
         if pole == 'petla':
             assert typy.count('run.petla') == 1 and typy[-1] == 'run.cancelled'
         else:
