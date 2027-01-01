@@ -168,8 +168,18 @@ def test_os_teraz(os_, jezyk, szerokosc):
 
         # serwer: kto zajmuje najwięcej i ile
         assert ("Najwięcej bierze Testy (Operator): 48%" if pl else "Testy (Operator) takes the most: 48%") in tekst
-        # maszyna z pracą ma wiersz, a „zajęte 25%” nie czyta się jak wolne miejsce; reszta jest w jednej linii
-        f2 = st.inner_text('[data-zasob="f2"]')
+        # Odczyt sprzed pierwszego polecenia nie opisuje aktualnej pracy.
+        zasob = st.locator('[data-zasob="f2"]')
+        expect(zasob).to_contain_text("bez świeżego pomiaru" if pl else "no recent reading")
+        expect(zasob).not_to_contain_text("25%")
+        plik_pomiaru = os_.s.state / "flota-zdalne.json"
+        nowy = json.loads(plik_pomiaru.read_text(encoding="utf-8"))
+        nowy["maszyny"]["f2"].update(at=time.time(), widziana=time.time())
+        os_.s.z.obraz.m.zapisz(plik_pomiaru, nowy)
+        os_.runda()
+        st.reload()
+        expect(zasob).to_contain_text("25%")
+        f2 = zasob.inner_text()
         assert ("zajęte 25%" if pl else "25% used") in f2 and "Testy (Operator)" in f2 and ("od " if pl else "since ") in f2
         expect(st.locator('[data-zasob="f1"]')).to_contain_text("zarezerwowana" if pl else "reserved")
         bez = st.locator(".j-ost > .j-ost-zwin", has_text="Bez pracy" if pl else "Idle")

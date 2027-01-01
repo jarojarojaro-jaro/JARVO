@@ -398,6 +398,19 @@ def test_milczaca_i_usunieta_maszyna_nie_zatrzymuje_pozostalych(tmp_path):
     assert set(mierz({"b": pelna}, M.Konfiguracja.z({"maszyny": [{"id": "b"}], "pomiar": list(konf.pomiar)}))) == {"b"}
 
 
+@pytest.mark.parametrize("od_maszyny,od_zadania", [(T - 3, T - 3600), (T - 3600, T - 3)])
+def test_pomiar_sprzed_nowej_pracy_nie_daje_wolnego_miejsca(tmp_path, od_maszyny, od_zadania):
+    m = {"id": "flota-03", "kto": ["w:op/7"]}
+    obraz = _serwer(zajete=4, prace=[{"id": "w:op/7", "od": od_zadania}], inne=[m])
+    obraz["zajete_od"] = {"flota-03": od_maszyny}
+    for at, cpu, stan, wynik in [(T - 5, 2, "nieznana", "czekaj"), (T - 2, 98, "pelna", "czekaj"), (T, 10, "wolna", "idz")]:
+        z = {"stan": "running", "cpu": cpu, "at": at, "widziana": T}
+        M.zapisz(tmp_path / M.PLIK_ZDALNYCH, {"maszyny": {"flota-03": z}})
+        M.doloz_zdalne(tmp_path, KONF, obraz, T)
+        assert m["stan"] == stan and _r(obraz, M.Prosba(rdzenie=2)).wynik == wynik
+        assert m["kto"] == ["w:op/7"]
+
+
 def test_przerwa_bez_pytan_nie_wlicza_sie_do_milczenia(tmp_path, monkeypatch):
     konf = M.Konfiguracja.z({"maszyny": [{"id": "a", "rdzenie": 4, "ciezka": True}], "pomiar": ["pomiar"]})
     odpowiedz = json.dumps({"a": {"stan": "running", "cpu": 10, "rdzenie": None, "at": None}})

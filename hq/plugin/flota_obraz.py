@@ -138,20 +138,25 @@ class Teraz:
         try:
             d = self.zloz(konf, wpisy, listy, zb, obraz, teraz)
             self.m.zapisz(self.plik, d)
-            self._zmierz_zdalne(konf, next((m["stan"] for m in d["maszyny"] if m["id"] == self.m.SERWER), "wolna"))
+            self._zmierz_zdalne(konf, d["maszyny"])
         except Exception as exc:
             self.log(f"jarvo-hq: obraz floty: {type(exc).__name__}")
         return zmiany
 
-    def _zmierz_zdalne(self, konf, serwer: str) -> None:
+    def _zmierz_zdalne(self, konf, maszyny: list[dict]) -> None:
         """Obciążenie pozostałych maszyn w tle: gdy ktoś patrzy na oś albo gdy serwer jest zajęty, bo wtedy agent przed
         turą dostaje listę wolnych maszyn."""
-        if not konf.pomiar or not (self._patrzy() or serwer != "wolna") or not self._zdalne.acquire(blocking=False):
+        if not konf.pomiar:
+            return
+        czeka = any(m["id"] != self.m.SERWER and m.get("kto") and m["stan"] == "nieznana" for m in maszyny)
+        if not (czeka or self._patrzy() or any(m["id"] == self.m.SERWER and m["stan"] != "wolna" for m in maszyny)):
+            return
+        if not self._zdalne.acquire(blocking=False):
             return
 
         def mierz() -> None:
             try:
-                self.m.odswiez_zdalne(self.stan, konf, ZDALNE_CO_S, zegar=self.zegar)
+                self.m.odswiez_zdalne(self.stan, konf, self.m.ZDALNE_CO_S if czeka else ZDALNE_CO_S, zegar=self.zegar)
             except Exception as exc:
                 self.log(f"jarvo-hq: pomiar maszyn: {type(exc).__name__}")
             finally:

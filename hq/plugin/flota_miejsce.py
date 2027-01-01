@@ -539,6 +539,7 @@ def doloz_zdalne(stan: Path, konf: Konfiguracja, obraz: dict, teraz: float) -> N
     d = czytaj(Path(stan) / PLIK_ZDALNYCH)
     pomiary = d.get("maszyny") if isinstance(d.get("maszyny"), dict) else {}
     maszyny = obraz.setdefault("maszyny", [])
+    poczatki = obraz.get("zajete_od")
     for m in konf.maszyny:
         w = next((x for x in maszyny if x.get("id") == m.id), None)
         if w is None:
@@ -558,6 +559,13 @@ def doloz_zdalne(stan: Path, konf: Konfiguracja, obraz: dict, teraz: float) -> N
         if widziana is None or at is None or not 0 <= teraz - widziana < SWIEZE_ZDALNE_S \
                 or not 0 <= teraz - at < SWIEZE_ZDALNE_S:
             continue
+        pomiar_at = min(at, widziana)
+        if w.get("kto"):
+            # Pierwsze polecenie starej pracy lub nowa praca na zajętej maszynie unieważnia stary odczyt.
+            od = liczba(poczatki.get(m.id)) if isinstance(poczatki, dict) else 0
+            if pomiar_at < od or any(p.get("id") in w["kto"] and liczba(p.get("od")) > pomiar_at
+                                    for p in lista(obraz, "prace")):
+                continue
         rdzenie = m.rdzenie if z.get("rdzenie") is None else liczba(z["rdzenie"])
         if z.get("stan") in ("suspended", "paused"):
             w["stan"] = "spi"
@@ -571,7 +579,7 @@ def doloz_zdalne(stan: Path, konf: Konfiguracja, obraz: dict, teraz: float) -> N
         else:
             w["stan"] = "niedostepna"
             continue
-        w.update(rdzenie=rdzenie, pomiar_at=min(at, widziana))
+        w.update(rdzenie=rdzenie, pomiar_at=pomiar_at)
 
 
 # ----------------------------------------------------------------------------------------------- kto pyta, zdania

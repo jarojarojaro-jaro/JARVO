@@ -2,6 +2,7 @@
 
 ## Niewydane
 
+- Gdy na innej maszynie rusza zadanie, Oś floty nie pokazuje wolnego procesora na podstawie pomiaru sprzed jego startu.
 - W angielskiej rozmowie Operator i Kernel dostają wskazówki do dopisku po angielsku, a odpowiedź nadal widać poza listą kroków.
 - Po instalacji i aktualizacji panel odzyskuje wcześniejszy reset tygodnia ChatGPT również z historii oznaczonej jako „primary”.
 

@@ -871,6 +871,25 @@ def test_zajety_serwer_mierzy_maszyny_takze_bez_otwartej_osi(s, zajete, mierzy):
         assert (d["maszyny"][1]["stan"], d["maszyny"][1]["pomiar_at"]) == ("spi", T + 100)
 
 
+def test_praca_zdalna_odswieza_stary_pomiar_bez_otwartej_osi(s):
+    s.sesja_omp()
+    (s.jarvo / "konfig" / "flota-maszyny.json").write_text(json.dumps({
+        "maszyny": [{"id": "f3", "rdzenie": 4}], "pomiar": [
+            sys.executable, "-c", """print('{"f3":{"stan":"running","cpu":96}}')"""]}))
+    z = OBR._obok("flota_zuzycie")
+    pomiar = z.Obraz(rdzenie=4, zajete=0.1, prace={"s:op/Build": z.Zuzycie(0.1, zdalne={"f3"})})
+    t = _teraz(s, {"op": [{"nazwa": "Build", "stan": "pracuje", "od": T + 95}]}, pomiar)
+    t.m.zapisz(s.state / t.m.PLIK_ZDALNYCH, {"at": T, "maszyny": {"f3": {"stan": "running", "cpu": 2, "widziana": T}}})
+    s.zegar[0] = T + 100
+    s.z.runda()
+    assert t._zdalne.acquire(timeout=10)
+    try:
+        d, _ = _runda(s, 110)
+        assert d["maszyny"][1]["stan"] == "pelna" and d["maszyny"][1]["zajete"] == 3.84
+    finally:
+        t._zdalne.release()
+
+
 def test_zdalny_plan_nie_jest_wolna_maszyna_przed_tura(s):
     (s.jarvo / "konfig").mkdir(parents=True)
     (s.jarvo / "konfig" / "flota-maszyny.json").write_text(json.dumps({"maszyny": [
