@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Na Macu podgląd pomocnika pokazuje jego zlecenie i zapisywaną odpowiedź obok kroków kolejki.
+
 - Gdy działający serwer lokalny ma okno poniżej 64 000 tokenów, Jarvo wyjaśnia przed rozpoczęciem sesji, jak zmienić model lub okno, bo tryb lekki też wymaga tego minimum.
 
 - Przy równoczesnych rozmowach na modelu lokalnym każda pokazuje własny postęp czytania i tempo pisania, a końcówka polecenia zostaje widoczna także po przerwaniu.

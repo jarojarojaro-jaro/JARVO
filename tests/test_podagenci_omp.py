@@ -830,6 +830,31 @@ def test_kolejka_z_pomocnikiem_to_jeden_subagent(flota, tmp_path, kod, monkeypat
 
 
 @pytest.mark.posix_only
+def test_pomocnik_bez_proc_pokazuje_wlasny_wynik_bez_otwierania_cudzego_logu(tmp_path):
+    pytest.importorskip("psutil")
+    program = tmp_path / "agy"
+    program.write_text('#!/bin/sh\necho "pierwsza linia"\necho gotowy >&2\nread x\n')
+    program.chmod(0o700)
+    plik = tmp_path / "wynik.txt"
+    with plik.open("wb") as wyjscie, subprocess.Popen(
+            [program, "--model", "neon", "-p", "Porównaj oba raporty"], stdin=subprocess.PIPE,
+            stdout=wyjscie, stderr=subprocess.PIPE) as proces:
+        assert proces.stderr.readline() == b"gotowy\n"
+        wpis = {"id": "p1", "pid": proces.pid, "pomocnik": True, "narzedzie": "agy", "od": time.time(),
+                "opis": "Neon", "zegar": False, "log": "", "jednostka": "", "model": "neon", "poziom": "high"}
+        praca = po.Praca(wpis, time.time())
+        try:
+            praca.krok(time.time(), None, lambda _: True)
+            assert praca.zrodlo() is None
+            praca.krok(time.time(), None, lambda _: False)
+            podglad = po.podglad_programu(praca.zrodlo(), str)
+            assert podglad["zlecenie"] == "Porównaj oba raporty"
+            assert podglad["odpowiedz"]["tekst"].strip() == "pierwsza linia"
+        finally:
+            praca.zamknij()
+            proces.communicate(b"\n", timeout=5)
+
+@pytest.mark.posix_only
 def test_bez_proc_widac_jedna_kolejke_i_brak_potwierdzenia(flota, tmp_path, monkeypatch):
     czujnik, czas, _, wyniki, hub = flota
     monkeypatch.delattr(os, "pidfd_open", raising=False)

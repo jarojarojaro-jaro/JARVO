@@ -89,6 +89,7 @@ POINTER
 PdfDocument
 PdfImage
 PipeConnection
+Process
 Profile
 ProxyHandler
 QueryValueEx
@@ -300,6 +301,7 @@ create_session
 create_string_buffer
 create_subprocess_exec
 create_task
+create_time
 create_unicode_buffer
 crop
 cumsum
@@ -553,6 +555,7 @@ is_integer
 is_minimized
 is_mount
 is_relative_to
+is_running
 is_set
 is_socket
 is_symlink
@@ -654,6 +657,7 @@ nullcontext
 ones
 ones_like
 open_connection
+open_files
 open_osfhandle
 openpty
 outer

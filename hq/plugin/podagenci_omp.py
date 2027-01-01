@@ -1204,6 +1204,9 @@ class Praca:
         if zyje:
             if proc is not None:
                 self._sledz(teraz, proc, poufny)
+            elif os.name == "posix" and self.z["pomocnik"] and not self.odpowiedz and teraz >= self.szukaj_t:
+                self.szukaj_t = teraz if teraz - self.od_t < MLODA_S else teraz + SZUKAJ_CO_S
+                self._pomocnik_bez_proc(poufny)
             try:
                 self._odswiez(poufny)
             except OSError:
@@ -1233,6 +1236,38 @@ class Praca:
         if syg != self.log_syg:
             self.teraz = opis_prac.postep(ogon_logu(plik, OGON_LOGU, poufny))
             self.log_syg = syg
+
+    def _pomocnik_bez_proc(self, poufny) -> None:
+        """macOS: argumenty i stdout tylko zgłoszonego pomocnika lub jego wykonawcy."""
+        if poufny is None:
+            return
+        try:
+            import psutil
+        except ImportError:
+            return
+        try:
+            glowny = psutil.Process(self.z["pid"])
+            if glowny.uids().effective != os.getuid() or glowny.create_time() > self.od_t + 1:
+                return
+            procesy = [glowny]
+            for p in procesy:
+                if p.uids().effective != os.getuid():
+                    continue
+                args = p.cmdline()
+                agent = _agent_z_polecenia(args)
+                if not agent:
+                    if len(procesy) < DRZEWO_MAKS:
+                        procesy.extend(p.children()[:DRZEWO_MAKS - len(procesy)])
+                    continue
+                if self.z["narzedzie"] and self.z["narzedzie"] != agent[2]:
+                    continue
+                plik = next((Path(f.path) for f in p.open_files() if f.fd == 1), None)
+                if plik is not None and _bezpieczny(plik, poufny) and p.is_running() and glowny.is_running():
+                    self.zlecenie = _zlecenie_z_polecenia(args)
+                    self.odpowiedz = ("", plik)
+                    return
+        except (OSError, psutil.Error):
+            return  # proces zniknął lub system nie udostępnia jego deskryptorów
 
     def _sledz(self, teraz: float, proc: Path, poufny) -> None:
         if teraz < self.szukaj_t or (self.agent_pid is not None and (proc / str(self.agent_pid)).exists()):

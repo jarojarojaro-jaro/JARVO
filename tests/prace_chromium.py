@@ -99,7 +99,7 @@ def prace(panel_prac, tmp_path_factory, request):
     # pomocnik innym narzędziem w kolejce, każde z własnym zgłoszeniem: prawdziwe procesy, odpowiedź na stdout do pliku
     k = tmp / "pomoc"
     (k / "bin").mkdir(parents=True)
-    (k / "bin" / "agy").write_text("#!/bin/sh\necho 'Pierwsze zdanie odpowiedzi.'\nread x\ncat dlugie.txt\n")
+    (k / "bin" / "agy").write_text("#!/bin/sh\necho 'Pierwsze zdanie odpowiedzi.'\necho $$ > pomocnik.pid\nread x\ncat dlugie.txt\n")
     (k / "bin" / "agy").chmod(0o700)
     (k / "dlugie.txt").write_text(DLUGIE)
     (k / "kolejka.log").write_text(time.strftime("%H:%M start kolejki\n%H:%M pomocnik sprawdza raport\n"))
@@ -109,10 +109,10 @@ def prace(panel_prac, tmp_path_factory, request):
     pliki[klucz] = _sesja(dom, klucz, "0a0b0c0d-pom", t, podagenci=())
     zgloszenia = dom / klucz / "skrzynka" / "w-tle"
     zgloszenia.mkdir(parents=True)
-    while not (dzieci := Path(f"/proc/{kolejka.pid}/task/{kolejka.pid}/children").read_text().split()):
-        time.sleep(0.05)
+    pid_pomocnika = k / "pomocnik.pid"
+    czekaj(lambda: pid_pomocnika.is_file() and pid_pomocnika.stat().st_size)
     (zgloszenia / "1.json").write_text(json.dumps({"pid": kolejka.pid, "opis": "Kolejka przeglądu", "od": t - 60, "log": str(k / "kolejka.log")}))
-    (zgloszenia / "2.json").write_text(json.dumps({"pid": int(dzieci[0]), "opis": "Neon", "od": t - 50, "pomocnik": {
+    (zgloszenia / "2.json").write_text(json.dumps({"pid": int(pid_pomocnika.read_text()), "opis": "Neon", "od": t - 50, "pomocnik": {
         "nazwa": "Neon: raport", "model": "gemini-4-neon", "poziom": "high", "narzedzie": "agy"}}))
     wpisy[klucz] = {"nazwa": "Operator pom", "skrzynka": f"~/{klucz}/skrzynka", "czat": "-1", "watek": "9",
                     "panel": {"zaplecze": "omp", "sesje": f"~/{klucz}/sesje", "sesja": "0a0b0c0d-pom", "cwd": str(tmp), "kolejnosc": 9}}
