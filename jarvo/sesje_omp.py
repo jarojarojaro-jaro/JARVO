@@ -69,6 +69,7 @@ import sys
 import threading
 import time
 from contextlib import ExitStack
+from functools import lru_cache
 from pathlib import Path
 
 from . import paczka, silniki, straz_omp
@@ -419,32 +420,26 @@ def podagenci_pracuja(w, teraz: float | None = None) -> bool:
             for e in it:
                 if not e.name.endswith(".jsonl") or e.name == "changes.jsonl":
                     continue
-                cisza = teraz - e.stat().st_mtime
-                if cisza < PODAGENCI_PO_KONCU_S or (cisza < PODAGENCI_RUCH_S and _podagent_w_trakcie(e.path)):
+                stat = e.stat(follow_symlinks=False)
+                cisza = teraz - stat.st_mtime
+                if cisza < PODAGENCI_PO_KONCU_S or (cisza < PODAGENCI_RUCH_S and _podagent_w_trakcie(
+                        e.path, stat.st_ino, stat.st_size, stat.st_mtime_ns)):
                     return True
     except OSError:
         pass
     return False
 
 
-def _podagent_w_trakcie(plik: str) -> bool:
-    """Czy ostatni wpis transkryptu zostawia turę otwartą; koniec to odpowiedź bez narzędzia albo `session_exit`."""
+@lru_cache(maxsize=256)
+def _podagent_w_trakcie(plik: str, inode: int, rozmiar: int, mtime_ns: int) -> bool:
+    """Ta sama interpretacja startu w tle i job_result co w panelu. Pamiętamy tylko wynik dla niezmienionego pliku."""
+    po = _modul_hq("jarvo_hq_podagenci_omp", "podagenci_omp.py")
+    p = po.Podagent(Path(plik).stem, plik)
     try:
-        with open(plik, "rb") as f:
-            ostatni = next(rdzen.od_konca(f), b"")
-    except OSError:
+        po.odswiez(p)
+    except FileNotFoundError:
         return False
-    try:
-        e = json.loads(ostatni)
-    except ValueError:
-        return bool(ostatni)                       # nie kończ pracy w trakcie zapisu
-    if not isinstance(e, dict):
-        return True
-    if e.get("type") == "custom":
-        return e.get("customType") != "session_exit"
-    m = e.get("message") if e.get("type") == "message" else None
-    return not (isinstance(m, dict) and m.get("role") == "assistant"
-                and m.get("stopReason") in ("stop", "aborted", "error", "length"))
+    return bool(rozmiar) and (p.bajt < rozmiar or p.stan not in po.KONIEC)
 
 
 def _pamiec_macos() -> tuple[int, int]:

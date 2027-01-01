@@ -165,7 +165,8 @@ def _tekst_bledu(blad: str) -> str:
 class Podagent:
     __slots__ = ("nazwa", "sciezka", "syg", "bajt", "stan", "faza", "narzedzie", "od", "koniec", "ruch", "glowa",
                  "zauwazony", "model", "poziom", "opis", "kroki", "zuzycie", "wynik", "pelny", "dalsze", "krok_at",
-                 "polecenie", "konce_od", "konce", "bieg_od", "bieg_ruszyl", "granica")
+                 "polecenie", "konce_od", "konce", "bieg_od", "bieg_ruszyl", "granica", "zadania_tla", "odlozony_wynik",
+                 "stan_tla")
 
     def __init__(self, nazwa: str, sciezka: str, konce_od: float = math.inf):
         self.nazwa, self.sciezka = nazwa, sciezka
@@ -194,6 +195,9 @@ class Podagent:
         self.bieg_od: float | None = None
         self.bieg_ruszyl = False            # sam nagłówek sesji ani wiadomość rozgłoszeniowa nie są zleceniem
         self.granica = b""                  # ostatnie bajty odczytu, także przed nadpisaniem większym plikiem
+        self.zadania_tla: set[str] = set()
+        self.odlozony_wynik: str | None = None
+        self.stan_tla = "gotowe"
 
     def linia(self, ln: bytes, ruch: float) -> None:
         """Jeden wpis transkryptu (pełna linia, bez \\n) do stanu i końców biegów."""
@@ -211,6 +215,8 @@ class Podagent:
                 self.bieg_ruszyl = True
                 self._krok(przod, ruch)
                 self._powtorka(ln)
+            elif rodzaj == b"job_result" and self.zadania_tla:
+                self._koniec_tla(ln, _kiedy(przod, ruch))
             elif rodzaj == b"session_exit" and self.stan == "pracuje":
                 self._koniec("przerwany", _kiedy(ln if len(ln) <= TYL else przod, ruch))
                 if self.bieg_ruszyl:
@@ -250,8 +256,44 @@ class Podagent:
         elif rola in (b"toolResult", b"developer", b"bashExecution"):
             if rola == b"toolResult":
                 self._krok(przod, ruch)
+                if b'"async"' in ln:
+                    try:
+                        msg = json.loads(ln)["message"]
+                    except (ValueError, KeyError):
+                        return
+                    details = msg.get("details")
+                    tlo = details.get("async") if isinstance(details, dict) else None
+                    ident = msg.get("toolCallId")
+                    if isinstance(tlo, dict) and tlo.get("state") == "running" and isinstance(ident, str) and ident:
+                        self.zadania_tla.add(ident)
             self._ciag_dalszy(_kiedy(przod, ruch))
             self._pracuje("model")
+
+    def _koniec_tla(self, ln: bytes, kiedy: float) -> None:
+        """Po automatycznym przejściu narzędzia w tło omp zapisuje wynik już po odpowiedzi podagenta."""
+        try:
+            dane = json.loads(ln).get("data")
+        except ValueError:
+            return
+        ident = dane.get("toolCallId") if isinstance(dane, dict) else None
+        if not isinstance(ident, str) or ident not in self.zadania_tla:
+            return
+        wynik = dane.get("result")
+        details = wynik.get("details") if isinstance(wynik, dict) else None
+        tlo = details.get("async") if isinstance(details, dict) else None
+        stan = tlo.get("state") if isinstance(tlo, dict) else None
+        if not stan or stan == "running":
+            return
+        self.zadania_tla.remove(ident)
+        if self.odlozony_wynik is None:
+            return  # agent nadal pracuje i sam oceni wynik
+        if stan != "completed" or wynik.get("isError"):
+            self.stan_tla = "przerwany" if stan in ("cancelled", "canceled", "aborted") else "blad"
+        if not self.zadania_tla:
+            tekst = self.odlozony_wynik if self.stan_tla == "gotowe" else ""
+            self._koniec(self.stan_tla, kiedy)
+            self.wynik = tekst
+            self._zapisz_koniec(self.stan, kiedy, tekst)
 
     def _odpowiedz(self, ln: bytes, przod: bytes, ruch: float) -> None:
         try:
@@ -270,6 +312,10 @@ class Podagent:
         stop = msg.get("stopReason")
         if stop not in ("stop", "aborted", "error", "length"):
             self._pracuje("model")
+            return
+        if stop == "stop" and self.zadania_tla:
+            self._pracuje("narzedzie")
+            self.odlozony_wynik = _tekst(msg.get("content"))
             return
         self._koniec({"stop": "gotowe", "error": "blad"}.get(stop, "przerwany"), kiedy)
         self.wynik = _tekst(msg.get("content"))
@@ -363,12 +409,16 @@ class Podagent:
             self._pracuje("model")
 
     def _pracuje(self, faza: str, narzedzie: str | None = None) -> None:
+        self.odlozony_wynik = None
         self.stan, self.faza, self.koniec, self.zauwazony = "pracuje", faza, None, 0.0
         self.wynik = ""
         if narzedzie is not None:
             self.narzedzie = narzedzie
 
     def _koniec(self, stan: str, kiedy: float | None) -> None:
+        self.zadania_tla.clear()
+        self.odlozony_wynik = None
+        self.stan_tla = "gotowe"
         self.stan, self.faza, self.koniec = stan, "", kiedy
 
     def _zapisz_koniec(self, stan: str, kiedy: float, wynik: str) -> None:

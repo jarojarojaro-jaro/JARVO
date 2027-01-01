@@ -186,6 +186,21 @@ def test_podagent_na_dlugim_czekaniu_trzyma_proces(w):  # noqa: F811
     assert not so.podagenci_pracuja(w)
 
 
+def test_zmiana_wersji_czeka_na_polecenie_po_odpowiedzi_ale_nie_po_wyniku(w):  # noqa: F811
+    w.sesje.mkdir(exist_ok=True)
+    sesja = w.sesje / f"2027_{w.sesja}.jsonl"
+    sesja.write_text("{}\n")
+    plik = sesja.with_suffix("") / "Pomiar.jsonl"
+    start = {"type": "message", "message": {"role": "toolResult", "toolCallId": "c1",
+                                            "details": {"async": {"state": "running", "jobId": "pomiar"}}}}
+    wynik = {"type": "custom", "customType": "job_result", "data": {"toolCallId": "c1",
+             "result": {"details": {"async": {"state": "completed", "jobId": "pomiar"}}}}}
+    wpis_podagenta(plik, start, ODPOWIEDZ, wiek=175)
+    assert so.podagenci_pracuja(w)
+    wpis_podagenta(plik, start, ODPOWIEDZ, wynik, wiek=90)
+    assert not so.podagenci_pracuja(w)
+
+
 def test_wgranie_nowej_wersji_czeka_na_podagenta(w, at, czuwa, monkeypatch):  # noqa: F811
     """Skrzynka ze starym kodem zamykała proces omp razem z pracującymi podagentami."""
     monkeypatch.setattr(so, "KOD_SPRAWDZ_S", 0.1)

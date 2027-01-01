@@ -72,6 +72,46 @@ def katalog(tmp_path):
     return k
 
 
+@pytest.mark.parametrize("stan,oczekiwany", [("failed", "blad"), ("cancelled", "przerwany")])
+def test_blad_tla_po_odpowiedzi_nie_wysyla_sukcesu(katalog, stan, oczekiwany):
+    plik = nowy(katalog, "Pomiar", T0)
+    p = po.Podagent("Pomiar", str(plik), konce_od=T0)
+    dopisz(plik, json.dumps({"type": "message", "message": {"role": "toolResult", "toolCallId": "c1",
+                             "details": {"async": {"state": "running"}}}}) + "\n",
+           linia("asystent", T0 + 1, stop="stop", tekst="Wysłano."),
+           json.dumps({"type": "custom", "customType": "job_result", "timestamp": iso(T0 + 20),
+                       "data": {"toolCallId": "c1", "result": {"details": {"async": {"state": stan}}}}}) + "\n")
+    po.odswiez(p)
+    assert [(k["stan"], k["wynik"]) for k in p.wez_konce(T0 + 30)] == [(oczekiwany, "")]
+
+
+def test_podagent_czeka_na_oba_polecenia_po_odpowiedzi_i_oddaje_raz(katalog):
+    plik = nowy(katalog, "Pomiar", T0)
+    p = po.Podagent("Pomiar", str(plik), konce_od=T0)
+
+    def start(id_):
+        return json.dumps({"type": "message", "message": {"role": "toolResult", "toolCallId": id_,
+                           "details": {"async": {"state": "running", "jobId": id_}}}}) + "\n"
+
+    def wynik(id_):
+        return json.dumps({"type": "custom", "customType": "job_result", "timestamp": iso(T0 + 181),
+                           "data": {"toolCallId": id_, "result": {"details": {"async": {"state": "completed"}}}}}) + "\n"
+
+    dopisz(plik, start("a"), start("b"), linia("asystent", T0 + 5, stop="stop", tekst="Wynik pracy."))
+    po.odswiez(p)
+    assert p.stan == "pracuje" and not p.wez_konce(T0 + 100)
+    dopisz(plik, wynik("b"), wynik("b"), wynik("obcy"))
+    po.odswiez(p)
+    assert p.stan == "pracuje" and not p.wez_konce(T0 + 180)
+    dopisz(plik, wynik("a"))
+    po.odswiez(p)
+    assert p.stan == "gotowe" and p.koniec == T0 + 181
+    assert [k["wynik"] for k in p.wez_konce(T0 + 185)] == ["Wynik pracy."]
+    dopisz(plik, wynik("a"))
+    po.odswiez(p)
+    assert not p.wez_konce(T0 + 190)
+
+
 def nazwy(k) -> list[str]:
     return [p["nazwa"] for p in k.lista()]
 
