@@ -84,7 +84,7 @@ function stanPoczatkowy() {
 const sklep = utworzSklep(stanPoczatkowy());
 
 function poufnySzkic(t) {
-  return /(?:\b(?:has[łl]o|password|passwd|passphrase|pin|token|secret|klucz api|api[ _-]?key|authorization|bearer|login|username|nazwa użytkownika)\b|\b(?:sk-|gh[pousr]_|AKIA|AIza)|(?:^|[^\w/])(?:\d[ -]?){12,18}\d\b)/i.test(t);
+  return /(?:\b(?:has[łl]o|password|passwd|passphrase|pin|token|secret|klucz\s+(?:do\s+)?api|api(?:\s+|[_-])?key|authorization|bearer|login|username|nazwa\s+u[żz]ytkownika)\b|\b(?:sk-|gh[pousr]_|AKIA|AIza|xox[baprs]-|eyJ[\w-]{15,}\.)|-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:^|[^\w/])(?:\d[ -]?){12,18}\d\b)/i.test(t);
 }
 
 // Przygotowanie pamięci nie zapisuje tekstu. Przeglądarka zachowuje tylko niepoufne szkice do odzyskania.

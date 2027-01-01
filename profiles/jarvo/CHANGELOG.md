@@ -2,6 +2,9 @@
 
 ## Niewydane
 
+- Podczas dyktowania Jarvo czeka na zatwierdzenie słowa, chroni szkice z kluczem API i lepiej odróżnia podziękowania od pytań w dwóch językach.
+- Dopisek po załączniku zachowuje cel rozmowy, a krótkie poprawki tekstu Jarvo oddaje sam w rozmowie.
+
 - Pamięć odróżnia odmowę cofnięcia od cofnięcia decyzji i nie uznaje wycofanego tematu za dowód zachowania szkicu.
 
 - Podczas startu aktualizacji wdrożenie agentów czeka na swoją kolej, po przerwaniu panel pokazuje faktyczną wersję, a błąd uruchomienia kompilacji pamięci nie wstrzymuje rutyn.

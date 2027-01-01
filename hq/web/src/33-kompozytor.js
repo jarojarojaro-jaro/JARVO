@@ -48,8 +48,8 @@ function useSzkicPamieci(tekst, agent, watek) {
     okno.current = null;
   };
   useEffect(() => wyczysc, [agent, watek]);
+  const t = tekst.trim();
   useEffect(() => {
-    const t = tekst.trim();
     if (!agent || t.startsWith("/") || t.length > 4096 || !/\S+\s+\S+\s+\S+/.test(t) || poufnySzkic(t)) {
       wyczysc();
       return undefined;
@@ -60,7 +60,7 @@ function useSzkicPamieci(tekst, agent, watek) {
       api.szkic({ klucz: o.klucz, nr: ++o.nr, tekst: t });
     }, 350);
     return () => clearTimeout(timer);
-  }, [tekst, agent, watek]);
+  }, [t, agent, watek]);
   // Nie kasuj przygotowanego wektora zanim trafi do niego wysłana wiadomość.
   return () => { okno.current = null; };
 }
@@ -214,6 +214,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
   const szkic = useMemo(() => sklep.stan().szkice[k] || {}, [k]);
   const znanySzkic = useRef(sklep.stan().szkice[k]);
   const [tekst, setTekst] = useState(szkic.tekst || "");
+  const [kompozycja, setKompozycja] = useState(false);
   const [pliki, setPliki] = useState(szkic.pliki || []);
   const [obrazy, setObrazy] = useState([]);
   const [wgrywa, setWgrywa] = useState(0);
@@ -227,7 +228,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
 
   const a = useMemo(() => (staly ? Pisanie.adresat("", null, aliasy, koordynator, nazwy)
     : Pisanie.adresat(tekst, wybrany === DO_CZAT ? null : wybrany, aliasy, baza, nazwy)), [staly, tekst, wybrany, aliasy, baza, koordynator, nazwy]);
-  const wyslanoSzkic = useSzkicPamieci(tekst, !proba && !k.startsWith("wp_") && a.agenci.length === 1 && a.agenci[0] !== DO_CZAT ? a.agenci[0] : null, watek);
+  const wyslanoSzkic = useSzkicPamieci(kompozycja ? "" : tekst, !proba && !k.startsWith("wp_") && a.agenci.length === 1 && a.agenci[0] !== DO_CZAT ? a.agenci[0] : null, watek);
   const ustawWybor = (agent) => {
     sklep.zmien("adresaci", { [kluczA]: agent || null });
     if (!watek && !proba) Pamiec.daj(DO_PAMIEC, agent || null);
@@ -281,9 +282,10 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
 
   // szkic tego wątku: zapis po chwili bez pisania i przy wyjściu z wątku; wybór adresata nie przechodzi na inny wątek
   useEffect(() => {
+    if (kompozycja) return;
     const t = setTimeout(() => zapiszSzkic(k, tekst, pliki), 400);
     return () => clearTimeout(t);
-  }, [tekst, pliki, k]);
+  }, [tekst, pliki, k, kompozycja]);
   // Schowana rozmowa zostaje zamontowana (React.Activity, 90-app.js): przy pokazaniu pole bierze szkic, który ktoś dopisał
   // w tym czasie („Odpowiedz” w Aktualizacjach, „Edytuj” w Mózgu), zanim zapis wyżej nadpisze go starym tekstem.
   React.useLayoutEffect(() => {
@@ -490,6 +492,8 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
       <textarea id=${`${id}-pole`} ref=${pole} class="j-komp-pole" data-kompozytor="" rows="1" spellcheck="true"
         placeholder=${placeholder} value=${tekst} aria-describedby=${`${id}-pod`}
         aria-autocomplete="list" aria-controls=${listaPola} aria-activedescendant=${aktywnaWzm}
+        onCompositionStart=${() => setKompozycja(true)}
+        onCompositionEnd=${(e) => { setKompozycja(false); setTekst(e.currentTarget.value); }}
         onInput=${(e) => { setTekst(e.target.value); setKomZamkniete(false); setIKom(0); sprawdzWzmianke(e.target); }}
         onKeyDown=${klawisz} onKeyUp=${(e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") sprawdzWzmianke(e.target); }}
         onClick=${(e) => sprawdzWzmianke(e.target)} onFocus=${() => setKomZamkniete(false)}

@@ -698,6 +698,23 @@ def test_angielski_dopisek_przypomina_tylko_zadanie_wlasciciela(w):
     assert "Please write" not in tresc and tresc.endswith("Add a chart")
 
 
+@pytest.mark.parametrize("cel,zmiana", [("Zrób raport sprzedaży", "Dodaj wykres"),
+                                        ("Please write the sales report", "Add a chart")])
+def test_zalacznik_i_automat_nie_zaslaniaja_celu_dopisku(w, cel, zmiana):
+    om.wyslij(w, cel, "k1")
+    partia = so.wczytaj(w)
+    _, wpis = partia[0]
+    partia.extend([(w.nowe / "foto.json", {**wpis, "tekst": " \n ", "media": ["foto.jpg"]}),
+                   (w.nowe / "auto.json", {**wpis, "tekst": "Alert", "zrodlo": "zwiad"})])
+    t = so.Tura(type("S", (), {"w": w, "rpc": None})(), partia, so.cel(w, wpis))
+    om.dopisz(w, zmiana, "k2")
+    t._zbierz_dopiski()
+    _, tekst, _ = t.przygotowane.get(timeout=3)
+    wstep, tresc = tekst.split("[Panel · ", 1)
+    assert cel in wstep and "Alert" not in wstep
+    assert cel not in tresc and tresc.endswith(zmiana)
+
+
 def test_tura_bez_wiadomosci_przyjmuje_dopisek(w):
     """26.11: Kernel był 1,5 h w turze, którą omp zaczął sam (wynik zadania w tle), a wiadomość właściciela z panelu
     czekała w kolejce. Taka tura bierze dopisek i miejsce odpowiedzi z niego; zwykła wiadomość nadal czeka."""

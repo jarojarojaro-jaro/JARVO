@@ -298,6 +298,16 @@ def test_uchylone_orzeczenie_nie_trafia_do_promptu(srodowisko):
     assert "Takiej linii nie ma" in p.system_prompt_block()                         # zostaje widoczne, nic nie znika po cichu
 
 
+def test_nowe_pytanie_i_poufne_szukanie_nie_wracaja_do_starego_tematu(srodowisko):
+    _, _, _, p = srodowisko
+    q = 'How to deploy the site?'
+    assert pl._przywolanie().zapytanie(w, q, ['Lightpanda']) == q
+    assert pl._przywolanie().zapytanie(w, 'Thanks for that, what about Lightpanda?')
+    for sekret in ('Lightpanda password is OnlyAnExample', 'Lightpanda hasło: TylkoPrzyklad'):
+        wynik = json.loads(p.handle_tool_call('wiedza_szukaj', {'zapytanie': sekret}))
+        assert wynik['wyniki'] == [] and 'Lightpanda' not in str(wynik)
+
+
 def test_angielski_profil_i_zakres_marki_przed_i_po_inicjalizacji(srodowisko):
     root, home, sk, p = srodowisko
     sk.zapisz_plik('user/USER', '# Owner\n- Language: English\n- Name: Maya\n- What I do: Bookbinding\n'
@@ -865,6 +875,9 @@ def test_polaczenie_i_ponowienie_zostawia_stary_plik(srodowisko, tytul, inne, ut
 @pytest.mark.parametrize('pytanie,dopytanie,podziekowanie', [
     ('Jak działa renderowanie w Lightpanda?', 'To dalej nie działa', 'Dziękuję bardzo!'),
     ('What renders in Lightpanda?', 'Same as above', 'Thanks!'),
+    ('Jak działa Lightpanda?', 'A co z tym?', 'Dzięki za pomoc!'),
+    ('What renders in Lightpanda?', 'Same as above', 'Thanks for that!'),
+    ('Jak działa Lightpanda?', 'Same as above, nadal?', 'Super, thank you za pomoc!'),
 ])
 def test_krotkie_dopytanie_tylko_z_tego_watku(srodowisko, pytanie, dopytanie, podziekowanie):
     _, home, sk, p = srodowisko

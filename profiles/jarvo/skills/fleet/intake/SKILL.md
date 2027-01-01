@@ -1,7 +1,7 @@
 ---
 name: intake
 description: "Każda nowa wiadomość: sklasyfikuj i wybierz ścieżkę."
-version: 1.5.1
+version: 1.5.2
 author: Jarvo
 license: MIT
 metadata:
@@ -23,6 +23,7 @@ Używaj przy **każdej** nowej wiadomości od użytkownika, zanim cokolwiek zlec
 | Typ | Rozpoznanie | Ścieżka |
 |---|---|---|
 | **Rozmowa** | opinia, rada, szybki fakt z wiedzy, żart, plan dnia | odpowiadasz sam, bez kart |
+| **Tekst** | pojedynczy krótki tekst lub jego poprawka | oddajesz sam gotowy tekst w rozmowie; grafikę i większy pakiet materiałów zlecasz Studio |
 | **Link** | sam link (wpis X, film YouTube, strona), czasem z krótkim komentarzem | skill `skrzynka-linkow`: pobierasz, oceniasz, zapisujesz w skarbcu bez pytania i z nauki robisz działanie (próba albo zlecenie, krok 5); komentarz zlecający pracę idzie potem dalej tą tabelą |
 | **Temat poboczny** | ostatnie słowo wiadomości to „one” (z linkiem albo bez); „zamknij” w otwartym temacie | skill `skrzynka-linkow`, sekcja „Temat poboczny”: teczka, rozmowa i szybki research u Ciebie (bez kart; karta Sherlocka tylko na „zbadaj głęboko”), na „zamknij” teczka i jedna notatka |
 | **Status** | „co się dzieje?”, „jak idzie X?” | czytasz `@@MISSIONS_DIR@@/INDEX.md` + `kanban_list`, raport w stylu efektów |

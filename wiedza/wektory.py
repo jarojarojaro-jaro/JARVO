@@ -435,10 +435,20 @@ class SerwerWektorow(http.server.ThreadingHTTPServer):
             wpis = self._szkice[klucz] = (nr, time.monotonic(), b"", b"")
         if not teksty:
             return True
-        if not self._przygotowanie.acquire(blocking=False):
+        # Tylko przygotowanie czeka na poprzedni szkic, nigdy właściwe pytanie.
+        lib = _lib()
+        if not self._przygotowanie.acquire(timeout=lib.WEKTORY_CZAS_S):
             return False
         try:
-            teksty = self.macierz.rozwin_szkic(teksty)
+            with self._zamek_szkicow:
+                if self._szkice.get(klucz) is not wpis:
+                    return False
+            if any(lib.sekret_pamieci(t) for t in teksty):
+                return False
+            rozwiniete = self.macierz.rozwin_szkic(teksty)
+            if rozwiniete != teksty and any(lib.sekret_pamieci(t) for t in rozwiniete):
+                return False
+            teksty = rozwiniete
             wektor = self.koder(teksty)
         finally:
             self._przygotowanie.release()

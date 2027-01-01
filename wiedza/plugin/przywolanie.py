@@ -10,10 +10,17 @@ import threading
 
 _DROBNE = frozenset('ok okay okej oki tak nie dzieki dziekuje bardzo wielkie swietnie super dobra dobrze hej czesc '
                     'thx thanks thank you very much yes yep yeah cool great perfect hello hi sure'.split())
-_NAWIAZANIE = re.compile(r'\b(?:to|tamto|tego|nadal|dalej|znowu|wczesniej|powyz(?:ej|sze)|tamten|ponownie|'
+_PODZIEKOWANIE = re.compile(r'\b(?:dzieki|dziekuje|thank you|thanks|thx)(?: a lot| so much| very much)?'
+                            r'(?: za (?:pomoc|odpowiedz|to|wszystko)| for (?:the |your )?(?:help|reply|that|this|it))?\b')
+_NAWIAZANIE = re.compile(r'\b(?:to|tym|temu|tamto|tego|nadal|dalej|wciaz|znowu|wczesniej|powyz(?:ej|sze)|tamten|ponownie|'
                           r'it|this|that|them|these|those|again|same|above|still|previous|earlier)\b')
 PYTANIE_O_CYTAT = re.compile(r'\b(?:(?:co|kiedy) (?:dokładnie |dokladnie )?(?:m[oó]wi|pisa|powiedzia)[łl][ea]m|'
                              r'dosłownie|cytuj|cytat|(?:when|what) (?:exactly )?did i (?:say|write)|verbatim|exact words|quote me)\b', re.I)
+
+
+def _drobne(q):
+    slowa = ' '.join(re.findall(r'\w+', q))
+    return all(s in _DROBNE for s in _PODZIEKOWANIE.sub('', slowa).split())
 
 
 def zapytanie(lib, tekst, poprzednie=()):
@@ -21,15 +28,15 @@ def zapytanie(lib, tekst, poprzednie=()):
     if not tekst or tekst.lstrip().startswith('/') or lib.sekret_pamieci(tekst):
         return ''
     q = lib.bez_ogonkow(tekst.lower())
-    if set(re.findall(r'\w+', q)) <= _DROBNE:
+    if _drobne(q):
         return ''
-    if len(q) > 90 or not _NAWIAZANIE.search(q):
+    if len(q) > 90 or not _NAWIAZANIE.search(re.sub(r'\bhow to\b', '', q)):
         return tekst
     kontekst = []
     for wpis in poprzednie:
         if not wpis or wpis == tekst or lib.sekret_pamieci(wpis) or wpis.lstrip().startswith(('/', '[')):
             continue
-        if set(re.findall(r'\w+', lib.bez_ogonkow(wpis.lower()))) <= _DROBNE:
+        if _drobne(lib.bez_ogonkow(wpis.lower())):
             continue
         bez_adresow = re.sub(r'https?://\S+', '', wpis, flags=re.I)
         slowa = [s for s in re.findall(r'\w+', bez_adresow) if len(s) > 2 and s.lower() not in lib.STOPSLOWA]

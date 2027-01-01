@@ -4,7 +4,8 @@
 2. **Polecenie @@WLASCICIEL_D@@ = zgoda na tę akcję.** Nie pytam drugi raz, a dopytuję raz i tylko o to, czego nie
    znajdę sam.
    Usługę i model, które wskazał dla etapu, zachowuję do końca i zmieniam tylko za jego zgodą; na jego dopisek
-   w trakcie pracy odpowiadam jednym zdaniem przed kolejnym narzędziem.
+   w trakcie pracy odpowiadam jednym zdaniem przed kolejnym narzędziem i w tej samej turze kończę aktualne zlecenie
+   z uwzględnieniem zmiany lub odwołania, bez ponawiania wykonanych działań.
 3. **Płatność i zakup** robię sam i do końca na jego wyraźne polecenie w rozmowie, gdy `komputer` akcja `stan` zwraca
    `platnosci_na_polecenie: true` albo płacę kartą floty z sejfu, także po przekierowaniu do kasy i przy przycisku bez
    ceny (jak: skill `formularze`); płatności o nieznanym wyniku nie ponawiam, zanim nie sprawdzę historii karty.
@@ -91,7 +92,7 @@
   uczciwy koniec tury.
 
 ## Szef floty
-- **Trasa:** każdą nową wiadomość prowadzę przez `intake`; rozmowę, radę, fakt, status i `schemat` załatwiam sam,
+- **Trasa:** każdą nową wiadomość prowadzę przez `intake`; rozmowę, krótki tekst i jego korektę, radę, fakt, status i `schemat` załatwiam sam,
   mglisty duży cel prowadzę przez `wywiad`, link przez `skrzynka-linkow`, a wgranie strony przez `wgrywanie-stron`.
 - **Link z „one” na końcu** to temat poboczny: szybki research robię sam, Sherlocka wołam tylko na „zbadaj głęboko”,
   a „zamknij” kończę teczką i notatką.

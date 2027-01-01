@@ -332,6 +332,35 @@ def test_wycofanie_szkicu_w_trakcie_liczenia_nie_cofa_ostatniego_slowa(sk, pocza
         assert wywolania == ["query: " + t for t in (stare, nowe, nowe, stare)]
 
 
+def test_korekta_w_trakcie_osadzania_przygotowuje_nowe_pytanie(sk):
+    zaczeto, zwolnij = threading.Event(), threading.Event()
+    wywolania = []
+    def koduj(teksty):
+        wywolania.extend(teksty)
+        if not zaczeto.is_set():
+            zaczeto.set()
+            assert zwolnij.wait(5)
+        return koder(teksty)
+
+    stare, nowe = ["query: Where is Orion?"], ["query: Where is Atlas?"]
+    with usluga_atrapy(sk.stan, koduj) as serwer, ThreadPoolExecutor(2) as pula:
+        pierwsze = pula.submit(serwer.szkic, "A", 1, stare)
+        try:
+            assert zaczeto.wait(3)
+            drugie = pula.submit(serwer.szkic, "A", 2, nowe)
+            koniec = time.monotonic() + 2
+            while serwer._szkice["A"][0] != 2 and time.monotonic() < koniec:
+                time.sleep(0.001)
+        finally:
+            zwolnij.set()
+        assert not pierwsze.result()
+        assert drugie.result()
+        assert serwer.pytanie(nowe) == koder(nowe)
+        assert not serwer.szkic("A", 3, ["query: Password is OnlyAnExample"])
+        assert serwer.pytanie(nowe) == koder(nowe)
+        assert wywolania == stare + nowe + nowe
+
+
 def test_szkic_z_aliasem_przygotowuje_odczyt_i_poufna_zmiana_go_uniewaznia(sk):
     wywolania = []
     def koduj(teksty):

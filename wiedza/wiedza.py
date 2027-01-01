@@ -830,8 +830,8 @@ def zawiera_sekret(text: str) -> str | None:
 
 
 _DANE_LOGOWANIA = re.compile(
-    r'\b(?:has[łl]o|password|passwd|passphrase|pin|token|secret|klucz (?:do )?api|api[ _-]?key|'
-    r"authorization|bearer|login|username|nazwa użytkownika)\b[\"'*_`]*"
+    r'\b(?:has[łl]o|password|passwd|passphrase|pin|token|secret|klucz\s+(?:do\s+)?api|api(?:\s+|[_-])?key|'
+    r"authorization|bearer|login|username|nazwa\s+u[żz]ytkownika)\b[\"'*_`]*"
     r'(?:[ \t]+(?:(?:dla|do|for|on|w)\s+[^\s:=]+|\([^()\n]{1,40}\)|(?!(?:the|this|that|a|an)\b)[\w.-]+)){0,2}?'
     r'(?:[ \t]*[:=]|[ \t]+(?:to|is|jest)\s+(?!(?:w sejfie|in the vault|required|necessary|optional|wymagane)\b)\S+|'
     r'[ \t]+(?:\S*[@!#$%^&*]\S*|\S*\d\S*))', re.I)
