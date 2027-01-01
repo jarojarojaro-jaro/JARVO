@@ -62,6 +62,18 @@ def e2e():
     return load_script("tests/live/natywnie_e2e.py", "natywnie_e2e_test")
 
 
+def test_proba_bramy_trzyma_sie_portu_instalacji(e2e, tmp_path, monkeypatch):
+    monkeypatch.setenv("JARVO_ROOT", str(tmp_path))
+    monkeypatch.setenv("API_SERVER_PORT", "8642")
+    monkeypatch.delenv("JARVO_API_PORT", raising=False)
+    inst = e2e.Instalacja()
+    inst.u.stan.mkdir(parents=True, exist_ok=True)
+    (inst.u.stan / "ustawienia.json").write_text('{"JARVO_API_PORT":"19552"}', encoding="utf-8")
+    assert inst.port_api() == 19552
+    monkeypatch.setenv("JARVO_API_PORT", "19553")
+    assert inst.port_api() == 19553
+
+
 def _krok(kroki: list[dict], poczatek: str) -> dict:
     pasujace = [k for k in kroki if str(k.get("name", "")).startswith(poczatek)]
     assert len(pasujace) == 1, f"krok {poczatek!r}: {len(pasujace)}"

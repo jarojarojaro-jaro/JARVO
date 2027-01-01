@@ -1887,6 +1887,27 @@ def test_panel_natywnie_mowi_co_zrobic_gdy_pomocnik_nie_dziala(tmp_path, monkeyp
     assert not (tmp_path / "update-request").exists()
 
 
+@pytest.mark.parametrize("awaria", ["kod", "pracuje", "brak-stanu", "panel", "brama"])
+def test_proba_aktualizacji_nie_startuje_drugiej_uslugi(tmp_path, monkeypatch, awaria):
+    import socket
+    from conftest import load_script
+    zywo = load_script("tests/live/natywnie_update.py", "natywnie_update_test")
+    monkeypatch.setenv("JARVO_ROOT", str(tmp_path / "proba"))
+    inst = zywo.e2e.Instalacja()
+    with socket.socket() as panel, socket.socket() as brama:
+        for nazwa, gniazdo in (("PANEL", panel), ("API", brama)):
+            gniazdo.bind(("127.0.0.1", 0))
+            monkeypatch.setenv(f"JARVO_{nazwa}_PORT", str(gniazdo.getsockname()[1]))
+        if awaria in ("panel", "brama"):
+            (panel if awaria == "panel" else brama).listen()
+        stan = {} if awaria == "brak-stanu" else {"serwis": {"dziala": awaria == "pracuje"}}
+        monkeypatch.setattr(zywo, "status", lambda _: stan)
+        monkeypatch.setattr(zywo, "jarvo", lambda *_a, **_kw: zywo.e2e.Wynik(int(awaria == "kod"), "", "", 0))
+        monkeypatch.setattr(zywo.instalator, "uruchom_w_tle", lambda *_: pytest.fail("start obok starej usługi"))
+        with pytest.raises(zywo.e2e.BladE2E, match="pomocnik:"):
+            zywo.serwis_z_otoczeniem(inst, tmp_path, {}, "pomocnik")
+
+
 def test_test_na_zywo_aktualizacji_gotowy_dla_ci(tmp_path, monkeypatch, capsys):
     """tests/live/natywnie_update.py: argumenty (podpolecenia, --limit, --bez-panelu, --migawka-przed), budżet czasu,
     trasa panelu z tokenem sesji z index.html i nagłówkiem ochrony zapisu, podsumowanie JSON na stdout z kodem 1, gdy

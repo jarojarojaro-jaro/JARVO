@@ -89,7 +89,6 @@ PROFIL_PRZEGL = "test-e2e-przegl"      # agent z przeglądarką: zgody jak we fl
 MODEL_PRZEGL = "atrapa-przegl"         # po tej nazwie modelu atrapa każe pracownikowi karty użyć browser_exec
 PROFIL_OR = "test-e2e-or"              # prawdziwy model przez OpenRouter (opcjonalny krok)
 WTYCZKA_ZGOD = "jarvo-zgody"
-PORT_API = 8642                        # API bramy Hermesa (H05); inny: API_SERVER_PORT
 STATUSY_KONCOWE = {"completed", "failed", "cancelled", "interrupted"}
 ZMIANY_BRAK = "Zmiany w tym przebiegu: brak"
 BEZ_CZLOWIEKA = re.compile(r"runs without a user present")
@@ -514,9 +513,8 @@ class Instalacja:
             return None
 
     def port_api(self) -> int:
-        """API bramy: API_SERVER_PORT z otoczenia, potem z <dane>/.env, inaczej 8642."""
-        wartosc = os.environ.get("API_SERVER_PORT") or czytaj_env(self.u.dane / ".env").get("API_SERVER_PORT")
-        return int(wartosc) if str(wartosc or "").isdigit() else PORT_API
+        """Ten sam wybór co w CLI, także przy drugiej instalacji obok."""
+        return instalator.port_api(self.u, self.env_ustawien())
 
     def env_ustawien(self) -> dict:
         """Otoczenie z ustawieniami instalacji (<stan>/ustawienia.json, np. JARVO_PANEL_PORT), jak polecenie jarvo."""
@@ -1768,7 +1766,10 @@ def polecenie_odinstaluj(a) -> int:
     rap = Raport(art)
     inst = Instalacja(a.korzen, a.jarvo)
     u, cmd = inst.u, inst.jarvo
-    porty = [inst.port_panelu(), inst.port_api(), 9120]
+    porty = [inst.port_panelu(), inst.port_api()]
+    podglad = wczytaj_json(u.jarvo_dane / "state" / "preview.json")
+    if isinstance(podglad, dict) and type(podglad.get("port")) is int and 0 < podglad["port"] <= 65535:
+        porty.append(podglad["port"])
     r = inst.jarvo_cmd("uninstall", "--all", "--yes", czas=900)
     (art / "odinstalowanie.log").write_text(bez_sekretow(bez_ansi(r.tekst)), encoding="utf-8")
     w_budowie = r.kod == 2 and "w budowie" in r.tekst

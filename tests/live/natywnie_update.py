@@ -251,14 +251,26 @@ def panel(inst: e2e.Instalacja, metoda: str, sciezka: str, cialo: Any = None, cz
         return status_http, tresc[:300].decode("utf-8", "replace")
 
 
+def _zatrzymaj(inst: e2e.Instalacja, art: Path, nazwa: str, czas: float = 300) -> None:
+    """Nie uruchamiaj następnej usługi, gdy poprzednia nadal odpowiada albo nie znamy jej stanu."""
+    w = jarvo(inst, "down", czas=czas)
+    zapisz_log(art, f"{nazwa}-down", w)
+    if w.kod != 0:
+        raise e2e.BladE2E(f"{nazwa}: jarvo down: kod {w.kod}")
+    if (status(inst).get("serwis") or {}).get("dziala") is not False:
+        raise e2e.BladE2E(f"{nazwa}: brak potwierdzenia zatrzymania nadzorcy")
+    for port in (inst.port_panelu(), inst.port_api()):
+        if e2e.port_slucha(port):
+            raise e2e.BladE2E(f"{nazwa}: po jarvo down port {port} nadal zajęty")
+
+
 def serwis_z_otoczeniem(inst: e2e.Instalacja, art: Path, dodatki: dict[str, str], nazwa: str,
                         czas: float = CZAS_SERWISU) -> tuple[bool, dict, str]:
     """Serwis od nowa z dodatkowymi zmiennymi (JARVO_FAKE_KOD dla pomocnika pod nadzorcą): `jarvo down`, potem `jarvo
     serwis --wznow` w tle (jak instalator.uruchom_serwis bez autostartu: otoczenie bez sekretów, wyjście w
     <logi>/serwis-start.log). (gotowe, status, opis): serwis i panel działają, a usługa `aktualizacje` też."""
     u = inst.u
-    w = jarvo(inst, "down", czas=300)
-    zapisz_log(art, f"{nazwa}-down", w)
+    _zatrzymaj(inst, art, nazwa)
     env = instalator.env_floty(inst.env_terminala())
     env.pop(aktualizacja.FAKE, None)
     env.update(dodatki)
@@ -267,7 +279,7 @@ def serwis_z_otoczeniem(inst: e2e.Instalacja, art: Path, dodatki: dict[str, str]
     s = czekaj(lambda: (lambda x: x if dziala(x) and usluga(x, "aktualizacje").get("stan") == "dziala" else None)(
         status(inst)), czas, 5) or status(inst)
     gotowe = dziala(s) and usluga(s, "aktualizacje").get("stan") == "dziala"
-    return gotowe, s, f"jarvo down: kod {w.kod}; jarvo serwis --wznow w tle (PID {pid})"
+    return gotowe, s, f"potwierdzono zatrzymanie; jarvo serwis --wznow w tle (PID {pid})"
 
 
 def czekaj_na_koniec(u, od: float, czas: float) -> dict:
@@ -292,6 +304,9 @@ def _krok_pomocnika(inst: e2e.Instalacja, rap: e2e.Raport, art: Path, z_panelu: 
     t0 = time.monotonic()
     gotowe, s, opis = serwis_z_otoczeniem(inst, art, {aktualizacja.FAKE: str(z_panelu)}, nazwa,
                                           budzet.czas(CZAS_SERWISU))
+    if not gotowe:
+        rap.punkt(f"update-{nazwa}", "start pomocnika aktualizacji", False, opis)
+        return False
     us = usluga(s, "aktualizacje")
     stan_panelu = czekaj(lambda: (lambda x: x if isinstance(x[1], dict) and x[1].get("online") else None)(
         panel(inst, "GET", API_UPDATE)), 120, 3) or panel(inst, "GET", API_UPDATE)
@@ -300,7 +315,7 @@ def _krok_pomocnika(inst: e2e.Instalacja, rap: e2e.Raport, art: Path, z_panelu: 
     kod_post, odp = panel(inst, "POST", API_UPDATE, {"action": "check"})
     sprawdzone = czekaj(lambda: (lambda x: x if x.get("latest") == sha[:7] and float(x.get("checked_at") or 0) >= od
                                  else None)(aktualizacja.stan_panelu(u=inst.u)), 120, 2) or {}
-    ok = gotowe and online and kod_post == 202 and sprawdzone.get("behind") == 1
+    ok = online and kod_post == 202 and sprawdzone.get("behind") == 1
     szczegoly["kroki"][nazwa] = {"czas_s": round(time.monotonic() - t0, 1), "serwis": opis,
                                  "aktualizacje": us, "panel": stan_panelu[1] if isinstance(stan_panelu[1], dict)
                                  else str(stan_panelu[1]), "check": [kod_post, odp], "update.json": sprawdzone}
@@ -363,11 +378,13 @@ def _panel(inst: e2e.Instalacja, rap: e2e.Raport, art: Path, zrodla: Path, szcze
             else:
                 rap.punkt(ident, opis_punktu, None, "pominięte: pomocnik pod nadzorcą nie przeszedł (punkt wyżej)")
     finally:
-        w = jarvo(inst, "down", czas=300)
-        zapisz_log(art, "serwis-bez-fake-down", w)
+        _zatrzymaj(inst, art, "serwis-bez-fake")
         w = jarvo(inst, "up", czas=600)
         zapisz_log(art, "serwis-bez-fake-up", w)
-        szczegoly["kroki"]["serwis-po-panelu"] = {"kod_up": w.kod, "status": status(inst)}
+        s = status(inst)
+        szczegoly["kroki"]["serwis-po-panelu"] = {"kod_up": w.kod, "status": s}
+        if w.kod != 0 or not dziala(s):
+            raise e2e.BladE2E(f"Nie przywrócono serwisu po próbie panelu (jarvo up: kod {w.kod})")
 
 
 # ---------------------------------------------------------------- aktualizacja
@@ -512,13 +529,11 @@ def _po_wylaczeniu(inst, rap, art, zrodla, szczegoly, budzet, serwis_przed):
     zrodlo = kopia_kodu(inst.app, zrodla / 'po-wylaczeniu', aktualizacja.wersja_kodu(inst.app) or sha_testowy('biezaca'))
     hermes = inst.checkout
     dane = szczegoly['kroki']['po-wylaczeniu'] = {}
+    if serwis_przed:
+        _zatrzymaj(inst, art, "po-wylaczeniu", budzet.czas(300))
+        dane['down'] = 0
     try:
-        if serwis_przed:
-            w = jarvo(inst, 'down', czas=budzet.czas(300))
-            zapisz_log(art, 'po-wylaczeniu-down', w)
-            dane['down'] = w.kod
-        s = status(inst)
-        if dane.get('down', 0) == 0 and (s.get('serwis') or {}).get('dziala') is False:
+        if serwis_przed or (status(inst).get('serwis') or {}).get('dziala') is False:
             w, r = update_json(inst, fake=zrodlo, art=art, nazwa='po-wylaczeniu', czas=budzet.czas(900))
             dane.update(kod=w.kod, wynik=r.get('wynik'), zatrzymany=(status(inst).get('serwis') or {}).get('dziala') is False)
             dane['hermes'] = bool(hermes and hermes == inst.checkout and inst.hermes('--version').kod == 0)
