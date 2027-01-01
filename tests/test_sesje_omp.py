@@ -694,6 +694,7 @@ def test_angielski_dopisek_przypomina_tylko_zadanie_wlasciciela(w):
     t._zbierz_dopiski()
     _, tekst, _ = t.przygotowane.get(timeout=3)
     wstep, tresc = tekst.split("[Panel · ", 1)
+    assert "in English" in wstep and "jarvo oddaj" in wstep and "właściciela" not in wstep
     assert "earlier task: “Please write the report”" in wstep
     assert "Please write" not in tresc and tresc.endswith("Add a chart")
 

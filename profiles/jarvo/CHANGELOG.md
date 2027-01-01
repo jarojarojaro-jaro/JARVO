@@ -2,6 +2,7 @@
 
 ## Niewydane
 
+- W angielskiej rozmowie Operator i Kernel dostają wskazówki do dopisku po angielsku, a odpowiedź nadal widać poza listą kroków.
 - Po instalacji i aktualizacji panel odzyskuje wcześniejszy reset tygodnia ChatGPT również z historii oznaczonej jako „primary”.
 
 - Podczas dyktowania Jarvo czeka na zatwierdzenie słowa, chroni szkice z kluczem API i lepiej odróżnia podziękowania od pytań w dwóch językach.

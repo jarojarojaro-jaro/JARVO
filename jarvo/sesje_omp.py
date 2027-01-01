@@ -1289,7 +1289,12 @@ class Tura:
                 cz = _modul_hq("jarvo_hq_czytnik", "czytnik.py")
                 zlecenie = ochrona.utajnij_krok(zlecenie)
                 wstep, _, reszta = tekst.partition("\n\n")
-                tekst = cz.z_przypomnieniem(wstep, zlecenie, przyp.jezyk(zlecenie) == "en") + "\n\n" + reszta
+                angielski = przyp.jezyk(zlecenie) == "en"
+                if angielski:
+                    wstep = (czytnik.WSTEP_DOPISKU_EN + " Before your next step, send the owner one sentence in English "
+                             "about how you will handle this using `jarvo oddaj <<'EOF'` (visible immediately in the "
+                             "panel), then adjust your plan and report the answer with the same command.")
+                tekst = cz.z_przypomnieniem(wstep, zlecenie, angielski) + "\n\n" + reszta
         self.przygotowane.put((nazwa, tekst, obrazy))
 
     def do_ponowienia(self) -> list[tuple[Path, dict]]:

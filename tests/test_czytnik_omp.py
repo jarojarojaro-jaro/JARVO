@@ -81,12 +81,14 @@ def test_oddane_w_trakcie_tury_osobna_wiadomosc(tmp_path):
     assert a2["tekst"] == "Druga gotowa." and "oddane" not in a2
 
 
-def test_odpowiedz_na_dopisek_w_trakcie_tury_to_osobna_wiadomosc(tmp_path):
+@pytest.mark.parametrize("wstep", ["Dopisek od właściciela w trakcie Twojej pracy: zanim zrobisz następny krok, napisz mu jedno zdanie.",
+                                   "Follow-up from the owner while you are working: send an update in English."])
+def test_odpowiedz_na_dopisek_w_trakcie_tury_to_osobna_wiadomosc(tmp_path, wstep):
     """9.12: właściciel trzy razy pytał w trakcie dwugodzinnej tury, jak otworzyć panel, bo odpowiedzi na dopiski
     (tekst przed kolejnym narzędziem) panel chował w zwiniętych krokach. Pierwszy tekst agenta po dopisku jest na osi
     jako `oddane` (osobna wiadomość), kolejne komentarze tej tury zostają zwykłe, a zwykły początek tury się nie zmienia."""
     dopisek = ("<system-notice>\nUser interjection during work\n</system-notice>\n"
-               "Dopisek od właściciela w trakcie Twojej pracy: zanim zrobisz następny krok, napisz mu jedno zdanie.\n\n"
+               f"{wstep}\n\n"
                "[Panel · op · 2026-12-09 16:30:48 · #p_001a25b6dbeb · wiadomość 1/1]\nJak odpalić panel na minion?")
     p = tmp_path / "2026_01a13b14.jsonl"
     zapisz(p, [{"type": "session", "version": 3, "id": "01a13b14", "timestamp": "t", "cwd": "/tmp"},

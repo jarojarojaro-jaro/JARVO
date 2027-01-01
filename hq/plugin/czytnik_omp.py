@@ -50,6 +50,7 @@ ZNACZNIK_ODDAJ = "[[oddaj]]"     # skończona sprawa oddana w trakcie tury (jarv
 # nim to odpowiedź właścicielowi, więc stoi w rozmowie jako osobna wiadomość, a nie komentarz w zwiniętych krokach
 # (9.12 właściciel trzy razy pytał o to samo, bo odpowiedzi na dopiski były schowane w krokach dwugodzinnej tury)
 WSTEP_DOPISKU = "Dopisek od właściciela w trakcie Twojej pracy:"
+WSTEP_DOPISKU_EN = "Follow-up from the owner while you are working:"
 WSTEP_AUTOMATU = "Wiadomość automatu w trakcie Twojej pracy, nie od właściciela:"
 _NAGLOWEK = re.compile(r"^\[([\w][\w .-]{0,79}) · ([^\]\n]*)wiadomość \d+/\d+\]\n", re.M)
 _KLUCZ = re.compile(r"· #([A-Za-z0-9][A-Za-z0-9_-]{0,63}) · $")
@@ -306,7 +307,7 @@ def _skrot(e: dict) -> dict | None:
         poczatek = surowy
         if surowy.startswith("<system-notice>"):
             poczatek = surowy.partition("</system-notice>")[2].lstrip()
-        if poczatek.startswith(WSTEP_DOPISKU):
+        if poczatek.startswith((WSTEP_DOPISKU, WSTEP_DOPISKU_EN)):
             wynik["dopisek"] = True
         # Zwykła partia programu otwiera turę. Tylko dopisek i sygnały systemu należą do poprzedniej.
         if wynik.get("dopisek") or poczatek.startswith(WSTEP_AUTOMATU) or all(
