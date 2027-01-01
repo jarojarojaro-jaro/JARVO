@@ -109,6 +109,26 @@ def test_kazde_sprawdzenie_panelu_podaje_zapisany_klucz(u, monkeypatch):
         assert e.value.kod == "klucz" and zapisane == ["dobry"] and local_ai.ustawienie(u)["z_kluczem"] is True
 
 
+@pytest.mark.parametrize("panel", [False, True])
+def test_postep_czytania_tylko_dla_llama_cpp_i_bez_zmiany_trybu(u, panel, monkeypatch):
+    from jarvo import lekki_profil
+    monkeypatch.setattr(telefon, "ustaw_w_profilach", lambda *_: [])
+    dane = {"data": [{"id": "qwen", "owned_by": "llamacpp", "context_length": 65536}]}
+    with serwer(lambda h: odpowiedz(h, 200, json.dumps(dane))) as baza:
+        adres = baza + "/v1"
+        def podlacz():
+            lista = LOK.sprawdz(adres) if panel else local_ai.modele(adres)
+            local_ai.wlacz(u, adres, lista=lista)
+            return local_ai.klucze(u)["providers.local-ai"]
+        wpis = podlacz()
+        assert wpis["extra_body"]["return_progress"] and wpis["models"]["qwen"]["context_length"] == 65536
+        lekki = lekki_profil.wpis_local_ai(local_ai.ustawienie(u), {})
+        assert lekki["extra_body"]["return_progress"] and not lekki["extra_body"]["chat_template_kwargs"]["enable_thinking"]
+        dane["data"][0]["owned_by"] = "inny"
+        assert "extra_body" not in podlacz()
+        assert "return_progress" not in lekki_profil.wpis_local_ai(local_ai.ustawienie(u), {})["extra_body"]
+
+
 def test_klucz_idzie_tylko_do_serwera_do_ktorego_go_podano(u):
     obce = []
 

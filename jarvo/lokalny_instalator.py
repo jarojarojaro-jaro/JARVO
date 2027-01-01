@@ -3371,7 +3371,7 @@ def _zainstaluj(
 
     zglos("podpinanie", "Podpinam model do Jarva…", "Connecting the model to Jarvo…", razem_b, razem_b)
     # okno wpisane wprost w konfiguracji dostawcy: Jarvo nie zgaduje go ze starej pamięci podręcznej
-    lista = {m: {"context_length": int(stan_u["kontekst"])} for m in (lista or {mid: {}})}
+    lista = {m: {"context_length": int(stan_u["kontekst"]), "owned_by": "llamacpp"} for m in (lista or {mid: {}})}
     wynik_wlacz = local_ai.wlacz(u, ADRES, nazwa=plan["model"]["nazwa"], lista=lista, domyslny=domyslny)
     zglos("gotowe", f"Gotowe: {plan['model']['nazwa']} działa.", f"Ready: {plan['model']['nazwa']} is running.",
           razem_b, razem_b)

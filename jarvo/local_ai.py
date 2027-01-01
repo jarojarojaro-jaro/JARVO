@@ -97,6 +97,8 @@ def zapytaj(adres: str, czas: float = CZAS_S, klucz: str = "") -> tuple[dict[str
         meta = m.get("meta") if isinstance(m.get("meta"), dict) else {}
         n = m.get("context_length") or m.get("context_window") or meta.get("n_ctx")
         out[m["id"]] = {"context_length": int(n)} if isinstance(n, int) and n > 0 else {}
+        if m.get("owned_by") == "llamacpp":
+            out[m["id"]]["owned_by"] = "llamacpp"
     return out, "" if out else "pusto"
 
 
@@ -122,6 +124,10 @@ def wpis(d: dict, lista: dict[str, dict] | None = None) -> dict:
         w["key_env"] = KLUCZ_ENV
     if lista:
         w["models"] = lista
+    # Hermes nie rozpoznaje własnej nazwy „local-ai” jako llama.cpp. Przy długim odczycie sam ping SSE
+    # nie liczy się jako postęp: potrzebna jest ramka prompt_progress, inaczej po 900 s ponowi to samo pytanie.
+    if d.get("llamacpp") or (lista and all(m.get("owned_by") == "llamacpp" for m in lista.values())):
+        w["extra_body"] = {"return_progress": True}
     return w
 
 
@@ -221,6 +227,9 @@ def _nowe_ustawienie(u: Uklad, adres: str, nazwa: str, lista: dict[str, dict], z
     if z_kluczem:
         d["z_kluczem"] = True
     ten_sam_adres = str(stare.get("adres") or "").rstrip("/") == adres.rstrip("/")
+    if (lista and all(m.get("owned_by") == "llamacpp" for m in lista.values())) or (
+            not lista and ten_sam_adres and stare.get("llamacpp")):
+        d["llamacpp"] = True
     if stare.get("model") and (stare["model"] in lista or (ten_sam_adres and not lista)):
         d["model"] = stare["model"]
     if not (stare.get("wlaczony") and stare.get("domyslny")):

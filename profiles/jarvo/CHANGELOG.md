@@ -2,6 +2,7 @@
 
 ## Niewydane
 
+- Przy długiej rozmowie Jarvo prosi lokalny serwer llama.cpp o postęp czytania, aby nie wysyłać ponownie pytania w trakcie pracy.
 - Przy małej ilości pamięci model na procesorze działa bez dodatkowej kopii wag i zachowuje pełne okno rozmowy.
 - Limit 30 sekund dla AppleScript obejmuje polecenia w tle, a samo słowo w tekście nie skraca innej pracy.
 - Po aktualizacji podagent kończy pracę po wyniku ostatniego polecenia w tle, a stara wersja zwalnia wtedy sesję.

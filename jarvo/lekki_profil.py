@@ -63,6 +63,7 @@ def wpis_local_ai(d: dict, lista: dict[str, dict] | None = None) -> dict[str, An
         "enabled": False,
     }
     baza["extra_body"] = {
+        **baza.get("extra_body", {}),
         "max_tokens": MAKS_TOKENOW_ODPOWIEDZI,
         "chat_template_kwargs": {"enable_thinking": False},
         "reasoning_budget": 0,

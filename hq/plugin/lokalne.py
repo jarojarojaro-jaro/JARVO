@@ -222,6 +222,8 @@ def sprawdz(adres: str, klucz: str = "", czas: float = CZAS_SPRAWDZENIA_S) -> di
         if not (isinstance(n, int) and n > 0):
             n = _okno_z_katalogu_mlx(m["id"])
         out[m["id"]] = {"context_length": int(n)} if isinstance(n, int) and n > 0 else {}
+        if m.get("owned_by") == "llamacpp":
+            out[m["id"]]["owned_by"] = "llamacpp"
     if not out:
         raise BladLokalnego("brak_modeli", adres)
     return out
