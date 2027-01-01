@@ -293,11 +293,14 @@ def test_regula_tryb_dla():
     d_moe_duzy = lokalne.tryb_dla("Qwen3-235B-A22B", "local-ai", "",
                                   {"parametry_mld": 235.0, "aktywne_mld": 22.0, "okno_uruchomione": 131072})
     assert d_moe_duzy["tryb"] == "pelny"
-    # Model 8B z oknem poniżej 64 000 -> lekki
-    d_okno = lokalne.tryb_dla("qwen3-8b", "local-ai", "",
-                              {"parametry_mld": 8.0, "aktywne_mld": 8.0, "okno_uruchomione": 32768})
-    assert d_okno["tryb"] == "lekki"
-    assert "32 768" in d_okno["powod"]
+    for wybor in ("", "pelny", "lekki"):
+        d_okno = lokalne.tryb_dla("qwen3-8b", "custom:local-ai", wybor, {"okno_uruchomione": 32768})
+        assert d_okno["powod_kod"] == "lokalny_okno"
+        assert "32 768" in d_okno["powod"] and "64 000" in d_okno["powod"]
+        assert "32,768" in d_okno["powod_en"] and "64,000" in d_okno["powod_en"]
+    for info in ({"okno_treningowe": 40960}, {"okno_uruchomione": 64000, "okno_treningowe": 40960}):
+        assert lokalne.tryb_dla("qwen3-8b", "local-ai", "", info)["powod_kod"] != "lokalny_okno"
+    assert lokalne.tryb_dla("gpt", "openai", "", {"okno_uruchomione": 8192})["powod_kod"] == "chmura"
     # Nieznany rozmiar -> pełny + zdanie w panelu
     d_niezn = lokalne.tryb_dla("llama-swap-card", "local-ai", "", {"okno_uruchomione": 131072})
     assert d_niezn["tryb"] == "pelny"
@@ -454,6 +457,18 @@ def test_przebiegi_tryb_lekki_sesja_ponowienie_i_scalanie(tmp_path):
 
     async def _run():
         w = db.utworz_watek(tytul="Test lekki", koordynator="jarvo", czat=True)
+        zly = db.utworz_watek(tytul="Za małe okno", koordynator="jarvo", czat=True)
+        wpis = db.dodaj_wpis(zly["id"], rodzaj="wlasciciel", tekst="test", tresc="test", adresaci=["jarvo"])
+        p = rej.zlec(watek_id=zly["id"], wpis_id=wpis["id"], agent="jarvo", prosba="test", czat=True)
+        db.zmien_przebieg(p["id"], stan="wysylanie")
+        dobry = tryb_akt.copy()
+        tryb_akt.update(_zaladuj_plugin("lokalne").tryb_dla("qwen3", "local-ai", "lekki", {"okno_uruchomione": 8192}))
+        await rej._wyslij(p["id"])
+        wynik = db.przebieg(p["id"])
+        assert wynik["stan"] == "blad" and wynik["blad"]["kod"] == "lokalny_okno"
+        assert not utworzone_sesje and not wyslane
+        tryb_akt.clear()
+        tryb_akt.update(dobry)
         # 1. Tura koordynatora Jarvo -> idzie na profil `jarvo-lekki` bez `instructions` CZAT
         wp1 = db.dodaj_wpis(w["id"], rodzaj="wlasciciel", tekst="yo", tresc="yo", adresaci=["jarvo"])
         p1 = rej.zlec(watek_id=w["id"], wpis_id=wp1["id"], agent="jarvo", prosba="yo", czat=True)

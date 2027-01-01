@@ -390,6 +390,10 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
   };
 
   // ------------------------------------------------------------------- wysyłka
+  const maleOkno = useSklep((s) => {
+    const t = s.tryby?.[watek || "nowa"];
+    return t?.powod_kod === "lokalny_okno" ? (isPL() ? t.powod : t.powod_en) : null;
+  });
   const pusta = !tekst.trim() && !pliki.length && !obrazy.length;
   const mozna = !pusta && !wgrywa;
   const wyslij = async () => {
@@ -486,6 +490,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
       onDragLeave=${(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setNad(false); }}
       onDrop=${(e) => { if (zPlikami(e)) { e.preventDefault(); e.stopPropagation(); setNad(false); dodajPliki(e.dataTransfer.files); } }}>
    ${wynikStart && html`<${WynikKomendy} dane=${wynikStart} onZamknij=${() => setWynikStart(null)}/>`}
+   ${maleOkno && html`<div class="j-baner-rozm is-offline" role="alert"><span>${maleOkno}</span></div>`}
    <div class=${cx("j-komp", nad && "is-nad")}>
     <${PasekNaZywo} przebiegi=${aktywne} watek=${watek}/>
     <${ZalacznikiKompozytora} obrazy=${obrazy} pliki=${pliki} wgrywa=${wgrywa}

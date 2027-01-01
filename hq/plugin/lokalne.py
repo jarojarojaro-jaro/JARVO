@@ -48,7 +48,7 @@ CZAS_SPRAWDZENIA_S = 5.0
 MODELE_MAKS = 200
 ODPOWIEDZ_MAKS = 2_000_000
 PROG_PARAMETROW_MLD = 8.0                # modele lokalne poniżej 8 mld (dla MoE: aktywnych) → tryb lekki
-PROG_OKNA_LEKKI = 64_000                 # okno poniżej 64 tys. tokenów (pełny prompt ~47 tys. się nie mieści) → lekki
+MIN_OKNO_HERMESA = 64_000                # agent/model_metadata.py: także sesja bez narzędzi
 PROG_PREFILL_PELNY = 800.0               # zmierzone czytanie ≥ 800 t/s: pełny prompt (~47 tys.) w ok. minutę → pełny
 SIECI_PRYWATNE = tuple(ipaddress.ip_network(s) for s in ("100.64.0.0/10", "10.0.0.0/8", "192.168.0.0/16"))
 KLUCZ_ENV = "LOCAL_AI_API_KEY"           # = jarvo/local_ai.KLUCZ_ENV
@@ -537,7 +537,7 @@ def tryb_dla(model: str, dostawca: str, wybor: str = "", info: Mapping[str, Any]
     Reguła:
     1. Dostawca inny niż `local-ai` -> zawsze `pelny` (wybór trybu dotyczy tylko modelu lokalnego).
     2. Ręczny wybór w wątku (`wybor` = `lekki` | `pelny`) wygrywa.
-    3. Okno serwera albo modelu poniżej 64 000 tokenów -> `lekki` (pełny prompt się nie mieści).
+    3. Za małe okno uruchomionego serwera blokuje oba tryby. Sam rozmiar treningowy nie jest pomiarem serwera.
     4. Zmierzone czytanie promptu (`info["prefill_ts"]`, t/s): od PROG_PREFILL_PELNY -> `pelny`, poniżej -> `lekki`.
     5. Bez pomiaru: model poniżej 8 mld parametrów (dla MoE: aktywnych) -> `lekki`.
     6. Rozmiar nieznany -> `pelny` z flagą `nieznany_rozmiar: True`."""
@@ -568,10 +568,9 @@ def tryb_dla(model: str, dostawca: str, wybor: str = "", info: Mapping[str, Any]
     if dost != DOSTAWCA:
         auto_tryb, auto_kod = "pelny", "chmura"
         auto_pl, auto_en = "Pełny Jarvo", "Full Jarvo"
-    elif (okno_ur is not None and okno_ur < PROG_OKNA_LEKKI) or (
-            okno_ur is None and okno_tr is not None and okno_tr < PROG_OKNA_LEKKI):
-        o = okno_ur or okno_tr
-        auto_tryb, auto_kod = "lekki", "male_okno" if okno_ur is not None else "male_okno_treningu"
+    elif okno_ur is None and okno_tr is not None and okno_tr < MIN_OKNO_HERMESA:
+        o = okno_tr
+        auto_tryb, auto_kod = "lekki", "male_okno_treningu"
         auto_pl = f"Tryb lekki: okno {_fmt_okno(o, pl=True)} tokenów (poniżej 64 000)"
         auto_en = f"Light mode: window {_fmt_okno(o, pl=False)} tokens (below 64,000)"
     elif prefill is not None and prefill >= PROG_PREFILL_PELNY:
@@ -610,6 +609,12 @@ def tryb_dla(model: str, dostawca: str, wybor: str = "", info: Mapping[str, Any]
     else:
         tryb, zrodlo, kod, pl, en = auto_tryb, "auto", auto_kod, auto_pl, auto_en
 
+    if dost == DOSTAWCA and okno_ur is not None and okno_ur < MIN_OKNO_HERMESA:
+        kod = "lokalny_okno"
+        pl = (f"Serwer ma okno {_fmt_okno(okno_ur)} tokenów. Oba tryby wymagają co najmniej "
+              f"{_fmt_okno(MIN_OKNO_HERMESA)}. Zwiększ okno serwera lub wybierz inny model.")
+        en = (f"The server has a {_fmt_okno(okno_ur, pl=False)} token window. Both modes require at least "
+              f"{_fmt_okno(MIN_OKNO_HERMESA, pl=False)}. Increase the server context or select another model.")
     return {
         "tryb": tryb,
         "wybor": wyb or "auto",

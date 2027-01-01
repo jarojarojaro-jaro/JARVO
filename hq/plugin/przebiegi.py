@@ -1879,6 +1879,10 @@ class Rejestr:
                 tryb = "pelny"
                 if moze_lekki and self.wybierz_tryb is not None:
                     dec = await self._w_tle(self.wybierz_tryb, p["watek_id"], p["agent"], model) or {}
+                    if dec.get("powod_kod") == "lokalny_okno":
+                        self._koniec(p, "blad", blad={"kod": "lokalny_okno", "komunikat": dec["powod"],
+                                                     "komunikat_en": dec["powod_en"]})
+                        return
                     tryb = "lekki" if dec.get("tryb") == "lekki" else "pelny"
                 pay = dict(p.get("payload") or {})
                 if pay.get("tryb") != tryb:

@@ -2,6 +2,8 @@
 
 ## Niewydane
 
+- Gdy działający serwer lokalny ma okno poniżej 64 000 tokenów, Jarvo wyjaśnia przed rozpoczęciem sesji, jak zmienić model lub okno, bo tryb lekki też wymaga tego minimum.
+
 - Przy równoczesnych rozmowach na modelu lokalnym każda pokazuje własny postęp czytania i tempo pisania, a końcówka polecenia zostaje widoczna także po przerwaniu.
 - Przy długiej rozmowie Jarvo prosi lokalny serwer llama.cpp o postęp czytania, aby nie wysyłać ponownie pytania w trakcie pracy.
 - Przy małej ilości pamięci model na procesorze działa bez dodatkowej kopii wag i zachowuje pełne okno rozmowy.

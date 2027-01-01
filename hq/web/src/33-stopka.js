@@ -684,7 +684,7 @@ function Stopka({ watek }) {
   return html`<span class="j-pig-w">
       ${pig("model", wycofany ? html`<${Ikona} n="alert" r=${12}/><span>${krotkiModel(d.model)}</span>` : krotkiModel(d.model),
         `${d.model}: ${wycofany ? WYCOFANY_OPIS() : L("kliknij, żeby zmienić model", "click to change the model")}`, wycofany && "is-uwaga")}
-      ${dTryb && dTryb.lokalny && pig("tryb", dTryb.tryb === "lekki" ? T("tryb.lekki") : T("tryb.pelny"),
+      ${dTryb && dTryb.lokalny && dTryb.powod_kod !== "lokalny_okno" && pig("tryb", dTryb.tryb === "lekki" ? T("tryb.lekki") : T("tryb.pelny"),
         trybPowod || T("tryb.tytul"), cx("j-pig-tryb", trybKlasa))}
       ${pig("wysilek", html`<${Slupki} poziom=${d.wysilek}/><span>${d.wysilek || L("domyślne", "default")}</span>`,
         L("Wysiłek myślenia: kliknij, żeby zmienić", "Thinking effort: click to change"), "is-zb")}
@@ -773,8 +773,17 @@ function ModelStartu({ agent }) {
   const inny = !!(o && o.model && zPamieci && (zPamieci.model !== o.model || slugModelu(zPamieci.dostawca) !== slugModelu(o.dostawca)));
   const lista = inny ? zLicznikiem(zPamieci, { model: o.model, dostawca: o.dostawca, wysilek: zPamieci.wysilek, fast: zPamieci.fast }) : zPamieci;
   useEffect(() => { if (inny) { odnowOpcje(url); wczytaj(); } }, [inny, url]);
-  if (o && !o.model && !(wybor && wybor.model)) return html`<span class="j-rozpych"></span>`;
   const model = wybor ? wybor.model : o ? o.model : "";
+  const lokalny = modelLokalny(wybor ? wybor.provider : o?.dostawca, model);
+  useEffect(() => {
+    if (!lokalny || agent !== "jarvo") return;
+    let aktywny = true;
+    zadanie("GET", `${url}&tylko=tryb&lokalny=${encodeURIComponent(lokalny)}`).then(({ tryb }) => {
+      if (aktywny) sklep.ustaw((s) => zTrybem(s, "nowa", tryb));
+    }, () => {}); // Niezależnie od podglądu serwer sprawdza okno przed startem sesji.
+    return () => { aktywny = false; sklep.ustaw((s) => zTrybem(s, "nowa", null)); };
+  }, [lokalny, agent]);
+  if (o && !o.model && !(wybor && wybor.model)) return html`<span class="j-rozpych"></span>`;
   const poziomy = o?.poziomy || lista?.poziomy;
   const napis = model ? krotkiModel(model) : bladNazwy ? L("Model niepotwierdzony", "Model not confirmed") : L("Sprawdzam model…", "Checking model…");
   const zamknij = () => setMenu(null);

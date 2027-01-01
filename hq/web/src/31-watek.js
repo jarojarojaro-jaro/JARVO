@@ -540,7 +540,7 @@ function BanerRozmowcy({ klucz }) {
 // pasek nad kompozytorem, gdy rozmowa idzie w trybie lekkim (bez narzędzi floty); pełny tryb nie ma ostrzeżenia
 function BanerTrybu({ watek }) {
   const info = useSklep((s) => (s.tryby || {})[watek] || null);
-  if (!info || !info.lokalny || info.tryb !== "lekki") return null;
+  if (!info || !info.lokalny || info.tryb !== "lekki" || info.powod_kod === "lokalny_okno") return null;
   const przelacz = () => Komendy.wykonaj({ watek, tekst: "/tryb pelny" }).catch((e) => akcje._blad(e));
   return html`<div class="j-baner-rozm j-baner-tryb is-lekki" role="status">
     <span>${isPL() ? info.powod : info.powod_en || info.powod}</span>

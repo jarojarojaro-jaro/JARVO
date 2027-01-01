@@ -1167,6 +1167,8 @@ class Wykonawca:
         pobierz = (lambda: k.sil.tryb_watku(wid, k.agent)) if hasattr(k.sil, "tryb_watku") else (lambda: {})
         if a in ("", "status", "?"):
             inf = await asyncio.to_thread(pobierz)
+            if inf.get("powod_kod") == "lokalny_okno":
+                return blad(inf["powod"], inf["powod_en"])
             pl = str(inf.get("powod") or "Pełny Jarvo")
             en = str(inf.get("powod_en") or "Full Jarvo")
             return Wynik().linia(f"{pl}. Zmień: {_kod('/tryb lekki')}, {_kod('/tryb pelny')} albo {_kod('/tryb auto')}.",
@@ -1180,6 +1182,10 @@ class Wykonawca:
         else:
             return blad(f"Składnia: {_kod('/tryb [lekki|pelny|auto]')}.",
                         f"Syntax: {_kod('/tryb [lekki|pelny|auto]')}.")
+        if nowy:
+            przed = await asyncio.to_thread(pobierz)
+            if przed.get("powod_kod") == "lokalny_okno":
+                return blad(przed["powod"], przed["powod_en"])
         await asyncio.to_thread(self._ustaw_opcje, k, tryb=nowy)
         inf = await asyncio.to_thread(pobierz)
         if nowy and inf.get("lokalny") is False:
@@ -2060,13 +2066,17 @@ def dolacz(router, *, m, trasy, silnik: Callable[[], Any], agenci, hub, log: Cal
 
     @trasa("GET", "/opcje")
     @obsluga
-    async def opcje_startu(request: Request, agent: str = "", tylko: str = ""):
+    async def opcje_startu(request: Request, agent: str = "", tylko: str = "", lokalny: str = ""):
         """Wybór modelu na ekranie startu, przed założeniem rozmowy (ta sama lista co stopka rozmowy, dla agenta, który
         poprowadzi rozmowę); wybór idzie z `POST /rozmowy` jako `model` (trasy_rozmow.model_startu). `tylko=model`:
         sam domyślny model na pigułkę, bez czekania na listę."""
         tylko_panel(request)
         sil = s()
         k, _ = await asyncio.to_thread(kontekst, sil, None, agent or None)
+        if tylko == "tryb":
+            if k.agent != "jarvo" or not lokalny or not wyk.lokalne:
+                return {"tryb": None}
+            return {"tryb": await asyncio.to_thread(wyk.lokalne.tryb_dla, lokalny, LOKALNY)}
         if tylko == "model":
             d = await sil.wykonaj(wyk.licznik(k))
             return {"opcje": {pole: d[pole] for pole in ("model", "dostawca", "wysilek", "poziomy")}}
